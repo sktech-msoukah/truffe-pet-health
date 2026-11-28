@@ -4,13 +4,16 @@ build/
 coverage/
 .tmp/
 *.log
+*.tsbuildinfo
 
 # CDK
 cdk.out/
 cdk-outputs.json
 infra/*.js
 infra/*.d.ts
-!infra/jest.config.js
+
+# AV scanner bundle (built by services/av-scanner/scripts/bundle.ts)
+services/av-scanner/dist/
 
 # Env & secrets
 .env
@@ -18,10 +21,12 @@ infra/*.d.ts
 .env.*.local
 *.pem
 
+# Test reports
+playwright-report/
+test-results/
+
 # Tooling
 .DS_Store
 .vscode/
 .idea/
-playwright-report/
-test-results/
 .claude/settings.local.json

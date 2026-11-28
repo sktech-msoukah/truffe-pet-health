@@ -40,5 +40,5 @@ jobs:
         if: always()
         with:
           name: coverage
-          path: "**/coverage/**"
+          path: '**/coverage/**'
           if-no-files-found: ignore

@@ -1,6 +1,7 @@
 # Global data model: Truffe
 
-> Version 1.0 · 2026-11-28 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Version 1.1 · 2026-11-28 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Changes in 1.1 (T017, slice 000): §15 uses the classic `Table` construct only, open point 5 closed (fixed provisioned dev capacity, 0 auto-scaling alarms), seeds moved to the owning slices (000 plan D14), §2 pointer to the 000 data model for scan tags and `ScanCompleted`.
 > Inputs: `architecture.md` (§8 to §13), ADR-0002, ADR-0003, ADR-0006, ADR-0007, `02-product-definition.md` (Business data entities, Roles & permissions, NFRs), `feature-map.md`.
 > Code: `packages/shared/src/model/keys.ts` holds every key format and entity type name in this document. **When this document and `keys.ts` disagree, fix both in the same PR.**
 > Scope: all MVP slices (000 to 011), forward compatible with v1.1 (F-022 push, F-023 ICS, F-037 sharing) and v2-mobile (F-045).
@@ -49,6 +50,10 @@ Streams: `NEW_AND_OLD_IMAGES`. Encryption: AWS owned key (default; ADR-0013 keep
 | `expiresAt` | N | TTL = ts + 365 days |
 
 No stream. App roles: `PutItem` with `attribute_not_exists(PK)` and `Query` only. Explicit Deny on `UpdateItem`, `DeleteItem`, `BatchWriteItem` (architecture §17). TTL deletions are done by the service and are not affected by the Deny.
+
+### 2.3 Non-table data contracts
+
+The S3 malware-scan object tags (`scan-status`, `scan-engine`, `scan-db`), the scanned prefixes and the `ScanCompleted` EventBridge event are not DynamoDB items. They are documented in [`specs/000-platform-foundation/data-model.md`](../../specs/000-platform-foundation/data-model.md) §2 and §3 (contract for slices 003, 006 and 007). They add no entity type to `DATA_REGISTRY`.
 
 ## 3. Indexes and why each exists
 
@@ -690,7 +695,7 @@ Not deleted by the purge, by design:
 
 Audit GSIs get the same WCU as the audit base table because every audit entry writes both GSIs.
 
-**Recommendation: fixed provisioned capacity in dev, without auto scaling.** The free tier covers 25 units whatever the utilisation, so auto scaling saves nothing below the caps. It also costs money: Application Auto Scaling target tracking creates CloudWatch alarms for each scalable target (DynamoDB uses 4 alarms per target; 12 targets ≈ 48 alarms ≈ $4-5/month beyond the 10 free alarms; check current pricing). If the orchestrator still wants auto scaling (as the standards suggest), use `minCapacity: 1` and `maxCapacity` = the values above (so the sum of the maxima stays ≤ 25) on only the 2 main-table base dimensions. That gives 8 alarms, and everything else stays fixed. Bursts (purge, seeding, import confirmation) use DynamoDB burst capacity (up to 300 s of unused capacity) and SDK retries with backoff. If dev and prod share one account, prod stays on-demand and these numbers do not change.
+**Decision (ADR-0002 orchestrator note, 000 plan D9): fixed provisioned capacity in dev, without auto scaling: 0 scalable targets, 0 auto-scaling alarms.** The free tier covers 25 units whatever the utilisation, so auto scaling saves nothing below the caps. It would also cost money: Application Auto Scaling target tracking creates CloudWatch alarms for each scalable target (DynamoDB uses 4 alarms per target), well beyond the 10 free alarms. This refines the standards' "capped auto scaling" default and is not a stack deviation. Bursts (purge, seeding, import confirmation) use DynamoDB burst capacity (up to 300 s of unused capacity) and SDK retries with backoff. Dev and prod share one account (ADR-0016): prod stays on-demand, so these 25 units are the whole provisioned budget of the account.
 
 ### prod (on-demand)
 
@@ -721,7 +726,7 @@ Exact filter JSON for the 000 skeleton (the consumers are added by their slices)
 
 ## 15. Infrastructure definition for slice 000 (aws-infrastructure-engineer)
 
-Use CDK `aws-dynamodb.TableV2` (it supports LSIs, GSIs, per-index capacity, on-demand maximum throughput, PITR recovery period and deletion protection).
+Use the classic CDK `aws-dynamodb.Table` construct in both envs (000 plan D9, ADR-0002 orchestrator note). It supports LSIs, GSIs with per-index capacity, on-demand `maxReadRequestUnits`/`maxWriteRequestUnits`, `pointInTimeRecoverySpecification` with a recovery period, and deletion protection. `TableV2` is not used: in provisioned mode it only accepts auto scaled write capacity, which would add scalable targets and alarms.
 
 **Table `truffe-pet-health-<env>-main`**
 - `partitionKey: { name: 'PK', type: STRING }`, `sortKey: { name: 'SK', type: STRING }`
@@ -732,25 +737,22 @@ Use CDK `aws-dynamodb.TableV2` (it supports LSIs, GSIs, per-index capacity, on-d
 - `timeToLiveAttribute: 'expiresAt'`
 - `dynamoStream: StreamViewType.NEW_AND_OLD_IMAGES`
 - encryption: AWS owned (default)
-- dev: provisioned. Base R 11 / W 8, GSI1 R 6 / W 5, GSI2 R 3 / W 3 (LSIs use the base capacity).
-  - **Recommended construct: classic `aws-dynamodb.Table`** with `billingMode: PROVISIONED` and fixed `readCapacity`/`writeCapacity` on the table and on each GSI: 0 auto scaling targets, 0 alarms. It supports LSIs, `pointInTimeRecoverySpecification` and on-demand `maxReadRequestUnits`/`maxWriteRequestUnits` for prod in current CDK v2 (check the installed version).
-  - If `TableV2` is preferred: in provisioned mode it only accepts **auto scaled write capacity** (`Billing.provisioned({ readCapacity: Capacity.fixed(11), writeCapacity: Capacity.autoscaled({ minCapacity: 1, maxCapacity: 8 }) })`, same per GSI). Across both tables that is 6 write targets ≈ 24 CloudWatch alarms. Keep each `maxCapacity` at the values of section 13 so the sum stays ≤ 25.
-  - The infrastructure engineer picks one and records the alarm count in the 000 plan.
+- dev: `billingMode: PROVISIONED` with fixed `readCapacity`/`writeCapacity`: base R 11 / W 8, GSI1 R 6 / W 5, GSI2 R 3 / W 3 (LSIs use the base capacity). No `autoScaleReadCapacity`/`autoScaleWriteCapacity`: 0 scalable targets, 0 auto-scaling alarms.
 - dev: `pointInTimeRecoverySpecification` off, `deletionProtection: false`, `removalPolicy: DESTROY`
-- prod: `billing: Billing.onDemand({ maxReadRequestUnits: 2000, maxWriteRequestUnits: 1000 })` and the same maxima on each GSI; `pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true, recoveryPeriodInDays: 35 }`, `deletionProtection: true`, `removalPolicy: RETAIN`
+- prod: `billingMode: PAY_PER_REQUEST` with `maxReadRequestUnits: 2000`, `maxWriteRequestUnits: 1000` on the table and the same maxima on each GSI; `pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true, recoveryPeriodInDays: 35 }`, `deletionProtection: true`, `removalPolicy: RETAIN`
 - Outputs / SSM: table name, table ARN, stream ARN (`/truffe-pet-health/<env>/data/main-table-name`, `.../main-table-stream-arn`)
 
 **Table `truffe-pet-health-<env>-audit`**
 - `PK` STRING, `SK` STRING
 - `GSI1`: `GSI1PK`/`GSI1SK` STRING, projection ALL; `GSI2`: `GSI2PK`/`GSI2SK` STRING, projection ALL
 - `timeToLiveAttribute: 'expiresAt'`, no stream
-- dev: provisioned, base R 2 / W 3, GSI1 R 1 / W 3, GSI2 R 2 / W 3 (same note on write auto scaling)
-- prod: on-demand with `maxReadRequestUnits: 500`, `maxWriteRequestUnits: 500`, PITR 35 days, deletion protection, RETAIN
+- dev: provisioned, fixed, no auto scaling: base R 2 / W 3, GSI1 R 1 / W 3, GSI2 R 2 / W 3
+- prod: `PAY_PER_REQUEST` with `maxReadRequestUnits: 500`, `maxWriteRequestUnits: 500` on the table and each GSI, PITR 35 days, deletion protection, RETAIN
 
 **Other**
 - SSM SecureString `/truffe-pet-health/<env>/api/cursor-hmac-key` (32 random bytes, created once by `iam/apply-iam.sh` or a runbook step, because CloudFormation cannot create SecureStrings) and `/truffe-pet-health/<env>/api/email-hmac-key` (for the `EMAIL#` lookup and `DELETION#` pseudonymised ids).
 - IAM (for aws-iam-security-engineer): API and worker roles get `dynamodb:GetItem, BatchGetItem, Query, PutItem, UpdateItem, DeleteItem, BatchWriteItem, TransactWriteItems, TransactGetItems, ConditionCheckItem` on the main table and `table/.../index/*`. **No `Scan`** in any app role, and an explicit Deny of `dynamodb:Scan` in the boundary for `table/truffe-pet-health-*`. Audit: `PutItem` + `Query` only, Deny `UpdateItem/DeleteItem/BatchWriteItem`. Stream consumers: `dynamodb:DescribeStream, GetRecords, GetShardIterator, ListStreams` on the stream ARN (CDK grants).
-- Seeds (slice 000 tooling, run by a seed script, not by CloudFormation): `CONFIG#ai/CURRENT`, `CONFIG#app/CURRENT`, `SYS#JOBS/notification-sweep` (watermark = now). Slice 002 seeds the legal documents; slice 009 seeds `RULES#eu-internal` version `2026.1` as a draft plus the reference cases.
+- Seeds: **slice 000 writes no item** (000 plan D14). Each seed belongs to the slice that defines its schema: `CONFIG#app/CURRENT` to 003/006/008 (each adds its own fields), `CONFIG#ai/CURRENT` to 008, `SYS#JOBS/notification-sweep` to 004 (the sweep initialises its watermark itself when the item is absent), the legal documents to 002, and `RULES#eu-internal` version `2026.1` (draft) plus the reference cases to 009. Seeds run from a slice seed script, never from CloudFormation.
 
 ## 16. Migration, backfill and forward compatibility
 
@@ -771,4 +773,4 @@ Use CDK `aws-dynamodb.TableV2` (it supports LSIs, GSIs, per-index capacity, on-d
 | 2 | Whether the email-sender caches the email on `PROFILE` (then sync on FR-018 email change) or calls `AdminGetUser` per message | 004 |
 | 3 | `Pet.rabiesSnapshot` denormalisation for the dashboard (recommended) or per-pet LSI2 queries on read | 009 |
 | 4 | Travel plan horizon cap (`TRIP_HORIZON_MONTHS = 24`), enforced by validation | 010 |
-| 5 | Dev capacity: fixed provisioned (recommended, no alarms) or capped auto scaling (standards default, adds CloudWatch alarm cost) | 000 |
+| 5 | ~~Dev capacity: fixed provisioned or capped auto scaling~~ **Closed (000, v1.1)**: fixed provisioned, no auto scaling, 0 auto-scaling alarms (ADR-0002 orchestrator note, 000 plan D9) | 000 |

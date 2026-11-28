@@ -5,11 +5,11 @@ name: Deploy
 on:
   push:
     branches: [main]
-    tags: ["v*.*.*"]
+    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       environment:
-        description: "Target environment"
+        description: 'Target environment'
         required: true
         type: choice
         options: [dev, prod]
@@ -54,7 +54,7 @@ jobs:
     # It must match iam/github-actions/trust-policy-<env>.json
     environment: ${{ needs.resolve.outputs.env }}
     permissions:
-      id-token: write   # required for OIDC
+      id-token: write # required for OIDC
       contents: read
     concurrency:
       group: deploy-${{ needs.resolve.outputs.env }}
