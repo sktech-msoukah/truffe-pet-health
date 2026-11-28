@@ -3,7 +3,7 @@
   "name": "Truffe",
   "idea": "Interactive app to follow a pet's medical requirements (vaccines, medicines, treatments, check-ups) following EU rules, with a reminder calendar, AI import of EU passport/vaccination records/prescriptions (Bedrock or Gemini by config), responsive web first then Android/iOS.",
   "repo": "https://github.com/sktech-msoukah/truffe-pet-health",
-  "phase": "4-architecture",
+  "phase": "5-features",
   "verdict": "CONDITIONAL-GO",
   "stackDeviations": [
     {
@@ -26,8 +26,153 @@
       "note": "WAF not now; app-level rate limiting approved"
     }
   ],
-  "features": [],
-  "updatedAt": "2026-11-28T12:02:44.083761+00:00",
+  "features": [
+    {
+      "id": "000-platform-foundation",
+      "release": "MVP",
+      "status": "spec",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "001-identity-access-i18n-pwa",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "002-account-privacy-backoffice",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "003-pet-profiles-weight",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "004-reminders-calendar-email",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "005-health-records-dashboard",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "006-documents-vet-contacts",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "007-ai-import-review",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "008-ai-governance-feedback",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "009-rabies-rules-engine",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "010-travel-readiness",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "011-launch-readiness",
+      "release": "MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "012-web-push",
+      "release": "post-MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "013-ics-calendar-feed",
+      "release": "post-MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "014-read-only-sharing",
+      "release": "post-MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "015-category-proof-tracker",
+      "release": "post-MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "016-rules-pack-extension",
+      "release": "post-MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    },
+    {
+      "id": "017-native-mobile-apps",
+      "release": "post-MVP",
+      "status": "pending",
+      "reviewIteration": 0,
+      "pr": null,
+      "reports": []
+    }
+  ],
+  "updatedAt": "2026-11-28T12:12:58.291714+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
@@ -57,5 +202,11 @@
   "knownIssues": [
     "AWS credentials not configured locally yet",
     "Domain name not provided yet (needed before first deploy)"
+  ],
+  "carryForward": [
+    "Default EventBridge bus is shared by dev and prod: every rule (ScanCompleted, SES events) must filter on env (iam/README 'What the infra code must respect')",
+    "Unconfirmed tag conditions in CFN policies (HTTP API child resources, CloudFront CreateDistributionWithTags, Cognito CreateUserPool, ACM RequestCertificate): relax only the failing statement if the first dev deploy hits AccessDenied",
+    "SecureStrings for the sign-up HMAC key and the unsubscribe signing key must be named in a spec and added to SECRET_PARAMS in apply-iam.sh",
+    "Permissions boundaries are at about 5,950/6,144 characters: little room left"
   ]
 }
