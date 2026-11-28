@@ -12,6 +12,11 @@
     "test:e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0"
+    "@types/node": "^22.10.0",
+    "yaml": "^2.9.1"
+  },
+  "dependencies": {
+    "@truffe-pet-health/shared": "*",
+    "zod": "^4.6.7"
   }
 }

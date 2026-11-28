@@ -208,3 +208,11 @@ No constitution violation. Nothing to justify.
   - **Errors**: the T045 error middleware must call `toApiError()` from `services/api/src/platform/errors.ts` and log error codes under `errorCode`.
   - **Contract tests**: `ScanCompletedDetailSchema` also rejects a bucket of the other env (CF-1 safety net, accepted). T009 must compare patterns with `new RegExp(jsonPattern).source`.
   - **Middy 7** with Powertools 2.37.
+- 2026-11-28 (wave 4 handoffs):
+  - **cdk-nag 3.x API** (supersedes the "Aspect"/`NagSuppressions` wording in D19, T012 and T019): register with `Validations.of(app).addPlugins(new AwsSolutionsChecks(app, { verbose: true, writeSuppressionsToCloudFormation: true }))`. Suppress with `Validations.of(construct).acknowledge({ id: 'AwsSolutions-<rule>[...]', reason })`. An unacknowledged finding fails synth.
+  - **Boundary**: imported in the Foundation stack and applied with `PermissionsBoundary.of(app)`. `explicitStackTags: true`, so the tags are applied both to resources and as stack `tags`.
+  - **Observability gap (owner: backend-developer, T046)**: `withPlatform()` must also wire Powertools `captureLambdaHandler(tracer)` and `logMetrics(metrics)` (NFR-029, X-Ray active).
+  - **react-router v8** (current major) instead of v7. T059 must use the v8 API.
+  - **The ClamAV image has never been built** (no Docker on the dev machine). It is first verified by the T069 CI job. Unverified: the base image has apt and root by default, glibc is compatible, and RIC 4.0.2 resolves the `.mjs` handler.
+  - **av-scanner coverage** is below 80% until T029-T035 replace the placeholder handlers.
+  - **IAM (T070)**: in domain mode `crossRegionReferences` creates the CDK cross-region export custom resources (SSM `/cdk/exports/...` + a Lambda provider) in EdgeCert and Web. Check that the CFN execution policies and boundaries allow them.

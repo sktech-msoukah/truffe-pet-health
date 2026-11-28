@@ -1,0 +1,159 @@
+// Platform middleware composition used by every context Lambda [PFR-015] [NFR-009] [NFR-029].
+//
+// Order (middy runs `before` in `use` order, `after` and `onError` in reverse order):
+//   1. injectLambdaContext  Powertools Lambda context on every log line, event never logged (LOG_EVENT),
+//                           per-request keys reset after the request (resetKeys), so no correlation id leaks
+//                           into the next invocation.
+//   2. correlationId        resolves the id, sets it on the logger, echoes `x-correlation-id` on every
+//                           response, errors included (its onError runs after the error handler).
+//   3. errorHandler         maps any error to `{ code, message, details? }` with `toApiError()`.
+//   4. authContext          typed claims; 401 before any input is looked at.
+//   5. validate             Zod parsing of path, query and body; 400 `VALIDATION_FAILED`.
+//
+// Three entry points:
+//   - `httpHandler(options, fn)`: the full chain around one handler (single-route Lambdas).
+//   - `withPlatform(handler)`: steps 1 to 3 around any handler, for example an `@middy/http-router` router.
+//   - `route(options, fn)`: steps 4 and 5 around one route handler of such a router.
+import type { Logger } from '@aws-lambda-powertools/logger';
+import { injectLambdaContext } from '@aws-lambda-powertools/logger/middleware';
+import middy, { type MiddyfiedHandler } from '@middy/core';
+import { UnauthorizedError } from '../errors.ts';
+import { LOG_EVENT, logger as platformLogger } from '../logger.ts';
+import { authContext } from './auth-context.ts';
+import { correlationId } from './correlation-id.ts';
+import { errorHandler } from './error-handler.ts';
+import type { AuthContext, HttpEvent, HttpResult, PlatformContext } from './types.ts';
+import { validate, type RequestSchemas } from './validate.ts';
+
+export * from './auth-context.ts';
+export * from './correlation-id.ts';
+export * from './error-handler.ts';
+export * from './types.ts';
+export * from './validate.ts';
+
+export interface RouteOptions<
+  TPath = undefined,
+  TQuery = undefined,
+  TBody = undefined,
+  TPublic extends boolean = false,
+> {
+  /** Route listed in `PUBLIC_ROUTES` (no JWT authorizer): no auth context. Default: protected. */
+  public?: TPublic;
+  /** Zod schemas of packages/shared for the parts of the request the handler reads. */
+  schemas?: RequestSchemas<TPath, TQuery, TBody>;
+}
+
+export interface PlatformOptions {
+  /** Logger of the Lambda (default: the platform singleton). */
+  logger?: Logger;
+}
+
+export type HttpHandlerOptions<
+  TPath = undefined,
+  TQuery = undefined,
+  TBody = undefined,
+  TPublic extends boolean = false,
+> = RouteOptions<TPath, TQuery, TBody, TPublic> & PlatformOptions;
+
+/** What a platform handler receives. */
+export interface HttpRequest<
+  TPath = undefined,
+  TQuery = undefined,
+  TBody = undefined,
+  TPublic extends boolean = false,
+> {
+  event: HttpEvent;
+  context: PlatformContext;
+  correlationId: string | undefined;
+  /** Always set on protected routes; `undefined` on public routes. */
+  auth: TPublic extends true ? undefined : AuthContext;
+  path: TPath;
+  query: TQuery;
+  body: TBody;
+}
+
+export type HttpRequestHandler<TPath, TQuery, TBody, TPublic extends boolean> = (
+  request: HttpRequest<TPath, TQuery, TBody, TPublic>,
+) => HttpResult | Promise<HttpResult>;
+
+export type PlatformHandler = MiddyfiedHandler<HttpEvent, HttpResult, Error, PlatformContext>;
+
+/** Adapts a platform handler to the Lambda signature, reading what the middleware stored on the context. */
+const bind =
+  <TPath, TQuery, TBody, TPublic extends boolean>(
+    isPublic: boolean,
+    fn: HttpRequestHandler<TPath, TQuery, TBody, TPublic>,
+  ) =>
+  async (event: HttpEvent, context: PlatformContext): Promise<HttpResult> => {
+    const { auth, input } = context;
+    // Defensive: the auth-context middleware always runs first on protected routes.
+    if (!isPublic && auth === undefined) throw new UnauthorizedError();
+    return fn({
+      event,
+      context,
+      correlationId: context.correlationId,
+      auth: (isPublic ? undefined : auth) as TPublic extends true ? undefined : AuthContext,
+      path: input?.path as TPath,
+      query: input?.query as TQuery,
+      body: input?.body as TBody,
+    });
+  };
+
+const platformChain = (handler: PlatformHandler, options: PlatformOptions): PlatformHandler => {
+  const log = options.logger ?? platformLogger;
+  return handler
+    .use(injectLambdaContext(log, { logEvent: LOG_EVENT, resetKeys: true }))
+    .use(correlationId({ logger: log }))
+    .use(errorHandler({ logger: log }));
+};
+
+const routeChain = (
+  handler: PlatformHandler,
+  options: RouteOptions<unknown, unknown, unknown, boolean>,
+): PlatformHandler =>
+  handler
+    .use(authContext({ public: options.public === true }))
+    .use(validate(options.schemas ?? {}));
+
+/**
+ * Steps 1 to 3 (Powertools context, correlation id, error handler) around any Lambda handler.
+ * Typical use: `export const handler = withPlatform(httpRouterHandler(routes))`.
+ */
+export const withPlatform = (
+  handler: (event: HttpEvent, context: PlatformContext) => HttpResult | Promise<HttpResult>,
+  options: PlatformOptions = {},
+): PlatformHandler =>
+  platformChain(middy<HttpEvent, HttpResult, Error, PlatformContext>(handler), options);
+
+/** Steps 4 and 5 (auth context, validation) around one route handler of a router wrapped by `withPlatform`. */
+export const route = <
+  TPath = undefined,
+  TQuery = undefined,
+  TBody = undefined,
+  TPublic extends boolean = false,
+>(
+  options: RouteOptions<TPath, TQuery, TBody, TPublic>,
+  fn: HttpRequestHandler<TPath, TQuery, TBody, TPublic>,
+): PlatformHandler =>
+  routeChain(
+    middy<HttpEvent, HttpResult, Error, PlatformContext>(bind(options.public === true, fn)),
+    options,
+  );
+
+/** The full chain (steps 1 to 5) around one handler. */
+export const httpHandler = <
+  TPath = undefined,
+  TQuery = undefined,
+  TBody = undefined,
+  TPublic extends boolean = false,
+>(
+  options: HttpHandlerOptions<TPath, TQuery, TBody, TPublic>,
+  fn: HttpRequestHandler<TPath, TQuery, TBody, TPublic>,
+): PlatformHandler =>
+  routeChain(
+    platformChain(
+      middy<HttpEvent, HttpResult, Error, PlatformContext>(bind(options.public === true, fn)),
+      options,
+    ),
+    options,
+  );
