@@ -15,6 +15,7 @@ export default defineConfig({
       POWERTOOLS_METRICS_NAMESPACE: 'Truffe/dev/AV',
       POWERTOOLS_TRACE_ENABLED: 'false',
       POWERTOOLS_METRICS_DISABLED: 'true',
+      POWERTOOLS_LOG_LEVEL: 'SILENT',
     },
     coverage: {
       provider: 'v8',

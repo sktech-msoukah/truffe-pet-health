@@ -1,0 +1,109 @@
+# Dependabot version updates (T072, PFR-022, NFR-012).
+# Docs: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+#
+# npm workspaces: one entry with directory "/" covers the whole monorepo
+# (apps/*, services/*, packages/*, infra, tests). GitHub documents that Dependabot
+# reads the root package.json "workspaces" and updates the single root
+# package-lock.json. One entry per workspace directory would produce competing PRs
+# on the same lockfile. Group `patterns` match dependency NAMES, not workspace
+# paths, so "group by workspace" is not expressible. We therefore group by
+# concern: the CDK toolchain (must move together: aws-cdk-lib, aws-cdk CLI,
+# cdk-nag, constructs), then production vs development dependencies. Major
+# updates are left ungrouped (one PR each) so breaking changes get their own review.
+version: 2
+
+updates:
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'Europe/Paris'
+    open-pull-requests-limit: 10
+    labels:
+      - 'dependencies'
+      - 'npm'
+    commit-message:
+      prefix: 'chore(deps)'
+      prefix-development: 'chore(deps-dev)'
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    ignore:
+      # Internal workspace packages are linked locally, never from the registry.
+      - dependency-name: '@truffe-pet-health/*'
+      # Runtime is Node.js 22 (Lambda nodejs22.x, engines >=22): keep the types on 22.x.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+    groups:
+      aws-cdk:
+        applies-to: version-updates
+        patterns:
+          - 'aws-cdk-lib'
+          - 'aws-cdk'
+          - 'cdk-nag'
+          - 'constructs'
+          - '@aws-cdk/*'
+        update-types: ['minor', 'patch']
+      production-dependencies:
+        applies-to: version-updates
+        dependency-type: 'production'
+        update-types: ['minor', 'patch']
+      development-dependencies:
+        applies-to: version-updates
+        dependency-type: 'development'
+        update-types: ['minor', 'patch']
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - '*'
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'Europe/Paris'
+    open-pull-requests-limit: 5
+    labels:
+      - 'dependencies'
+      - 'github-actions'
+    commit-message:
+      prefix: 'chore(deps)'
+    cooldown:
+      default-days: 3
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+
+  # Refreshes the digest-pinned base images of the AV scanner (ClamAV engine,
+  # NFR-012): node:22-bookworm-slim@sha256 and clamav/clamav-debian:<ver>_base@sha256.
+  - package-ecosystem: 'docker'
+    directory: '/services/av-scanner'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'Europe/Paris'
+    open-pull-requests-limit: 5
+    labels:
+      - 'dependencies'
+      - 'docker'
+    commit-message:
+      prefix: 'chore(deps)'
+    ignore:
+      # Stay on Node.js 22 (Lambda runtime alignment); a major move needs an ADR.
+      - dependency-name: 'node'
+        update-types: ['version-update:semver-major']
+      # A ClamAV major release changes the engine/database format: review via ADR-0009.
+      - dependency-name: 'clamav/clamav-debian'
+        update-types: ['version-update:semver-major']
+    groups:
+      av-scanner-base-images:
+        patterns:
+          - '*'

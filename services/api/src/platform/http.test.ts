@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { ApiErrorSchema } from '@truffe-pet-health/shared/errors';
 import { NotFoundError } from './errors.ts';
 import {
@@ -10,6 +11,8 @@ import {
   json,
   noContent,
   ok,
+  okValidated,
+  parseResponseBody,
   withStandardHeaders,
 } from './http.ts';
 
@@ -81,5 +84,30 @@ describe('http helpers', () => {
       [CORRELATION_ID_HEADER]: CID,
     });
     expect(withStandardHeaders({}).statusCode).toBe(200);
+  });
+});
+
+describe('response validation', () => {
+  const Schema = z.strictObject({ sub: z.uuid() });
+
+  it('[PFR-013] [PFR-015] returns the parsed body when it matches the shared schema', () => {
+    const body = { sub: '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60' };
+    expect(parseResponseBody(Schema, body)).toEqual(body);
+    const res = okValidated(Schema, body, { correlationId: CID });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers[CORRELATION_ID_HEADER]).toBe(CID);
+  });
+
+  it('[PFR-013] [PFR-015] an off-contract body is an InternalError whose cause holds paths and codes only', () => {
+    let caught: unknown;
+    try {
+      okValidated(Schema, { sub: 'jane.doe@example.org', extra: 1 });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({ code: 'INTERNAL_ERROR', statusCode: 500 });
+    const cause = String((caught as Error).cause);
+    expect(cause).toContain('sub:invalid_format');
+    expect(cause).not.toContain('jane');
   });
 });

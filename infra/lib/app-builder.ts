@@ -11,6 +11,7 @@ import {
 import { ManagedPolicy, PermissionsBoundary } from 'aws-cdk-lib/aws-iam';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { resolveConfig, type ResolveConfigOptions, type ResolvedConfig } from '../config/index.ts';
+import { registerNagSuppressions } from './nag-suppressions.ts';
 import { EDGE_REGION, permissionsBoundaryName, stackName, type StackId } from './naming.ts';
 import { ApiStack } from './stacks/api-stack.ts';
 import type { AppStackProps } from './stacks/app-stack.ts';
@@ -150,6 +151,12 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
   observability.addStackDependency(foundation, 'alarm topic');
   observability.addStackDependency(data, 'table and scanner metrics');
   observability.addStackDependency(api, 'API metrics');
+
+  // cdk-nag acknowledgements of plan D19, applied lazily at synth on the final tree (T019, PFR-022).
+  registerNagSuppressions(
+    { edgeCert, foundation, web, data, messaging, auth, workflows, api, observability },
+    config,
+  );
 
   config.warnings.forEach((warning, index) => {
     Annotations.of(foundation).addWarningV2(`${CONFIG_WARNING_ID}-${index + 1}`, warning);

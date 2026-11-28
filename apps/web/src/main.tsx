@@ -1,16 +1,13 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { App } from './App.tsx';
+// Entry point [PLT-03] [PFR-020]: load config → configure Amplify → init steps → render.
+// The sequence lives in ./bootstrap.tsx; add startup steps to `init` (one line each).
+import { bootstrap } from './bootstrap.tsx';
+import { initI18n } from './i18n/index.ts';
 
-// Minimal entry point of the scaffold (T056). Runtime config loading, Amplify and
-// i18n initialisation are added by T057/T058.
 const container = document.getElementById('root');
 if (!container) {
   throw new Error('Root element #root not found');
 }
 
-createRoot(container).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+void bootstrap(container, {
+  init: [async () => void (await initI18n())],
+});

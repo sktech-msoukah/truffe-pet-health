@@ -103,16 +103,45 @@ export const createTracer = (serviceName?: string): Tracer =>
     captureHTTPsRequests: true,
   });
 
+/** Prefix of the warning Powertools Metrics emits on every flush without application metrics. */
+export const EMPTY_METRICS_WARNING = 'No application metrics to publish';
+
+type MetricsDiagnosticsLogger = NonNullable<
+  NonNullable<ConstructorParameters<typeof Metrics>[0]>['logger']
+>;
+
+const asText = (content: unknown[]): string => content.map((item) => String(item)).join(' ');
+
+/**
+ * Routes the Metrics diagnostics through a platform Logger (structured JSON, PII redaction, correlation id)
+ * instead of plain-text console lines. The "no application metrics" warning is expected on routes that emit
+ * none (health, whoami) and is downgraded to debug so it does not add a WARN line to every request.
+ */
+export const metricsDiagnosticsLogger = (log: Logger): MetricsDiagnosticsLogger => ({
+  debug: (...content: unknown[]) => log.debug(asText(content)),
+  info: (...content: unknown[]) => log.info(asText(content)),
+  warn: (...content: unknown[]) => {
+    const text = asText(content);
+    if (text.startsWith(EMPTY_METRICS_WARNING)) log.debug(text);
+    else log.warn(text);
+  },
+  error: (...content: unknown[]) => log.error(asText(content)),
+});
+
 /**
  * Builds a Metrics instance. The namespace comes from `POWERTOOLS_METRICS_NAMESPACE`
  * (`Truffe/<env>/<context>`, PFR-014). Default dimensions hold the env only: never a user id.
+ * Diagnostics go through `diagnostics` (default: a platform Logger, see `metricsDiagnosticsLogger`).
  */
-export const createMetrics = (serviceName?: string): Metrics =>
-  new Metrics({
-    serviceName: serviceName ?? process.env.POWERTOOLS_SERVICE_NAME ?? DEFAULT_SERVICE_NAME,
+export const createMetrics = (serviceName?: string, diagnostics?: Logger): Metrics => {
+  const name = serviceName ?? process.env.POWERTOOLS_SERVICE_NAME ?? DEFAULT_SERVICE_NAME;
+  return new Metrics({
+    serviceName: name,
     defaultDimensions: { env: process.env.APP_ENV ?? 'local' },
+    logger: metricsDiagnosticsLogger(diagnostics ?? createLogger({ serviceName: name })),
   });
+};
 
 export const logger: Logger = createLogger();
 export const tracer: Tracer = createTracer();
-export const metrics: Metrics = createMetrics();
+export const metrics: Metrics = createMetrics(undefined, logger);

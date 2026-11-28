@@ -3,7 +3,8 @@
 // the request correlation id in `x-correlation-id`. CORS headers are set by API Gateway, not here.
 import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import type { ApiError } from '@truffe-pet-health/shared/errors';
-import { toApiError } from './errors.ts';
+import type { z } from 'zod';
+import { InternalError, toApiError } from './errors.ts';
 
 export const CORRELATION_ID_HEADER = 'x-correlation-id';
 export const JSON_CONTENT_TYPE = 'application/json';
@@ -84,3 +85,24 @@ export const withStandardHeaders = (
     headers: { ...headers, ...baseHeaders(correlationId) },
   };
 };
+
+/**
+ * Parses a response body with its shared Zod schema (packages/shared, mirror of the contract). A body that does
+ * not match is a server bug: `InternalError` (500 `INTERNAL_ERROR`); only the issue paths and codes reach the
+ * logs (through `cause`), never the values.
+ */
+export const parseResponseBody = <T>(schema: z.ZodType<T>, body: unknown): T => {
+  const result = schema.safeParse(body);
+  if (result.success) return result.data;
+  const issues = result.error.issues.map((issue) => `${issue.path.join('.')}:${issue.code}`);
+  throw new InternalError({
+    cause: new Error(`response failed schema validation (${issues.join(', ')})`),
+  });
+};
+
+/** 200 response whose body is validated with its shared schema first (see `parseResponseBody`). */
+export const okValidated = <T>(
+  schema: z.ZodType<T>,
+  body: unknown,
+  options?: ResponseOptions,
+): HttpResponse => ok(parseResponseBody(schema, body), options);

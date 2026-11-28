@@ -12,6 +12,7 @@ import react from '@vitejs/plugin-react';
 import browserslistToEsbuild from 'browserslist-to-esbuild';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { APPLE_TOUCH_ICON, THEME_COLOR, webManifest } from './src/pwa/manifest.ts';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -48,26 +49,44 @@ function runtimeConfigPlugin(): Plugin {
   };
 }
 
+/**
+ * Adds the head tags the manifest cannot carry (T060): theme-color and the iOS
+ * apple-touch-icon. Plain tags, no inline script or style (CSP).
+ */
+function pwaHeadTagsPlugin(): Plugin {
+  return {
+    name: 'truffe-pwa-head-tags',
+    transformIndexHtml() {
+      return [
+        { tag: 'meta', attrs: { name: 'theme-color', content: THEME_COLOR }, injectTo: 'head' },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'apple-touch-icon',
+            sizes: APPLE_TOUCH_ICON.sizes,
+            href: APPLE_TOUCH_ICON.src,
+          },
+          injectTo: 'head',
+        },
+      ];
+    },
+  };
+}
+
 export default defineConfig({
   root: rootDir,
   plugins: [
     react(),
     runtimeConfigPlugin(),
+    pwaHeadTagsPlugin(),
     VitePWA({
       strategies: 'generateSW',
       registerType: 'prompt',
-      // `auto`: an external registerSW.js until src/pwa/register-sw.ts (T060) imports the
-      // virtual module; never `inline` (CSP).
+      // `auto`: src/pwa/register-sw.ts imports `virtual:pwa-register`, so no registerSW.js
+      // is injected in index.html; never `inline` (CSP).
       injectRegister: 'auto',
-      // Minimal manifest; name, colours and icons are completed by T060.
-      manifest: {
-        name: 'Truffe',
-        short_name: 'Truffe',
-        lang: 'fr',
-        start_url: '/app/',
-        scope: '/',
-        display: 'standalone',
-      },
+      // Manifest (name, lang, colours, icons): src/pwa/manifest.ts (T060).
+      manifest: webManifest,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff2}'],
         globIgnores: RUNTIME_CONFIG_FILES.map((file) => `**/${file}`),

@@ -12,6 +12,7 @@ import {
   type SharedConfig,
 } from '../config/index.ts';
 import { envConfigSchema, FREE_TIER_PROVISIONED_UNITS } from '../config/schema.ts';
+import { synth, synthContext, TEST_DOMAIN } from './helpers/synth.ts';
 
 const DOMAIN = { domainName: 'example.org', hostedZoneId: 'Z0000000000000000TEST' };
 const NO_PROCESS_ENV: ResolveConfigOptions = { processEnv: {} };
@@ -243,6 +244,28 @@ describe('resolveConfig: qualifier check (plan D5)', () => {
       resolve({ env: 'prod', allowNoDomain: 'true' }, { processEnv: { CDK_QUALIFIER: 'tphdev' } }),
     ).toThrow(/Qualifier mismatch: CDK_QUALIFIER="tphdev".*"tphprod"/);
   });
+
+  it('[PFR-002] checks both sources: an equal -c qualifier does not hide a CDK_QUALIFIER mismatch', () => {
+    expect(() =>
+      resolve({ env: 'dev', qualifier: 'tphdev' }, { processEnv: { CDK_QUALIFIER: 'tphprod' } }),
+    ).toThrow(/Qualifier mismatch: CDK_QUALIFIER="tphprod".*"tphdev"/);
+    expect(() =>
+      resolve({ env: 'dev', qualifier: 'tphprod' }, { processEnv: { CDK_QUALIFIER: 'tphdev' } }),
+    ).toThrow(/Qualifier mismatch: -c qualifier="tphprod".*"tphdev"/);
+    expect(
+      resolve({ env: 'dev', qualifier: 'tphdev' }, { processEnv: { CDK_QUALIFIER: 'tphdev' } })
+        .cdkQualifier,
+    ).toBe('tphdev');
+  });
+
+  it('[PLT-01] [PFR-002] a -c qualifier mismatch fails the whole synth', () => {
+    expect(() => synth({ env: 'dev', context: { qualifier: 'tphprod' } })).toThrow(
+      /Qualifier mismatch: -c qualifier="tphprod"/,
+    );
+    expect(() =>
+      synth({ env: 'prod', allowNoDomain: true, context: { qualifier: 'tphdev' } }),
+    ).toThrow(/Qualifier mismatch: -c qualifier="tphdev"/);
+  });
 });
 
 describe('resolveConfig: requireDomain (ADR-0014)', () => {
@@ -359,4 +382,55 @@ describe('resolveConfig: warnings', () => {
     expect(devConfig.alarmEmail).toBeUndefined();
     expect(prodConfig.alarmEmail).toBeUndefined();
   });
+});
+
+describe('test helper synth() (tasks.md "Format", PFR-003)', () => {
+  it('[PFR-003] builds the context: env, bundling disabled, domain and allowNoDomain, extra context last', () => {
+    expect(synthContext({ env: 'dev' })).toEqual({ env: 'dev', 'aws:cdk:bundling-stacks': [] });
+    expect(
+      synthContext({ env: 'prod', domain: true, allowNoDomain: true, context: { env: 'dev' } }),
+    ).toEqual({
+      env: 'dev',
+      'aws:cdk:bundling-stacks': [],
+      domainName: TEST_DOMAIN.name,
+      hostedZoneId: TEST_DOMAIN.hostedZoneId,
+      allowNoDomain: 'true',
+    });
+    expect(synthContext({ env: 'dev', domain: false })).not.toHaveProperty('domainName');
+  });
+
+  it('[PFR-003] pins the account to 000000000000 and ignores the host CDK_DEFAULT_ACCOUNT/CDK_QUALIFIER', () => {
+    const previous = {
+      CDK_DEFAULT_ACCOUNT: process.env.CDK_DEFAULT_ACCOUNT,
+      CDK_QUALIFIER: process.env.CDK_QUALIFIER,
+    };
+    process.env.CDK_DEFAULT_ACCOUNT = '999999999999';
+    process.env.CDK_QUALIFIER = 'tphprod';
+    try {
+      const result = synth({ env: 'dev' });
+      expect(result.config.account).toBe(DUMMY_ACCOUNT);
+      expect(result.config.cdkQualifier).toBe('tphdev');
+      for (const stack of result.stackList) expect(stack.account).toBe('000000000000');
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
+  it.each([
+    { env: 'dev' },
+    { env: 'prod', allowNoDomain: true },
+    { env: 'dev', domain: true },
+  ] as const)(
+    '[PFR-003] [PLT-01] %o synthesises with no context lookup left to resolve',
+    (options) => {
+      const result = synth(options);
+      expect(result.app.synth().manifest.missing ?? []).toEqual([]);
+      expect(Object.keys(result.templates).length).toBe(result.stackList.length);
+      if ('domain' in options) expect(() => result.template('EdgeCert')).not.toThrow();
+      else expect(() => result.template('EdgeCert')).toThrow(/not synthesised/);
+    },
+  );
 });

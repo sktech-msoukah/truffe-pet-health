@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "write-config": "tsx scripts/write-runtime-config.ts"
   },
   "dependencies": {
     "@truffe-pet-health/shared": "*",

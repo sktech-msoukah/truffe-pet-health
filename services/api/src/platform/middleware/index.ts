@@ -1,6 +1,12 @@
 // Platform middleware composition used by every context Lambda [PFR-015] [NFR-009] [NFR-029].
 //
 // Order (middy runs `before` in `use` order, `after` and `onError` in reverse order):
+//   0a. captureLambdaHandler Powertools Tracer (X-Ray active, NFR-029): first in, last out, so the `## handler`
+//                           subsegment spans the whole chain. ColdStart and Service annotations; the response is
+//                           NOT captured as metadata (it may hold personal data). Off when
+//                           POWERTOOLS_TRACE_ENABLED=false (unit tests) or outside Lambda.
+//   0b. logMetrics          Powertools Metrics: `ColdStart` metric on the first invocation, stored metrics flushed
+//                           (EMF) after the response and on error. Off when POWERTOOLS_METRICS_DISABLED=true.
 //   1. injectLambdaContext  Powertools Lambda context on every log line, event never logged (LOG_EVENT),
 //                           per-request keys reset after the request (resetKeys), so no correlation id leaks
 //                           into the next invocation.
@@ -12,13 +18,22 @@
 //
 // Three entry points:
 //   - `httpHandler(options, fn)`: the full chain around one handler (single-route Lambdas).
-//   - `withPlatform(handler)`: steps 1 to 3 around any handler, for example an `@middy/http-router` router.
+//   - `withPlatform(handler)`: steps 0 to 3 around any handler, for example an `@middy/http-router` router.
 //   - `route(options, fn)`: steps 4 and 5 around one route handler of such a router.
 import type { Logger } from '@aws-lambda-powertools/logger';
 import { injectLambdaContext } from '@aws-lambda-powertools/logger/middleware';
+import type { Metrics } from '@aws-lambda-powertools/metrics';
+import { logMetrics } from '@aws-lambda-powertools/metrics/middleware';
+import type { Tracer } from '@aws-lambda-powertools/tracer';
+import { captureLambdaHandler } from '@aws-lambda-powertools/tracer/middleware';
 import middy, { type MiddyfiedHandler } from '@middy/core';
 import { UnauthorizedError } from '../errors.ts';
-import { LOG_EVENT, logger as platformLogger } from '../logger.ts';
+import {
+  LOG_EVENT,
+  logger as platformLogger,
+  metrics as platformMetrics,
+  tracer as platformTracer,
+} from '../logger.ts';
 import { authContext } from './auth-context.ts';
 import { correlationId } from './correlation-id.ts';
 import { errorHandler } from './error-handler.ts';
@@ -46,7 +61,17 @@ export interface RouteOptions<
 export interface PlatformOptions {
   /** Logger of the Lambda (default: the platform singleton). */
   logger?: Logger;
+  /** Tracer of the Lambda (default: the platform singleton). */
+  tracer?: Tracer;
+  /** Metrics of the Lambda (default: the platform singleton). */
+  metrics?: Metrics;
 }
+
+/** Cold-start metric emitted by `logMetrics` (one EMF line on the first invocation only). */
+export const CAPTURE_COLD_START_METRIC = true;
+
+/** Lambda responses are never added to the trace: they may hold personal or health data. */
+export const CAPTURE_RESPONSE_IN_TRACE = false;
 
 export type HttpHandlerOptions<
   TPath = undefined,
@@ -102,6 +127,16 @@ const bind =
 const platformChain = (handler: PlatformHandler, options: PlatformOptions): PlatformHandler => {
   const log = options.logger ?? platformLogger;
   return handler
+    .use(
+      captureLambdaHandler(options.tracer ?? platformTracer, {
+        captureResponse: CAPTURE_RESPONSE_IN_TRACE,
+      }),
+    )
+    .use(
+      logMetrics(options.metrics ?? platformMetrics, {
+        captureColdStartMetric: CAPTURE_COLD_START_METRIC,
+      }),
+    )
     .use(injectLambdaContext(log, { logEvent: LOG_EVENT, resetKeys: true }))
     .use(correlationId({ logger: log }))
     .use(errorHandler({ logger: log }));
@@ -116,7 +151,8 @@ const routeChain = (
     .use(validate(options.schemas ?? {}));
 
 /**
- * Steps 1 to 3 (Powertools context, correlation id, error handler) around any Lambda handler.
+ * Steps 0 to 3 (Tracer, Metrics, Powertools logger context, correlation id, error handler) around any Lambda
+ * handler.
  * Typical use: `export const handler = withPlatform(httpRouterHandler(routes))`.
  */
 export const withPlatform = (
@@ -140,7 +176,7 @@ export const route = <
     options,
   );
 
-/** The full chain (steps 1 to 5) around one handler. */
+/** The full chain (steps 0 to 5) around one handler. */
 export const httpHandler = <
   TPath = undefined,
   TQuery = undefined,
