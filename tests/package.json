@@ -1,0 +1,17 @@
+{
+  "name": "@truffe-pet-health/tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config vitest.contract.config.ts",
+    "test:smoke": "vitest run --config vitest.smoke.config.ts",
+    "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0"
+  }
+}

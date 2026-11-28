@@ -196,3 +196,9 @@ docs/quality/000-platform-foundation/        # IAM reconciliation and acceptance
 ## Complexity Tracking
 
 No constitution violation. Nothing to justify.
+
+## Orchestrator amendments
+
+- 2026-11-28: **cdk-nag 3.x** (^3.1.0) instead of 2.x. 3.x is the maintained major (3.0.0, June 2026) and works with aws-cdk-lib 2.278. Tasks using cdk-nag must check the `AwsSolutionsChecks` / `NagSuppressions` 3.x API in Context7.
+- 2026-11-28: esbuild install script approved (`npm install-scripts approve esbuild`).
+- 2026-11-28: the two lint findings in `packages/shared/src/model/keys.ts` (useless escape, optional chain) were fixed in code, with no behaviour change. No per-file ESLint exemption.

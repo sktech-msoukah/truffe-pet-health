@@ -266,7 +266,7 @@ export function normaliseName(value: string): string {
 
 /** Normalises an identification number (AP-09): upper case, spaces, dots and dashes removed. */
 export function normaliseIdNumber(value: string): string {
-  return seg(value.toUpperCase().replace(/[\s.\-]/g, ''), 'identificationNumber');
+  return seg(value.toUpperCase().replace(/[\s.-]/g, ''), 'identificationNumber');
 }
 
 /**
@@ -275,7 +275,7 @@ export function normaliseIdNumber(value: string): string {
  */
 export function rulesVersionSortKey(version: string): string {
   const m = /^(\d{4})\.(\d{1,4})$/.exec(version);
-  if (m === null || m[1] === undefined || m[2] === undefined) {
+  if (m?.[1] === undefined || m[2] === undefined) {
     throw new KeyFormatError("rules version must look like '2026.1'");
   }
   return `${m[1]}.${m[2].padStart(4, '0')}`;
