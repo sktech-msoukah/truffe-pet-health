@@ -1,0 +1,51 @@
+{
+  "app": {
+    "name": "Truffe",
+    "tagline": "Your pets’ health record, always up to date",
+    "documentTitle": "{page} · Truffe"
+  },
+  "skipLink": "Skip to main content",
+  "nav": {
+    "label": "Main navigation",
+    "home": "Home",
+    "app": "My space",
+    "admin": "Administration"
+  },
+  "language": {
+    "switcherLabel": "Choose language",
+    "fr": "Français",
+    "en": "English",
+    "changed": "Language changed: {language}"
+  },
+  "status": {
+    "loading": "Loading…"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "The page you requested does not exist or has been moved.",
+    "backHome": "Back to home"
+  },
+  "configError": {
+    "title": "The app could not start",
+    "body": "The configuration is unavailable or invalid. Check your connection, then try again.",
+    "retry": "Try again"
+  },
+  "placeholders": {
+    "home": {
+      "title": "Welcome to Truffe",
+      "body": "Vaccinations, treatments, vet appointments and travel: soon all in one place."
+    },
+    "app": {
+      "title": "My space",
+      "body": "Your personal space is coming soon."
+    },
+    "admin": {
+      "title": "Administration",
+      "body": "The administration area is coming soon."
+    },
+    "authCallback": {
+      "title": "Signing you in…",
+      "body": "Please wait, you will be redirected shortly."
+    }
+  }
+}

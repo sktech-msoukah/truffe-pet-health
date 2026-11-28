@@ -2,3 +2,7 @@
 // [PFR-021]. Consumed as TypeScript source (plan D1).
 export * from './model/keys.ts';
 export * from './errors.ts';
+export * from './api/health.ts';
+export * from './api/whoami.ts';
+export * from './config/runtime-config.ts';
+export * from './events/scan-completed.ts';

@@ -1,0 +1,51 @@
+{
+  "app": {
+    "name": "Truffe",
+    "tagline": "Le carnet de santé de vos animaux, toujours à jour",
+    "documentTitle": "{page} · Truffe"
+  },
+  "skipLink": "Aller au contenu principal",
+  "nav": {
+    "label": "Navigation principale",
+    "home": "Accueil",
+    "app": "Mon espace",
+    "admin": "Administration"
+  },
+  "language": {
+    "switcherLabel": "Choisir la langue",
+    "fr": "Français",
+    "en": "English",
+    "changed": "Langue modifiée\u00a0: {language}"
+  },
+  "status": {
+    "loading": "Chargement…"
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "body": "La page demandée n’existe pas ou a été déplacée.",
+    "backHome": "Retour à l’accueil"
+  },
+  "configError": {
+    "title": "L’application n’a pas pu démarrer",
+    "body": "La configuration est indisponible ou invalide. Vérifiez votre connexion, puis réessayez.",
+    "retry": "Réessayer"
+  },
+  "placeholders": {
+    "home": {
+      "title": "Bienvenue sur Truffe",
+      "body": "Vaccins, traitements, rendez-vous vétérinaires et voyages\u00a0: bientôt tout au même endroit."
+    },
+    "app": {
+      "title": "Mon espace",
+      "body": "Votre espace personnel arrive bientôt."
+    },
+    "admin": {
+      "title": "Administration",
+      "body": "L’espace d’administration arrive bientôt."
+    },
+    "authCallback": {
+      "title": "Connexion en cours…",
+      "body": "Merci de patienter, la redirection va se faire automatiquement."
+    }
+  }
+}

@@ -1,0 +1,572 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AUDIT_SHARDS,
+  DATA_REGISTRY,
+  ENTITY_TYPES,
+  GSI1_PREFIX,
+  KeyFormatError,
+  SK_PREFIX,
+  SLOT_MINUTES,
+  SLOT_SHARDS,
+  TTL_SECONDS,
+  auditIndexKeys,
+  dateSeg,
+  decodeOccurrenceRef,
+  encodeOccurrenceRef,
+  fnv1a32,
+  gsi1,
+  gsi2,
+  isExpired,
+  keys,
+  leadSeg,
+  lsi1,
+  lsi2,
+  monthOf,
+  monthSeg,
+  nextSlotAfter,
+  normaliseIdNumber,
+  normaliseName,
+  padSeq,
+  pk,
+  rulesVersionSortKey,
+  seg,
+  sendSlot,
+  slotFloor,
+  slotSeg,
+  slotShard,
+  slotsBetween,
+  slotToDate,
+  ttlFrom,
+  type OccurrenceRef,
+} from './keys';
+
+const SUB = '5f0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f5f60';
+const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+const SERIES = '01JDX6A0R3MS7Z2C1B4E5F6G7H';
+const OCC: OccurrenceRef = { petId: PET, seriesId: SERIES, seq: 3 };
+
+describe('[PFR-021] segment validation and KeyFormatError', () => {
+  it('[PFR-021] seg accepts a normal segment and returns it unchanged', () => {
+    expect(seg('abc-123', 'x')).toBe('abc-123');
+    expect(seg('a'.repeat(512), 'x')).toHaveLength(512);
+  });
+
+  it('[PFR-021] seg rejects empty, too long, "#" and control characters with KeyFormatError', () => {
+    expect(() => seg('', 'thing')).toThrow(KeyFormatError);
+    expect(() => seg('', 'thing')).toThrow('thing must be 1..512 characters');
+    expect(() => seg('a'.repeat(513), 'thing')).toThrow(KeyFormatError);
+    expect(() => seg('a#b', 'thing')).toThrow("thing must not contain '#'");
+    expect(() => seg('a\nb', 'thing')).toThrow('control characters');
+    expect(() => seg('a\u007fb', 'thing')).toThrow('control characters');
+    expect(() => seg('a\u001fb', 'thing')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] KeyFormatError is an Error with its own name', () => {
+    const err = new KeyFormatError('boom');
+    expect(err).toBeInstanceOf(Error);
+    expect(err.name).toBe('KeyFormatError');
+    expect(err.message).toBe('boom');
+  });
+
+  it('[PFR-021] builders reject injected separators in ids', () => {
+    expect(() => keys.userProfile('a#b')).toThrow(KeyFormatError);
+    expect(() => keys.pet('')).toThrow(KeyFormatError);
+  });
+});
+
+describe('[PFR-021] date, month and slot helpers', () => {
+  it('[PFR-021] dateSeg / monthSeg / slotSeg accept valid values and reject others', () => {
+    expect(dateSeg('2026-11-28')).toBe('2026-11-28');
+    expect(monthSeg('2026-11')).toBe('2026-11');
+    expect(slotSeg('2026-11-28T08:05')).toBe('2026-11-28T08:05');
+    expect(() => dateSeg('2026-1-28')).toThrow('date must be YYYY-MM-DD');
+    expect(() => dateSeg('2026-11-28', 'day')).not.toThrow();
+    expect(() => dateSeg('x', 'day')).toThrow('day must be YYYY-MM-DD');
+    expect(() => monthSeg('2026-11-28')).toThrow('month must be YYYY-MM');
+    expect(() => monthSeg('26-11', 'm')).toThrow('m must be YYYY-MM');
+    expect(() => slotSeg('2026-11-28T08:05:00Z')).toThrow(KeyFormatError);
+    expect(() => slotSeg('2026-11-28')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] monthOf extracts the month of a date or an ISO instant and rejects garbage', () => {
+    expect(monthOf('2026-11-28')).toBe('2026-11');
+    expect(monthOf('2026-12-01T00:00:00Z')).toBe('2026-12');
+    expect(() => monthOf('bad')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] padSeq pads, honours width and rejects invalid sequences', () => {
+    expect(padSeq(0)).toBe('000000');
+    expect(padSeq(3)).toBe('000003');
+    expect(padSeq(999999)).toBe('999999');
+    expect(padSeq(7, 3)).toBe('007');
+    expect(() => padSeq(1_000_000)).toThrow('sequence exceeds 6 digits');
+    expect(() => padSeq(-1)).toThrow('non-negative integer');
+    expect(() => padSeq(1.5)).toThrow(KeyFormatError);
+    expect(() => padSeq(Number.NaN)).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] padSeq output sorts lexicographically like the numbers', () => {
+    const sorted = [1, 2, 10, 100, 99999].map((n) => padSeq(n));
+    expect([...sorted].sort()).toEqual(sorted);
+  });
+
+  it('[PFR-021] leadSeg encodes day leads and overdue follow-ups', () => {
+    expect(leadSeg(0)).toBe('L000');
+    expect(leadSeg(7)).toBe('L007');
+    expect(leadSeg(30)).toBe('L030');
+    expect(leadSeg(60)).toBe('L060');
+    expect(leadSeg('F1')).toBe('F001');
+    expect(leadSeg('F7')).toBe('F007');
+  });
+});
+
+describe('[PFR-021] normalisation helpers', () => {
+  it('[PFR-021] normaliseName strips diacritics, lowercases and collapses punctuation', () => {
+    expect(normaliseName('Clinique Vétérinaire  de l’Étoile!')).toBe(
+      'clinique veterinaire de l etoile',
+    );
+    expect(normaliseName("  --Dr. O'Neil--  ")).toBe('dr o neil');
+  });
+
+  it('[PFR-021] normaliseName falls back to "_" and truncates at 120 chars', () => {
+    expect(normaliseName('!!!')).toBe('_');
+    expect(normaliseName('')).toBe('_');
+    expect(normaliseName('a'.repeat(300))).toHaveLength(120);
+  });
+
+  it('[PFR-021] normaliseIdNumber upper-cases and removes spaces, dots and dashes', () => {
+    expect(normaliseIdNumber('250 26.8-0abc')).toBe('250268' + '0ABC');
+    expect(() => normaliseIdNumber('')).toThrow(KeyFormatError);
+    expect(() => normaliseIdNumber('12#3')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] rulesVersionSortKey pads the minor part and rejects bad versions', () => {
+    expect(rulesVersionSortKey('2026.1')).toBe('2026.0001');
+    expect(rulesVersionSortKey('2026.12')).toBe('2026.0012');
+    expect(rulesVersionSortKey('2026.0002')).toBe('2026.0002');
+    expect(() => rulesVersionSortKey('26.1')).toThrow(KeyFormatError);
+    expect(() => rulesVersionSortKey('2026.12345')).toThrow(KeyFormatError);
+    expect(() => rulesVersionSortKey('2026')).toThrow("rules version must look like '2026.1'");
+  });
+});
+
+describe('[PFR-021] notification slots are UTC and DST-neutral', () => {
+  it('[PFR-021] slot constants match ADR-0006', () => {
+    expect(SLOT_MINUTES).toBe(5);
+    expect(SLOT_SHARDS).toBe(4);
+    expect(AUDIT_SHARDS).toBe(1);
+  });
+
+  it('[PFR-021] slotFloor floors to 5 minutes in UTC', () => {
+    expect(slotFloor(new Date('2026-11-28T08:07:42.500Z'))).toBe('2026-11-28T08:05');
+    expect(slotFloor(new Date('2026-11-28T08:05:00.000Z'))).toBe('2026-11-28T08:05');
+    expect(slotFloor(new Date('2026-11-28T23:59:59.999Z'))).toBe('2026-11-28T23:55');
+    expect(slotFloor(new Date('2026-01-01T00:00:00Z'))).toBe('2026-01-01T00:00');
+  });
+
+  it('[PFR-021] slotFloor rejects an invalid Date', () => {
+    expect(() => slotFloor(new Date('nope'))).toThrow('invalid date');
+  });
+
+  it('[PFR-021] nextSlotAfter is strictly after now, even on a slot boundary', () => {
+    expect(nextSlotAfter(new Date('2026-11-28T08:05:00.000Z'))).toBe('2026-11-28T08:10');
+    expect(nextSlotAfter(new Date('2026-11-28T08:07:00Z'))).toBe('2026-11-28T08:10');
+    expect(nextSlotAfter(new Date('2026-11-28T23:58:00Z'))).toBe('2026-11-29T00:00');
+  });
+
+  it('[PFR-021] sendSlot keeps a future slot and moves past or current slots to the next one', () => {
+    const now = new Date('2026-11-28T08:07:00Z');
+    expect(sendSlot(new Date('2026-11-28T09:00:00Z'), now)).toBe('2026-11-28T09:00');
+    expect(sendSlot(new Date('2026-11-28T08:10:00Z'), now)).toBe('2026-11-28T08:10');
+    // same slot as now: not after now, so next slot
+    expect(sendSlot(new Date('2026-11-28T08:06:00Z'), now)).toBe('2026-11-28T08:10');
+    // in the past: next slot
+    expect(sendSlot(new Date('2026-11-27T08:00:00Z'), now)).toBe('2026-11-28T08:10');
+  });
+
+  it('[PFR-021] slotToDate round-trips and rejects malformed slots', () => {
+    const slot = '2026-11-28T08:05';
+    expect(slotToDate(slot).toISOString()).toBe('2026-11-28T08:05:00.000Z');
+    expect(slotFloor(slotToDate(slot))).toBe(slot);
+    expect(() => slotToDate('2026-11-28 08:05')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] slotsBetween lists (from, to] oldest first', () => {
+    expect(slotsBetween('2026-11-28T08:00', '2026-11-28T08:15')).toEqual([
+      '2026-11-28T08:05',
+      '2026-11-28T08:10',
+      '2026-11-28T08:15',
+    ]);
+    expect(slotsBetween('2026-11-28T08:00', '2026-11-28T08:00')).toEqual([]);
+    expect(slotsBetween('2026-11-28T08:10', '2026-11-28T08:00')).toEqual([]);
+  });
+
+  it('[PFR-021] slotsBetween crosses midnight and covers 24 h with 288 slots', () => {
+    const slots = slotsBetween('2026-11-28T23:55', '2026-11-29T00:05');
+    expect(slots).toEqual(['2026-11-29T00:00', '2026-11-29T00:05']);
+    expect(slotsBetween('2026-11-28T00:00', '2026-11-29T00:00')).toHaveLength(288);
+  });
+
+  it('[PFR-021] slots stay contiguous across the Europe/Paris spring-forward night (UTC, no gap)', () => {
+    // 2026-03-29 01:00 UTC is when Paris jumps from 02:00 to 03:00 local.
+    const slots = slotsBetween('2026-03-29T00:55', '2026-03-29T01:10');
+    expect(slots).toEqual(['2026-03-29T01:00', '2026-03-29T01:05', '2026-03-29T01:10']);
+    expect(slotsBetween('2026-03-29T00:00', '2026-03-30T00:00')).toHaveLength(288);
+  });
+
+  it('[PFR-021] slots stay contiguous across the autumn fall-back night (no duplicate slot)', () => {
+    // 2026-10-25 01:00 UTC is when Paris goes back from 03:00 to 02:00 local.
+    const slots = slotsBetween('2026-10-24T23:55', '2026-10-25T01:10');
+    expect(new Set(slots).size).toBe(slots.length);
+    expect(slots).toHaveLength(15);
+    expect(slotsBetween('2026-10-25T00:00', '2026-10-26T00:00')).toHaveLength(288);
+  });
+});
+
+describe('[PFR-021] slotShard determinism', () => {
+  it('[PFR-021] fnv1a32 matches the published FNV-1a test vectors', () => {
+    expect(fnv1a32('')).toBe(0x811c9dc5);
+    expect(fnv1a32('a')).toBe(0xe40c292c);
+    expect(fnv1a32('foobar')).toBe(0xbf9cf968);
+  });
+
+  it('[PFR-021] slotShard is deterministic and within 0..SLOT_SHARDS-1', () => {
+    expect(slotShard(SUB)).toBe(slotShard(SUB));
+    const seen = new Set<number>();
+    for (let i = 0; i < 500; i += 1) {
+      const s = slotShard(`user-${i}`);
+      expect(Number.isInteger(s)).toBe(true);
+      expect(s).toBeGreaterThanOrEqual(0);
+      expect(s).toBeLessThan(SLOT_SHARDS);
+      seen.add(s);
+    }
+    expect(seen.size).toBe(SLOT_SHARDS);
+  });
+
+  it('[PFR-021] slotShard honours a custom shard count', () => {
+    expect(slotShard(SUB, 1)).toBe(0);
+    expect(slotShard(SUB, 16)).toBe(fnv1a32(SUB) % 16);
+  });
+
+  it('[PFR-021] gsi2.slot puts all entries of one user in the same shard partition', () => {
+    const a = gsi2.slot('2026-11-28T08:05', SUB, 'NE#a');
+    const b = gsi2.slot('2026-11-28T08:05', SUB, 'NE#b');
+    expect(a.GSI2PK).toBe(b.GSI2PK);
+    expect(a.GSI2PK).toBe(`SLOT#2026-11-28T08:05#${slotShard(SUB)}`);
+    expect(a.GSI2SK).toBe(`${SUB}#NE#a`);
+    expect(gsi2.slotPartition('2026-11-28T08:05', 2)).toBe('SLOT#2026-11-28T08:05#2');
+    expect(() => gsi2.slot('bad', SUB, 'NE#a')).toThrow(KeyFormatError);
+  });
+});
+
+describe('[PFR-021] occurrence references', () => {
+  it('[PFR-021] encode/decode round-trip', () => {
+    const id = encodeOccurrenceRef(OCC);
+    expect(id).toBe(`${PET}.${SERIES}.000003`);
+    expect(decodeOccurrenceRef(id)).toEqual(OCC);
+  });
+
+  it('[PFR-021] decodeOccurrenceRef rejects malformed ids with KeyFormatError', () => {
+    expect(() => decodeOccurrenceRef('a.b')).toThrow('invalid occurrence id');
+    expect(() => decodeOccurrenceRef('a.b.12')).toThrow(KeyFormatError);
+    expect(() => decodeOccurrenceRef('a.b.00000x')).toThrow(KeyFormatError);
+    expect(() => decodeOccurrenceRef('a.b.000001.x')).toThrow(KeyFormatError);
+    expect(() => decodeOccurrenceRef('')).toThrow(KeyFormatError);
+    expect(() => decodeOccurrenceRef('.b.000001')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] encodeOccurrenceRef validates its segments', () => {
+    expect(() => encodeOccurrenceRef({ ...OCC, petId: 'a#b' })).toThrow(KeyFormatError);
+    expect(() => encodeOccurrenceRef({ ...OCC, seq: -1 })).toThrow(KeyFormatError);
+  });
+});
+
+describe('[PFR-021] TTL helpers', () => {
+  const from = new Date('2026-11-28T08:00:00.900Z');
+
+  it('[PFR-021] ttlFrom returns epoch seconds plus the delta, floored', () => {
+    expect(ttlFrom(from, 0)).toBe(Math.floor(from.getTime() / 1000));
+    expect(ttlFrom(new Date(0), TTL_SECONDS.lockout)).toBe(86_400);
+    expect(ttlFrom(from, 60) - ttlFrom(from, 0)).toBe(60);
+  });
+
+  it('[PFR-021] isExpired treats undefined as never expiring and compares in seconds', () => {
+    const now = new Date('2026-11-28T08:00:00.000Z');
+    const nowSec = Math.floor(now.getTime() / 1000);
+    expect(isExpired(undefined, now)).toBe(false);
+    expect(isExpired(nowSec + 1, now)).toBe(false);
+    expect(isExpired(nowSec, now)).toBe(true);
+    expect(isExpired(nowSec - 1, now)).toBe(true);
+  });
+
+  it('[PFR-021] TTL_SECONDS carries the documented retention periods', () => {
+    expect(TTL_SECONDS.exportGate).toBe(25 * 3600);
+    expect(TTL_SECONDS.notification).toBe(396 * 86_400);
+    expect(TTL_SECONDS.audit).toBe(365 * 86_400);
+    expect(TTL_SECONDS.deletionEvidence).toBe(3 * 365 * 86_400);
+  });
+});
+
+describe('[PFR-021] ENTITY_TYPES and DATA_REGISTRY', () => {
+  it('[PFR-021] ENTITY_TYPES has no duplicates', () => {
+    expect(new Set(ENTITY_TYPES).size).toBe(ENTITY_TYPES.length);
+  });
+
+  it('[PFR-021] every ENTITY_TYPES entry is present in DATA_REGISTRY and vice versa', () => {
+    for (const t of ENTITY_TYPES) {
+      expect(DATA_REGISTRY[t], `missing registry entry for ${t}`).toBeDefined();
+    }
+    expect(Object.keys(DATA_REGISTRY).sort()).toEqual([...ENTITY_TYPES].sort());
+  });
+
+  it('[PFR-021] every registry entry states location, export flag and purge rule', () => {
+    for (const t of ENTITY_TYPES) {
+      const e = DATA_REGISTRY[t];
+      expect(typeof e.exported).toBe('boolean');
+      expect(e.purge.length).toBeGreaterThan(0);
+      expect(e.location.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('[PFR-021] builders produce the formats of data-model section 4', () => {
+  it('[PFR-021] partition keys', () => {
+    expect(pk.user(SUB)).toBe(`USER#${SUB}`);
+    expect(pk.pet(PET)).toBe(`PET#${PET}`);
+    expect(pk.import('imp1')).toBe('IMPORT#imp1');
+    expect(pk.legal('terms')).toBe('LEGAL#terms');
+    expect(pk.rules('eu-internal')).toBe('RULES#eu-internal');
+    expect(pk.config('ai')).toBe('CONFIG#ai');
+    expect(pk.config('app')).toBe('CONFIG#app');
+    expect(pk.aiSpend('2026-11')).toBe('AISPEND#2026-11');
+    expect(pk.metrics('2026-11')).toBe('METRICS#2026-11');
+    expect(pk.system()).toBe('SYS#JOBS');
+    expect(pk.rate('signup-ip', 'hash')).toBe('RATE#signup-ip#hash');
+    expect(pk.deletionEvidence('ps1')).toBe('DELETION#ps1');
+    expect(pk.calendarFeedLookup('th')).toBe('ICS#th');
+    expect(pk.shareInvite('th')).toBe('INVITE#th');
+    expect(pk.idempotency('fn')).toBe('IDEMP#fn');
+    expect(pk.auditDay('2026-11-28', 0)).toBe('AUDIT#2026-11-28#0');
+    expect(() => pk.aiSpend('2026-11-28')).toThrow(KeyFormatError);
+    expect(() => pk.auditDay('bad', 0)).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] SK prefixes and GSI1 prefixes', () => {
+    expect(SK_PREFIX.consent).toBe('CONSENT#');
+    expect(SK_PREFIX.occurrence).toBe('OCC#');
+    expect(SK_PREFIX.notificationEntry).toBe('NE#');
+    expect(GSI1_PREFIX.activePet).toBe('PET#active#');
+    expect(GSI1_PREFIX.agendaPending).toBe('AGD#P#');
+    expect(GSI1_PREFIX.agendaHistory).toBe('AGD#H#');
+    expect(GSI1_PREFIX.identificationNumber('250 268')).toBe('CHIP#250268#');
+  });
+
+  it('[PFR-021] user partition primary keys', () => {
+    const u = `USER#${SUB}`;
+    expect(keys.userProfile(SUB)).toEqual({ PK: u, SK: 'PROFILE' });
+    expect(keys.userCounters(SUB)).toEqual({ PK: u, SK: 'COUNTERS' });
+    expect(keys.userActivity(SUB)).toEqual({ PK: u, SK: 'ACTIVITY' });
+    expect(keys.signInLockout(SUB)).toEqual({ PK: u, SK: 'LOCKOUT' });
+    expect(keys.exportGate(SUB)).toEqual({ PK: u, SK: 'EXPORTGATE' });
+    expect(keys.consentRecord(SUB, 'terms', '2026-11-20T10:01:00Z').SK).toBe(
+      'CONSENT#terms#2026-11-20T10:01:00Z',
+    );
+    expect(keys.document(SUB, 'd1').SK).toBe('DOC#d1');
+    expect(keys.vetContact(SUB, 'c1').SK).toBe('CONTACT#c1');
+    expect(keys.travelPlan(SUB, 't1').SK).toBe('TRIP#t1');
+    expect(keys.checkResult(SUB, 't1', '2026-11-28T08:00:00Z').SK).toBe(
+      'TRIP#t1#RES#2026-11-28T08:00:00Z',
+    );
+    expect(keys.sentMarker(SUB, '2027-02-12T08:00', 'email')).toEqual({
+      PK: u,
+      SK: 'SENT#2027-02-12T08:00#email',
+    });
+    expect(keys.notification(SUB, 'n1').SK).toBe('NOTIF#n1');
+    expect(keys.aiQuotaUsage(SUB, '2026-11').SK).toBe('QUOTA#2026-11');
+    expect(keys.monthlyActive(SUB, '2026-11').SK).toBe('ACTIVE#2026-11');
+    expect(keys.dataExport(SUB, 'e1').SK).toBe('EXPORT#e1');
+    expect(keys.summaryJob(SUB, 'j1').SK).toBe('SUMMARY#j1');
+    expect(keys.feedback(SUB, 'f1').SK).toBe('FEEDBACK#f1');
+    expect(keys.calendarFeed(SUB, 'cf1').SK).toBe('ICS#cf1');
+    expect(keys.pushDevice(SUB, 'dev1').SK).toBe('DEVICE#dev1');
+    expect(() => keys.sentMarker(SUB, 'bad', 'email')).toThrow(KeyFormatError);
+    expect(() => keys.aiQuotaUsage(SUB, '2026')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] notification entry and digest keys', () => {
+    expect(keys.notificationEntry(SUB, OCC, 30, 'email')).toEqual({
+      PK: `USER#${SUB}`,
+      SK: `NE#${PET}#${SERIES}#000003#L030#email`,
+    });
+    expect(keys.notificationEntry(SUB, OCC, 'F7', 'inapp').SK).toMatch(/#000003#F007#inapp$/);
+    expect(keys.digestEntry(SUB, '2026-11-30', 'email').SK).toBe('NE#DIGEST#2026-11-30#email');
+    expect(() => keys.digestEntry(SUB, '30-11-2026', 'email')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] pet partition primary keys', () => {
+    const p = `PET#${PET}`;
+    expect(keys.pet(PET)).toEqual({ PK: p, SK: 'META' });
+    expect(keys.petIdentification(PET)).toEqual({ PK: p, SK: 'IDENT' });
+    expect(keys.passport(PET, 'pp1').SK).toBe('PASSPORT#pp1');
+    expect(keys.weightEntry(PET, 'w1').SK).toBe('WEIGHT#w1');
+    expect(keys.healthRecord(PET, 'r1').SK).toBe('REC#r1');
+    expect(keys.reminderSeries(PET, SERIES).SK).toBe(`RSER#${SERIES}`);
+    expect(keys.reminderOccurrence(OCC)).toEqual({ PK: p, SK: `OCC#${SERIES}#000003` });
+    expect(keys.petDocumentLink(PET, 'd1').SK).toBe('PDOC#d1');
+    expect(keys.petTripLink(PET, '2027-07-20', 't1').SK).toBe('TRIPREF#2027-07-20#t1');
+    expect(keys.shareGrant(PET, SUB).SK).toBe(`GRANT#${SUB}`);
+  });
+
+  it('[PFR-021] record-document links are written in both directions', () => {
+    const [a, b] = keys.recordDocumentLinks(PET, 'r1', 'd1');
+    expect(a).toEqual({ PK: `PET#${PET}`, SK: 'LINK#REC#r1#DOC#d1' });
+    expect(b).toEqual({ PK: `PET#${PET}`, SK: 'LINK#DOC#d1#REC#r1' });
+  });
+
+  it('[PFR-021] import partition and lookup keys', () => {
+    expect(keys.import('imp1')).toEqual({ PK: 'IMPORT#imp1', SK: 'META' });
+    expect(keys.importFile('imp1', 'f1').SK).toBe('FILE#f1');
+    expect(keys.importPageResult('imp1', 'f1', 2).SK).toBe('PAGE#f1#002');
+    expect(keys.extractionProposal('imp1', 'g1', 'vaccination', 'p1').SK).toBe(
+      'PROP#g1#vaccination#p1',
+    );
+    expect(keys.calendarFeedLookup('th')).toEqual({ PK: 'ICS#th', SK: 'FEED' });
+    expect(keys.shareInvite('th')).toEqual({ PK: 'INVITE#th', SK: 'INVITE' });
+  });
+
+  it('[PFR-021] global keys: legal, rules, config, spend, metrics, watermarks, rate, evidence', () => {
+    expect(keys.legalDocumentVersion('terms', 'fr', 12)).toEqual({
+      PK: 'LEGAL#terms',
+      SK: 'fr#0012',
+    });
+    expect(keys.rulesVersion('eu-internal', '2026.1')).toEqual({
+      PK: 'RULES#eu-internal',
+      SK: 'VER#2026.0001',
+    });
+    expect(keys.rulesVerificationState('eu-internal', '2026.1').SK).toBe('VERIFYSTATE#2026.0001');
+    expect(
+      keys.rulesVerification('eu-internal', '2026.1', 'RULE-RAB-1', '2026-11-10T14:00:00Z').SK,
+    ).toBe('VERIFY#2026.0001#RULE-RAB-1#2026-11-10T14:00:00Z');
+    expect(keys.referenceCase('eu-internal', 'rab-day-21-boundary').SK).toBe(
+      'CASE#rab-day-21-boundary',
+    );
+    expect(keys.referenceCaseRun('eu-internal', '2026.2', '2027-03-01T10:00:00Z').SK).toBe(
+      'RUN#2026.0002#2027-03-01T10:00:00Z',
+    );
+    expect(keys.aiConfig()).toEqual({ PK: 'CONFIG#ai', SK: 'CURRENT' });
+    expect(keys.aiConfigHistory('2026-11-28T08:00:00Z')).toEqual({
+      PK: 'CONFIG#ai',
+      SK: 'HIST#2026-11-28T08:00:00Z',
+    });
+    expect(keys.appConfig()).toEqual({ PK: 'CONFIG#app', SK: 'CURRENT' });
+    expect(keys.aiSpend('2026-11')).toEqual({ PK: 'AISPEND#2026-11', SK: 'TOTAL' });
+    expect(keys.metricAggregate('2026-11', 'signups')).toEqual({
+      PK: 'METRICS#2026-11',
+      SK: 'signups#_',
+    });
+    expect(keys.metricAggregate('2026-11', 'signups', 'fr').SK).toBe('signups#fr');
+    expect(keys.sweepWatermark()).toEqual({ PK: 'SYS#JOBS', SK: 'notification-sweep' });
+    expect(keys.jobWatermark('purge')).toEqual({ PK: 'SYS#JOBS', SK: 'purge' });
+    expect(keys.rateLimitWindow('signup-ip', '3f9a', 1795334400)).toEqual({
+      PK: 'RATE#signup-ip#3f9a',
+      SK: 'W#1795334400',
+    });
+    expect(keys.rateLimitWindow('s', 'h', 5).SK).toBe('W#0000000005');
+    expect(keys.deletionEvidence('ps1')).toEqual({ PK: 'DELETION#ps1', SK: 'EVIDENCE' });
+  });
+
+  it('[PFR-021] audit table keys follow the day-shard partition and ts#id sort key', () => {
+    expect(keys.auditEntry('2026-11-28', 0, '2026-11-28T08:10:00.123Z', 'a1')).toEqual({
+      PK: 'AUDIT#2026-11-28#0',
+      SK: '2026-11-28T08:10:00.123Z#a1',
+    });
+    expect(auditIndexKeys.byActor('act1', 'ts', 'a1')).toEqual({
+      GSI1PK: 'ACTOR#act1',
+      GSI1SK: 'ts#a1',
+    });
+    expect(auditIndexKeys.byTarget('pet', PET, 'ts', 'a1')).toEqual({
+      GSI2PK: `TARGET#pet#${PET}`,
+      GSI2SK: 'ts#a1',
+    });
+  });
+});
+
+describe('[PFR-021] secondary index key builders', () => {
+  it('[PFR-021] gsi1 owner collection keys', () => {
+    const u = `USER#${SUB}`;
+    expect(gsi1.pet(SUB, 'active', PET)).toEqual({ GSI1PK: u, GSI1SK: `PET#active#${PET}` });
+    expect(gsi1.identificationNumber(SUB, '250 268.1-ab', PET)).toEqual({
+      GSI1PK: u,
+      GSI1SK: `CHIP#2502681AB#${PET}`,
+    });
+    expect(gsi1.activeSeries(SUB, PET, SERIES).GSI1SK).toBe(`RSER#${PET}#${SERIES}`);
+    expect(gsi1.import(SUB, '2026-11-28T08:00:00Z', 'imp1').GSI1SK).toBe(
+      'IMPORT#2026-11-28T08:00:00Z#imp1',
+    );
+    expect(gsi1.grantReceived(SUB, PET)).toEqual({ GSI1PK: u, GSI1SK: `GRANT#${PET}` });
+  });
+
+  it('[PFR-021] gsi1.agenda buckets pending vs history and defaults the time', () => {
+    const pending = gsi1.agenda(SUB, 'pending', '2027-04-10', undefined, OCC);
+    expect(pending.GSI1SK).toBe(`AGD#P#2027-04-10#--:--#${PET}#${SERIES}#000003`);
+    for (const state of ['done', 'skipped', 'cancelled'] as const) {
+      expect(gsi1.agenda(SUB, state, '2027-04-10', '09:30', OCC).GSI1SK).toBe(
+        `AGD#H#2027-04-10#09:30#${PET}#${SERIES}#000003`,
+      );
+    }
+    expect(() => gsi1.agenda(SUB, 'pending', '2027-04-10', '9:30', OCC)).toThrow(
+      'dueTime must be HH:MM',
+    );
+    expect(() => gsi1.agenda(SUB, 'pending', 'bad', undefined, OCC)).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] gsi2 lookup and work-queue keys', () => {
+    expect(gsi2.email('abc')).toEqual({ GSI2PK: 'EMAIL#abc', GSI2SK: 'PROFILE' });
+    expect(gsi2.inactive('2026-11', SUB)).toEqual({ GSI2PK: 'INACTIVE#2026-11', GSI2SK: SUB });
+    expect(gsi2.purgeDue('2029-11-28', SUB)).toEqual({
+      GSI2PK: 'PURGEDUE#2029-11-28',
+      GSI2SK: SUB,
+    });
+    expect(gsi2.tripMonth('2027-07-20', '2027-07-05T08:00:00Z', SUB, 't1')).toEqual({
+      GSI2PK: 'TRIPMONTH#2027-07',
+      GSI2SK: `2027-07-05T08:00:00Z#${SUB}#t1`,
+    });
+    expect(gsi2.feedback('open', '2026-11-28T08:00:00Z', SUB, 'f1')).toEqual({
+      GSI2PK: 'FEEDBACK#open',
+      GSI2SK: `2026-11-28T08:00:00Z#${SUB}#f1`,
+    });
+    expect(gsi2.importExpiry('2026-12-21', 'imp1')).toEqual({
+      GSI2PK: 'IMPEXP#2026-12-21',
+      GSI2SK: 'imp1',
+    });
+    expect(gsi2.appointmentDue('2026-12-10', SUB, PET, 'r1')).toEqual({
+      GSI2PK: 'APPT#2026-12-10',
+      GSI2SK: `${SUB}#${PET}#r1`,
+    });
+    expect(() => gsi2.inactive('2026-11-28', SUB)).toThrow(KeyFormatError);
+    expect(() => gsi2.tripMonth('bad', 'x', SUB, 't1')).toThrow(KeyFormatError);
+  });
+
+  it('[PFR-021] lsi1 and lsi2 alternative sort keys', () => {
+    expect(lsi1.recordByDate('2026-11-28', 'r1')).toEqual({ LSI1SK: 'REC#2026-11-28#r1' });
+    expect(lsi1.weightByDate('2026-11-28', 'w1')).toEqual({ LSI1SK: 'WEIGHT#2026-11-28#w1' });
+    expect(lsi1.occurrenceByDue('2027-04-10', OCC)).toEqual({
+      LSI1SK: `OCC#2027-04-10#${SERIES}#000003`,
+    });
+    expect(lsi1.occurrenceByDue('2027-04-10T09:30', OCC).LSI1SK).toBe(
+      `OCC#2027-04-10T09:30#${SERIES}#000003`,
+    );
+    expect(lsi1.documentByDate('2026-11-28', 'd1')).toEqual({ LSI1SK: 'DOC#2026-11-28#d1' });
+    expect(lsi1.contactByName('Clinique Vétérinaire', 'c1')).toEqual({
+      LSI1SK: 'CONTACT#clinique veterinaire#c1',
+    });
+    expect(lsi1.tripByLastDay('2027-07-20', 't1')).toEqual({ LSI1SK: 'TRIP#2027-07-20#t1' });
+    expect(lsi1.rulesEffective('2026-12-01', '2026-11-20T10:00:00Z')).toEqual({
+      LSI1SK: 'PUB#2026-12-01#2026-11-20T10:00:00Z',
+    });
+    expect(lsi2.recordByCategory('vaccination', '2026-11-28', 'r1')).toEqual({
+      LSI2SK: 'REC#vaccination#2026-11-28#r1',
+    });
+    expect(() => lsi1.recordByDate('28/11/2026', 'r1')).toThrow(KeyFormatError);
+  });
+});
