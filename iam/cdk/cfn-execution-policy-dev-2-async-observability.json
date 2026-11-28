@@ -1,0 +1,172 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "QueuesTopicsStateMachines",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:CreateQueue",
+        "sqs:DeleteQueue",
+        "sqs:GetQueueAttributes",
+        "sqs:SetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:TagQueue",
+        "sqs:UntagQueue",
+        "sqs:ListQueueTags",
+        "sns:CreateTopic",
+        "sns:DeleteTopic",
+        "sns:GetTopicAttributes",
+        "sns:SetTopicAttributes",
+        "sns:Subscribe",
+        "sns:Unsubscribe",
+        "sns:GetSubscriptionAttributes",
+        "sns:SetSubscriptionAttributes",
+        "sns:ListSubscriptionsByTopic",
+        "sns:TagResource",
+        "sns:UntagResource",
+        "sns:ListTagsForResource",
+        "states:CreateStateMachine",
+        "states:UpdateStateMachine",
+        "states:DeleteStateMachine",
+        "states:DescribeStateMachine",
+        "states:PublishStateMachineVersion",
+        "states:ListStateMachineVersions",
+        "states:DeleteStateMachineVersion",
+        "states:TagResource",
+        "states:UntagResource",
+        "states:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-dev-*",
+        "arn:aws:sns:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-dev-*",
+        "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:stateMachine:truffe-pet-health-dev-*"
+      ]
+    },
+    {
+      "Sid": "EventRulesAndSchedules",
+      "Effect": "Allow",
+      "Action": [
+        "events:PutRule",
+        "events:DeleteRule",
+        "events:DescribeRule",
+        "events:EnableRule",
+        "events:DisableRule",
+        "events:PutTargets",
+        "events:RemoveTargets",
+        "events:ListTargetsByRule",
+        "events:TagResource",
+        "events:UntagResource",
+        "events:ListTagsForResource",
+        "scheduler:CreateSchedule",
+        "scheduler:UpdateSchedule",
+        "scheduler:DeleteSchedule",
+        "scheduler:GetSchedule",
+        "scheduler:CreateScheduleGroup",
+        "scheduler:DeleteScheduleGroup",
+        "scheduler:GetScheduleGroup",
+        "scheduler:TagResource",
+        "scheduler:UntagResource",
+        "scheduler:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:events:eu-west-1:<AWS_ACCOUNT_ID>:rule/truffe-pet-health-dev-*",
+        "arn:aws:events:eu-west-1:<AWS_ACCOUNT_ID>:rule/TruffePetHealth-Dev-*",
+        "arn:aws:scheduler:eu-west-1:<AWS_ACCOUNT_ID>:schedule/*/truffe-pet-health-dev-*",
+        "arn:aws:scheduler:eu-west-1:<AWS_ACCOUNT_ID>:schedule/*/TruffePetHealth-Dev-*",
+        "arn:aws:scheduler:eu-west-1:<AWS_ACCOUNT_ID>:schedule-group/truffe-pet-health-dev-*"
+      ]
+    },
+    {
+      "Sid": "LogGroupsOfEnv",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:DeleteRetentionPolicy",
+        "logs:TagResource",
+        "logs:UntagResource",
+        "logs:TagLogGroup",
+        "logs:ListTagsForResource",
+        "logs:PutMetricFilter",
+        "logs:DeleteMetricFilter",
+        "logs:PutDataProtectionPolicy",
+        "logs:DeleteDataProtectionPolicy"
+      ],
+      "Resource": [
+        "arn:aws:logs:*:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-dev-*",
+        "arn:aws:logs:*:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/TruffePetHealth-Dev-*",
+        "arn:aws:logs:*:<AWS_ACCOUNT_ID>:log-group:/truffe-pet-health/dev/*",
+        "arn:aws:logs:*:<AWS_ACCOUNT_ID>:log-group:TruffePetHealth-Dev-*"
+      ]
+    },
+    {
+      "Sid": "AlarmsAndDashboardsOfEnv",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:PutMetricAlarm",
+        "cloudwatch:PutCompositeAlarm",
+        "cloudwatch:DeleteAlarms",
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:TagResource",
+        "cloudwatch:UntagResource",
+        "cloudwatch:ListTagsForResource",
+        "cloudwatch:PutDashboard",
+        "cloudwatch:GetDashboard",
+        "cloudwatch:DeleteDashboards"
+      ],
+      "Resource": [
+        "arn:aws:cloudwatch:eu-west-1:<AWS_ACCOUNT_ID>:alarm:truffe-pet-health-dev-*",
+        "arn:aws:cloudwatch:eu-west-1:<AWS_ACCOUNT_ID>:alarm:TruffePetHealth-Dev-*",
+        "arn:aws:cloudwatch::<AWS_ACCOUNT_ID>:dashboard/truffe-pet-health-dev-*"
+      ]
+    },
+    {
+      "Sid": "SsmEnvParameters",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:PutParameter",
+        "ssm:DeleteParameter",
+        "ssm:DeleteParameters",
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "ssm:AddTagsToResource",
+        "ssm:RemoveTagsFromResource",
+        "ssm:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:ssm:eu-west-1:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/dev/*",
+        "arn:aws:ssm:*:<AWS_ACCOUNT_ID>:parameter/cdk/exports/TruffePetHealth-Dev-*",
+        "arn:aws:ssm:*:<AWS_ACCOUNT_ID>:parameter/cdk-bootstrap/tphdev/version"
+      ]
+    },
+    {
+      "Sid": "AccountLevelReadsAndLogDelivery",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetAccountSettings",
+        "lambda:ListEventSourceMappings",
+        "dynamodb:DescribeLimits",
+        "dynamodb:DescribeEndpoints",
+        "sqs:ListQueues",
+        "states:ListStateMachines",
+        "events:ListRules",
+        "scheduler:ListSchedules",
+        "scheduler:ListScheduleGroups",
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:ListDashboards",
+        "ssm:DescribeParameters",
+        "kms:ListAliases",
+        "logs:DescribeLogGroups",
+        "logs:CreateLogDelivery",
+        "logs:GetLogDelivery",
+        "logs:UpdateLogDelivery",
+        "logs:DeleteLogDelivery",
+        "logs:ListLogDeliveries",
+        "logs:PutResourcePolicy",
+        "logs:DescribeResourcePolicies"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

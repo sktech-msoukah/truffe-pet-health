@@ -1,0 +1,76 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AssumeEnvCdkBootstrapRoles",
+      "Effect": "Allow",
+      "Action": [
+        "sts:AssumeRole",
+        "sts:TagSession"
+      ],
+      "Resource": [
+        "arn:aws:iam::<AWS_ACCOUNT_ID>:role/cdk-tphprod-deploy-role-<AWS_ACCOUNT_ID>-eu-west-1",
+        "arn:aws:iam::<AWS_ACCOUNT_ID>:role/cdk-tphprod-file-publishing-role-<AWS_ACCOUNT_ID>-eu-west-1",
+        "arn:aws:iam::<AWS_ACCOUNT_ID>:role/cdk-tphprod-image-publishing-role-<AWS_ACCOUNT_ID>-eu-west-1",
+        "arn:aws:iam::<AWS_ACCOUNT_ID>:role/cdk-tphprod-lookup-role-<AWS_ACCOUNT_ID>-eu-west-1",
+        "arn:aws:iam::<AWS_ACCOUNT_ID>:role/cdk-tphprod-deploy-role-<AWS_ACCOUNT_ID>-us-east-1",
+        "arn:aws:iam::<AWS_ACCOUNT_ID>:role/cdk-tphprod-file-publishing-role-<AWS_ACCOUNT_ID>-us-east-1"
+      ]
+    },
+    {
+      "Sid": "ReadEnvCdkBootstrapVersion",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetParameter",
+        "ssm:GetParameters"
+      ],
+      "Resource": [
+        "arn:aws:ssm:eu-west-1:<AWS_ACCOUNT_ID>:parameter/cdk-bootstrap/tphprod/version",
+        "arn:aws:ssm:us-east-1:<AWS_ACCOUNT_ID>:parameter/cdk-bootstrap/tphprod/version"
+      ]
+    },
+    {
+      "Sid": "ReadEnvStackOutputs",
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStacks",
+      "Resource": [
+        "arn:aws:cloudformation:eu-west-1:<AWS_ACCOUNT_ID>:stack/TruffePetHealth-Prod-*/*",
+        "arn:aws:cloudformation:us-east-1:<AWS_ACCOUNT_ID>:stack/TruffePetHealth-Prod-*/*"
+      ]
+    },
+    {
+      "Sid": "PublishEnvWebBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": "arn:aws:s3:::truffe-pet-health-prod-web-<AWS_ACCOUNT_ID>"
+    },
+    {
+      "Sid": "PublishEnvWebObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::truffe-pet-health-prod-web-<AWS_ACCOUNT_ID>/*"
+    },
+    {
+      "Sid": "InvalidateEnvDistribution",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateInvalidation",
+        "cloudfront:GetInvalidation"
+      ],
+      "Resource": "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:distribution/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "truffe-pet-health",
+          "aws:ResourceTag/Environment": "prod"
+        }
+      }
+    }
+  ]
+}

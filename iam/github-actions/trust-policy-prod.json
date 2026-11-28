@@ -2,7 +2,7 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "GitHubActionsOIDCProd",
+      "Sid": "GitHubActionsOIDCProdOwnerOnly",
       "Effect": "Allow",
       "Principal": {
         "Federated": "arn:aws:iam::<AWS_ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
@@ -11,7 +11,12 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:sktech-msoukah/truffe-pet-health:environment:prod"
+          "token.actions.githubusercontent.com:sub": "repo:sktech-msoukah@188326385/truffe-pet-health@1475496393:environment:prod",
+          "token.actions.githubusercontent.com:actor": "sktech-msoukah",
+          "token.actions.githubusercontent.com:actor_id": "188326385"
+        },
+        "StringLike": {
+          "token.actions.githubusercontent.com:ref": ["refs/heads/main", "refs/tags/v*"]
         }
       }
     }

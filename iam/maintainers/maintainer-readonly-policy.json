@@ -11,21 +11,20 @@
         "lambda:List*",
         "lambda:GetAccountSettings",
         "apigateway:GET",
-        "cognito-idp:DescribeUserPool",
-        "cognito-idp:DescribeUserPoolClient",
+        "cognito-idp:Describe*",
         "cognito-idp:ListUserPools",
         "cognito-idp:ListUserPoolClients",
         "cognito-idp:ListGroups",
+        "cognito-idp:GetUserPoolMfaConfig",
         "dynamodb:ListTables",
-        "dynamodb:DescribeTable",
-        "dynamodb:DescribeContinuousBackups",
-        "dynamodb:DescribeTimeToLive",
+        "dynamodb:Describe*",
         "dynamodb:ListBackups",
+        "dynamodb:ListStreams",
         "dynamodb:ListTagsOfResource",
         "s3:ListAllMyBuckets",
-        "s3:GetBucketLocation",
-        "s3:GetBucketPolicy",
-        "s3:GetBucketTagging",
+        "s3:GetBucket*",
+        "s3:GetEncryptionConfiguration",
+        "s3:GetLifecycleConfiguration",
         "cloudfront:Get*",
         "cloudfront:List*",
         "cloudwatch:Describe*",
@@ -39,58 +38,125 @@
         "xray:BatchGet*",
         "sqs:ListQueues",
         "sqs:GetQueueAttributes",
+        "sqs:ListQueueTags",
+        "sqs:ListDeadLetterSourceQueues",
+        "sqs:ListMessageMoveTasks",
         "sns:ListTopics",
         "sns:GetTopicAttributes",
+        "sns:ListSubscriptionsByTopic",
         "events:Describe*",
         "events:List*",
+        "scheduler:Get*",
+        "scheduler:List*",
+        "states:ListStateMachines",
+        "states:ListActivities",
         "ssm:DescribeParameters",
+        "ses:GetAccount",
+        "ses:ListEmailIdentities",
+        "ses:GetEmailIdentity",
+        "ses:ListConfigurationSets",
+        "ses:GetConfigurationSet*",
+        "kms:ListAliases",
+        "kms:ListKeys",
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:GetKeyRotationStatus",
+        "kms:ListResourceTags",
+        "ecr:DescribeRepositories",
+        "ecr:DescribeImages",
+        "ecr:DescribeImageScanFindings",
+        "acm:DescribeCertificate",
+        "acm:ListCertificates",
+        "route53:GetHostedZone",
+        "route53:ListHostedZones",
+        "route53:ListResourceRecordSets",
+        "bedrock:ListFoundationModels",
+        "bedrock:GetFoundationModel*",
+        "bedrock:ListInferenceProfiles",
+        "bedrock:GetInferenceProfile",
         "budgets:ViewBudget",
         "ce:Get*",
         "ce:Describe*",
         "health:Describe*",
         "tag:GetResources",
-        "resource-groups:*Get*",
+        "resource-groups:Get*",
         "resource-groups:List*",
         "resource-explorer-2:Search",
-        "resource-explorer-2:List*"
+        "resource-explorer-2:List*",
+        "servicequotas:Get*",
+        "servicequotas:List*"
       ],
       "Resource": "*"
     },
     {
       "Sid": "ProjectLambdaDetails",
       "Effect": "Allow",
-      "Action": ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:GetPolicy", "lambda:ListTags"],
-      "Resource": "arn:aws:lambda:eu-west-3:<AWS_ACCOUNT_ID>:function:truffe-pet-health-*"
+      "Action": ["lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:GetPolicy", "lambda:GetFunctionConcurrency", "lambda:GetEventSourceMapping"],
+      "Resource": [
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-*",
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:event-source-mapping:*"
+      ]
     },
     {
-      "Sid": "ProjectLogsRead",
+      "Sid": "ProjectLogsBothEnvs",
       "Effect": "Allow",
       "Action": ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:StartLiveTail"],
       "Resource": [
-        "arn:aws:logs:eu-west-3:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-*",
-        "arn:aws:logs:eu-west-3:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-*:*",
-        "arn:aws:logs:eu-west-3:<AWS_ACCOUNT_ID>:log-group:/truffe-pet-health/*",
-        "arn:aws:logs:eu-west-3:<AWS_ACCOUNT_ID>:log-group:/truffe-pet-health/*:*"
+        "arn:aws:logs:eu-west-1:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-*",
+        "arn:aws:logs:eu-west-1:<AWS_ACCOUNT_ID>:log-group:/truffe-pet-health/*"
       ]
     },
     {
-      "Sid": "DevDataReadOnly",
+      "Sid": "StepFunctionsExecutionsBothEnvs",
+      "Effect": "Allow",
+      "Action": [
+        "states:DescribeStateMachine",
+        "states:ListExecutions",
+        "states:ListMapRuns",
+        "states:DescribeExecution",
+        "states:DescribeStateMachineForExecution",
+        "states:DescribeMapRun",
+        "states:GetExecutionHistory",
+        "states:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:stateMachine:truffe-pet-health-*",
+        "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:execution:truffe-pet-health-*",
+        "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:mapRun:truffe-pet-health-*"
+      ]
+    },
+    {
+      "Sid": "DevMainTableItems",
       "Effect": "Allow",
       "Action": ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan"],
+      "Resource": "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-main*"
+    },
+    {
+      "Sid": "AuditTablesQueryOnly",
+      "Effect": "Allow",
+      "Action": "dynamodb:Query",
       "Resource": [
-        "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-*",
-        "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-*/index/*"
+        "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-audit*",
+        "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-audit*"
       ]
+    },
+    {
+      "Sid": "NoUserContentDecryptForMaintainers",
+      "Effect": "Deny",
+      "Action": ["kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/Project": "truffe-pet-health" } }
     },
     {
       "Sid": "DenyOutsideProjectRegion",
       "Effect": "Deny",
       "NotAction": [
-        "iam:Get*", "iam:List*", "sts:*", "cloudfront:*", "budgets:*", "ce:*", "health:*",
-        "support:*", "organizations:Describe*", "route53:Get*", "route53:List*", "acm:Describe*", "acm:List*"
+        "iam:Get*", "iam:List*", "sts:*", "cloudfront:*", "budgets:*", "ce:*", "health:*", "support:*",
+        "organizations:Describe*", "route53:Get*", "route53:List*", "acm:Describe*", "acm:List*",
+        "bedrock:List*", "bedrock:Get*", "servicequotas:*", "tag:GetResources", "resource-explorer-2:*"
       ],
       "Resource": "*",
-      "Condition": { "StringNotEquals": { "aws:RequestedRegion": ["eu-west-3", "us-east-1"] } }
+      "Condition": { "StringNotEquals": { "aws:RequestedRegion": ["eu-west-1", "us-east-1"] } }
     }
   ]
 }

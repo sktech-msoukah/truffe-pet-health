@@ -12,39 +12,69 @@
         "sqs:*",
         "sns:*",
         "events:*",
+        "scheduler:*",
         "states:*",
         "ssm:*",
-        "secretsmanager:*"
+        "ses:*"
       ],
       "Resource": [
-        "arn:aws:lambda:eu-west-3:<AWS_ACCOUNT_ID>:function:truffe-pet-health-*",
-        "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-*",
-        "arn:aws:logs:eu-west-3:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-*",
-        "arn:aws:logs:eu-west-3:<AWS_ACCOUNT_ID>:log-group:/truffe-pet-health/*",
-        "arn:aws:cloudwatch:eu-west-3:<AWS_ACCOUNT_ID>:alarm:truffe-pet-health-*",
-        "arn:aws:sqs:eu-west-3:<AWS_ACCOUNT_ID>:truffe-pet-health-*",
-        "arn:aws:sns:eu-west-3:<AWS_ACCOUNT_ID>:truffe-pet-health-*",
-        "arn:aws:events:eu-west-3:<AWS_ACCOUNT_ID>:*/truffe-pet-health-*",
-        "arn:aws:states:eu-west-3:<AWS_ACCOUNT_ID>:*:truffe-pet-health-*",
-        "arn:aws:ssm:eu-west-3:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/*",
-        "arn:aws:secretsmanager:eu-west-3:<AWS_ACCOUNT_ID>:secret:truffe-pet-health/*"
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-*",
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:event-source-mapping:*",
+        "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-*",
+        "arn:aws:logs:eu-west-1:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-*",
+        "arn:aws:logs:eu-west-1:<AWS_ACCOUNT_ID>:log-group:/truffe-pet-health/*",
+        "arn:aws:cloudwatch:eu-west-1:<AWS_ACCOUNT_ID>:alarm:truffe-pet-health-*",
+        "arn:aws:cloudwatch::<AWS_ACCOUNT_ID>:dashboard/truffe-pet-health-*",
+        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*",
+        "arn:aws:sns:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*",
+        "arn:aws:events:eu-west-1:<AWS_ACCOUNT_ID>:rule/truffe-pet-health-*",
+        "arn:aws:scheduler:eu-west-1:<AWS_ACCOUNT_ID>:schedule/*/truffe-pet-health-*",
+        "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:*:truffe-pet-health-*",
+        "arn:aws:ssm:eu-west-1:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/*",
+        "arn:aws:ses:eu-west-1:<AWS_ACCOUNT_ID>:configuration-set/truffe-pet-health-*"
       ]
     },
     {
       "Sid": "BreakGlassProjectBuckets",
       "Effect": "Allow",
       "Action": "s3:*",
-      "Resource": ["arn:aws:s3:::truffe-pet-health-*", "arn:aws:s3:::truffe-pet-health-*/*"]
+      "Resource": [
+        "arn:aws:s3:::truffe-pet-health-*",
+        "arn:aws:s3:::cdk-tph*-assets-*"
+      ]
+    },
+    {
+      "Sid": "CdkGarbageCollectionOnBootstrapRepos",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchDeleteImage",
+        "ecr:BatchGetImage",
+        "ecr:ListImages",
+        "ecr:DescribeImages",
+        "ecr:PutLifecyclePolicy",
+        "ecr:GetLifecyclePolicy"
+      ],
+      "Resource": "arn:aws:ecr:eu-west-1:<AWS_ACCOUNT_ID>:repository/cdk-tph*-container-assets-*"
     },
     {
       "Sid": "BreakGlassTaggedResources",
       "Effect": "Allow",
-      "Action": ["cognito-idp:*", "apigateway:*", "cloudfront:*"],
+      "Action": [
+        "cognito-idp:*",
+        "apigateway:*",
+        "cloudfront:*",
+        "kms:*",
+        "acm:*"
+      ],
       "Resource": "*",
-      "Condition": { "StringEquals": { "aws:ResourceTag/Project": "truffe-pet-health" } }
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "truffe-pet-health"
+        }
+      }
     },
     {
-      "Sid": "ProjectStacks",
+      "Sid": "ProjectStacksRecovery",
       "Effect": "Allow",
       "Action": [
         "cloudformation:CancelUpdateStack",
@@ -59,38 +89,115 @@
     {
       "Sid": "BudgetsManage",
       "Effect": "Allow",
-      "Action": ["budgets:ViewBudget", "budgets:ModifyBudget"],
+      "Action": [
+        "budgets:ViewBudget",
+        "budgets:ModifyBudget"
+      ],
       "Resource": "arn:aws:budgets::<AWS_ACCOUNT_ID>:budget/truffe-pet-health-*"
+    },
+    {
+      "Sid": "SesAccountLevel",
+      "Effect": "Allow",
+      "Action": [
+        "ses:GetAccount",
+        "ses:PutAccount*",
+        "ses:*SuppressedDestination*"
+      ],
+      "Resource": "*"
     },
     {
       "Sid": "GuardRails",
       "Effect": "Deny",
       "Action": [
-        "iam:CreateUser",
+        "iam:*User*",
         "iam:CreateAccessKey",
         "iam:CreateLoginProfile",
-        "iam:AttachUserPolicy",
-        "iam:PutUserPolicy",
         "organizations:*",
-        "account:*"
+        "account:*",
+        "route53:DeleteHostedZone",
+        "route53domains:*"
       ],
       "Resource": "*"
     },
     {
-      "Sid": "ProtectProdTablesFromDeletion",
+      "Sid": "ProtectProdTables",
       "Effect": "Deny",
-      "Action": ["dynamodb:DeleteTable", "dynamodb:DeleteBackup"],
-      "Resource": "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-*"
+      "Action": [
+        "dynamodb:DeleteTable",
+        "dynamodb:DeleteBackup",
+        "dynamodb:UpdateContinuousBackups",
+        "dynamodb:DeleteResourcePolicy"
+      ],
+      "Resource": "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-*"
+    },
+    {
+      "Sid": "AuditTablesImmutable",
+      "Effect": "Deny",
+      "Action": [
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:PartiQLUpdate",
+        "dynamodb:PartiQLDelete"
+      ],
+      "Resource": "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-*-audit*"
+    },
+    {
+      "Sid": "ProtectProdKeys",
+      "Effect": "Deny",
+      "Action": [
+        "kms:ScheduleKeyDeletion",
+        "kms:DisableKey",
+        "kms:PutKeyPolicy",
+        "kms:Decrypt",
+        "kms:ReEncrypt*",
+        "kms:GenerateDataKey*"
+      ],
+      "Resource": "arn:aws:kms:eu-west-1:<AWS_ACCOUNT_ID>:key/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Environment": "prod"
+        }
+      }
+    },
+    {
+      "Sid": "ProtectProdBuckets",
+      "Effect": "Deny",
+      "Action": [
+        "s3:DeleteBucket",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketVersioning"
+      ],
+      "Resource": "arn:aws:s3:::truffe-pet-health-prod-*"
     },
     {
       "Sid": "DenyOutsideProjectRegion",
       "Effect": "Deny",
       "NotAction": [
-        "iam:Get*", "iam:List*", "sts:*", "cloudfront:*", "budgets:*", "ce:*", "health:*",
-        "support:*", "organizations:Describe*", "route53:*", "acm:*", "wafv2:*"
+        "iam:Get*",
+        "iam:List*",
+        "sts:*",
+        "cloudfront:*",
+        "budgets:*",
+        "ce:*",
+        "health:*",
+        "support:*",
+        "organizations:Describe*",
+        "route53:*",
+        "acm:*",
+        "s3:ListAllMyBuckets"
       ],
       "Resource": "*",
-      "Condition": { "StringNotEquals": { "aws:RequestedRegion": ["eu-west-3", "us-east-1"] } }
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": [
+            "eu-west-1",
+            "us-east-1"
+          ]
+        }
+      }
     }
   ]
 }

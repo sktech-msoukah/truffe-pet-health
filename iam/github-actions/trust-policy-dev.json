@@ -11,7 +11,7 @@
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:sktech-msoukah/truffe-pet-health:environment:dev"
+          "token.actions.githubusercontent.com:sub": "repo:sktech-msoukah@188326385/truffe-pet-health@1475496393:environment:dev"
         }
       }
     }

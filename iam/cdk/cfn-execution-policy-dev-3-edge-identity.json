@@ -1,0 +1,173 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CognitoCreateEnvPool",
+      "Effect": "Allow",
+      "Action": ["cognito-idp:CreateUserPool", "cognito-idp:TagResource"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestTag/Environment": "dev", "aws:RequestTag/Project": "truffe-pet-health" } }
+    },
+    {
+      "Sid": "CognitoManageEnvPool",
+      "Effect": "Allow",
+      "Action": "cognito-idp:*",
+      "Resource": "arn:aws:cognito-idp:eu-west-1:<AWS_ACCOUNT_ID>:userpool/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/Environment": "dev" } }
+    },
+    {
+      "Sid": "CognitoNoUserDataFromCfn",
+      "Effect": "Deny",
+      "Action": ["cognito-idp:Admin*", "cognito-idp:ListUsers*"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "HttpApiCreateTagged",
+      "Effect": "Allow",
+      "Action": ["apigateway:POST", "apigateway:TagResource"],
+      "Resource": ["arn:aws:apigateway:eu-west-1::/apis", "arn:aws:apigateway:eu-west-1::/tags/*"],
+      "Condition": { "StringEquals": { "aws:RequestTag/Environment": "dev" } }
+    },
+    {
+      "Sid": "HttpApiManageEnvApi",
+      "Effect": "Allow",
+      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE", "apigateway:TagResource", "apigateway:UntagResource"],
+      "Resource": ["arn:aws:apigateway:eu-west-1::/apis/*", "arn:aws:apigateway:eu-west-1::/tags/*"],
+      "Condition": { "StringEquals": { "aws:ResourceTag/Environment": "dev" } }
+    },
+    {
+      "Sid": "ApiCustomDomainOfEnv",
+      "Effect": "Allow",
+      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],
+      "Resource": [
+        "arn:aws:apigateway:eu-west-1::/domainnames",
+        "arn:aws:apigateway:eu-west-1::/domainnames/api.dev.*"
+      ]
+    },
+    {
+      "Sid": "AcmRequestEnvCertificate",
+      "Effect": "Allow",
+      "Action": ["acm:RequestCertificate", "acm:AddTagsToCertificate"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestTag/Environment": "dev" } }
+    },
+    {
+      "Sid": "AcmManageEnvCertificates",
+      "Effect": "Allow",
+      "Action": [
+        "acm:DescribeCertificate",
+        "acm:GetCertificate",
+        "acm:DeleteCertificate",
+        "acm:AddTagsToCertificate",
+        "acm:RemoveTagsFromCertificate",
+        "acm:ListTagsForCertificate",
+        "acm:UpdateCertificateOptions"
+      ],
+      "Resource": ["arn:aws:acm:eu-west-1:<AWS_ACCOUNT_ID>:certificate/*", "arn:aws:acm:us-east-1:<AWS_ACCOUNT_ID>:certificate/*"],
+      "Condition": { "StringEquals": { "aws:ResourceTag/Environment": "dev" } }
+    },
+    {
+      "Sid": "Route53EnvRecordsOnly",
+      "Effect": "Allow",
+      "Action": "route53:ChangeResourceRecordSets",
+      "Resource": "arn:aws:route53:::hostedzone/<HOSTED_ZONE_ID>",
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": ["dev.*", "*.dev.*"]
+        }
+      }
+    },
+    {
+      "Sid": "Route53ReadZone",
+      "Effect": "Allow",
+      "Action": ["route53:GetHostedZone", "route53:ListResourceRecordSets", "route53:ListTagsForResource"],
+      "Resource": "arn:aws:route53:::hostedzone/<HOSTED_ZONE_ID>"
+    },
+    {
+      "Sid": "Route53Changes",
+      "Effect": "Allow",
+      "Action": "route53:GetChange",
+      "Resource": "arn:aws:route53:::change/*"
+    },
+    {
+      "Sid": "CloudFrontCreateTaggedDistribution",
+      "Effect": "Allow",
+      "Action": ["cloudfront:CreateDistribution", "cloudfront:CreateDistributionWithTags", "cloudfront:TagResource"],
+      "Resource": "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:distribution/*",
+      "Condition": { "StringEquals": { "aws:RequestTag/Environment": "dev" } }
+    },
+    {
+      "Sid": "CloudFrontManageEnvDistribution",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:GetDistribution",
+        "cloudfront:GetDistributionConfig",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:DeleteDistribution",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+        "cloudfront:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:distribution/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/Environment": "dev" } }
+    },
+    {
+      "Sid": "CloudFrontUntaggableConfig",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:*OriginAccessControl*",
+        "cloudfront:*ResponseHeadersPolicy*",
+        "cloudfront:*CachePolicy*",
+        "cloudfront:*OriginRequestPolicy*",
+        "cloudfront:CreateFunction",
+        "cloudfront:UpdateFunction",
+        "cloudfront:DeleteFunction",
+        "cloudfront:DescribeFunction",
+        "cloudfront:GetFunction",
+        "cloudfront:PublishFunction"
+      ],
+      "Resource": [
+        "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:origin-access-control/*",
+        "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:response-headers-policy/*",
+        "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:cache-policy/*",
+        "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:origin-request-policy/*",
+        "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:function/*"
+      ]
+    },
+    {
+      "Sid": "SesEnvIdentityAndConfigSet",
+      "Effect": "Allow",
+      "Action": ["ses:*EmailIdentity*", "ses:*ConfigurationSet*", "ses:TagResource", "ses:UntagResource", "ses:ListTagsForResource"],
+      "Resource": [
+        "arn:aws:ses:eu-west-1:<AWS_ACCOUNT_ID>:identity/dev.*",
+        "arn:aws:ses:eu-west-1:<AWS_ACCOUNT_ID>:identity/*@*",
+        "arn:aws:ses:eu-west-1:<AWS_ACCOUNT_ID>:configuration-set/truffe-pet-health-dev-*"
+      ]
+    },
+    {
+      "Sid": "BudgetsOfEnv",
+      "Effect": "Allow",
+      "Action": ["budgets:ViewBudget", "budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource", "budgets:ListTagsForResource"],
+      "Resource": "arn:aws:budgets::<AWS_ACCOUNT_ID>:budget/truffe-pet-health-dev-*"
+    },
+    {
+      "Sid": "EdgeAccountLevelReads",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:DescribeUserPoolDomain",
+        "cognito-idp:ListUserPools",
+        "acm:ListCertificates",
+        "route53:ListHostedZones",
+        "route53:ListHostedZonesByName",
+        "cloudfront:ListDistributions",
+        "cloudfront:List*Policies",
+        "cloudfront:ListOriginAccessControls",
+        "cloudfront:ListFunctions",
+        "ses:GetAccount",
+        "ses:ListEmailIdentities",
+        "ses:ListConfigurationSets"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

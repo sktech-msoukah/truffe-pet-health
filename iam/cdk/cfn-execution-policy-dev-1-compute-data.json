@@ -1,0 +1,152 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LambdaEnvFunctions",
+      "Effect": "Allow",
+      "Action": "lambda:*",
+      "Resource": [
+        "arn:aws:lambda:*:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-*",
+        "arn:aws:lambda:*:<AWS_ACCOUNT_ID>:function:TruffePetHealth-Dev-*"
+      ]
+    },
+    {
+      "Sid": "LambdaEventSourceMappingCreate",
+      "Effect": "Allow",
+      "Action": "lambda:CreateEventSourceMapping",
+      "Resource": "*",
+      "Condition": {
+        "ArnLike": {
+          "lambda:FunctionArn": [
+            "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-*",
+            "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:TruffePetHealth-Dev-*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "LambdaEventSourceMappingManage",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetEventSourceMapping",
+        "lambda:UpdateEventSourceMapping",
+        "lambda:DeleteEventSourceMapping",
+        "lambda:TagResource",
+        "lambda:UntagResource",
+        "lambda:ListTags"
+      ],
+      "Resource": "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:event-source-mapping:*"
+    },
+    {
+      "Sid": "ContainerImageFromEnvCdkRepo",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:GetRepositoryPolicy",
+        "ecr:SetRepositoryPolicy",
+        "ecr:DescribeImages"
+      ],
+      "Resource": "arn:aws:ecr:eu-west-1:<AWS_ACCOUNT_ID>:repository/cdk-tphdev-container-assets-<AWS_ACCOUNT_ID>-eu-west-1"
+    },
+    {
+      "Sid": "ReadEnvCdkAssets",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:GetObjectVersion",
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": [
+        "arn:aws:s3:::cdk-tphdev-assets-<AWS_ACCOUNT_ID>-eu-west-1*",
+        "arn:aws:s3:::cdk-tphdev-assets-<AWS_ACCOUNT_ID>-us-east-1*"
+      ]
+    },
+    {
+      "Sid": "DynamoEnvTablesControlPlane",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:CreateTable",
+        "dynamodb:UpdateTable",
+        "dynamodb:DeleteTable",
+        "dynamodb:Describe*",
+        "dynamodb:List*",
+        "dynamodb:TagResource",
+        "dynamodb:UntagResource",
+        "dynamodb:UpdateContinuousBackups",
+        "dynamodb:UpdateTimeToLive",
+        "dynamodb:UpdateContributorInsights",
+        "dynamodb:*ResourcePolicy"
+      ],
+      "Resource": "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-*"
+    },
+    {
+      "Sid": "S3EnvBucketsControlPlane",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:DeleteBucket",
+        "s3:PutBucket*",
+        "s3:DeleteBucketPolicy",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutLifecycleConfiguration",
+        "s3:Get*",
+        "s3:List*"
+      ],
+      "Resource": "arn:aws:s3:::truffe-pet-health-dev-*-<AWS_ACCOUNT_ID>"
+    },
+    {
+      "Sid": "KmsCreateEnvKey",
+      "Effect": "Allow",
+      "Action": [
+        "kms:CreateKey",
+        "kms:TagResource"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Environment": "dev",
+          "aws:RequestTag/Project": "truffe-pet-health"
+        }
+      }
+    },
+    {
+      "Sid": "KmsManageEnvKeys",
+      "Effect": "Allow",
+      "Action": [
+        "kms:DescribeKey",
+        "kms:GetKeyPolicy",
+        "kms:PutKeyPolicy",
+        "kms:GetKeyRotationStatus",
+        "kms:EnableKeyRotation",
+        "kms:ListResourceTags",
+        "kms:TagResource",
+        "kms:UntagResource",
+        "kms:UpdateKeyDescription",
+        "kms:EnableKey",
+        "kms:DisableKey",
+        "kms:ScheduleKeyDeletion",
+        "kms:CreateAlias",
+        "kms:UpdateAlias",
+        "kms:DeleteAlias"
+      ],
+      "Resource": "arn:aws:kms:eu-west-1:<AWS_ACCOUNT_ID>:key/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Environment": "dev"
+        }
+      }
+    },
+    {
+      "Sid": "KmsEnvAliases",
+      "Effect": "Allow",
+      "Action": [
+        "kms:CreateAlias",
+        "kms:UpdateAlias",
+        "kms:DeleteAlias"
+      ],
+      "Resource": "arn:aws:kms:eu-west-1:<AWS_ACCOUNT_ID>:alias/truffe-pet-health-dev-*"
+    }
+  ]
+}
