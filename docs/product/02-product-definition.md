@@ -1,10 +1,17 @@
 # Product Definition: Truffe
 
-> Slug: `truffe-pet-health` · Version: 1.0 (requirements baseline) · Date: 2026-11-28
+> Slug: `truffe-pet-health` · Version: 1.1 (requirements baseline) · Date: 2026-11-28
 > Input: `docs/product/01-idea-assessment.md` (CONDITIONAL-GO, 3.05/5) and the user's binding decisions of 2026-11-28.
 > Audience: public, free product · Market: France first, then the EU · Languages: French (default for FR browsers) and English.
 > ID conventions: `F-nnn` feature, `FR-nnn` functional requirement, `US-nnn` user story, `NFR-nnn` non-functional requirement, `DISC-n` mandatory disclaimer copy, `RULE-xxx` regulatory rule. IDs are stable and are never renumbered; removed items are struck through with a reason.
 > Keywords: MUST / MUST NOT = mandatory; SHOULD = expected unless a documented reason exists; MAY = optional.
+
+## Change log
+
+| Date | Version | Change | IDs affected |
+|---|---|---|---|
+| 2026-11-28 | 1.1 | **Single AI processor decision** (product owner: "keep only AWS Bedrock, to keep it simple and compliant"). There is no alternative AI provider any more: one EU-hosted AI processor only. The administrator can still change the AI **model** (from an approved list) and the limits by configuration, but not the processor. The processor choice itself is an architecture matter (se-architect); this document stays technology-neutral. | F-042 (renamed), FR-196, FR-197, FR-198, FR-199, US-067, NFR-013, NFR-017, NFR-026, NFR-027, DISC-2 (location note), P8, J-admin flow, roles row, entities (Import, AI configuration), A-10. No ID added or removed. |
+| 2026-11-28 | 1.0 | Initial requirements baseline. | All |
 
 ---
 
@@ -48,7 +55,7 @@
 | P5 | **Julien, 23** (Pet-sitter / family member, v1.1) | Looks after Claire's dog during holidays. | See today's treatments, allergies and the vet's phone number; read-only. | Receives instructions by text message, loses them. | Read-only sharing (F-037), health summary PDF |
 | P6 | **Nadia** (Support operator, back office) | Part-time operator of the free service. | Help users with account issues, handle GDPR requests, watch AI and email health, without seeing health data. | No visibility on failures; manual GDPR handling. | Admin user management, audit log, metrics, feedback inbox |
 | P7 | **Thomas** (Rules editor, back office; can be the same person as P6 or the product owner) | Follows EU/FR pet-movement rules. | Publish a new rules version quickly when the law changes, with legal basis, effective date and last-verified date, without a code release. | Hard-coded rules that become wrong silently. | Rules catalogue administration with reference test cases |
-| P8 | **Administrator** (back office) | Product owner / operator. | Configure the AI provider, quotas and spend cap; assign staff roles. | Cost surprises; provider deprecation. | AI provider configuration, metrics, roles |
+| P8 | **Administrator** (back office) | Product owner / operator. | Configure the AI model, quotas and spend cap; assign staff roles. | Cost surprises; AI model deprecation. | AI model configuration, metrics, roles |
 
 ---
 
@@ -138,7 +145,7 @@ flowchart TD
   A[Staff sign-in with mandatory MFA] --> B{Role}
   B -- Support --> C[Search user by exact email: metadata only] --> C1[Disable/enable, resend verification, reset quota, clear bounce, GDPR deletion on request]
   B -- Rules editor --> D[Draft rules version] --> D1[Edit parameters, legal basis, texts FR/EN, effective date] --> D2[Run reference cases, review diff] --> D3[Publish: immutable] --> D4[Re-evaluate upcoming trips, notify changed results]
-  B -- Admin --> E[AI provider, models, quotas, spend cap] & F[Staff roles] & G[Metrics] & H[Audit log]
+  B -- Admin --> E[AI model, quotas, spend cap] & F[Staff roles] & G[Metrics] & H[Audit log]
   C1 --> H
   D3 --> H
   E --> H
@@ -203,7 +210,7 @@ flowchart TD
 | F-039 | E9 Care network & sharing | Emergency sheet with QR code | Could | Later |
 | F-040 | E4 Health records | Medicine stock and refill alerts | Could | Later |
 | F-041 | E10 Back office | Admin user management and audit log | Must | MVP |
-| F-042 | E10 Back office | AI provider configuration | Must | MVP |
+| F-042 | E10 Back office | AI model configuration | Must | MVP |
 | F-043 | E10 Back office | Rules catalogue administration | Must | MVP |
 | F-044 | E10 Back office | Operations metrics dashboard | Should | MVP |
 | F-045 | E11 Mobile | Native Android and iOS apps (wrapper, ~90% reuse) | Should | v2-mobile |
@@ -222,7 +229,7 @@ Conventions for acceptance criteria: each Gherkin scenario lists in brackets the
 | ID | Where | FR (French) | EN (English) |
 |---|---|---|---|
 | DISC-1 | First sign-in acknowledgement; footer of health screens; Terms | « Truffe vous aide à suivre et à ne pas oublier les soins de votre animal. Truffe ne fournit aucun conseil vétérinaire : aucun diagnostic, aucune posologie, aucune recommandation de traitement. Suivez toujours les prescriptions de votre vétérinaire. » | "Truffe helps you track and remember your pet's care. Truffe does not provide veterinary advice: no diagnosis, no dosage, no treatment recommendation. Always follow your vet's prescription." |
-| DISC-2 | AI notice before the first import (and after a provider change, FR-199) | « L'import utilise l'intelligence artificielle. Vos documents sont traités par {processeur} dans l'Union européenne et ne servent pas à entraîner de modèles. L'IA peut se tromper : rien n'est enregistré tant que vous n'avez pas vérifié et confirmé chaque information. » | "Import uses artificial intelligence. Your documents are processed by {processor} in the European Union and are not used to train models. AI can make mistakes: nothing is saved until you have checked and confirmed each item." |
+| DISC-2 | AI notice before the first import (and again only if the processor or region ever changes, FR-199) | « L'import utilise l'intelligence artificielle. Vos documents sont traités par {processeur} dans l'Union européenne et ne servent pas à entraîner de modèles. L'IA peut se tromper : rien n'est enregistré tant que vous n'avez pas vérifié et confirmé chaque information. » | "Import uses artificial intelligence. Your documents are processed by {processor} in the European Union and are not used to train models. AI can make mistakes: nothing is saved until you have checked and confirmed each item." |
 | DISC-3 | Import confirmation tick box | « Je confirme avoir vérifié ces informations par rapport à mes documents originaux. » | "I confirm I have checked this information against my original documents." |
 | DISC-4 | Every rabies-validity and travel result | « Résultat établi à partir des données que vous avez confirmées et des règles version {v} (dernière vérification le {date}). Ce n'est pas un avis officiel : confirmez auprès de votre vétérinaire et des autorités du pays de destination. » | "Result based on the data you confirmed and rules version {v} (last verified on {date}). This is not an official opinion: confirm with your vet and the authorities of the destination country." |
 | DISC-5 | Medication course screens and reminders | « Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses. » | "Dosage as prescribed by your vet. Truffe does not check or calculate doses." |
@@ -2090,34 +2097,45 @@ Scenario: Retention [FR-194]
   Then entries older than 1 year are removed
 ```
 
-### F-042 AI provider configuration
+### F-042 AI model configuration
+
+There is a single AI processor: the EU-hosted default processor (decision of 2026-11-28, see Change log). The processor is not configurable in the product; only the model and the limits are.
 
 **Functional requirements**
-- **FR-196** The administrator MUST be able to select the active AI provider from the approved providers (initially: the default provider processing data in the EU, and an alternative provider allowed only under a paid contract with EU-region processing and no use of data for training); the change MUST apply to new imports, and imports in progress MUST finish with the provider they started with.
-- **FR-197** The administrator MUST be able to configure the model identifier per provider, the per-user monthly quota, the global monthly AI spend cap and the file limits within the bounds of FR-123.
-- **FR-198** The provider and model used MUST be recorded on each import; every configuration change MUST be audit-logged (FR-194).
-- **FR-199** The AI notice (DISC-2) MUST name the currently active processor and region; when the administrator activates a processor not previously disclosed to a user, that user MUST acknowledge the updated notice before their next import.
+- **FR-196** The administrator MUST be able to select the active AI model from an approved list of models offered by the single EU-hosted AI processor (a model is approved only once it has passed NFR-026); the change MUST apply to new imports, and imports in progress MUST finish with the model they started with.
+- **FR-197** The administrator MUST be able to configure, per approved model, the model settings, and globally the per-user monthly quota, the global monthly AI spend cap and the file limits within the bounds of FR-123.
+- **FR-198** The AI processor and the model used MUST be recorded on each import; every configuration change MUST be audit-logged (FR-194).
+- **FR-199** The AI notice (DISC-2) MUST name the AI processor and its processing region. As a safeguard, if the processor or region ever changes (which requires a new product decision), every user MUST acknowledge the updated notice before their next import; a change of model alone MUST NOT require re-acknowledgement.
 
-**US-067** As the administrator, I want to switch the AI provider and tune limits by configuration, so that I can react to cost, quality or deprecation without a release. *(FR-196, FR-197, FR-198, FR-199)*
+**US-067** As the administrator, I want to switch the AI model and tune limits by configuration, so that I can react to cost, quality or model deprecation without a release. *(FR-196, FR-197, FR-198, FR-199)*
 ```gherkin
-Scenario: Switch provider [FR-196, FR-198]
-  Given an import is processing with provider A
-  When I switch the active provider to B
-  Then the running import finishes with A, new imports use B, and each import records its provider and model
+Scenario: Switch the AI model [FR-196, FR-198]
+  Given an import is processing with model A
+  When I switch the active model to model B from the approved list
+  Then the running import finishes with model A, new imports use model B, and each import records the processor and the model used
   And the change is in the audit log
 
-Scenario: Configure model and limits [FR-197]
-  When I set the quota to 30, the spend cap to 15 and the model identifier for provider B
+Scenario: Unapproved model [FR-196]
+  When I try to activate a model that is not in the approved list
+  Then the change is refused and the active model is unchanged
+
+Scenario: Configure model settings and limits [FR-197]
+  When I set the quota to 30, the spend cap to 15 and the settings of model B
   Then new imports use these values
 
 Scenario: Out-of-bounds value [FR-197]
   When I set the file limit to 50 files
   Then the change is refused
 
-Scenario: Re-acknowledgement [FR-199]
-  Given users acknowledged the notice naming processor A only
-  When provider B becomes active
-  Then each user sees the updated DISC-2 naming B before their next import
+Scenario: No re-acknowledgement for a model change [FR-199]
+  Given a user acknowledged DISC-2 naming the EU processor and region
+  When the active model changes
+  Then the user can import without acknowledging DISC-2 again
+
+Scenario: Re-acknowledgement safeguard [FR-199]
+  Given users acknowledged DISC-2 naming the current processor and region
+  When the processor or the processing region changes
+  Then each user sees the updated DISC-2 naming the new processor and region and must acknowledge it before their next import
 ```
 
 ### F-043 Rules catalogue administration
@@ -2266,7 +2284,7 @@ Global roles map to identity groups; per-pet roles (viewer, co-owner) are resour
 | Disable/enable account, resend verification, reset quota/MFA, clear suppression, GDPR deletion on request | No | No | No | No | Yes | No | Yes |
 | Feedback inbox | No | No | No | No | Yes | Read rule-error reports | Yes |
 | Rules drafts, reference cases, publish, mark verified | No | No | No | No | No | Yes | Yes |
-| AI provider, models, quotas, spend cap, limits | No | No | No | No | No | No | Yes |
+| AI model, quotas, spend cap, limits | No | No | No | No | No | No | Yes |
 | Assign staff roles | No | No | No | No | No | No | Yes (not own roles) |
 | Metrics dashboard | No | No | No | No | Read | Read | Read |
 | Audit log | No | No | No | No | No | No | Read |
@@ -2299,7 +2317,7 @@ Rules: a user can hold several staff roles; staff accounts are ordinary accounts
 | Reminder occurrence | due date, state, completion date, skip reason, snooze until | n-1 Reminder | With pet | No |
 | Notification | type, channel, sent at, delivery status, read flag | n-1 User | 13 months | No (content minimal) |
 | Document | title, type, date, file(s), size, pages, notes, storage status | n-1 User; n-n Pets; n-n Records; 0-1 Import | Until deleted by user or account/pet deletion | **Yes** (originals may show owner data, signatures, stamps) |
-| Import | target pet, files, status per file, provider and model, page count, created, confirmed at, expiry date, keep-originals choice | n-1 User; 1-n Proposals; 0-n Documents | Unconfirmed: 30 days; metadata kept with account | Yes (via files) |
+| Import | target pet, files, status per file, AI processor and model, page count, created, confirmed at, expiry date, keep-originals choice | n-1 User; 1-n Proposals; 0-n Documents | Unconfirmed: 30 days; metadata kept with account | Yes (via files) |
 | Extraction proposal | record type, field values, confidence, source file/page/location, flags, user decisions (accepted/edited/rejected/acknowledged), duplicate/match info | n-1 Import | Deleted with import draft, or 30 days after confirmation (decisions aggregated for metrics) | Indirect |
 | Vet contact | clinic, vet name, phone, email, address, website, primary-for pets, emergency flag | n-1 User; n-n Pets, Records | With account | Yes (professional contact data) |
 | Travel plan | name, pets, origin, destination, entry date-time, return date, saved flag | n-1 User; n-n Pets; 1-n Check results | With account; past trips kept until deleted by user | Indirect |
@@ -2312,7 +2330,7 @@ Rules: a user can hold several staff roles; staff accounts are ordinary accounts
 | Share grant (v1.1) | pet, owner, invitee email, status, expiry, include documents, reminders opt-in | n-1 Pet; n-1 User (viewer) | Until revoked/expired + 30 days | Yes (invitee email) |
 | Calendar feed token (v1.1) | secret, scope (pets), created, revoked | n-1 User | Until revoked | No |
 | Push device (v1.1) | device label, registration, created | n-1 User | Until removed or 90 days without delivery | Pseudonymous device identifier |
-| AI configuration | active provider, model per provider, quotas, spend cap, limits, version | singleton | Change history 1 year (audit) | No |
+| AI configuration | approved models, active model, settings per model, quotas, spend cap, limits, version | singleton | Change history 1 year (audit) | No |
 | Quota usage | user, month, imports used, pages | n-1 User | 13 months | No |
 | Feedback report | category, text, import reference, page permission, status, resolution date | n-1 User | 12 months after resolution | Yes (free text may contain PII) |
 | Audit log entry | actor, action, target, time, reason | — | 1 year, immutable | Yes (identifiers) |
@@ -2341,13 +2359,13 @@ Rules: a user can hold several staff roles; staff accounts are ordinary accounts
 - **NFR-010** Every operation MUST be authorised server-side against resource ownership or grants; automated tests MUST demonstrate that no user can read or modify another user's resources (zero cross-account access), and such attempts MUST return "not found".
 - **NFR-011** Rate limits MUST protect sign-up, sign-in, password reset, verification resend, uploads, imports, exports and feedback per account and per network origin; automated sign-up abuse MUST be mitigated without third-party tracking.
 - **NFR-012** Uploaded files MUST be checked for malware before they are displayed, downloaded or sent to AI processing; infected files MUST be rejected and the user informed.
-- **NFR-013** No secret or provider credential MUST ever reach the client; staff MUST use MFA; every component MUST have least-privilege access; production data MUST NOT be used in non-production environments.
+- **NFR-013** No secret or third-party service credential (including AI processor credentials) MUST ever reach the client; staff MUST use MFA; every component MUST have least-privilege access; production data MUST NOT be used in non-production environments.
 - **NFR-014** Security events (sign-in success/failure, MFA, password and email changes, exports, deletions, staff actions, configuration changes) MUST be logged and kept 1 year; logs MUST NOT contain health-record content, document content, passwords or tokens.
 - **NFR-015** Sessions: access credentials MUST be short-lived (≤ 1 h) and renewed transparently up to the 30-day limit (FR-011), and MUST be revocable (FR-010).
 - **NFR-016** AI safety: content in uploaded documents MUST NOT be able to change system behaviour (prompt-injection resilience); AI output MUST be restricted to the predefined structured fields; the system MUST never display AI-generated free text as advice.
 
 ### Privacy / GDPR
-- **NFR-017** All personal data, documents, backups, logs and AI processing MUST stay in the EU/EEA (France preferred); no transfer outside the EEA; every processor MUST be bound by a data processing agreement and MUST NOT use the data for training or product improvement.
+- **NFR-017** All personal data, documents, backups, logs and AI processing MUST stay in the EU/EEA (France preferred); no transfer outside the EEA; AI processing MUST use only the single EU-hosted AI processor, in an EU region; every processor MUST be bound by a data processing agreement and MUST NOT use the data for training or product improvement.
 - **NFR-018** Lawful basis: performance of the contract (Terms) for core processing; legitimate interest for security logs; the record of processing activities and a data protection impact assessment screening MUST be documented before launch.
 - **NFR-019** Data subject rights MUST be honoured: access and portability through export (FR-020, legal limit 1 month, target 24 h), erasure (FR-023, ≤ 30 days), rectification by in-app editing, and a privacy contact address in the Privacy Policy answered within 1 month.
 - **NFR-020** Retention MUST follow the "Business data entities" table; application logs MUST be kept 30 days; deleted data MUST disappear from backups within 35 days.
@@ -2360,8 +2378,8 @@ Rules: a user can hold several staff roles; staff accounts are ordinary accounts
 - **NFR-025** Usability: in a moderated test with 5 first-time users on phones, at least 4 MUST complete "add a pet", "record a vaccination" and "review and confirm an import of 3 pages" without help, each in ≤ 3 minutes.
 
 ### AI quality and portability
-- **NFR-026** Before launch and before activating any provider or model, extraction MUST be benchmarked on a set of at least 30 anonymised or synthetic documents (both passport models, vaccination booklets, prescriptions, French and at least 3 other EU languages, handwriting and stamps): ≥ 95% of values marked high confidence MUST be correct, ≥ 85% of key fields (identification number, rabies vaccination date and valid-until date, product, batch) MUST be found, and owner personal data MUST be extracted in 0 cases.
-- **NFR-027** Switching the AI provider or model MUST be a configuration operation without user-visible change other than DISC-2, and a provider MUST pass NFR-026 before activation.
+- **NFR-026** Before launch and before approving or activating any AI model, extraction MUST be benchmarked on a set of at least 30 anonymised or synthetic documents (both passport models, vaccination booklets, prescriptions, French and at least 3 other EU languages, handwriting and stamps): ≥ 95% of values marked high confidence MUST be correct, ≥ 85% of key fields (identification number, rabies vaccination date and valid-until date, product, batch) MUST be found, and owner personal data MUST be extracted in 0 cases.
+- **NFR-027** Switching the AI model MUST be a configuration operation without release and without user-visible change, and a model MUST pass NFR-026 before activation. Changing the AI processor is not a configuration operation: it requires a product decision, a data processing agreement review (NFR-017) and the DISC-2 re-acknowledgement safeguard (FR-199).
 
 ### Rules correctness
 - **NFR-028** The rules engine MUST be covered by at least 40 reference test cases including the edge cases of F-030 and F-031 (day-21 boundary, 84-day age boundary, 24 h and 120 h boundaries, direct movement exemption, 01/01/2028 passport boundary, DST, leap year, approximate birth date); each rule MUST cite its legal basis; the rules MUST be re-verified at least every 6 months and after any announced legal change.
@@ -2445,7 +2463,7 @@ F-024 SMS reminders (Won't).
 | A-07 | Default limits: 20 active pets per account; 500 MB documents per account; 10 files, 10 MB each, 30 pages per import; 20 imports per month per user; global AI spend cap USD 10/month. All administrator-configurable. |
 | A-08 | Weights in kilograms only; no imperial units in the MVP. |
 | A-09 | No consent banner is needed because only strictly necessary storage is used and no analytics/trackers are loaded. |
-| A-10 | The default AI provider is the EU-processing provider; the alternative provider is used only under a paid contract with EU-region processing and no training use. The privacy policy names the active processor. |
+| A-10 | There is a single AI processor, EU-hosted, processing in an EU region with no use of data for training (decision of 2026-11-28). There is no alternative AI provider. The privacy policy and DISC-2 name this processor and its region. |
 | A-11 | Pet data alone is not special-category data under GDPR Art. 9; documents are treated as containing personal data (owner section, signatures, stamps). |
 | A-12 | Email is the only out-of-app channel in the MVP; iOS users without home-screen installation rely on email (web push comes in v1.1). |
 | A-13 | Dates on EU documents are read day-month-year (FR-135). |

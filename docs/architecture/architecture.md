@@ -1,0 +1,747 @@
+# Architecture: Truffe
+
+> Version 1.1 · 2026-11-28 · Author: se-architect · Status: baseline for the SDD features, updated after the owner decisions of 2026-11-28 (Bedrock only, ClamAV scanner, 30-day logs, no WAF, one shared AWS account, Route 53 domain, owner-only prod deploys)
+> Inputs: `docs/product/01-idea-assessment.md`, `docs/product/02-product-definition.md` (v1.0, 46 F, 213 FR, 72 US, 35 NFR), `.specify/memory/constitution.md` (v3.1.0), `aws-stack-standards`.
+> Region `eu-west-3` (Paris), **one AWS account shared by `dev` and `prod`** (ADR-0016). Resource prefix `truffe-pet-health-<env>-`. CDK stacks `TruffePetHealth-<Env>-<Stack>`. Repository `sktech-msoukah/truffe-pet-health`.
+> Prices are estimates from public list prices as of late 2026. Check current AWS and Bedrock pricing before quoting them to anyone.
+
+---
+
+## 1. Summary
+
+Truffe is a bilingual (FR/EN) installable web app (PWA) for dog, cat and ferret health records, reminders, AI import of EU passports and vet documents, and a versioned EU travel-rules checker. It runs on the factory's default serverless stack:
+
+- **Front end**: React + Vite + TypeScript SPA with PWA support, served from a private S3 bucket through CloudFront (OAC). Store apps come in v2-mobile, as a Capacitor wrapper of the same `apps/web` build (ADR-0008).
+- **Identity**: an Amazon Cognito User Pool (Essentials tier). The custom FR/EN UI uses Amplify Auth v6 (SRP, TOTP MFA). Cognito Lambda triggers handle the lockout, bilingual emails, security notifications and the "last sign-in" timestamp. Staff roles are Cognito groups (ADR-0010).
+- **API**: API Gateway HTTP API with a Cognito JWT authorizer, versioned under `/v1`. There is one Lambda per bounded context (Node 22, TypeScript, arm64, Powertools, middy), and authorisation and Zod validation are repeated inside each handler.
+- **Data**: DynamoDB. There is one main single table, `truffe-pet-health-<env>-main`, plus one append-only audit table, `truffe-pet-health-<env>-audit` (ADR-0002). Documents live in S3 under per-user prefixes, encrypted with a project KMS key (ADR-0013). Every user upload is scanned by a **ClamAV container-image Lambda** and becomes readable only once tagged `scan-status=clean` (ADR-0009).
+- **Async**: Step Functions Standard runs the multi-step workflows (AI import, account purge). SQS plus a Lambda worker runs the single-step jobs (data export, PDF summary, email sending, fan-outs). EventBridge Scheduler fires the cron jobs, including the 5-minute notification sweep (ADR-0003, ADR-0006). DynamoDB Streams drive the reactions to data changes (travel re-evaluation, metrics).
+- **AI**: **Amazon Bedrock only**, through the EU geographic cross-region inference profiles (`eu.`) and the `Converse` API. The **model** is chosen by an admin from a pinned, benchmarked list in the runtime configuration (F-042), and each import records the model it used (ADR-0004; Gemini rejected, ADR-0005). Model output is restricted to a JSON schema, and nothing is saved before the user confirms it.
+- **Rules**: a pure TypeScript rules engine (`packages/rules-engine`) evaluates **data-driven, immutable, versioned rule sets** that carry their legal basis, effective date and last-verified date (ADR-0007).
+- **Domain and email**: a Route 53 hosted zone in the same account. CDK manages the records, the ACM certificates (us-east-1 for CloudFront), the CloudFront and API aliases (`app.<domain>` / `dev.<domain>`, `api.<domain>` / `api.dev.<domain>`), and the SES domain identity (DKIM, custom MAIL FROM, DMARC) with a configuration set whose bounce and complaint events feed the suppression logic. Cognito sends its email through SES. Without a configured domain, the stacks fall back to the `*.cloudfront.net` and `execute-api` URLs and SES sandbox mode (ADR-0014).
+- **Delivery**: CDK v2 (TypeScript) with cdk-nag, and GitHub Actions with OIDC. `main` deploys dev; **prod deploys only from a manual `workflow_dispatch` started by the owner `sktech-msoukah`**, checked in the workflow and in the prod role's trust policy; `v*` tags only mark releases (ADR-0015). dev and prod share one account, isolated by name prefix, stack names, per-env CDK bootstrap qualifiers and IAM scoping (ADR-0016). Application logs are kept 30 days in both envs (ADR-0011). No AWS WAF in the MVP (ADR-0012). IAM is delivered as JSON in `iam/`.
+
+Expected run cost of the shared account: about **$2.5-3.5/month for dev**, about **$4.5-6/month for prod at month 1**, and about **$18-27/month for prod at month 12** with a "lite" AI model, plus $0.50/month for the shared hosted zone: about **$22-32/month for the whole account at month 12** (section 14). That is within NFR-031.
+
+---
+
+## 2. Context diagram
+
+```mermaid
+flowchart LR
+  owner([Pet owner<br/>browser / installed PWA<br/>v2: Capacitor app])
+  staff([Staff: support, rules editor, admin<br/>MFA mandatory])
+  visitor([Visitor<br/>legal pages, public rules])
+  subgraph AWS["AWS eu-west-3 (Truffe)"]
+    truffe[Truffe platform]
+  end
+  bedrock[(Amazon Bedrock<br/>EU cross-region inference<br/>EU regions only)]
+  mail[(Recipients' mailboxes)]
+  dns[(Route 53 hosted zone<br/>same account, records managed by CDK<br/>DKIM / MAIL FROM / DMARC)]
+  clamav[(ClamAV signature mirror<br/>freshclam every 6 h)]
+  eu[(Official sources<br/>EUR-Lex, EC DG SANTE,<br/>Service-Public)]
+
+  owner -- HTTPS --> truffe
+  staff -- HTTPS --> truffe
+  visitor -- HTTPS --> truffe
+  truffe -- Converse API, IAM auth --> bedrock
+  truffe -- SES --> mail
+  truffe -- CDK-managed records --> dns
+  truffe -- HTTPS --> clamav
+  staff -. reads, then encodes as rules versions .-> eu
+```
+
+## 3. Container diagram
+
+```mermaid
+flowchart TB
+  subgraph Client
+    web["apps/web<br/>React + Vite SPA, PWA (Workbox)<br/>Amplify Auth v6 (SRP, TOTP)"]
+  end
+
+  subgraph Edge
+    cf["CloudFront (OAC, HTTPS only,<br/>security headers + CSP)"]
+    webBucket[("S3 web bucket<br/>private")]
+  end
+
+  subgraph Identity
+    cognito["Cognito User Pool (Essentials)<br/>groups: admin, support, rules-editor<br/>app client web (v2: mobile)"]
+    triggers["Trigger Lambdas<br/>pre sign-up, pre/post auth,<br/>custom message, post confirmation"]
+  end
+
+  subgraph API
+    apigw["API Gateway HTTP API /v1<br/>JWT authorizer (Cognito)<br/>route throttling"]
+    ctx["Context Lambdas<br/>identity · account · pets · health · reminders<br/>documents · imports · rules · travel · contacts<br/>reports · feedback · admin · public · platform"]
+  end
+
+  subgraph Async
+    sfnImport["Step Functions: import-pipeline"]
+    sfnPurge["Step Functions: account-purge"]
+    sqs["SQS queues + DLQs<br/>export · summary-pdf · email-send ·<br/>trip-reevaluation · doc-processing"]
+    workers["Worker Lambdas<br/>export · pdf · email-sender · doc-processor ·<br/>extract-page · aggregate · reevaluator · metrics"]
+    sched["EventBridge Scheduler<br/>sweep every 5 min, daily and weekly jobs"]
+    streams["DynamoDB Streams<br/>(main table)"]
+  end
+
+  subgraph Data
+    main[("DynamoDB main<br/>single table + GSIs<br/>PITR 35 d in prod")]
+    audit[("DynamoDB audit<br/>append-only, TTL 1 y")]
+    docs[("S3 documents<br/>uploads/ vault/ photos/<br/>SSE-KMS CMK, versioned")]
+    exports[("S3 exports<br/>exports/ summaries/<br/>lifecycle 1-7 d")]
+    avq["SQS av-scan + DLQ"]
+    av["ClamAV scanner<br/>container-image Lambda (arm64)<br/>+ definitions updater (every 6 h)"]
+    defs[("S3 av-definitions<br/>ClamAV databases")]
+    ssm["SSM parameters"]
+  end
+
+  subgraph External
+    ses["Amazon SES<br/>configuration set events"]
+    bedrock["Bedrock (eu. inference profiles,<br/>EU regions only)"]
+    r53["Route 53 zone + ACM certificates"]
+  end
+
+  subgraph Ops
+    cw["CloudWatch Logs, metrics, alarms,<br/>dashboards, X-Ray"]
+    budgets["AWS Budgets 50/80/100%"]
+    sns["SNS alarm topic → maintainers"]
+  end
+
+  web --> cf --> webBucket
+  web -- SRP / refresh --> cognito
+  cognito --> triggers
+  web -- "Bearer access token" --> apigw --> ctx
+  web -- "presigned POST / GET" --> docs
+  web -- "presigned GET" --> exports
+  ctx --> main
+  ctx --> audit
+  ctx --> sqs
+  ctx --> sfnImport
+  ctx --> sfnPurge
+  ctx --> cognito
+  docs -- "ObjectCreated uploads/ vault/" --> avq --> av
+  av -- "tag scan-status + ScanCompleted event" --> workers
+  defs --> av
+  sched --> av
+  cf -.-> r53
+  sfnImport --> workers
+  sfnPurge --> workers
+  sqs --> workers
+  sched --> workers
+  streams --> workers
+  main --> streams
+  workers --> main
+  workers --> docs
+  workers --> exports
+  workers --> ses
+  workers --> bedrock
+  ses -- "bounce / complaint" --> workers
+  ctx --> ssm
+  workers --> ssm
+  ctx --> cw
+  workers --> cw
+  cw --> sns
+  budgets --> sns
+```
+
+---
+
+## 4. Repository layout
+
+```
+apps/web/                      React + Vite + TS SPA (PWA). Routes /app/* (owner), /admin/* (back office, lazy chunk), public pages
+services/api/src/
+  platform/                    /health, middy middleware (auth context, ownership, Zod, errors, idempotency, rate limit, correlation id)
+  identity/                    sign-up endpoint, resend code, Cognito triggers, security notifications, session epoch
+  account/                     profile, preferences, consents, legal versions, export, deletion, purge, inactivity
+  pets/                        pets, identification, passport, weight, photos
+  health/                      vaccinations, antiparasitics, medication courses and doses, visits/appointments, conditions, timeline
+  reminders/                   reminders, occurrences, calendar projection, notification centre, sweep, digest
+  notifications/               email rendering (FR/EN), SES sender, bounce/complaint handling, unsubscribe
+  documents/                   vault, upload presign, scan result handler, doc processor (sanitise, renditions), quota
+  imports/                     import jobs, state machine tasks, Bedrock extractor (ai/), review, confirmation, proposals
+  rules/                       rules catalogue, rabies status, reference cases, publication
+  travel/                      travel plans, checks, re-evaluation
+  contacts/                    vet contacts
+  reports/                     health summary PDF
+  feedback/                    feedback and extraction-problem reports
+  admin/                       user support, roles, audit log, AI configuration, metrics
+services/av-scanner/           ClamAV container image (Dockerfile on clamav/clamav-debian + Node 22 + Lambda RIC), scan handler, freshclam updater
+packages/shared/src/           Zod schemas + types (API contracts), enums, error codes, i18n catalogues fr/en, date/time helpers
+packages/rules-engine/src/     pure, deterministic rules engine + reference-case runner (no AWS dependency)
+infra/                         CDK app: bin/app.ts, lib/stacks/*, lib/constructs/*, config/{dev,prod}.ts
+iam/                           IAM JSON + apply-iam.sh (updated per feature)
+tests/acceptance/              API acceptance tests per US (Vitest + real dev stack or local)
+tests/e2e/                     Playwright (FR/EN, a11y with axe)
+tests/smoke/                   post-deploy smoke tests
+```
+
+`packages/rules-engine` and `services/av-scanner` are the two additions to the standard layout. The scanner is its own package because it ships as a container image (ADR-0009). The rules engine keeps the regulatory logic pure, versioned and testable on its own (NFR-028). It imports its types from `packages/shared` (Principle II).
+
+---
+
+## 5. Bounded contexts and Lambda mapping
+
+One **HTTP Lambda per context** (a small router inside, for example `@middy/http-router`) keeps the number of cold starts low (NFR-001) and still gives one IAM role per function (least privilege). Async work runs in dedicated worker functions, each with its own role.
+
+| Context | Product features | HTTP Lambda `truffe-pet-health-<env>-…` | Workers / triggers | Main data |
+|---|---|---|---|---|
+| platform | NFR-005, NFR-012, NFR-029 | `api-platform` (`GET /v1/health`) | `av-scanner` (container image, SQS), `av-definitions-updater` (schedule) | documents (tags only), av-definitions |
+| identity | F-001, F-002, F-003 | `api-identity` (public sign-up, resend code, sign-out-all, security events) | `cognito-pre-signup`, `cognito-pre-auth`, `cognito-post-auth`, `cognito-custom-message`, `cognito-post-confirmation` | Cognito, main (USER, LOCKOUT, RATE) |
+| account | F-004, F-005, F-006, F-007 | `api-account` | `export-worker`, purge state machine tasks, `inactivity-job` | main, documents, exports |
+| pets | F-011, F-012 | `api-pets` | `doc-processor` (photos) | main, documents |
+| health | F-013 to F-018 | `api-health` | none | main |
+| reminders | F-010, F-019, F-020, F-021 | `api-reminders` (dashboard, calendar, reminders, notification centre) | `notification-sweep`, `digest-job`, `email-sender` | main |
+| notifications | F-021 (FR-103, FR-105, FR-106) | `api-public` (unsubscribe) | `email-sender`, `ses-events` | main |
+| documents | F-025 | `api-documents` | `scan-result`, `doc-processor` | main, documents |
+| imports | F-026 to F-029 | `api-imports` | `import-pipeline` state machine: `import-prepare`, `import-extract-page`, `import-aggregate`, `import-finalize` | main, documents, Bedrock |
+| rules | F-030, F-032, F-043 | `api-rules`; public rules routes in `api-public` | `rules-staleness-job` | main |
+| travel | F-031, F-033 | `api-travel` | `trip-reevaluator` (stream + SQS) | main |
+| contacts | F-035 | `api-contacts` | none | main |
+| reports | F-036 | `api-reports` | `summary-pdf-worker` | main, documents, exports |
+| feedback | F-046 | `api-feedback` | none | main |
+| admin | F-041, F-042, F-044 | `api-admin` | `metrics-aggregator` (stream), `metrics-rollup-job` | main, audit, Cognito |
+
+Default Lambda settings: Node.js 22.x, arm64, 512 MB for API handlers (1,024 MB for PDF, export and doc processing), API timeout 10 s (the HTTP API integration limit is 30 s), Powertools Logger/Tracer/Metrics, and `NODE_OPTIONS=--enable-source-maps`. Bundled with esbuild, AWS SDK v3 excluded, explicit function names, log groups created by CDK with explicit retention. Lambdas stay out of any VPC. Exception to the zip packaging: the two ClamAV functions are `DockerImageFunction`s (arm64, ADR-0009).
+
+**Shared middleware (platform)**, applied to every authenticated route:
+1. Correlation id (API request id, or `x-correlation-id`), Powertools logger context, no PII in logs.
+2. Auth context from the JWT claims (`sub`, `cognito:groups`, `auth_time`, `iat`, `client_id`).
+3. **Session epoch check**: the user item holds `status` and `tokensValidAfter`. A token issued before `tokensValidAfter`, or an account whose status is not `active`, gets a 401. API Gateway does not check Cognito token revocation, so this check is what closes the gap between a global sign-out or an account deletion and the 1-hour access token expiry (FR-010, FR-024, NFR-015). The item is cached in memory for 30 s.
+4. Terms gate: if a material Terms version is pending acceptance (FR-029), only the account, export, deletion and legal routes are allowed (409 `TERMS_ACCEPTANCE_REQUIRED`).
+5. Zod validation of path, query and body against the `packages/shared` schemas.
+6. Ownership: every pet-scoped route loads the pet item and checks `ownerId === sub` (v1.1: or an active grant). On any mismatch it returns **404 `NOT_FOUND`** (NFR-010).
+7. Rate limits per account and per source IP for the sensitive routes (DynamoDB fixed-window counters with TTL, ADR-0012).
+8. Idempotency (Powertools Idempotency with a DynamoDB persistence layer) for non-idempotent POSTs that carry an `Idempotency-Key` header, and optimistic concurrency (`If-Match` / `version`) on updates (NFR-034).
+9. Error model `{ code, message, details? }`. Messages are i18n keys resolved on the client. No stack traces.
+
+---
+
+## 6. Identity, roles and authorisation
+
+### 6.1 Cognito configuration (ADR-0010)
+
+| Setting | Value | Requirement |
+|---|---|---|
+| Sign-in | email as username, case-insensitive | FR-001, FR-007 |
+| Feature plan | Essentials (access-token customisation; 10,000 MAU free) | cost, NFR-015 |
+| Password policy | min length 12, require digits. The "at least one letter" part is enforced by the sign-up Lambda and the client, because Cognito can only require lowercase or uppercase separately | FR-002 |
+| Self sign-up | enabled, but the pre sign-up trigger rejects any `SignUp` call that lacks an HMAC token minted by `POST /v1/auth/sign-up`, which records consents and age first | FR-003, FR-005 |
+| Email verification | code, valid 24 h (Cognito default) | FR-004 |
+| User existence errors | `PreventUserExistenceErrors = ENABLED` | FR-005, FR-008, FR-009 |
+| MFA | OPTIONAL, TOTP (software token) only | FR-013, FR-015 |
+| Tokens | access and ID 60 min, refresh 30 days, token revocation on | FR-011, NFR-015 |
+| Emails | sent through SES (`UserPoolEmail.withSES`, From `no-reply@<mail domain>`, the env's configuration set) once `domain` is configured (ADR-0014). The custom message trigger renders FR/EN templates from the `locale` attribute. Without a domain, Cognito's default email is used (about 50 per day) | FR-032, FR-034, NFR-030 |
+| Groups | `admin`, `support`, `rules-editor` (users can be in several) | roles matrix |
+| Advanced security (Plus tier) | not used (about $0.02/MAU). The lockout is implemented with the triggers instead | NFR-031 |
+| App clients | `web` (public, no secret, SRP + refresh). OAuth code + PKCE is enabled too, with callback URLs `https://<web-domain>/auth/callback` (`app.<domain>` in prod, `dev.<domain>` in dev, the CloudFront domain without a domain) and `http://localhost:5173/auth/callback` (dev only), so a managed-login or social flow can be added later. **v2-mobile adds a separate public `mobile` client** with the custom-scheme or universal-link callbacks (`truffe://auth/callback`, `https://<web-domain>/app-link/auth/callback`). The JWT authorizer accepts both client ids | FR-210, ADR-0008 |
+| Deletion protection | on in prod | NFR-007 |
+
+**Triggers**
+- `pre-signup`: checks the HMAC sign-up token (minted after consent, age and the "one letter + one digit" rule are validated), and blocks direct calls to the Cognito API.
+- `pre-auth`: atomic counter of authentication attempts since the last success (`LOCKOUT#<sub>`). If the counter is at 5 or more and the last attempt is less than 15 minutes old, it denies with a generic "too many attempts". It also writes the attempt to the audit table (FR-008, NFR-014).
+- `post-auth`: resets the counter, updates `lastSignInAt` and the inactivity bucket, and cancels any pending inactivity purge (FR-215). Audit: sign-in success.
+- `post-confirmation` (`ConfirmSignUp`): creates the USER item, the preferences with defaults (language, time zone) and the consent records passed through client metadata (FR-003, FR-006). (`ConfirmForgotPassword`): `AdminUserGlobalSignOut`, bumps `tokensValidAfter`, sends the security email, writes the audit record (FR-009).
+- `custom-message`: FR/EN verification, reset and email-change messages, no tracking pixels.
+
+Known nuance (resolved in spec 001): Cognito does not invoke triggers for unknown usernames, so the "too many attempts" message can only appear for existing accounts. The spec keeps the message generic ("Sign-in temporarily unavailable, try again later") and adds per-IP limits on the public sign-up and resend endpoints. Residual risk: low.
+
+Password change (FR-012), MFA enable/disable (FR-013, FR-015) and global sign-out (FR-010) use the Cognito user APIs straight from the client with the access token. The client then calls `POST /v1/me/security-events` so the server sends the security email and writes the audit record. The server checks the claim against Cognito: it calls `AdminGetUser` to confirm the MFA state. The email change (FR-018) goes through `UpdateUserAttributes` with the "keep original attribute value until verified" setting on, plus a server-side notification to the old address.
+
+### 6.2 Role mapping
+
+| Product role | Mechanism | Enforcement |
+|---|---|---|
+| Visitor | no token | public routes only: `/v1/health`, `/v1/auth/*`, `/v1/public/*` (legal documents, rules and sources, countries), `/v1/email/unsubscribe` (signed token) |
+| Owner (user) | any verified Cognito user | JWT authorizer, then the ownership check in the handler. Cross-user access returns 404 |
+| Viewer (v1.1, per pet) | resource grant item `PET#<id> / GRANT#<viewerSub>` | middleware ownership-or-grant check, with read-only routes allowed |
+| Co-owner (later) | resource grant with `role=co-owner` | same, with write routes allowed except delete, share and transfer |
+| Support | Cognito group `support` | `/v1/admin/*` middleware: group claim **and** MFA enabled (`AdminGetUser`, cached 5 min), otherwise 404 (FR-014, FR-190). Per-route allow-lists by group |
+| Rules editor | group `rules-editor` | same middleware, `/v1/admin/rules/*` |
+| Admin | group `admin` | same middleware. Role management: `AdminAddUserToGroup` and `AdminRemoveUserFromGroup`, refused when the target is the caller (FR-193). Every change is audited |
+
+Staff never get access to pet data. The admin routes are written against metadata projections only (FR-191), and the documents KMS key is not granted to the `api-admin` role. The only exception is FR-212 (a page the user explicitly allowed): `api-feedback` issues one presigned GET for a single page rendition while the permission is valid, and audits it.
+
+---
+
+## 7. API design
+
+- Base path `/v1`. JSON only. Bearer access token (no cookies), so the same API serves the web app, the PWA and the future Capacitor app.
+- Base URL: `https://api.<domain>/v1` (prod) and `https://api.dev.<domain>/v1` (dev), or the `execute-api` URL when no domain is configured (ADR-0014).
+- CORS: explicit origins. Dev: `https://dev.<domain>` (or the CloudFront domain) and `http://localhost:5173`. Prod: `https://app.<domain>` only. v2-mobile adds `capacitor://localhost` and `https://localhost` (the Capacitor default origins).
+- Pagination: `limit` + opaque `cursor` (an encoded `LastEvaluatedKey`).
+- Concurrency: every mutable resource exposes `version`. Updates require `If-Match: <version>`. A conflict returns 409 `VERSION_CONFLICT` with the current resource (FR-213).
+- Idempotency: `Idempotency-Key` on `POST` creates, reminder "done", import submit and confirm (FR-093, FR-214).
+- Dates: ISO 8601. Local dates are `YYYY-MM-DD`, instants are UTC `Z`, and the time zone is an explicit IANA name. The server formats nothing for display; i18n formatting happens on the client, or in the email/PDF renderer with the user's locale (FR-019, FR-035).
+- Throttling: a default HTTP API stage throttle (prod: rate 50 rps, burst 100) and lower per-route throttles on the public routes. Per-account and per-IP limits live in the app (ADR-0012).
+- Every feature writes its contract in `specs/<NNN>/contracts/openapi.yaml`. The Zod schemas in `packages/shared` mirror it.
+
+Indicative route families (detailed per feature): `/v1/me`, `/v1/me/preferences`, `/v1/me/consents`, `/v1/me/export(s)`, `/v1/me/deletion`, `/v1/pets`, `/v1/pets/{petId}/{identification|passport|weights|records|vaccinations|treatments|courses|visits|conditions|timeline|rabies-status|documents}`, `/v1/reminders`, `/v1/occurrences/{id}/{done|snooze|skip}`, `/v1/calendar?from&to&pets&categories`, `/v1/dashboard`, `/v1/notifications`, `/v1/documents`, `/v1/uploads`, `/v1/imports`, `/v1/imports/{id}/{files|submit|review|confirm|discard}`, `/v1/travel-plans`, `/v1/travel-checks` (quick check), `/v1/contacts`, `/v1/pets/{id}/summaries`, `/v1/feedback`, `/v1/public/{rules|legal|countries}`, `/v1/admin/{users|roles|audit|ai-config|rules|metrics|feedback}`.
+
+---
+
+## 8. Data architecture
+
+### 8.1 Table strategy (ADR-0002)
+
+| Table | Purpose | Keys (high level, detailed by dynamodb-data-modeler) | Capacity |
+|---|---|---|---|
+| `truffe-pet-health-<env>-main` | every application entity (single-table, access-pattern driven) | `PK`, `SK`, GSI1 to GSI4 (indicative), TTL attribute `expiresAt`, Streams `NEW_AND_OLD_IMAGES` | dev: provisioned with auto scaling capped so the account total stays at or below 25 RCU/WCU; prod: **on-demand** (spiky import and sweep traffic, about $1-4/month at month-12 volume) |
+| `truffe-pet-health-<env>-audit` | immutable audit log (FR-194, NFR-014) | `PK = AUDIT#<yyyy-mm-dd>#<shard>`, `SK = <ts>#<id>`, GSIs by actor and by target, TTL 1 year | dev: provisioned 1/1; prod: on-demand |
+
+Why a separate audit table: IAM can grant the app roles only `PutItem` (with `attribute_not_exists`) and `Query` on it, never `UpdateItem` or `DeleteItem`, which proves immutability (FR-194). Its retention and TTL also differ from the main table. Everything else goes in the main table, with **pet-scoped partitions** (`PK = PET#<petId>`) for pet data. Read-only sharing in v1.1 then needs no re-keying: grants are items in the pet partition, and the authorisation check stays at one pet-item read.
+
+Prod: PITR on with **35-day** recovery (RPO about 5 min, NFR-007; deleted data leaves backups within 35 days, FR-024, NFR-020), deletion protection, `RemovalPolicy.RETAIN`. Dev: PITR off, `DESTROY`.
+
+### 8.2 Access patterns (input for dynamodb-data-modeler)
+
+IDs are used in the specs. "Hot" marks the paths that NFR-001 budgets cover. No `Scan` is allowed on a request path.
+
+| AP | Access pattern | Feature / FR | Notes |
+|---|---|---|---|
+| AP-01 | Get user account + preferences + status + `tokensValidAfter` by `sub` | all (middleware) | hot, cached 30 s |
+| AP-02 | Find user by exact email (normalised, hashed) for support search | FR-191 | GSI. Exact match only, no prefix search |
+| AP-03 | List consent records of a user; get the latest version per document type | FR-003, FR-029, FR-031, FR-124 | |
+| AP-04 | Get current legal document version per type and language; list versions | FR-028, FR-029 | public, cacheable |
+| AP-05 | Increment and read rate-limit / lockout counters per key and window | FR-004, FR-008, FR-022, NFR-011 | TTL |
+| AP-06 | List users whose last sign-in falls in month M (inactivity purge) | FR-215 | GSI, sparse, bucketed by month |
+| AP-07 | List the active pets of an owner (dashboard, pickers), count active pets | FR-042, FR-057 | hot |
+| AP-08 | Get pet by id (with `ownerId` for authorisation) | all pet routes | hot |
+| AP-09 | Find the owner's pets by identification number (duplicate warning, import matching) | FR-052, FR-142 | GSI `OWNER#<sub>#CHIP#<n>` |
+| AP-10 | List weight entries of a pet by date range | FR-059, FR-060 | |
+| AP-11 | List all health records of a pet by date (timeline), filter by category and date range | FR-080 | text search filtered in memory (at most a few hundred items per pet) |
+| AP-12 | List the records of a pet by category (for example all rabies vaccinations in date order) | FR-063, FR-066, FR-152 | hot for rabies status |
+| AP-13 | Get / update / delete a record with an optimistic version | FR-082, FR-213 | |
+| AP-14 | Find a possible duplicate record (pet + category + date, then product/batch) | FR-141 | key on pet + category + date |
+| AP-15 | List medication courses of a pet and their dose occurrences in a range | FR-070, FR-071 | |
+| AP-16 | List the reminders (series) of a pet / of a user | FR-090, FR-099 | |
+| AP-17 | Calendar: all items of a user (selected pets) in [from, to] | FR-083, FR-084 | hot. Materialised occurrences plus series expanded on read |
+| AP-18 | Dashboard: overdue, due-today and next-30-day items of a user across pets | FR-043, FR-044 | hot. GSI by user and due date |
+| AP-19 | Get an occurrence and transition its state conditionally (done, skip, snooze), creating the next occurrence in a transaction | FR-093 to FR-095, NFR-034 | idempotent |
+| AP-20 | Notification sweep: list pending notification entries whose send slot is at or before T (UTC, 5-min slots), sharded | FR-101, FR-102, FR-107, NFR-006 | GSI `SLOT#<yyyy-mm-ddTHH:MM>#<shard>` |
+| AP-21 | List a user's pending notification entries (re-materialise when the time zone, send time or preferences change; cancel on pet archive or account deletion) | FR-017, FR-024, FR-099 | |
+| AP-22 | Weekly digest: users with the digest enabled, by Monday send slot | FR-104 | entries of type `DIGEST` in the AP-20 index |
+| AP-23 | Notification centre: list a user's notifications newest first; unread counter | FR-100 | TTL 13 months |
+| AP-24 | Email suppression state per user / address | FR-105 | |
+| AP-25 | List documents of a user, of a pet; get document; usage bytes per user | FR-114 to FR-120 | atomic usage counter |
+| AP-26 | Document-record links in both directions | FR-117, FR-118 | adjacency items |
+| AP-27 | Get import with its files and per-file status; list a user's imports (pending review first, with expiry dates) | FR-126, FR-047, FR-134 | |
+| AP-28 | List the proposals of an import, grouped by pet group and record type; update decision state | FR-136 to FR-144 | review progress saved (FR-144) |
+| AP-29 | Quota usage for a user for month M; global AI spend for month M | FR-148, FR-149 | atomic counters |
+| AP-30 | Expire unconfirmed imports older than 30 days | FR-134 | TTL on the import plus S3 lifecycle on `uploads/` |
+| AP-31 | Get the AI configuration (allowed Bedrock models, active model id, limits, spend cap) and its change history | FR-196 to FR-198 | cached 60 s |
+| AP-32 | List vet contacts of a user; find a contact by normalised clinic name | FR-174, FR-176 | |
+| AP-33 | List travel plans of a user (upcoming / past by entry date); get a plan with its latest results | FR-164 | |
+| AP-34 | List the upcoming travel plans that include pet P (re-evaluation on data change) | FR-164 | GSI |
+| AP-35 | List all upcoming travel plans (re-evaluation on rules publication) | FR-204 | GSI by entry month, fan-out through SQS |
+| AP-36 | Get the rules version effective at date D for pack P; list versions; get a draft | FR-169, FR-200, FR-202 | cached, immutable once published |
+| AP-37 | List reference test cases; store the run results per draft | FR-201 | |
+| AP-38 | Rules last-verified state per rule (staleness check) | FR-170, FR-203, FR-205 | |
+| AP-39 | Export jobs of a user (last request time, status) | FR-020 to FR-022 | TTL 7 days |
+| AP-40 | Summary PDF jobs of a user | FR-177 to FR-180 | TTL 1 day |
+| AP-41 | Deletion evidence by pseudonymised id | FR-027 | TTL 3 years, survives purge |
+| AP-42 | Feedback reports by status (support inbox), by user | FR-211, FR-212 | TTL 12 months after resolution |
+| AP-43 | Monthly metric aggregates by month and metric | FR-206 | counters, no PII |
+| AP-44 | Audit entries by day (newest first), by actor, by target, by action | FR-194 | audit table |
+| AP-45 | Purge: enumerate every item of a user (user partition plus each pet partition) | FR-024, FR-055 | Query only |
+| AP-46 | Idempotency records | NFR-034 | TTL 24 h |
+| AP-47 | (v1.1) Grants by pet and by viewer; ICS feed token lookup; push devices by user | F-037, F-023, F-022 | reserved |
+
+### 8.3 Files (S3)
+
+| Bucket | Prefixes | Encryption | Lifecycle |
+|---|---|---|---|
+| `truffe-pet-health-<env>-documents-<acct>` | `uploads/<sub>/<importId>/<fileId>` (import staging), `uploads/<sub>/photos/<photoId>` (pet photo staging, slice 003), `vault/<sub>/<docId>/original`, `vault/<sub>/<docId>/pages/<n>.webp` (renditions and thumbnails), `photos/<sub>/<petId>/<photoId>.webp` | SSE-KMS with the env's `user-content` CMK, S3 Bucket Key on | `uploads/`: expire after 31 days (FR-134). `vault/` originals: Standard, then Standard-IA after 30 days (NFR-035). Versioning on, noncurrent versions expire after 30 days (accidental-delete safety net, erasure within 35 days). Abort incomplete multipart uploads after 1 day |
+| `truffe-pet-health-<env>-exports-<acct>` | `exports/<sub>/<exportId>.zip`, `summaries/<sub>/<jobId>.pdf` | same CMK | `exports/`: 7 days (FR-021). `summaries/`: 1 day. No versioning |
+| `truffe-pet-health-<env>-web-<acct>` | SPA assets | SSE-S3 | versioning off. Hashed assets are immutable |
+| `truffe-pet-health-<env>-av-definitions-<acct>` | `db/*.cvd`, `db/*.cld`, `manifest.json` (ClamAV databases, no user data) | SSE-S3 | versioning off. Written only by the updater role, read only by the scanner role |
+| `truffe-pet-health-<env>-logs-<acct>` (prod only, optional) | CloudFront and S3 access logs | SSE-S3 | 30 days |
+
+All buckets: Block Public Access, `enforceSSL`, `BucketOwnerEnforced`. CORS on the documents bucket allows only the app origins with `POST`/`GET`. The documents bucket policy also carries the scan gate (section 9).
+
+---
+
+## 9. Document vault security (F-025, NFR-009, NFR-012, NFR-021)
+
+1. **Upload**: `POST /v1/uploads` takes the file manifest (name, declared type, size). The server checks the count (≤ 10), the size (≤ 10 MB each), the remaining storage quota (FR-120, reserved atomically) and the declared MIME allow-list. It returns an **S3 presigned POST** per file with `content-length-range` 1..10,485,760, an exact key, `Content-Type` pinned and a 10-minute expiry. Keys are generated by the server (`<prefix>/<sub>/<uuid>`), so a user can never write outside their own prefix.
+2. **Malware scan** (ADR-0009, ClamAV container-image Lambda, built in slice 000):
+   - **Trigger**: S3 `ObjectCreated:*` notifications for the `uploads/` and `vault/` prefixes → SQS `truffe-pet-health-<env>-av-scan` (DLQ after 3 receives) → `truffe-pet-health-<env>-av-scanner` (batch size 1, max concurrency dev 2 / prod 5). Objects that the platform writes itself from clean sources (`vault/*/pages/*` renditions, `photos/*`) are written by `doc-processor` with `scan-status=clean` already set, and the scanner skips objects that already carry a `scan-status` tag.
+   - **Engine**: `DockerImageFunction` built from `services/av-scanner/Dockerfile` on the official multi-arch `clamav/clamav-debian:<pinned>` image + Node.js 22 + the Lambda Runtime Interface Client, **arm64** (the image publishes `linux/arm64`; fallback `x86_64` is a one-line change if the arm64 build proves unreliable). On the first invocation the handler starts `clamd` on a local socket in `/tmp` and keeps it warm; each object is streamed from S3 to `clamd` (`INSTREAM`).
+   - **Signatures**: `av-definitions-updater` (same image) runs `freshclam` **every 6 hours** (EventBridge Scheduler) against the definitions kept in the private bucket `truffe-pet-health-<env>-av-definitions-<acct>`, uploads the changed `.cvd/.cld` files and a `manifest.json`. The scanner downloads them at cold start and re-checks the manifest every 30 minutes when warm. Chosen over "definitions baked into the image, rebuilt weekly by CI" because it keeps signatures at most about 6 hours old with no deploy and no CI dependency; the image is rebuilt only for ClamAV/OS patches (Dependabot on the base image tag + a monthly CI rebuild).
+   - **Sizing vs the 10 MB file limit**: memory 3,008 MB (`clamd` with the full database ≈ 1.2-1.6 GB RSS), ephemeral storage 2,048 MB (databases ≈ 350 MB + extraction temp + the object), timeout 120 s (cold ≈ 20-40 s, warm 10 MB scan ≈ 1-3 s), SQS visibility timeout 720 s. ClamAV limits `MaxFileSize 25M`, `MaxScanSize 100M` (above the 10 MB product limit), `AlertEncrypted` and `AlertExceedsMax` on.
+   - **Result**: object tags `scan-status=clean|infected|error`, `scan-engine`, `scan-db`, then an EventBridge event `source=truffe.av`, `detail-type=ScanCompleted` `{ bucket, key, status, signature?, scannedAt }`. Consumers: the pets photo pipeline (003), the documents `scan-result` handler (006: moves the document to `processing` when clean, or `rejected`; deletes infected objects; notifies the user), and the import pipeline `Prepare` step, which reads the tag (section 10). `error` is never served; the user is asked to retry.
+   - **Gate**: the documents bucket policy **denies `s3:GetObject` on `uploads/*` and `vault/*` unless `s3:ExistingObjectTag/scan-status` is `clean`, for every principal except the scanner role** (presigned GETs are signed by app roles, so they are covered too). `doc-processor` and `import-prepare` are intentionally not exempt: they only act on clean objects. The policy also **denies `s3:PutObjectTagging`, `s3:DeleteObjectTagging` and tagged `s3:PutObject` (`s3:RequestObjectTagKeys`) to every principal except the scanner and `doc-processor` roles**, so a `clean` tag cannot be forged; presigned POST policies never allow a `tagging` field.
+   - **Alarms** (NFR-029): scanner errors > 0 / 15 min, `av-scan` DLQ depth > 0, oldest message age > 10 min, `DefinitionsAgeHours` > 48 (missing data = breaching), two consecutive updater failures, infected-file count (informational).
+3. **Content validation** (`doc-processor`, FR-119): magic-byte detection (`file-type`), so a `.docx` renamed `.pdf` is rejected. PDF parse, page count ≤ 20 for the vault (the import counts pages against its 30-page limit), and rejection of encrypted, password-protected or corrupted PDFs. Image decode (HEIC through `heic-decode`/libheif-js, then `sharp`). Rejection of empty files.
+4. **Sanitising**: images are re-encoded without metadata (GPS and EXIF stripped, orientation applied), which satisfies FR-056 and FR-119. The sanitised file replaces the original. For PDFs, the original is kept, and the renditions (WebP pages for the viewer and the AI) carry no metadata.
+5. **Access**: downloads only through `GET /v1/documents/{id}/download`, after the ownership check, as a presigned GET valid **5 minutes** with `response-content-disposition` (FR-121). No public URL and no CloudFront path for user content.
+6. **KMS** (ADR-0013): one customer-managed key per env for user content. The key policy grants `Decrypt` only to the roles that need it: documents, imports, reports, the export worker, the purge tasks, `doc-processor`, and the ClamAV scanner role, all of the same env (ADR-0016). Maintainer read-only and operator roles do not get it, so console access to the bucket does not reveal documents (staff "Never" rule).
+7. **Retention**: unconfirmed import uploads expire after 30 days (FR-134). Vault documents are deleted with their pet (FR-055, when linked only to that pet), on user request (FR-118), or by the account purge (FR-024).
+
+---
+
+## 10. AI import pipeline (F-026 to F-029, F-042, NFR-003, NFR-012, NFR-016, NFR-017, NFR-026, NFR-027)
+
+### 10.1 Flow
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as Web app
+  participant A as api-imports
+  participant S3 as S3 documents
+  participant AV as ClamAV scanner
+  participant SF as Step Functions import-pipeline
+  participant X as extract-page Lambda
+  participant P as Bedrock (eu. inference profile)
+  participant D as DynamoDB main
+  W->>A: POST /v1/imports {targetPet|newPet, files[] manifest, vaultDocIds[]}
+  A->>D: check DISC-2 ack (FR-124/199), quota (FR-148), spend cap (FR-149), limits
+  A->>D: put IMPORT (status=draft, expiresAt=+30d) + FILE items
+  A-->>W: importId + presigned POST per file
+  W->>S3: upload files (uploads/<sub>/<importId>/<fileId>)
+  S3->>AV: ObjectCreated → SQS av-scan → scan, tag scan-status (async)
+  W->>A: POST /v1/imports/{id}/submit (Idempotency-Key)
+  A->>D: reserve quota (conditional ADD), status=queued, pin processor + activeModelId + configVersion (FR-196/198)
+  A->>SF: StartExecution(name=importId)  // duplicate submit rejected by SFN
+  SF->>X: Prepare: wait for scan-status=clean, validate, split PDF pages, render page images
+  loop Map over pages (MaxConcurrency 5), Retry x3 with backoff (FR-133)
+    SF->>X: ExtractPage(pageRef, modelId)
+    X->>P: Converse, one call per page, forced tool = extraction schema
+    P-->>X: {docType, section, fields[{value, confidence, bbox}]}
+    X->>D: put PAGE_RESULT (idempotent key importId#page), add token cost to AI spend
+  end
+  SF->>X: Aggregate: group by pet, normalise dates (FR-135), duplicate/pet/vet matching (FR-141, FR-142, FR-176)
+  X->>D: put PROPOSAL items (status=proposed), status=ready_for_review | partially_completed | failed
+  SF->>X: Finalize: commit or release quota, in-app notification + email (FR-126)
+  W->>A: GET /v1/imports/{id} (poll: 3 s, then 10 s backoff)
+  W->>A: PATCH /v1/imports/{id}/review (decisions, acks; autosave FR-144)
+  W->>A: POST /v1/imports/{id}/confirm {DISC-3 ticked} (Idempotency-Key)
+  A->>D: TransactWrite records (deterministic ids from the proposal ids, FR-214), links, origin=ai-import
+  A-->>W: reminder proposals derived from confirmed data only (FR-146/147)
+```
+
+### 10.2 Design decisions
+
+- **Orchestration: Step Functions Standard** (ADR-0003). Multi-step flow, per-page fan-out and fan-in, declarative retry with backoff (FR-133: 3 retries), catch into a `failed` state that releases the quota, a 10-minute total timeout, and exactly-once start through the execution name `importId`. Express workflows were rejected because of their 5-minute hard limit, which the NFR-003 p95 for 30 pages leaves no margin under. Each Lambda task stays far below 15 minutes: `extract-page` has a 90 s timeout and handles one page per call (typically 3-15 s); `prepare` has 120 s for up to 10 files and 30 pages.
+- **Wait for the malware scan**: `prepare` reads the `scan-status` tag through a Wait (5 s) and Choice loop, up to **3 minutes** (covers a scanner cold start of about 40 s plus queueing). `infected` or `error` marks the file failed (`MALWARE_DETECTED` / `SCAN_FAILED`); a file still unscanned after 3 minutes is marked `SCAN_TIMEOUT` and goes through the retry path.
+- **PDF and image handling**: all inputs are normalised to **one image per page** (PDF pages rendered at about 150-200 DPI with `pdfjs-dist` + `@napi-rs/canvas`, HEIC decoded, all re-encoded as JPEG/WebP). The longest edge is capped at 1,568 px and the size at 3.75 MB. That satisfies the Bedrock Converse image limits (≤ 3.75 MB, ≤ 8,000 px per side) with margin for every candidate model. One page per model call keeps the bounding boxes page-relative (FR-130), bounds the tokens per call, makes retries granular (partial completion, FR-126) and makes Bedrock models interchangeable (NFR-027). Page renditions are stored and reused for the review screen.
+- **Structured output and safety** (NFR-016): `Converse` with a single forced tool (`toolChoice: { tool }`) whose input schema is the extraction JSON schema. The output is validated again with Zod. Unknown fields are dropped, and free-text values have length caps and a character allow-list. The system prompt is fixed, treats all document content as data, defines the owner-section exclusion (FR-129) and "leave empty if not visible" (FR-131), and grants no tools other than the schema. AI output is only ever shown as proposals in typed fields, never as prose advice.
+- **Owner data exclusion** (FR-129): the schema has no field for owner data, and the prompt tells the model to skip the owner section. The aggregator also drops any value whose page was classified as the owner section. NFR-026 measures the result (0 extractions).
+- **Model selection, not provider selection** (ADR-0004): one `BedrockExtractor` behind a thin `PageExtractor` interface (`extractPage(input, { modelId, timeoutMs, correlationId }) → { extraction, usage }`), used for unit-test fakes and fixture-based contract tests. No provider registry, no other AI vendor, no external credentials. The processor (constant `amazon-bedrock`, EU) and the model are **recorded and pinned on the import at submit time** (`processor`, `modelId`, `configVersion`), so a config change never affects a running import (FR-196, FR-198).
+- **Model IDs pinned in config** (FR-197): the runtime config item `CONFIG#ai` (DynamoDB, versioned, audited) holds `allowedModels[]` (`modelId` = exact `eu.` inference-profile id, label, per-token prices, benchmark id and pass date), `activeModelId`, the reserved `escalationModelId` (off), the file/page limits and the monthly spend cap. The admin picks the active model in the back office (008); only models with a recorded NFR-026 pass can be activated. Deploy-time seeds live in `infra/config/<env>.ts` (`ai.allowedModels`, `ai.defaultModelId`). Aliases and non-`eu.` ids are refused by the validator and by IAM.
+- **No AI secrets**: Bedrock is called with the Lambda role (SigV4). Nothing AI-related is stored in Secrets Manager (NFR-013).
+- **Throughput**: reserved concurrency on `extract-page` (dev 2, prod 10) plus Map `MaxConcurrency` 5 protect the Bedrock quotas (tokens and requests per minute), which dev and prod **share** because they run in the same account (ADR-0016). Throttling exceptions are retried by Step Functions with jitter. For the peak of 50 concurrent imports (NFR-008), the import queue grows and the throughput is about 10 pages in flight × ~6 s ≈ 100 pages per minute. Request a Bedrock quota increase before launch if the benchmark model's default quota is lower.
+- **Quota and spend cap** (F-029): the user quota is **reserved** at submit (conditional `ADD` under the limit), **committed** at ready, and **released** on failure (FR-133). The global AI spend is a monthly counter incremented with the cost computed from the token usage that Bedrock returns. The submit route refuses new imports when spend ≥ cap, and in-progress imports finish (FR-149). The cost uses the per-token prices of the pinned model from `allowedModels`. A custom metric drives the 80% alarm (NFR-029).
+- **Status**: the client **polls** `GET /v1/imports/{id}` (3 s for the first minute, then 10 s) while the review screen is open, and the user also gets an in-app notification plus an email. WebSockets and AppSync were rejected: polling costs about $0.06/month at month-12 volume and works unchanged in a native app.
+- **Idempotency**: SFN execution name = `importId`; page results keyed `importId#page`; proposal ids are deterministic; records created at confirm use ids derived from the proposal id with `attribute_not_exists`, so a double confirm creates each record once (FR-214).
+- **Retention**: unconfirmed imports and their files are deleted after 30 days (TTL plus lifecycle, FR-134). Proposals are deleted 30 days after confirmation, with the decisions aggregated into metrics first (field edit rate, G3).
+
+---
+
+## 11. Reminders, scheduling and email (F-019 to F-021, NFR-006)
+
+### 11.1 Model
+
+- **Reminder series** (the rule: pet, category, due date/time, recurrence, "repeat from", lead times, channels) plus **occurrences**. Only the **next pending occurrence** of a series is materialised (along with the past ones, which hold the done, skipped and cancelled history). Later occurrences are **expanded on read** for the calendar (AP-17). "This and following" edits split the series (FR-096). The month-end rule uses Luxon's clamping `plus({ months })` arithmetic (FR-091). Medication doses are occurrences of a course-series with times of day (FR-071).
+- **Notification entries**: for every pending occurrence × lead time × channel, one item with `sendAtUtc` computed from the **user's local send time and IANA time zone** (Luxon, DST-safe), quantised to 5-minute slots. Due-time items (appointments, doses) use the due time for lead time 0 (FR-101). Overdue follow-ups at +1 day and +7 days are entries too (FR-098). When the time zone, send time, email preference, a pet's status or the account status changes, the handler re-materialises the user's pending entries (AP-21). There are a few dozen per user.
+
+### 11.2 Scheduling decision (ADR-0006): periodic sweep
+
+An EventBridge Scheduler schedule (`rate(5 minutes)`) invokes `notification-sweep`, which:
+1. Reads its watermark and queries the slot index (AP-20) for every slot from the watermark to now, **capped at 24 hours back**. That is the FR-107 catch-up: anything older is skipped and stays visible in-app only.
+2. Groups the entries by user and send slot, and enqueues **one message per user and slot** to SQS `email-send` (FR-102 grouping).
+3. `email-sender` (SQS, batch 10, max concurrency sized to the SES send rate) re-checks the state at send time: the occurrence is not done, skipped, cancelled or snoozed, the user is active, the email is not suppressed, preferences are on. It then renders the FR/EN template with List-Unsubscribe and List-Unsubscribe-Post (FR-103), sends through SES, and marks the entries `sent` with a conditional update. The dedupe key `userId#slot` is used with `attribute_not_exists`, so an occurrence/lead time is never sent twice (NFR-006).
+4. Writes the in-app notification items (FR-100) and the metrics (lag, sent, skipped). An alarm fires if lag > 15 min or if DLQ depth > 0 (NFR-029).
+
+Why not one EventBridge Scheduler schedule per reminder:
+- Changing the time zone or send time would require rewriting every schedule of the user.
+- The FR-102 grouping needs a per-user batching step anyway.
+- Snooze, skip, done and cancel would each need schedule API calls (at month 12, about 60,000 schedule mutations a month and up to about 1M live schedules at 10x, against the 1M-per-account default quota).
+- The FR-107 24-hour catch-up and the "send nothing for deleted accounts" rule are simpler as one query.
+
+The sweep costs about 8,640 invocations and about 9,000 small queries a month (≈ $0). Its delivery lag is at most 5 minutes plus send time, within the 15-minute NFR-006 target. The slot index partition is sharded (`#0..#3`) so that a 09:00 Paris peak at 10x scale (about 10,000 entries) stays well within partition limits.
+
+**Weekly digest** (FR-104): a `DIGEST` entry per opted-in user at their Monday send slot. The sender computes the content at send time and sends nothing when there is nothing to report.
+
+**Other schedules** (EventBridge Scheduler, cron in `Europe/Paris`): daily 03:00 `import-expiry` (safety net next to the TTL), `inactivity-job` (FR-215), `rules-staleness-job` (FR-205, FR-170 flags), `appointment-followup` (FR-077 prompts), `metrics-rollup-job` (FR-206), and a nightly `restore-drill-check`. Monthly: AI spend counter rollover (the counters are keyed by month, so the new month starts at 0 automatically).
+
+### 11.3 Email (SES)
+
+- Domain identity per env (prod `<domain>`, dev `dev.<domain>`, ADR-0014), created by CDK in the Route 53 zone: Easy DKIM (2048-bit, CNAMEs written by CDK), a custom MAIL FROM `bounce.<mail domain>` (MX + SPF TXT written by CDK) for SPF alignment, and a DMARC record `_dmarc.<mail domain>` with `p=quarantine`, then `p=reject` after 4 clean weeks (NFR-030). Configuration set `truffe-pet-health-<env>-default` with event destinations (bounce, complaint, delivery, reject) → EventBridge → `ses-events` Lambda. That Lambda sets the user's `emailDeliveryStatus=suppressed` and raises the banner flag (FR-105), and updates the metrics (G8, NFR-029). The account-level suppression list is on.
+- Transactional emails (FR-106) use a separate template category and ignore the reminder preferences, but they still respect hard suppression. Support clears a suppression on request (FR-192).
+- **Manual steps** (runbook, slices 000 and 004): provide `domain.name` and `domain.hostedZoneId` in `infra/config/shared.ts`; **request SES production access** once for the account in eu-west-3 (the sandbox limits sending to verified addresses, 1 email per second, 200 per day); set up a DMARC report mailbox. Because the account is shared, production access also applies to dev, so dev's `email-sender` enforces a recipient allow-list (`emailAllowList`) to protect the shared sender reputation (ADR-0016).
+- **Without a domain** (fallback): an SES email-address identity (`fallbackFromEmail`, verified by a click) in sandbox mode for app emails, and Cognito's default sender for auth emails.
+- Throughput: prod production quota (typically 14/s or more) against the month-12 peak of about 1,000 emails at 09:00, which takes about 1-2 minutes.
+
+### 11.4 Time zones
+
+The user's IANA time zone is stored on the profile (default from the device, fallback `Europe/Paris`, FR-016). All instants are stored in UTC, and local dates are stored as `YYYY-MM-DD` together with the zone used to compute them. The state computation (scheduled, due soon, due today, overdue) runs in the user's zone at read time (FR-092). Travel entry times are interpreted in the destination's zone (country → default IANA zone, with an override for countries that have several zones), and hour windows are computed on instants, so they are real elapsed hours across DST changes (FR-167). Luxon on the server and the client, with shared helpers in `packages/shared/src/time/`. Tests cover the 2027-03-28 and 2027-10-31 DST transitions and 29 February (NFR-023).
+
+---
+
+## 12. Async jobs: export, health summary PDF, account deletion and purge
+
+| Job | Trigger | Orchestration | Output | Requirements |
+|---|---|---|---|---|
+| **GDPR export** | `POST /v1/me/exports` (limited to 1 per 24 h through a conditional put, FR-022) | SQS `export` → `export-worker` (1,024 MB, 10-min timeout). It streams a ZIP (`archiver`) straight to S3 through multipart `Upload` (`@aws-sdk/lib-storage`): `data.json` (account, preferences, consents, pets, records, weights, reminders and history, travel plans and results, contacts, import history, notifications) plus every vault original. The 500 MB quota keeps the worst case at about 1-2 minutes | `exports/<sub>/<id>.zip`. The email and the in-app notification link to the **app page** (sign-in required). `GET /v1/me/exports/{id}/download` returns a 5-minute presigned URL. The object and the job expire after 7 days | FR-020, FR-021, FR-022, NFR-019 |
+| **Health summary PDF** | `POST /v1/pets/{id}/summaries` {sections, language, includeOwner} | SQS `summary-pdf` → `summary-pdf-worker` (1,024 MB, 60 s). **PDFKit** produces a **tagged PDF** (structure tree, language, reading order, alt text) for WCAG/PDF-UA (NFR-022), with fonts embedded, the FR/EN labels from the shared catalogue, confirmed data only, the generation date and DISC-6 | `summaries/<sub>/<id>.pdf` (1 day). Presigned download. On mobile, the client uses the Web Share API with the file (v2: the Capacitor Share plugin) | FR-177 to FR-180 |
+| **Account deletion** | `POST /v1/me/deletion` with a fresh token (`auth_time` ≤ 5 min; the client re-authenticates with password and MFA, FR-023) | API: sets `status=deleting` and `tokensValidAfter=now`, calls `AdminUserGlobalSignOut` and then **`AdminDeleteUser`**, which frees the email right away (FR-025), cancels the pending notification entries and exports, writes the deletion evidence (`DELETION#<hmac(sub)>`, request timestamp, TTL 3 years, FR-027), sends the confirmation email, writes the audit record, and starts `account-purge` | n/a | FR-023 to FR-027 |
+| **Account purge** | started by the deletion handler, the support action (FR-195) or the inactivity job (FR-215) | **Step Functions Standard** `account-purge`: Map over the pet partitions (Query, then BatchWrite deletes), user partition, S3 prefixes (`vault/`, `uploads/`, `photos/`, `exports/`, `summaries/` of the user, list and delete), and v1.1 grants (FR-026: revoke and notify the viewers). Retries with backoff. On success, the completion timestamp is written to the evidence. Target: minutes. SLA: 30 days. An alarm fires if an execution fails | n/a | FR-024, FR-026, FR-027, NFR-020 |
+
+Backups: PITR (35 days) and S3 noncurrent versions (30 days) age out on their own, so deleted data leaves the backups within 35 days (FR-024, NFR-020). Every slice that adds an entity registers it in the **export and purge registry** (`services/api/src/account/registry.ts`), and the spec-compliance review of each slice checks it.
+
+---
+
+## 13. Rules engine (F-030 to F-033, F-043) (ADR-0007)
+
+- **Rule types are code, rule values are data.** `packages/rules-engine` implements the rule types RULE-ID-1, RULE-RAB-1 to RULE-RAB-5, RULE-TRV-1, RULE-TRV-2, RULE-PSP-1, RULE-ECH-1, RULE-NB-1, RULE-YNG-1 and RULE-NAT-x as pure functions `(facts, params, context) → ItemResult`, with explanations as i18n keys plus parameters (dates, hours). It has no AWS dependency and is deterministic (the clock is injected).
+- A **rules version** is a JSON document validated by `RulesVersionSchema` (in `packages/shared`). It contains: `packId` (`eu-internal`), `version` (`2026.1`), `engineCompat` (semver range), `effectiveFrom`, the parameters (waiting days 21, minimum age 84 days, echinococcus window 24-120 h, territories FI/IE/MT/NO/GB-NIR, tattoo cut-off 2011-07-03, transition date 2026-04-22, legacy passport end 2028-01-01, max animals 5), the covered destinations, the country-zone map, the legal-basis citations and official links per rule, the FR/EN texts, the national notes, and `lastVerified` per rule (date, editor, source). It is stored in DynamoDB. **Published versions are immutable**: a conditional write refuses any update when `status=published`, and the version can only be superseded (FR-202).
+- **Selection** (FR-169): the latest published version with `effectiveFrom` ≤ the evaluated date (the entry date for trips, the chosen date for the rabies status). If none applies, the current version is used and labelled. The version used is stored with each saved result.
+- **Reference cases** (FR-201, NFR-028): at least 40 cases are versioned in the repo (`packages/rules-engine/fixtures/reference-cases/*.json`) and seeded into the table. Rules editors can add more. `POST /v1/admin/rules/drafts/{v}/run-cases` runs them synchronously (milliseconds) and returns passed, failed and "differs from previous". Publishing with failures requires a justification, which is audited. CI runs the same cases against every engine change. Publication also checks `engineCompat` against the deployed engine version: a new rule **type** needs a code release, a new **value** does not.
+- **Re-evaluation**: rabies status is computed on read (≤ 1 s, NFR-004: one Query of the pet's rabies records plus an in-memory engine call, with the published versions cached in memory because they are immutable). Travel plans are re-evaluated on view, on pet data change (DynamoDB Streams → `trip-reevaluator`, filtered to identification, passport, rabies and echinococcus record changes, AP-34) and on publication (fan-out of AP-35 through SQS, FR-204). A change in the overall result notifies the user (FR-164).
+- **Staleness**: results show the warning when a rule used was last verified more than 12 months ago (FR-170). A daily job notifies the rules editors at 6 months (FR-205).
+- **Initial content**: version `2026.1` is seeded as a **draft** from the values in the product definition. A rules editor must verify them against EUR-Lex and publish them (A-05) before the public launch. The 011 launch-readiness slice checks this.
+
+---
+
+## 14. Cost estimate (monthly, USD, eu-west-3 list prices, to verify)
+
+Assumptions: **one AWS account for dev and prod** (ADR-0016), so there is **one set of free tiers for both envs**. DynamoDB: dev runs on **provisioned capacity inside the always-free 25 RCU / 25 WCU** (auto scaling capped, total of all dev tables and GSIs ≤ 25/25), prod runs **on-demand** (not covered by the free tier, billed per request). The Lambda free tier (1M requests, 400,000 GB-s) is shared; the ClamAV scanner is the largest GB-s consumer. Volumes per NFR-008. AI is estimated per page at about 2,500-4,000 input tokens (image + prompt + schema) and about 800 output tokens.
+
+| Item | dev | prod month 1 | prod month 12 | Notes |
+|---|---|---|---|---|
+| Cognito Essentials | 0 | 0 | 0 | 2,000 MAU < 10,000 free (one free allowance per account; dev users are a handful) |
+| API Gateway HTTP API | 0.05 | 0.10 | 1.00 | about $1.1/M requests. Month 12 ≈ 0.8-1M requests |
+| Lambda (all functions, incl. ClamAV) | 0 | 0 | 0-2 | shared free tier. Month 12: scanner ≈ 13,000 scans × ~4 s × 3 GB ≈ 160k GB-s, other functions ≈ 100-200k GB-s, updaters ≈ 30k GB-s for both envs. Beyond 400k GB-s: arm64 ≈ $0.0000133/GB-s |
+| DynamoDB | 0 (provisioned within the free tier) | 0.30 | 2-4 | prod on-demand + PITR (about $0.24/GB-month). Storage: 25 GB free for the account |
+| S3 (documents, exports, web, av-definitions) | 0.10 | 0.20 | 1.20 | 50 GB, Standard to IA after 30 days. Definitions ≈ 350 MB per env |
+| ECR (CDK container assets, scanner image) | 0.05-0.10 | 0.05-0.10 | 0.10 | ≈ 400-500 MB per retained image at $0.10/GB-month; monthly `cdk gc` |
+| KMS CMK (user content) | 1.00 | 1.00 | 1.10 | $1/key per env + requests (bucket keys) |
+| CloudFront | 0 | 0 | 0 | always-free 1 TB / 10M requests (per account) |
+| SES | 0.05 | 0.25 | 3.20 | $0.10/1,000. Month 12 ≈ 30,000 reminders + transactional |
+| Step Functions Standard | 0 | 0 | 1.20 | 4,000 transitions free per account. About 50,000 transitions at month 12 |
+| SQS, EventBridge, Scheduler, Streams | 0 | 0 | 0 | free tiers |
+| CloudWatch (logs 30 days, about 20 alarms, about 12 custom metrics, 3 dashboards) | 1-2 | 2-3 | 4-6 | keep EMF dimensions low-cardinality; 10 alarms free per account |
+| X-Ray | 0 | 0 | 0-0.50 | 5% sampling in prod |
+| ACM certificates | 0 | 0 | 0 | public certificates are free |
+| **AI (default lite Bedrock model)** | 0.10 | 0.40-0.70 | 4-6 | see below |
+| **Per-env total** | **≈ $2.5-3.5** | **≈ $4.5-6** | **≈ $18-27** | NFR-031: ≤ $20 at month 1, ≤ $60 at month 12 ✔ |
+| Shared: Route 53 hosted zone + domain | 0.50 + domain registration (≈ $10-20/year by TLD, to verify) | | | one zone for both envs |
+| **Account total** | | **≈ $8-11** (dev + prod month 1 + shared) | **≈ $22-32** (dev + prod month 12 + shared) | account budget $80 |
+
+Removed compared with version 1.0: GuardDuty Malware Protection (≈ $3-5 at month 12, replaced by ClamAV ≈ $0-1), Secrets Manager for a Gemini key, the optional AWS WAF ($8-9).
+
+**AI cost per import** (average 4 pages; 30 pages max). Bedrock list prices through the `eu.` profiles, to verify:
+
+| Bedrock model (EU cross-region inference) | Input / output per 1M tokens | ≈ per page | ≈ per 4-page import | Month 12 (8,000 pages) | Fits the $10 default cap at month 12? |
+|---|---|---|---|---|---|
+| Amazon Nova Lite / Nova 2 Lite (`eu.` profile; check that the destinations are EU-only) | ~$0.08 / ~$0.32 (Nova Lite) | $0.0005 | $0.002 | ≈ $4 | yes |
+| Anthropic Claude Haiku 4.5 (`eu.anthropic.claude-haiku-4-5-20251001-v1:0`) | ~$1.10 / ~$5.50 | $0.0085 | $0.034 | ≈ $68 | **no** (the cap would stop imports after about 1,150 pages; raising the cap breaks NFR-031) |
+
+**Consequence for the design:** NFR-031 ($60 for prod at month 12) and the default $10 cap (FR-149) only allow a **lite-class model as the default**. A stronger Bedrock model is affordable only if it wins the NFR-026 benchmark by a margin that justifies raising the cap, which is the owner's call. The reserved `escalationModelId` (re-run only the pages whose key fields come back low-confidence) is off by default and costed in spec 008.
+
+---
+
+## 15. CDK stacks, environments and configuration
+
+### 15.1 Stacks
+
+Stacks are named `TruffePetHealth-<Env>-<Stack>` (`TruffePetHealth-Dev-*`, `TruffePetHealth-Prod-*`) and synthesised with the env's **CDK bootstrap qualifier** (`tphdev` / `tphprod`, ADR-0016).
+
+| Stack | Region | Contents | Depends on |
+|---|---|---|---|
+| `Foundation` | eu-west-3 | KMS CMK `user-content`, SNS alarm topic, SSM parameters (deploy-time config), permissions boundary reference (`PermissionsBoundary.of(app)` = `truffe-pet-health-<env>-app-permissions-boundary`) | none |
+| `EdgeCert` | **us-east-1** | ACM certificate for the CloudFront alias (`app.<domain>` / `dev.<domain>`), DNS-validated in the Route 53 zone. **Only synthesised when `domain` is set** | none |
+| `Data` | eu-west-3 | DynamoDB `main` (+ GSIs, stream, TTL) and `audit`; S3 `documents` (lifecycle, CORS, versioning, scan-gate bucket policy), `exports`, `av-definitions`; **malware-scan construct**: `av-scan` SQS + DLQ, S3 event notifications, `av-scanner` and `av-definitions-updater` `DockerImageFunction`s, the 6-hour schedule, scanner alarms. The scanner sits in this stack because the bucket notification and the queue policy reference each other (separate stacks would create a dependency cycle) | Foundation |
+| `Messaging` | eu-west-3 | SES domain identity (DKIM, MAIL FROM, DMARC records in the zone) or the fallback email-address identity, configuration set, SES event rule, SQS queues + DLQs, `email-sender`, `ses-events` | Data |
+| `Auth` | eu-west-3 | Cognito User Pool, groups, app client(s), trigger Lambdas, `UserPoolEmail.withSES` bound to the Messaging identity (or Cognito default email without a domain) | Data, Messaging |
+| `Workflows` | eu-west-3 | Step Functions `import-pipeline`, `account-purge`, worker Lambdas, EventBridge Scheduler schedules, stream consumers, `ScanCompleted` rules | Data, Auth, Messaging |
+| `Api` | eu-west-3 | HTTP API, JWT authorizer, context Lambdas, routes, throttling, access logs; when `domain` is set: regional ACM certificate, API custom domain `api.<domain>` / `api.dev.<domain>`, API mapping, Route 53 alias | Data, Auth, Messaging, Workflows |
+| `Web` | eu-west-3 | S3 web bucket, CloudFront (OAC), response headers policy (HSTS, CSP, X-Content-Type-Options, frame-ancestors 'none', Referrer-Policy, Permissions-Policy), SPA fallback, runtime config (`config.json` with the API URL, Cognito ids); when `domain` is set: the alias, the certificate from `EdgeCert` (`crossRegionReferences: true`) and the Route 53 A/AAAA alias records | Api, EdgeCert |
+| `Observability` | eu-west-3 | CloudWatch dashboards, alarms (NFR-029), AWS Budgets: per-env budget filtered on the `Environment` cost-allocation tag ($20 dev, $60 prod) and, in prod only, the **account** budget ($80); alerts at 50/80/100% | all |
+
+The 000 slice creates every stack (with the malware-scan construct complete, see the feature map). Later slices add resources inside their context's construct (`infra/lib/constructs/<context>.ts`), so ownership stays clear and parallel PRs merge cleanly.
+
+### 15.2 Configuration
+
+`infra/config/shared.ts` (both envs): `account`, `region: 'eu-west-3'`, `domain?: { name: string; hostedZoneId: string }` (**placeholder until the owner provides the name**), `dmarcReportAddress?`, `githubOwner: 'sktech-msoukah'`, `repo: 'truffe-pet-health'`.
+
+`infra/config/dev.ts` and `prod.ts` (typed `EnvConfig`):
+
+| Key | dev | prod |
+|---|---|---|
+| `envName`, `cdkQualifier` | `dev`, `tphdev` | `prod`, `tphprod` |
+| `webHost`, `apiHost`, `mailDomain` (derived from `domain`, `undefined` without it) | `dev.<domain>`, `api.dev.<domain>`, `dev.<domain>` | `app.<domain>`, `api.<domain>`, `<domain>` |
+| `fallbackFromEmail` (used only without a domain) | a verified test address | none (prod requires a domain) |
+| `sesSandbox` | `true` | `false` after production access (account-wide) |
+| `emailAllowList` | test addresses / `@<domain>` only | none |
+| `removalPolicy`, `pitr`, `deletionProtection` | `DESTROY`, off, off | `RETAIN`, on (35 days), on |
+| `dynamoCapacity` | `provisioned` (all tables and GSIs ≤ 25 RCU / 25 WCU in total) | `onDemand` |
+| `logRetentionDays` | 30 | **30** (ADR-0011) |
+| `xraySampling` | 100% | 5% |
+| `alarmEmail`, `budgetUsd`, `accountBudgetUsd` | maintainers, 20, none | maintainers, 60, 80 |
+| `allowedOrigins` | `https://<webHost or CloudFront domain>`, `http://localhost:5173` | `https://<webHost>` |
+| `apiThrottle` | rate 10, burst 20 | rate 50, burst 100 |
+| `ai` | `{ defaultModelId, allowedModels[], extractConcurrency: 2 }` | `{ defaultModelId, allowedModels[], extractConcurrency: 10 }` |
+| `requireDomain` | `false` | `true` (prod synth fails without `domain`) |
+| `malwareScan` | `{ arch: 'arm64', memoryMb: 3008, ephemeralMb: 2048, maxConcurrency: 2, updateRate: 'rate(6 hours)' }` | same, `maxConcurrency: 5` |
+
+There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004). Runtime-tunable values (quotas, spend cap, active Bedrock model, file limits, pet limit, storage quota) live in the `CONFIG#*` items, which the admin edits with an audit record (FR-057, FR-120, FR-148, FR-197).
+
+**Domain fallback**: when `domain` is unset, `EdgeCert` is not synthesised, the Web and Api stacks skip aliases and custom domains, CloudFront serves `https://<id>.cloudfront.net`, the API is called on its `execute-api` URL, Cognito uses its default email, and app emails use the sandboxed `fallbackFromEmail` identity. Prod config sets `requireDomain: true`, so `bin/app.ts` fails the prod synth without a domain (prod then always has DKIM-signed mail and its own hostnames). The owner can set it to `false` for an early, non-public prod smoke deploy.
+
+### 15.3 Environments, isolation and deployment
+
+- **One AWS account, two envs** (ADR-0016). Isolation: name prefixes `truffe-pet-health-dev-*` / `truffe-pet-health-prod-*` on every resource, separate stacks `TruffePetHealth-Dev-*` / `TruffePetHealth-Prod-*`, a **separate CDK bootstrap per env** (qualifiers `tphdev` / `tphprod`, each with its own CloudFormation execution policy scoped to its prefix), a per-env permissions boundary, per-env KMS keys, per-env GitHub deploy roles (`truffe-pet-health-github-deploy-dev` / `-prod`) that can only assume their env's CDK roles. **Blast-radius trade-off**: account-wide quotas (Lambda concurrency, Bedrock TPM/RPM, SES sending quota and reputation, API Gateway), the free tiers, CloudTrail and the Route 53 zone are shared, and a principal with account-wide rights reaches both envs. Mitigations: low dev reserved concurrency, the dev recipient allow-list, the maintainer admin policy's deny on prod deletions, and two accounts remain a mechanical later move.
+- **dev**: auto-deploys on every push to `main`, synthetic data only (NFR-013).
+- **prod**: deploys **only** through `workflow_dispatch` of `deploy.yml` with `environment=prod`, and the job fails unless `github.actor == 'sktech-msoukah'` (and `github.triggering_actor` is the same). The prod role's OIDC trust policy enforces the same actor and `event_name` through a customised subject claim, so editing the workflow cannot bypass the gate (ADR-0015; the exact `sub` string is verified in 000). `v*` tags **only mark releases** (GitHub Releases) and never deploy. Recommended practice: tag `vX.Y.Z` on `main`, then dispatch the prod deploy on that tag.
+- **CI needs Docker for deploys**: `cdk deploy` builds the ClamAV image asset (arm64 on x86 runners via QEMU + buildx, with layer caching). GitHub-hosted Ubuntu runners have Docker. `cdk synth` in `ci.yml` does not build images, so CI stays credential-free. The deploy role assumes the env's CDK image-publishing role (`cdk-tph<env>-image-publishing-role-<acct>-eu-west-3`).
+- **us-east-1**: both bootstraps also run in us-east-1 (for `EdgeCert` and the cross-region reference resources). No data lives there.
+
+---
+
+## 16. NFR mapping (all 35)
+
+| NFR | How it is met | Verified in |
+|---|---|---|
+| NFR-001 response times | HTTP API + per-context Lambdas (fewer cold starts), arm64 at 512 MB, esbuild bundles < 1 MB, SDK clients at module scope, keyed DynamoDB queries only (no Scan), in-memory caches (user 30 s, config 60 s, rules immutable). Cold start p99 < 2 s. CloudWatch p95/p99 latency alarms per route group | 000 (baseline), every slice (perf assertions in acceptance), 011 (load test at month-12 volume) |
+| NFR-002 web vitals | Vite code splitting (owner, admin and review chunks), route preloading, responsive images (WebP renditions), skeletons with reserved space (CLS), virtualised calendar lists, a Lighthouse CI budget on dashboard and calendar | 001 (budget in CI), 004, 005, 011 |
+| NFR-003 import time | per-page parallel Map (concurrency 5), lite model 3-6 s per page, page rendering in `prepare`, Step Functions timing metrics, alarm on p95 > 2 min (10 pages) | 007, 011 |
+| NFR-004 rules ≤ 1 s | pure in-memory engine, rules versions cached (immutable), one Query of the pet's records | 009, 010 |
+| NFR-005 99.5% | fully managed multi-AZ services, no single instance, health endpoint + smoke test, alarms on 5xx. Maintenance windows are mostly unneeded (deploys are rolling Lambda updates); an in-app announcement banner config item covers the rest | 000, 011 |
+| NFR-006 reminder delivery | 5-minute sweep + SQS + conditional "sent" marks + dedupe key; lag metric and alarm | 004 |
+| NFR-007 RPO/RTO | DynamoDB PITR 35 days (RPO ≈ 5 min), S3 versioning + 11-nines durability, IaC re-deploy (RTO < 8 h), restore runbook, **restore drill** before launch and every 6 months | 000 (PITR), 011 (drill) |
+| NFR-008 volumes, 5x | serverless auto scaling, prod on-demand DynamoDB, sharded slot index, SQS buffering, Bedrock quota check, import concurrency limits | 004, 007, 011 (load test) |
+| NFR-009 ASVS L2, TLS, CSP | Cognito (password policy, lockout, MFA), short tokens, session epoch, HSTS + strict CSP on CloudFront (no inline scripts), TLS 1.2+ (CloudFront security policy `TLSv1.2_2021`, API GW TLS 1.2), SSE everywhere, file-handling controls (section 9), ASVS checklist per slice | 000, 001, 006, 011 (ASVS review) |
+| NFR-010 zero cross-account | ownership middleware + 404, server-generated S3 keys, presigned per-object URLs, a **cross-account test suite** (user B tries every route on user A's ids) that every slice extends | every slice from 001 |
+| NFR-011 rate limits | API GW route throttles + app-level per-account and per-IP counters (sign-up, resend, uploads, imports, exports, feedback), Cognito lockout via triggers, sign-up HMAC gate. No AWS WAF in the MVP (owner decision, ADR-0012) | 001, 002, 006, 007, 008 |
+| NFR-012 malware | ClamAV container-image Lambda on every upload (S3 event → SQS), signatures refreshed every 6 h, `scan-status` tag-gated bucket policy, pipeline wait, alarms on errors and definitions older than 48 h (ADR-0009) | 000 (scanner + gate, EICAR test), 003 (photos), 006, 007 |
+| NFR-013 secrets and least privilege | no secrets in the client (only public ids), no AI credentials at all (Bedrock via IAM), SSM SecureString for the few app secrets (sign-up HMAC key, unsubscribe signing key), per-env permissions boundary in the shared account (ADR-0016), one role per Lambda with the permissions boundary, CDK `grant*`, cdk-nag, staff MFA, prod data never copied to dev | 000, 002, 007 |
+| NFR-014 security logging | audit table (sign-in success/failure via triggers, MFA, password and email changes, exports, deletions, staff actions, config changes), 1-year TTL, no content or tokens (Powertools log redaction + a lint rule) | 001, 002 |
+| NFR-015 sessions | 60-min access tokens, 30-day refresh, revocation, session epoch | 001 |
+| NFR-016 AI safety | schema-constrained output, fixed system prompt, no tools, Zod re-validation, length caps, prompt-injection test documents in the benchmark set | 007, 011 |
+| NFR-017 EU-only | eu-west-3 for all data, Amazon Bedrock as the single AI processor with `eu.` profiles only (IAM restricted to EU regions, non-EU and `global.` profiles denied), logs in eu-west-3, one DPA (AWS GDPR DPA). The us-east-1 stack holds only the CloudFront certificate, no data | 000, 007, 008 |
+| NFR-018 lawful basis, DPIA | documentation deliverables (record of processing, DPIA screening) by technical-writer | 011 |
+| NFR-019 data subject rights | export (F-005), deletion (F-006), in-app editing, privacy contact in the Privacy Policy | 002, 011 |
+| NFR-020 retention | TTLs per entity (notifications 13 months, feedback 12 months after resolution, evidence 3 years, exports 7 days, imports 30 days, audit 1 year), application log retention 30 days in dev **and prod** (ADR-0011, accepted), backups ≤ 35 days | 000, every slice (registry check) |
+| NFR-021 privacy by default | no third-party scripts (CSP enforces it), server-side metrics only, owner-data exclusion, metadata stripping | 001, 006, 007, 011 |
+| NFR-022 WCAG 2.1 AA | accessible component primitives (React Aria), keyboard alternatives (calendar reschedule date picker, review acknowledgements), axe in Playwright CI, accessible tables for charts, tagged PDFs, accessible email templates, audit before launch | every UI slice, 011 (audit) |
+| NFR-023 i18n | i18next with catalogues in `packages/shared/src/i18n/{fr,en}`, shared by web, emails and PDFs, a CI completeness check, locale-agnostic logic (a third language is just a catalogue), Luxon time handling with DST and leap-year tests | 001 (framework + check), every slice |
+| NFR-024 browsers | browserslist (last 2 versions + Safari/iOS 16.4+, Samsung Internet), Playwright projects (Chromium, Firefox, WebKit), mobile viewports from 320 px | 001, 011 |
+| NFR-025 usability test | moderated test protocol and report (5 users) | 011 |
+| NFR-026 AI benchmark | `tools/ai-benchmark` harness (30+ synthetic or anonymised documents, ground truth, per-model scores, owner-data leak = 0). Required before activating a Bedrock model (FR-196) | 007 (harness), 011 (run + report) |
+| NFR-027 model portability | model-agnostic `Converse` call behind the `PageExtractor` interface, model pinned per import, config-only switch between benchmarked Bedrock models, contract tests on sample pages per allowed model | 007, 008 |
+| NFR-028 rules correctness | ≥ 40 reference cases in CI, legal basis per rule, staleness job, 6-month re-verification | 009, 010, 011 |
+| NFR-029 observability | Powertools structured logs with correlation ids (API request id, importId, jobId propagated through SFN/SQS), alarms (5xx > 1%/5 min, sweep lag or DLQ, import failure > 10%/1 h, SES bounce > 2% or complaint > 0.1%, AI spend ≥ 80% cap, malware scanner errors/DLQ and definitions > 48 h old, budgets), CloudWatch dashboards for operators | 000 (framework), 004, 007, 008 |
+| NFR-030 deliverability | CDK-managed Route 53 records: SES DKIM + custom MAIL FROM (SPF) + DMARC (ADR-0014), bounce and complaint handling, reputation alarms, dev recipient allow-list in the shared account | 000 (records), 004, 011 |
+| NFR-031 cost | serverless pay-per-use, no NAT/VPC/instances, no WAF, ClamAV Lambda instead of a paid scanner, lite AI default + spend cap, one account budget ($80) + per-env tag budgets ($20 dev / $60 prod) at 50/80/100%, cost section of every plan | 000, 008, 011 |
+| NFR-032 traceability | IDs in specs, tasks and test names, `docs/quality/traceability-matrix.md` updated per slice | every slice |
+| NFR-033 legal | legal pages content (F-007), DISC texts, AI Act transparency (DISC-2, FR-150), LCEN notice. The final wording needs the owner's input (open questions) | 002, 011 |
+| NFR-034 concurrency | optimistic versions + `If-Match`, conditional state transitions, idempotency keys, deterministic ids on confirm | 004, 005, 007 |
+| NFR-035 storage frugality | Standard-IA after 30 days for vault originals, WebP renditions, lifecycle on uploads, exports and summaries, abort incomplete multipart | 006, 007 |
+
+---
+
+## 17. Security and IAM overview (input for aws-iam-security-engineer)
+
+**Same-account scoping (ADR-0016)** applies to every file in `iam/`: each policy that touches app resources is rendered **per env** (`<env>` ∈ `dev`, `prod`) and scoped to the ARN prefixes `truffe-pet-health-<env>-*` (resources), `TruffePetHealth-<Env>-*` (stacks, and the CDK-generated names that start with the stack name, for example custom-resource handler roles and functions), `/truffe-pet-health/<env>/*` (SSM), `alias/truffe-pet-health-<env>-*` (KMS) and `cdk-tph<env>-*` (CDK bootstrap roles, assets bucket, ECR repository). A dev principal must never match a prod ARN. Where a resource name is random (KMS key ids, CloudFront distribution ids, the hosted zone), use the `aws:ResourceTag/Environment` condition where the service supports it, or the id from the stack outputs.
+
+**App roles** (one per Lambda, all carrying the env's `truffe-pet-health-<env>-app-permissions-boundary`):
+- API context roles: `dynamodb:*Item/Query/TransactWrite` on `main` (and its indexes), `PutItem` + `Query` on `audit`; S3 presign actions on their own prefixes only (`documents` role: `PutObject`/`GetObject` on `vault/*`, `uploads/*`; `pets` role: `uploads/*/photos/*` put, `photos/*` get; `imports` role: `uploads/*` put, `vault/*` read); `kms:GenerateDataKey`/`Decrypt` through S3 (`kms:ViaService = s3.eu-west-3.amazonaws.com`) for the roles that touch user content; `states:StartExecution` (imports, account); `sqs:SendMessage` on their queues; Cognito admin APIs for `identity`, `account` and `admin` only. No app role gets `s3:PutObjectTagging` except `doc-processor` (renditions) and the scanner.
+- **`extract-page` (Bedrock only)**: `bedrock:InvokeModel` (and `bedrock:Converse`, which is authorised as `InvokeModel`) on:
+  1. the system-defined EU inference profiles: `arn:aws:bedrock:eu-west-3:<acct>:inference-profile/eu.*`;
+  2. the underlying foundation models **in EU regions only**: `arn:aws:bedrock:eu-*::foundation-model/*`, with the condition `StringLike bedrock:InferenceProfileArn = arn:aws:bedrock:eu-west-3:<acct>:inference-profile/eu.*` (so the models are reachable only through an EU profile, never directly or through another profile).
+  Plus an explicit **Deny** of `bedrock:InvokeModel*` on `NotResource` [the two ARN patterns above], which blocks `global.`, `us.`, `apac.` and any other geography. Resource lists may be narrowed to the exact `allowedModels` ids by the 007/008 specs. `s3:GetObject` on `uploads/*` and `vault/*/pages/*`; no Secrets Manager, no `sts:*`.
+- **`av-scanner`** (ClamAV, ADR-0009): `s3:GetObject`, `s3:GetObjectTagging`, `s3:PutObjectTagging`, `s3:GetObjectVersion` (if versioned reads are needed) on `documents` `uploads/*` and `vault/*`; `s3:GetObject` + `s3:ListBucket` on `av-definitions`; `kms:Decrypt` via S3 on the user-content key; `sqs:ReceiveMessage/DeleteMessage/GetQueueAttributes` on `av-scan` (granted by the event source mapping); `events:PutEvents` on the default bus with `events:source = truffe.av`; `cloudwatch:PutMetricData` with `cloudwatch:namespace = Truffe/<env>/AV`.
+- **`av-definitions-updater`**: `s3:GetObject`, `s3:PutObject`, `s3:ListBucket` on `av-definitions` only; `cloudwatch:PutMetricData` (same namespace). Outbound HTTPS to the ClamAV mirror (no VPC, no NAT).
+- **`doc-processor`**: as before, plus `s3:PutObject` + `s3:PutObjectTagging` limited to the tag key `scan-status` (`s3:RequestObjectTagKeys`) on `vault/*/pages/*` and `photos/*`.
+- **`email-sender`, Cognito**: `ses:SendEmail`/`SendRawEmail` on the env's identity ARN (`identity/<mail domain>` or the fallback address) and `configuration-set/truffe-pet-health-<env>-default`, with `ses:FromAddress` = the env's From address.
+
+**Documents bucket policy** (resource policy, per env): the scan gate (Deny `s3:GetObject` on `uploads/*`, `vault/*` unless `s3:ExistingObjectTag/scan-status = clean`, except the scanner role via `aws:PrincipalArn`), the tag-forgery guard (Deny `s3:PutObjectTagging`, `s3:DeleteObjectTagging`, and `s3:PutObject` with `s3:RequestObjectTagKeys` present, except the scanner and `doc-processor` roles), `enforceSSL`, and the SSE-KMS requirement.
+
+**Boundary updates needed** (`iam/cdk/app-permissions-boundary.json`, now per env):
+- `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream`, restricted as above (EU profiles + EU foundation models), with the explicit Deny on everything else. **Remove** anything added for Vertex WIF or Secrets Manager AI keys.
+- `s3:GetObjectTagging`, `s3:PutObjectTagging` (scan status), `events:PutEvents` (default bus), `cloudwatch:PutMetricData`.
+- `ses:SendEmail`, `ses:SendRawEmail` on the env's identities and configuration set.
+- `cognito-idp:AdminUserGlobalSignOut`, `AdminSetUserMFAPreference` (MFA reset, FR-192), `AdminListUserAuthEvents` (optional), `AdminUpdateUserAttributes` (already present).
+- `states:DescribeExecution` (status display, optional).
+- `scheduler:*` not needed (static schedules via CDK); the Scheduler execution role only needs `lambda:InvokeFunction` on the env's functions.
+- Explicit **Deny** of `dynamodb:UpdateItem`, `DeleteItem` and `BatchWriteItem` on `table/truffe-pet-health-<env>-audit` for all app roles (immutability, FR-194).
+- Explicit **Deny** on the other env's prefix (`*truffe-pet-health-<other-env>-*`) as a guard against a mis-rendered template.
+
+**CFN execution policy updates** (`iam/cdk/cfn-execution-policy.json`, one per env, attached through `cdk bootstrap --qualifier tph<env> --cloudformation-execution-policies`):
+- Step Functions state machines, EventBridge rules, Scheduler schedules and groups, SQS, SNS, KMS key creation and key policy, Budgets, CloudWatch dashboards and alarms, Cognito, DynamoDB, S3 (including `s3:PutBucketNotification`, `PutBucketPolicy`, `PutBucketTagging`), Lambda, IAM roles and policies (`iam:CreateRole` etc. only with the permissions boundary condition `iam:PermissionsBoundary` = the env's boundary ARN).
+- **Container-image Lambda**: `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:GetRepositoryPolicy`, `ecr:SetRepositoryPolicy` on `arn:aws:ecr:eu-west-3:<acct>:repository/cdk-tph<env>-container-assets-<acct>-eu-west-3`.
+- **Route 53** on the project zone only (`arn:aws:route53:::hostedzone/<zoneId>`): `ChangeResourceRecordSets` (optionally with `route53:ChangeResourceRecordSetsNormalizedRecordNames` limited to the env's names: `dev.<domain>`, `*.dev.<domain>`, `_dmarc.dev.<domain>`, ... for dev; `app.`, `api.`, `bounce.`, `_dmarc.`, the DKIM `*._domainkey.<domain>` and the ACM validation `_*.<domain>` names for prod), `ListResourceRecordSets`, `GetHostedZone`; `route53:GetChange` on `change/*`.
+- **ACM** in eu-west-3 and us-east-1: `RequestCertificate`, `DescribeCertificate`, `DeleteCertificate`, `AddTagsToCertificate`, `ListTagsForCertificate` (condition `aws:RequestTag/Environment = <env>` where supported).
+- **SES (v2)**: `CreateEmailIdentity`, `DeleteEmailIdentity`, `GetEmailIdentity`, `PutEmailIdentityMailFromAttributes`, `PutEmailIdentityDkimSigningAttributes`, `PutEmailIdentityConfigurationSetAttributes`, `CreateConfigurationSet`, `DeleteConfigurationSet`, `CreateConfigurationSetEventDestination`, `UpdateConfigurationSetEventDestination`, `DeleteConfigurationSetEventDestination`, `TagResource`, on the env's identity and configuration-set ARNs.
+- **API Gateway** custom domains: `apigateway:POST/GET/PATCH/DELETE` on `/domainnames/<apiHost>*` and `/apis/*/mappings*`.
+- **CloudFront**: distributions, OAC, response headers policies, with aliases (`cloudfront:*` limited to tagged resources where possible), plus `acm:DescribeCertificate` cross-region use.
+- `iam:CreateServiceLinkedRole` limited by `iam:AWSServiceName` to `cognito-idp.amazonaws.com`, `ses.amazonaws.com` and `ops.apigateway.amazonaws.com` (API custom domains).
+- SSM parameters and the CDK cross-region-reference custom resources (`/cdk/exports/TruffePetHealth-<Env>-*` in both regions).
+- **Removed**: GuardDuty (`CreateMalwareProtectionPlan`, `iam:PassRole` for its role), Secrets Manager for AI keys, WAF.
+
+**Deploy policy** (`iam/github-actions/deploy-policy.json`, per env): `sts:AssumeRole` on `cdk-tph<env>-deploy-role-*`, `-file-publishing-role-*`, `-image-publishing-role-*` (eu-west-3) and `-lookup-role-*` (eu-west-3), plus the deploy and file-publishing roles in us-east-1 (EdgeCert); `s3:PutObject/DeleteObject/ListBucket` on the env's web bucket; `cloudfront:CreateInvalidation` on the env's distribution; `cloudformation:DescribeStacks` on `TruffePetHealth-<Env>-*`. Replaces the `hnb659fds` qualifier references.
+
+**Trust policies** (`iam/github-actions/trust-policy-dev.json`, `trust-policy-prod.json`): the repo's OIDC subject claim is customised to `repo`, `context`, `actor`, `event_name` (ADR-0015). prod: `sub = repo:sktech-msoukah/truffe-pet-health:environment:prod:actor:sktech-msoukah:event_name:workflow_dispatch` (StringEquals). dev: StringLike on `...:environment:dev:actor:*:event_name:push` and `...:event_name:workflow_dispatch`. **Verify the observed `sub` in a dev run before applying** (the repo was created after 2026-07-15 and may also use GitHub's immutable subject format with owner and repo ids). `apply-iam.sh` gains the `gh api -X PUT repos/sktech-msoukah/truffe-pet-health/actions/oidc/customization/sub` step.
+
+**Maintainer policies** (same account, so every statement is env-aware):
+- Read-only: both envs; no `kms:Decrypt` on either user-content key, so documents stay unreadable. DynamoDB `GetItem`/`Query` on prod tables denied (the operator uses the back office); allowed on dev.
+- Operator: SFN redrive of failed purges, DLQ redrive (including `av-scan`), SES suppression management, Cognito user support, cache invalidation; data fixes on **dev** tables only. Can trigger the `av-definitions-updater` manually.
+- Admin: break-glass on both envs, with explicit denies on deleting prod tables, the prod and dev audit tables' items, the prod KMS key (schedule deletion) and the Route 53 zone.
+
+**Other controls**: cdk-nag AwsSolutions in CI (documented suppressions only, for example the container-image Lambda's managed policy for ECR pull if any), `npm audit` high+, Dependabot (npm + the ClamAV base image + GitHub Actions), secret scanning, CSP report-only first in dev and then enforced, security headers tests in the smoke suite.
+
+---
+
+## 18. Native mobile readiness (v2-mobile, ADR-0008)
+
+The MVP keeps these properties so that the Capacitor wrap needs no API redesign:
+1. **Bearer-token API, no cookies, no CloudFront-only behaviour.** The API is on its own domain (`api.<domain>` in prod, ADR-0014, or the execute-api URL without a domain), with CORS ready for `capacitor://localhost` and `https://localhost`.
+2. **Auth**: Amplify Auth v6 SRP works inside Capacitor WebViews. A separate public `mobile` app client and deep-link callbacks are added in v2 without touching the web client. Token storage moves to secure storage (Keychain/Keystore) through a Capacitor plugin.
+3. **Uploads** use presigned POST from `fetch`/`FormData`, which works with native camera output (Capacitor Camera/File Picker, FR-209).
+4. **Notification channels are generic** (`email | webpush | native`), and the device-registration contract is platform-tagged (`/v1/devices {platform: web|ios|android, token}`). v1.1 web push and v2 native push (FCM/APNs through Amazon SNS mobile push, or direct) plug into the same sweep.
+5. **Links in emails** are `https://<web-domain>/...` paths that can later be associated with the apps (App Links / Universal Links).
+6. **No browser-only assumptions** in shared code. Web APIs (Share, Notifications, Service Worker) sit behind small adapters in `apps/web/src/platform/`, so v2 swaps in Capacitor implementations.
+7. The PWA service worker is disabled inside the native shell (Capacitor serves the bundled assets).
+
+---
+
+## 19. Risks and open technical points
+
+| Risk | Mitigation |
+|---|---|
+| Lite models may fail the NFR-026 accuracy bar on handwriting and stamps | Benchmark harness early (slice 007) against every candidate in `allowedModels`. The `escalationModelId` option exists. The owner decides whether to raise the cap |
+| Bedrock model availability or quota in the `eu.` profiles (shared by dev and prod in one account) | Pin the model ids. Check `get-inference-profile` destinations at benchmark time. Keep dev concurrency at 2. Request a quota increase before launch |
+| ClamAV: lower detection rate than commercial engines; cold starts of 20-40 s; arm64 image build under QEMU | Defence in depth (magic-byte validation, re-encoding, no executable types, short presigned URLs). The import `Prepare` waits up to 3 minutes. x86_64 fallback is a one-line change. Definitions-age and error alarms |
+| ClamAV CDN rate limiting of `freshclam` | 6-hour schedule with incremental CDIFF updates, one updater per env; alarm on 2 consecutive failures; stale > 48 h alarm |
+| One shared account: account-wide quotas, SES reputation and a broad principal reach both envs (ADR-0016) | Per-env bootstrap qualifiers, boundaries, KMS keys and deploy roles; dev recipient allow-list; low dev concurrency; denies on prod deletions |
+| Domain not provided yet (state.json known issue) | Fallback to `*.cloudfront.net`, `execute-api`, Cognito default email and the SES sandbox for dev. Prod synth requires the domain (`requireDomain`) |
+| SES production access not yet granted | Request it once the domain identity is verified (runbook, 000/004). Prod launch is blocked until granted (011) |
+| GitHub OIDC subject format (immutable format for new repos; `actor` in the custom template not documented with an example) | Verify the observed `sub` in 000 before applying the trust policies. Fallback: workflow guard only, residual risk accepted while the owner is the only collaborator (ADR-0015) |
+| Cognito trigger-based lockout semantics (abandoned attempts count as failures) | Accepted. Documented in spec 001 |
+| No AWS WAF (ADR-0012) | App-level rate limits and Cognito protections; revisit if abuse shows in the audit metrics |
+| Legal wording and publisher identity (open questions 1, 2) | Content is externalised (legal documents versioned in DynamoDB/markdown), so no code change is needed when the wording arrives |
+
+---
+
+## 20. ADR index
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](../adr/0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](../adr/0002-dynamodb-table-strategy.md) | DynamoDB: main single table + append-only audit table; dev provisioned, prod on-demand | Accepted |
+| [0003](../adr/0003-async-job-orchestration.md) | Step Functions for multi-step jobs, SQS + Lambda for single-step | Accepted |
+| [0004](../adr/0004-ai-provider-abstraction-bedrock-eu-default.md) | AI extraction on Bedrock EU only, admin-selectable pinned model ids, lite model default | Accepted |
+| [0005](../adr/0005-gemini-alternative-provider.md) | Gemini alternative provider | **Rejected** (owner, 2026-11-28) |
+| [0006](../adr/0006-reminder-scheduling-periodic-sweep.md) | Reminder scheduling: notification entries + 5-minute sweep | Accepted |
+| [0007](../adr/0007-versioned-data-driven-rules-engine.md) | Rules engine: rule types in code, values in immutable versioned data | Accepted |
+| [0008](../adr/0008-pwa-first-then-capacitor.md) | PWA first, Capacitor wrapper in v2-mobile | Accepted |
+| [0009](../adr/0009-malware-scanning-guardduty-s3.md) | Malware scanning with a ClamAV container-image Lambda (GuardDuty rejected) | Accepted (option B) |
+| [0010](../adr/0010-authentication-flows-cognito.md) | Cognito flows: custom UI, server-gated sign-up, trigger lockout | Accepted |
+| [0011](../adr/0011-application-log-retention-30-days.md) | Application log retention 30 days in prod (NFR-020 vs skill baseline) | Accepted (owner) |
+| [0012](../adr/0012-rate-limiting-without-waf.md) | Rate limiting in the app; no AWS WAF in the MVP | Accepted / WAF Rejected |
+| [0013](../adr/0013-user-content-encryption-kms-cmk.md) | User content encrypted with a customer-managed KMS key | Accepted |
+| [0014](../adr/0014-domain-dns-certificates-email.md) | Route 53 domain in the same account: CDK-managed DNS, ACM, aliases, SES identity, Cognito email through SES, fallback without a domain | Accepted (owner) |
+| [0015](../adr/0015-prod-deployment-gate-free-github-plan.md) | Prod deployment gate on the free GitHub plan: owner-only `workflow_dispatch`, enforced in the workflow and the OIDC trust policy | Accepted (owner) |
+| [0016](../adr/0016-single-shared-aws-account-dev-prod.md) | One shared AWS account for dev and prod, isolated by prefix, stacks, bootstrap qualifier and IAM | Accepted (owner) |

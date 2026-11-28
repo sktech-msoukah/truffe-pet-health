@@ -1,8 +1,9 @@
 <!--
 Sync Impact Report
 ==================
-Version Change: 2.0.0 → 3.0.0 (Software Dev Factory: AWS serverless defaults, traceability, OIDC/IAM-as-code)
-Previous: 1.0.0 → 2.0.0
+Version Change: 3.1.0 → 3.2.0 (owner decisions of 2026-11-28: Bedrock-only AI, owner-only manual prod deploy, single shared AWS account; se-architect)
+Previous: 3.0.0 → 3.1.0 (Truffe project values filled by se-architect, 2026-11-28)
+Previous: 2.0.0 → 3.0.0 (Software Dev Factory: AWS serverless defaults, traceability, OIDC/IAM-as-code)
 Modified Principles: Restructured all principles for clarity and brevity
 Added Sections: Single Source of Truth, Library-First, Code Reuse, Accessibility, Error Handling, Observability
 Removed Sections: Detailed tech stack (now parameterized)
@@ -13,12 +14,12 @@ Templates Requiring Updates:
 - tasks-template.md - No changes needed
 - CLAUDE.md - Operational procedures, not affected
 
-Follow-up TODOs: Replace {{PLACEHOLDER}} values for each project
+Follow-up TODOs: none (all project placeholders filled; see docs/architecture/architecture.md and docs/adr/)
 -->
 
 # Truffe Constitution
 
-> Software Dev Factory edition: AWS serverless + SDD. The se-architect fills the remaining `{{PLACEHOLDERS}}` during the ARCHITECTURE phase.
+> Software Dev Factory edition: AWS serverless + SDD. Project values filled during the ARCHITECTURE phase (2026-11-28).
 
 > **Authority**: This constitution supersedes all other development practices. Runtime guidance in `CLAUDE.md` implements these principles operationally.
 
@@ -127,7 +128,7 @@ The infrastructure is AWS: Cognito (identity), API Gateway HTTP API with a JWT a
 ### XI. Secure Delivery: OIDC and IAM as Code (NON-NEGOTIABLE)
 
 - Deployments run **only** from GitHub Actions, authenticated with **OIDC** (`id-token: write`, role per GitHub Environment). No long-lived AWS access keys anywhere.
-- `main` deploys dev. Prod deploys from a version tag through a protected GitHub Environment.
+- `main` deploys dev. Prod deploys **only** through a manual `workflow_dispatch` started by the repository owner, enforced in the workflow and in the prod role trust policy (ADR-0015). Version tags mark releases and never deploy. dev and prod share one AWS account, isolated by name prefix, stack name and IAM scoping (ADR-0016).
 - Every IAM permission is a reviewed JSON file in `iam/` (deploy roles, CDK execution policy, app permissions boundary, maintainer console policies), updated in the same PR as the infrastructure change.
 - Least privilege: one role per Lambda, CDK `grant*` methods, and the permissions boundary on every role.
 
@@ -149,14 +150,15 @@ The infrastructure is AWS: Cognito (identity), API Gateway HTTP API with a JWT a
 - Performance metrics for critical paths
 - Audit logs for sensitive operations
 
-### XIV. Accessibility ({{A11Y_LEVEL}})
+### XIV. Accessibility (MANDATORY)
 
-<!-- Set {{A11Y_LEVEL}} to: MANDATORY, RECOMMENDED, or N/A -->
-- WCAG 2.1 AA compliance minimum
+Truffe is a public service: NFR-022 makes WCAG 2.1 AA a release gate for the web app, emails and generated PDFs (tagged PDF).
+- WCAG 2.1 AA compliance minimum (automated axe checks in CI plus a manual audit before public launch)
 - Keyboard navigation support
 - Screen reader compatibility
 - Color contrast requirements met
 - Visual changes verified in Light and Dark themes
+- Touch targets at least 44x44 px, no information conveyed by colour alone, reduced-motion respected, every pointer interaction (drag and drop, crop, review highlights) has a keyboard alternative
 
 ## Security Requirements
 
@@ -174,8 +176,13 @@ The infrastructure is AWS: Cognito (identity), API Gateway HTTP API with a JWT a
 
 ### Compliance
 
-<!-- Specify applicable regulations -->
-- {{COMPLIANCE_REQUIREMENTS}}
+- **GDPR** (Reg. (EU) 2016/679): EU/EEA-only processing and storage (eu-west-3 primary, EU-only AI inference), data minimisation (no owner data extracted from passports, FR-129), self-service export (F-005) and erasure (F-006), retention per the product definition's "Business data entities" table, deletion from backups within 35 days, a DPA with every processor, no training use of user data (NFR-017 to NFR-021).
+- **ePrivacy / CNIL**: strictly necessary storage only, no third-party trackers, analytics or advertising (FR-030, NFR-021).
+- **French law**: LCEN legal notice, Terms compliant with French consumer law, minimum age 15 (A-02) (NFR-033).
+- **EU AI Act** (limited-risk transparency): users are told AI is used (DISC-2) and AI-created records are labelled (FR-150); human confirmation before any save (FR-137).
+- **Veterinary boundary**: Truffe records and reminds, it never diagnoses, doses or recommends a treatment, and never invents a clinical interval (product principle 2, DISC-1, DISC-5).
+- **EU pet movement law**: the rules engine is data-driven and versioned by legal basis (Del. Reg. (EU) 2026/131, 2026/132, 2026/133, Impl. Reg. (EU) 2026/705 and 2026/766, transitional provisions of Reg. (EU) 576/2013 and 577/2013); every result cites its rules version, legal basis and last-verified date (ADR-0007).
+- **Security**: OWASP ASVS 4.0 Level 2 for authentication, sessions, access control, input validation and file handling (NFR-009); zero cross-account access proven by automated tests (NFR-010).
 
 ## Technology Standards
 
@@ -185,14 +192,18 @@ The infrastructure is AWS: Cognito (identity), API Gateway HTTP API with a JWT a
 | Layer | Technology |
 |-------|------------|
 | Language | TypeScript (strict), Node.js 22 LTS |
-| Frontend | React + Vite (SPA) on S3 + CloudFront (OAC) |
+| Frontend | React + Vite (SPA, installable PWA) on S3 + CloudFront (OAC); Capacitor wrapper in v2-mobile (ADR-0008) |
 | API | Amazon API Gateway HTTP API + JWT authorizer (Cognito) |
 | Compute | AWS Lambda (arm64, Powertools) |
-| Database | Amazon DynamoDB (single-table, access-pattern driven) |
+| Database | Amazon DynamoDB: one main single-table plus one immutable audit table (ADR-0002) |
 | Auth | Amazon Cognito User Pool |
 | IaC | AWS CDK v2 (TypeScript) + cdk-nag |
 | CI/CD | GitHub Actions + AWS OIDC |
 | Tests | Vitest, aws-sdk-client-mock, Testing Library, Playwright |
+| Async | SQS, Step Functions Standard (AI import, account purge), EventBridge Scheduler (cron), DynamoDB Streams (ADR-0003, ADR-0006) |
+| AI | Amazon Bedrock only, EU cross-region inference (`eu.` profiles), model selectable by config (ADR-0004; Gemini rejected, ADR-0005) |
+| Email | Amazon SES (eu-west-3), Cognito email through SES |
+| Shared code | `packages/shared/src` (types, Zod schemas, i18n catalogues), `packages/rules-engine/src` (pure rules engine) |
 | Region | eu-west-3 |
 
 Deviations: see `docs/adr/` (only ADRs with `Status: Accepted` are in force).
@@ -240,4 +251,4 @@ Principle violations require justification in plan.md:
 
 ---
 
-**Version**: 3.0.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 3.2.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28

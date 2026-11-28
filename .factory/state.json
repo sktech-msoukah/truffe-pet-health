@@ -5,11 +5,31 @@
   "repo": "https://github.com/sktech-msoukah/truffe-pet-health",
   "phase": "4-architecture",
   "verdict": "CONDITIONAL-GO",
-  "stackDeviations": [],
+  "stackDeviations": [
+    {
+      "adr": "docs/adr/0005-gemini-alternative-provider.md",
+      "decision": "rejected",
+      "note": "Bedrock only"
+    },
+    {
+      "adr": "docs/adr/0009-malware-scanning-guardduty-s3.md",
+      "decision": "rejected",
+      "note": "ClamAV Lambda instead (option B)"
+    },
+    {
+      "adr": "docs/adr/0011-application-log-retention-30-days.md",
+      "decision": "approved"
+    },
+    {
+      "adr": "docs/adr/0012-rate-limiting-without-waf.md",
+      "decision": "rejected",
+      "note": "WAF not now; app-level rate limiting approved"
+    }
+  ],
   "features": [],
-  "updatedAt": "2026-11-28T11:16:52.876462+00:00",
+  "updatedAt": "2026-11-28T11:54:08.178983+00:00",
   "decisions": {
-    "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Bedrock EU default, Gemini paid/Vertex EU only; PWA first, Capacitor later)",
+    "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
     "species": [
       "dog",
@@ -23,10 +43,18 @@
     "languages": [
       "fr",
       "en"
-    ]
+    ],
+    "aiProvider": "Amazon Bedrock only (EU inference); model selectable by config",
+    "awsAccounts": "one shared account for dev and prod",
+    "domain": "Route 53 domain in the same account (name to be provided before first deploy); CDK manages DNS, ACM, SES",
+    "prodGate": "owner-only manual workflow_dispatch (actor must be sktech-msoukah); tags only mark releases",
+    "malwareScan": "ClamAV Lambda",
+    "devCapacity": "dev tables provisioned with FIXED capacity (25 RCU/WCU total), no auto scaling (avoids ~24 CloudWatch alarms); prod on-demand with max throughput",
+    "oidcSubject": "immutable subject format: repo:sktech-msoukah@188326385/truffe-pet-health@1475496393:environment:<env>",
+    "budgets": "default: $80/month account-wide, $20 dev, $60 prod (alerts only); owner may change"
   },
   "knownIssues": [
-    "prod GitHub environment has no required reviewers (private repo on free plan)",
-    "AWS credentials not configured locally yet"
+    "AWS credentials not configured locally yet",
+    "Domain name not provided yet (needed before first deploy)"
   ]
 }

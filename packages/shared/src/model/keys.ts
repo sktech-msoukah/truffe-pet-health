@@ -1,0 +1,872 @@
+// DynamoDB key model for Truffe (single source of truth for key formats).
+// Spec: docs/architecture/data-model.md (global data model), ADR-0002, ADR-0006, ADR-0007.
+// Pure TypeScript: no AWS SDK, no Node-only APIs. Usable from services/api, workers, infra tests and apps/web.
+//
+// Conventions
+// - Key segments are joined with '#'. A segment MUST NOT contain '#' and MUST NOT be empty (checked by seg()).
+// - Ids: Cognito `sub` (UUID) for users, ULID (26 chars, Crockford base32) for every other generated id,
+//   deterministic ids where idempotency needs them (import confirmation, notification entries).
+// - Local dates are 'YYYY-MM-DD', months 'YYYY-MM', instants ISO-8601 UTC with 'Z'.
+// - TTL attribute `expiresAt` is epoch SECONDS (Number).
+
+// ---------------------------------------------------------------------------
+// Attribute and index names
+// ---------------------------------------------------------------------------
+
+export const ATTR = {
+  PK: 'PK',
+  SK: 'SK',
+  GSI1PK: 'GSI1PK',
+  GSI1SK: 'GSI1SK',
+  GSI2PK: 'GSI2PK',
+  GSI2SK: 'GSI2SK',
+  LSI1SK: 'LSI1SK',
+  LSI2SK: 'LSI2SK',
+  TTL: 'expiresAt',
+  ENTITY_TYPE: 'entityType',
+  VERSION: 'version',
+  CREATED_AT: 'createdAt',
+  UPDATED_AT: 'updatedAt',
+} as const;
+
+/** Index names of the main table `truffe-pet-health-<env>-main`. */
+export const MAIN_INDEX = {
+  /** GSI1: owner collection index (PK = USER#<sub>), projection ALL. */
+  GSI1: 'GSI1',
+  /** GSI2: sparse lookup and work-queue index, projection KEYS_ONLY. */
+  GSI2: 'GSI2',
+  /** LSI1: alternative sort "by date / by name" inside a partition, projection ALL. */
+  LSI1: 'LSI1',
+  /** LSI2: health records by category then date inside a pet partition, projection ALL. */
+  LSI2: 'LSI2',
+} as const;
+
+/** Index names of the audit table `truffe-pet-health-<env>-audit`. */
+export const AUDIT_INDEX = {
+  /** GSI1: entries by actor. */
+  BY_ACTOR: 'GSI1',
+  /** GSI2: entries by target. */
+  BY_TARGET: 'GSI2',
+} as const;
+
+export type MainIndexName = (typeof MAIN_INDEX)[keyof typeof MAIN_INDEX];
+export type AuditIndexName = (typeof AUDIT_INDEX)[keyof typeof AUDIT_INDEX];
+
+// ---------------------------------------------------------------------------
+// Tunables that are part of the key format (changing them needs a migration note)
+// ---------------------------------------------------------------------------
+
+/** Notification send slots are quantised to this many minutes (ADR-0006). */
+export const SLOT_MINUTES = 5;
+/** Write shards of the notification slot index (GSI2 `SLOT#<slot>#<shard>`). */
+export const SLOT_SHARDS = 4;
+/** Shards of the audit day partition. 1 in the MVP; readers always loop over 0..AUDIT_SHARDS-1. */
+export const AUDIT_SHARDS = 1;
+/** Sweep catch-up window (FR-107). */
+export const SWEEP_CATCH_UP_HOURS = 24;
+/** Maximum horizon of travel plans, in months, used by the AP-35 fan-out. */
+export const TRIP_HORIZON_MONTHS = 24;
+
+// ---------------------------------------------------------------------------
+// Entity types (value of the `entityType` attribute on every item)
+// ---------------------------------------------------------------------------
+
+export const ENTITY_TYPES = [
+  // user partition USER#<sub>
+  'UserProfile',
+  'UserCounters',
+  'UserActivity',
+  'SignInLockout',
+  'ConsentRecord',
+  'Document',
+  'VetContact',
+  'TravelPlan',
+  'CheckResult',
+  'NotificationEntry',
+  'SentMarker',
+  'Notification',
+  'AiQuotaUsage',
+  'MonthlyActive',
+  'DataExport',
+  'ExportGate',
+  'SummaryJob',
+  'Feedback',
+  'CalendarFeed', // v1.1 F-023
+  'PushDevice', // v1.1 F-022 / v2 F-045
+  // pet partition PET#<petId>
+  'Pet',
+  'PetIdentification',
+  'Passport',
+  'WeightEntry',
+  'HealthRecord',
+  'ReminderSeries',
+  'ReminderOccurrence',
+  'PetDocumentLink',
+  'RecordDocumentLink',
+  'PetTripLink',
+  'ShareGrant', // v1.1 F-037
+  // import partition IMPORT#<importId>
+  'Import',
+  'ImportFile',
+  'ImportPageResult',
+  'ExtractionProposal',
+  // lookups (own partitions, owned by a user)
+  'CalendarFeedLookup', // v1.1
+  'ShareInvite', // v1.1
+  // global / staff-managed partitions
+  'LegalDocumentVersion',
+  'RulesVersion',
+  'RulesVerificationState',
+  'RulesVerification',
+  'ReferenceCase',
+  'ReferenceCaseRun',
+  'AiConfig',
+  'AiConfigHistory',
+  'AppConfig',
+  'AiSpend',
+  'MetricAggregate',
+  'SweepWatermark',
+  'JobWatermark',
+  'RateLimitWindow',
+  'DeletionEvidence',
+  'IdempotencyRecord', // written by Powertools Idempotency (no entityType attribute in practice)
+  // audit table
+  'AuditEntry',
+] as const;
+
+export type EntityType = (typeof ENTITY_TYPES)[number];
+
+// ---------------------------------------------------------------------------
+// Domain enums that appear inside keys
+// ---------------------------------------------------------------------------
+
+export type PetStatus = 'active' | 'deceased' | 'rehomed' | 'deleting';
+export type HealthRecordCategory = 'vaccination' | 'antiparasitic' | 'medication' | 'visit' | 'condition';
+export type ReminderCategory =
+  | 'vaccination'
+  | 'antiparasitic'
+  | 'medication'
+  | 'appointment'
+  | 'travel'
+  | 'weight'
+  | 'other';
+export type OccurrenceState = 'pending' | 'done' | 'skipped' | 'cancelled';
+export type NotificationChannel = 'inapp' | 'email' | 'webpush' | 'native';
+/** Lead time in days (FR-090) or an overdue follow-up (FR-098: +1 and +7 days). */
+export type NotificationLead = 0 | 1 | 3 | 7 | 14 | 30 | 60 | 'F1' | 'F7';
+export type ConsentDocType = 'terms' | 'privacy' | 'disc1' | 'disc2';
+export type LegalDocType = 'terms' | 'privacy' | 'ai-disclaimer' | 'legal-notice' | 'accessibility';
+export type Lang = 'fr' | 'en';
+export type FeedbackStatus = 'open' | 'resolved';
+export type AuditTargetType = 'user' | 'pet' | 'import' | 'config' | 'rules' | 'feedback' | 'role' | 'export' | 'system';
+
+// ---------------------------------------------------------------------------
+// Key shapes
+// ---------------------------------------------------------------------------
+
+export interface PrimaryKey {
+  PK: string;
+  SK: string;
+}
+export interface Gsi1Key {
+  GSI1PK: string;
+  GSI1SK: string;
+}
+export interface Gsi2Key {
+  GSI2PK: string;
+  GSI2SK: string;
+}
+export interface Lsi1Key {
+  LSI1SK: string;
+}
+export interface Lsi2Key {
+  LSI2SK: string;
+}
+
+/** Thrown when a key segment is invalid. Handlers map it to 400 VALIDATION_ERROR. */
+export class KeyFormatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'KeyFormatError';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Segment validation helpers (pure)
+// ---------------------------------------------------------------------------
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_RE = /^\d{4}-\d{2}$/;
+const TIME_RE = /^\d{2}:\d{2}$/;
+const SLOT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+/** Validates one key segment: non-empty, no '#', no control characters, at most 512 chars. */
+export function seg(value: string, name: string): string {
+  if (value.length === 0 || value.length > 512) {
+    throw new KeyFormatError(`${name} must be 1..512 characters`);
+  }
+  if (value.includes('#')) {
+    throw new KeyFormatError(`${name} must not contain '#'`);
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      throw new KeyFormatError(`${name} must not contain control characters`);
+    }
+  }
+  return value;
+}
+
+export function dateSeg(value: string, name = 'date'): string {
+  if (!DATE_RE.test(value)) throw new KeyFormatError(`${name} must be YYYY-MM-DD`);
+  return value;
+}
+
+export function monthSeg(value: string, name = 'month'): string {
+  if (!MONTH_RE.test(value)) throw new KeyFormatError(`${name} must be YYYY-MM`);
+  return value;
+}
+
+export function slotSeg(value: string): string {
+  if (!SLOT_RE.test(value)) throw new KeyFormatError('slot must be YYYY-MM-DDTHH:MM (UTC)');
+  return value;
+}
+
+/** Zero-pads a non-negative integer (sequence numbers inside sort keys). */
+export function padSeq(n: number, width = 6): string {
+  if (!Number.isInteger(n) || n < 0) throw new KeyFormatError('sequence must be a non-negative integer');
+  const s = String(n);
+  if (s.length > width) throw new KeyFormatError(`sequence exceeds ${width} digits`);
+  return s.padStart(width, '0');
+}
+
+/** Lead time segment: L000..L060 for days, F001/F007 for overdue follow-ups. */
+export function leadSeg(lead: NotificationLead): string {
+  if (lead === 'F1') return 'F001';
+  if (lead === 'F7') return 'F007';
+  return `L${padSeq(lead, 3)}`;
+}
+
+/** 'YYYY-MM' of a 'YYYY-MM-DD' local date or an ISO instant. */
+export function monthOf(dateOrInstant: string): string {
+  return monthSeg(dateOrInstant.slice(0, 7));
+}
+
+/**
+ * Normalises a free-text name for key use (contact clinic names, AP-32):
+ * NFKD, diacritics removed, lower case, non-alphanumerics collapsed to single spaces, trimmed, max 120 chars.
+ */
+export function normaliseName(value: string): string {
+  const out = value
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  return seg(out.length > 0 ? out : '_', 'normalisedName');
+}
+
+/** Normalises an identification number (AP-09): upper case, spaces, dots and dashes removed. */
+export function normaliseIdNumber(value: string): string {
+  return seg(value.toUpperCase().replace(/[\s.\-]/g, ''), 'identificationNumber');
+}
+
+/**
+ * Sortable rules version: '2026.1' -> '2026.0001', '2026.12' -> '2026.0012'.
+ * Display versions stay as typed; only the sort key is padded.
+ */
+export function rulesVersionSortKey(version: string): string {
+  const m = /^(\d{4})\.(\d{1,4})$/.exec(version);
+  if (m === null || m[1] === undefined || m[2] === undefined) {
+    throw new KeyFormatError("rules version must look like '2026.1'");
+  }
+  return `${m[1]}.${m[2].padStart(4, '0')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Notification slots (ADR-0006)
+// ---------------------------------------------------------------------------
+
+function two(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+/** Formats a Date as a UTC slot 'YYYY-MM-DDTHH:MM' after flooring to SLOT_MINUTES. */
+export function slotFloor(at: Date): string {
+  const ms = at.getTime();
+  if (Number.isNaN(ms)) throw new KeyFormatError('invalid date');
+  const step = SLOT_MINUTES * 60_000;
+  const d = new Date(Math.floor(ms / step) * step);
+  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}T${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+}
+
+/** Smallest slot strictly after `now` (materialisers never write a slot the sweep may already have passed). */
+export function nextSlotAfter(now: Date): string {
+  const step = SLOT_MINUTES * 60_000;
+  return slotFloor(new Date(Math.floor(now.getTime() / step) * step + step));
+}
+
+/** Slot for a send instant: the floored slot, or the next slot when that one is not after `now`. */
+export function sendSlot(sendAt: Date, now: Date): string {
+  const floored = slotFloor(sendAt);
+  const next = nextSlotAfter(now);
+  return floored > slotFloor(now) ? floored : next;
+}
+
+/** Parses a slot back to a Date (UTC). */
+export function slotToDate(slot: string): Date {
+  return new Date(`${slotSeg(slot)}:00.000Z`);
+}
+
+/** Lists the slots in (fromExclusive, toInclusive], oldest first. Used by the sweep from its watermark. */
+export function slotsBetween(fromExclusive: string, toInclusive: string): string[] {
+  const step = SLOT_MINUTES * 60_000;
+  const out: string[] = [];
+  let t = slotToDate(fromExclusive).getTime() + step;
+  const end = slotToDate(toInclusive).getTime();
+  while (t <= end) {
+    out.push(slotFloor(new Date(t)));
+    t += step;
+  }
+  return out;
+}
+
+/** FNV-1a 32-bit hash (deterministic, dependency-free). */
+export function fnv1a32(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/** Shard of a user in the slot index. All entries of one user in one slot land in the same shard (FR-102 grouping). */
+export function slotShard(userSub: string, shards: number = SLOT_SHARDS): number {
+  return fnv1a32(userSub) % shards;
+}
+
+// ---------------------------------------------------------------------------
+// Public composite references (route ids for pet-scoped children addressed without the pet path)
+// ---------------------------------------------------------------------------
+
+export interface OccurrenceRef {
+  petId: string;
+  seriesId: string;
+  seq: number;
+}
+
+/** '/v1/occurrences/{occurrenceId}' id: '<petId>.<seriesId>.<seq>'. */
+export function encodeOccurrenceRef(ref: OccurrenceRef): string {
+  return `${seg(ref.petId, 'petId')}.${seg(ref.seriesId, 'seriesId')}.${padSeq(ref.seq)}`;
+}
+
+export function decodeOccurrenceRef(value: string): OccurrenceRef {
+  const parts = value.split('.');
+  const [petId, seriesId, seqText] = parts;
+  if (parts.length !== 3 || petId === undefined || seriesId === undefined || seqText === undefined || !/^\d{6}$/.test(seqText)) {
+    throw new KeyFormatError('invalid occurrence id');
+  }
+  return { petId: seg(petId, 'petId'), seriesId: seg(seriesId, 'seriesId'), seq: Number(seqText) };
+}
+
+// ---------------------------------------------------------------------------
+// Partition keys
+// ---------------------------------------------------------------------------
+
+export const pk = {
+  user: (sub: string): string => `USER#${seg(sub, 'sub')}`,
+  pet: (petId: string): string => `PET#${seg(petId, 'petId')}`,
+  import: (importId: string): string => `IMPORT#${seg(importId, 'importId')}`,
+  legal: (docType: LegalDocType): string => `LEGAL#${docType}`,
+  rules: (packId: string): string => `RULES#${seg(packId, 'packId')}`,
+  config: (name: 'ai' | 'app'): string => `CONFIG#${name}`,
+  aiSpend: (month: string): string => `AISPEND#${monthSeg(month)}`,
+  metrics: (month: string): string => `METRICS#${monthSeg(month)}`,
+  system: (): string => 'SYS#JOBS',
+  rate: (scope: string, subjectHash: string): string => `RATE#${seg(scope, 'scope')}#${seg(subjectHash, 'subjectHash')}`,
+  deletionEvidence: (pseudoId: string): string => `DELETION#${seg(pseudoId, 'pseudoId')}`,
+  calendarFeedLookup: (tokenHash: string): string => `ICS#${seg(tokenHash, 'tokenHash')}`,
+  shareInvite: (tokenHash: string): string => `INVITE#${seg(tokenHash, 'tokenHash')}`,
+  /** Powertools Idempotency static partition per function (`staticPkValue`). */
+  idempotency: (functionName: string): string => `IDEMP#${seg(functionName, 'functionName')}`,
+  auditDay: (day: string, shard: number): string => `AUDIT#${dateSeg(day, 'day')}#${shard}`,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Sort-key prefixes used in Query begins_with conditions
+// ---------------------------------------------------------------------------
+
+export const SK_PREFIX = {
+  consent: 'CONSENT#',
+  document: 'DOC#',
+  contact: 'CONTACT#',
+  trip: 'TRIP#',
+  notificationEntry: 'NE#',
+  sentMarker: 'SENT#',
+  notification: 'NOTIF#',
+  aiQuota: 'QUOTA#',
+  monthlyActive: 'ACTIVE#',
+  dataExport: 'EXPORT#',
+  summaryJob: 'SUMMARY#',
+  feedback: 'FEEDBACK#',
+  calendarFeed: 'ICS#',
+  pushDevice: 'DEVICE#',
+  weight: 'WEIGHT#',
+  record: 'REC#',
+  series: 'RSER#',
+  occurrence: 'OCC#',
+  petDocument: 'PDOC#',
+  link: 'LINK#',
+  tripLink: 'TRIPREF#',
+  passport: 'PASSPORT#',
+  grant: 'GRANT#',
+  importFile: 'FILE#',
+  importPage: 'PAGE#',
+  proposal: 'PROP#',
+  rulesVersion: 'VER#',
+  rulesVerification: 'VERIFY#',
+  referenceCase: 'CASE#',
+  referenceRun: 'RUN#',
+  configHistory: 'HIST#',
+} as const;
+
+// ---------------------------------------------------------------------------
+// Primary keys per entity
+// ---------------------------------------------------------------------------
+
+export const keys = {
+  // ----- user partition -----
+  userProfile: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'PROFILE' }),
+  userCounters: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'COUNTERS' }),
+  userActivity: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'ACTIVITY' }),
+  signInLockout: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'LOCKOUT' }),
+  consentRecord: (sub: string, docType: ConsentDocType, acceptedAtIso: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `CONSENT#${docType}#${seg(acceptedAtIso, 'acceptedAt')}`,
+  }),
+  document: (sub: string, docId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `DOC#${seg(docId, 'docId')}` }),
+  vetContact: (sub: string, contactId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `CONTACT#${seg(contactId, 'contactId')}`,
+  }),
+  travelPlan: (sub: string, tripId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `TRIP#${seg(tripId, 'tripId')}` }),
+  checkResult: (sub: string, tripId: string, evaluatedAtIso: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `TRIP#${seg(tripId, 'tripId')}#RES#${seg(evaluatedAtIso, 'evaluatedAt')}`,
+  }),
+  notificationEntry: (
+    sub: string,
+    occ: OccurrenceRef,
+    lead: NotificationLead,
+    channel: NotificationChannel,
+  ): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `NE#${seg(occ.petId, 'petId')}#${seg(occ.seriesId, 'seriesId')}#${padSeq(occ.seq)}#${leadSeg(lead)}#${channel}`,
+  }),
+  digestEntry: (sub: string, mondayDate: string, channel: NotificationChannel): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `NE#DIGEST#${dateSeg(mondayDate, 'mondayDate')}#${channel}`,
+  }),
+  sentMarker: (sub: string, slot: string, channel: NotificationChannel): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `SENT#${slotSeg(slot)}#${channel}`,
+  }),
+  notification: (sub: string, notificationUlid: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `NOTIF#${seg(notificationUlid, 'notificationId')}`,
+  }),
+  aiQuotaUsage: (sub: string, month: string): PrimaryKey => ({ PK: pk.user(sub), SK: `QUOTA#${monthSeg(month)}` }),
+  monthlyActive: (sub: string, month: string): PrimaryKey => ({ PK: pk.user(sub), SK: `ACTIVE#${monthSeg(month)}` }),
+  dataExport: (sub: string, exportId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `EXPORT#${seg(exportId, 'exportId')}`,
+  }),
+  exportGate: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'EXPORTGATE' }),
+  summaryJob: (sub: string, jobId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `SUMMARY#${seg(jobId, 'jobId')}` }),
+  feedback: (sub: string, feedbackId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `FEEDBACK#${seg(feedbackId, 'feedbackId')}`,
+  }),
+  calendarFeed: (sub: string, feedId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `ICS#${seg(feedId, 'feedId')}` }),
+  pushDevice: (sub: string, deviceId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `DEVICE#${seg(deviceId, 'deviceId')}`,
+  }),
+
+  // ----- pet partition -----
+  pet: (petId: string): PrimaryKey => ({ PK: pk.pet(petId), SK: 'META' }),
+  petIdentification: (petId: string): PrimaryKey => ({ PK: pk.pet(petId), SK: 'IDENT' }),
+  passport: (petId: string, passportId: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `PASSPORT#${seg(passportId, 'passportId')}`,
+  }),
+  weightEntry: (petId: string, weightId: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `WEIGHT#${seg(weightId, 'weightId')}`,
+  }),
+  healthRecord: (petId: string, recordId: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `REC#${seg(recordId, 'recordId')}`,
+  }),
+  reminderSeries: (petId: string, seriesId: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `RSER#${seg(seriesId, 'seriesId')}`,
+  }),
+  reminderOccurrence: (occ: OccurrenceRef): PrimaryKey => ({
+    PK: pk.pet(occ.petId),
+    SK: `OCC#${seg(occ.seriesId, 'seriesId')}#${padSeq(occ.seq)}`,
+  }),
+  petDocumentLink: (petId: string, docId: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `PDOC#${seg(docId, 'docId')}`,
+  }),
+  /** Both directions of a record-document link (AP-26). Write both in one TransactWrite. */
+  recordDocumentLinks: (petId: string, recordId: string, docId: string): readonly [PrimaryKey, PrimaryKey] => [
+    { PK: pk.pet(petId), SK: `LINK#REC#${seg(recordId, 'recordId')}#DOC#${seg(docId, 'docId')}` },
+    { PK: pk.pet(petId), SK: `LINK#DOC#${seg(docId, 'docId')}#REC#${seg(recordId, 'recordId')}` },
+  ],
+  petTripLink: (petId: string, lastDay: string, tripId: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `TRIPREF#${dateSeg(lastDay, 'lastDay')}#${seg(tripId, 'tripId')}`,
+  }),
+  shareGrant: (petId: string, viewerSub: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `GRANT#${seg(viewerSub, 'viewerSub')}`,
+  }),
+
+  // ----- import partition -----
+  import: (importId: string): PrimaryKey => ({ PK: pk.import(importId), SK: 'META' }),
+  importFile: (importId: string, fileId: string): PrimaryKey => ({
+    PK: pk.import(importId),
+    SK: `FILE#${seg(fileId, 'fileId')}`,
+  }),
+  importPageResult: (importId: string, fileId: string, page: number): PrimaryKey => ({
+    PK: pk.import(importId),
+    SK: `PAGE#${seg(fileId, 'fileId')}#${padSeq(page, 3)}`,
+  }),
+  extractionProposal: (importId: string, petGroup: string, recordType: string, proposalId: string): PrimaryKey => ({
+    PK: pk.import(importId),
+    SK: `PROP#${seg(petGroup, 'petGroup')}#${seg(recordType, 'recordType')}#${seg(proposalId, 'proposalId')}`,
+  }),
+
+  // ----- lookups -----
+  calendarFeedLookup: (tokenHash: string): PrimaryKey => ({ PK: pk.calendarFeedLookup(tokenHash), SK: 'FEED' }),
+  shareInvite: (tokenHash: string): PrimaryKey => ({ PK: pk.shareInvite(tokenHash), SK: 'INVITE' }),
+
+  // ----- global -----
+  legalDocumentVersion: (docType: LegalDocType, lang: Lang, seq: number): PrimaryKey => ({
+    PK: pk.legal(docType),
+    SK: `${lang}#${padSeq(seq, 4)}`,
+  }),
+  rulesVersion: (packId: string, version: string): PrimaryKey => ({
+    PK: pk.rules(packId),
+    SK: `VER#${rulesVersionSortKey(version)}`,
+  }),
+  rulesVerificationState: (packId: string, version: string): PrimaryKey => ({
+    PK: pk.rules(packId),
+    SK: `VERIFYSTATE#${rulesVersionSortKey(version)}`,
+  }),
+  rulesVerification: (packId: string, version: string, ruleCode: string, verifiedAtIso: string): PrimaryKey => ({
+    PK: pk.rules(packId),
+    SK: `VERIFY#${rulesVersionSortKey(version)}#${seg(ruleCode, 'ruleCode')}#${seg(verifiedAtIso, 'verifiedAt')}`,
+  }),
+  referenceCase: (packId: string, caseId: string): PrimaryKey => ({
+    PK: pk.rules(packId),
+    SK: `CASE#${seg(caseId, 'caseId')}`,
+  }),
+  referenceCaseRun: (packId: string, version: string, runAtIso: string): PrimaryKey => ({
+    PK: pk.rules(packId),
+    SK: `RUN#${rulesVersionSortKey(version)}#${seg(runAtIso, 'runAt')}`,
+  }),
+  aiConfig: (): PrimaryKey => ({ PK: pk.config('ai'), SK: 'CURRENT' }),
+  aiConfigHistory: (changedAtIso: string): PrimaryKey => ({
+    PK: pk.config('ai'),
+    SK: `HIST#${seg(changedAtIso, 'changedAt')}`,
+  }),
+  appConfig: (): PrimaryKey => ({ PK: pk.config('app'), SK: 'CURRENT' }),
+  aiSpend: (month: string): PrimaryKey => ({ PK: pk.aiSpend(month), SK: 'TOTAL' }),
+  metricAggregate: (month: string, metric: string, dimension = '_'): PrimaryKey => ({
+    PK: pk.metrics(month),
+    SK: `${seg(metric, 'metric')}#${seg(dimension, 'dimension')}`,
+  }),
+  sweepWatermark: (): PrimaryKey => ({ PK: pk.system(), SK: 'notification-sweep' }),
+  jobWatermark: (jobName: string): PrimaryKey => ({ PK: pk.system(), SK: seg(jobName, 'jobName') }),
+  rateLimitWindow: (scope: string, subjectHash: string, windowStartEpochSec: number): PrimaryKey => ({
+    PK: pk.rate(scope, subjectHash),
+    SK: `W#${padSeq(windowStartEpochSec, 10)}`,
+  }),
+  deletionEvidence: (pseudoId: string): PrimaryKey => ({ PK: pk.deletionEvidence(pseudoId), SK: 'EVIDENCE' }),
+
+  // ----- audit table -----
+  auditEntry: (day: string, shard: number, tsIso: string, auditId: string): PrimaryKey => ({
+    PK: pk.auditDay(day, shard),
+    SK: `${seg(tsIso, 'ts')}#${seg(auditId, 'auditId')}`,
+  }),
+} as const;
+
+// ---------------------------------------------------------------------------
+// GSI1: owner collection index (PK USER#<sub>)
+// ---------------------------------------------------------------------------
+
+export const gsi1 = {
+  pet: (ownerSub: string, status: PetStatus, petId: string): Gsi1Key => ({
+    GSI1PK: pk.user(ownerSub),
+    GSI1SK: `PET#${status}#${seg(petId, 'petId')}`,
+  }),
+  identificationNumber: (ownerSub: string, idNumber: string, petId: string): Gsi1Key => ({
+    GSI1PK: pk.user(ownerSub),
+    GSI1SK: `CHIP#${normaliseIdNumber(idNumber)}#${seg(petId, 'petId')}`,
+  }),
+  /** Only on series that can still produce occurrences (sparse: removed when ended or cancelled). */
+  activeSeries: (ownerSub: string, petId: string, seriesId: string): Gsi1Key => ({
+    GSI1PK: pk.user(ownerSub),
+    GSI1SK: `RSER#${seg(petId, 'petId')}#${seg(seriesId, 'seriesId')}`,
+  }),
+  /** Agenda key of an occurrence. Pending -> 'AGD#P#', done/skipped/cancelled -> 'AGD#H#'. dueTime 'HH:MM' or undefined. */
+  agenda: (
+    ownerSub: string,
+    state: OccurrenceState,
+    dueDate: string,
+    dueTime: string | undefined,
+    occ: OccurrenceRef,
+  ): Gsi1Key => {
+    if (dueTime !== undefined && !TIME_RE.test(dueTime)) throw new KeyFormatError('dueTime must be HH:MM');
+    const bucket = state === 'pending' ? 'P' : 'H';
+    return {
+      GSI1PK: pk.user(ownerSub),
+      GSI1SK: `AGD#${bucket}#${dateSeg(dueDate, 'dueDate')}#${dueTime ?? '--:--'}#${seg(occ.petId, 'petId')}#${seg(occ.seriesId, 'seriesId')}#${padSeq(occ.seq)}`,
+    };
+  },
+  import: (ownerSub: string, createdAtIso: string, importId: string): Gsi1Key => ({
+    GSI1PK: pk.user(ownerSub),
+    GSI1SK: `IMPORT#${seg(createdAtIso, 'createdAt')}#${seg(importId, 'importId')}`,
+  }),
+  /** v1.1: grants received by a viewer, written on the ShareGrant item in the pet partition. */
+  grantReceived: (viewerSub: string, petId: string): Gsi1Key => ({
+    GSI1PK: pk.user(viewerSub),
+    GSI1SK: `GRANT#${seg(petId, 'petId')}`,
+  }),
+} as const;
+
+export const GSI1_PREFIX = {
+  pet: 'PET#',
+  activePet: 'PET#active#',
+  identificationNumber: (idNumber: string): string => `CHIP#${normaliseIdNumber(idNumber)}#`,
+  activeSeries: 'RSER#',
+  agendaPending: 'AGD#P#',
+  agendaHistory: 'AGD#H#',
+  import: 'IMPORT#',
+  grantReceived: 'GRANT#',
+} as const;
+
+// ---------------------------------------------------------------------------
+// GSI2: sparse lookup and work-queue index (KEYS_ONLY)
+// ---------------------------------------------------------------------------
+
+export const gsi2 = {
+  /** Pending notification entry in its UTC send slot (AP-20, AP-22). */
+  slot: (slot: string, ownerSub: string, entrySk: string): Gsi2Key => ({
+    GSI2PK: `SLOT#${slotSeg(slot)}#${slotShard(ownerSub)}`,
+    GSI2SK: `${seg(ownerSub, 'sub')}#${entrySk}`,
+  }),
+  slotPartition: (slot: string, shard: number): string => `SLOT#${slotSeg(slot)}#${shard}`,
+  /** Exact email lookup (AP-02). emailHmac = HMAC-SHA256(normalised email) hex, key in SSM. */
+  email: (emailHmac: string): Gsi2Key => ({ GSI2PK: `EMAIL#${seg(emailHmac, 'emailHmac')}`, GSI2SK: 'PROFILE' }),
+  /** Last sign-in month bucket (AP-06), on the UserActivity item. */
+  inactive: (lastSignInMonth: string, sub: string): Gsi2Key => ({
+    GSI2PK: `INACTIVE#${monthSeg(lastSignInMonth)}`,
+    GSI2SK: seg(sub, 'sub'),
+  }),
+  /** After the 36-month warning: purge due date bucket (FR-215). */
+  purgeDue: (purgeDate: string, sub: string): Gsi2Key => ({
+    GSI2PK: `PURGEDUE#${dateSeg(purgeDate, 'purgeDate')}`,
+    GSI2SK: seg(sub, 'sub'),
+  }),
+  /** Travel plan month bucket on its last day (AP-35). */
+  tripMonth: (lastDay: string, entryAtIso: string, ownerSub: string, tripId: string): Gsi2Key => ({
+    GSI2PK: `TRIPMONTH#${monthOf(dateSeg(lastDay, 'lastDay'))}`,
+    GSI2SK: `${seg(entryAtIso, 'entryAt')}#${seg(ownerSub, 'sub')}#${seg(tripId, 'tripId')}`,
+  }),
+  feedback: (status: FeedbackStatus, createdAtIso: string, ownerSub: string, feedbackId: string): Gsi2Key => ({
+    GSI2PK: `FEEDBACK#${status}`,
+    GSI2SK: `${seg(createdAtIso, 'createdAt')}#${seg(ownerSub, 'sub')}#${seg(feedbackId, 'feedbackId')}`,
+  }),
+  /** Unconfirmed import expiry day (AP-30 safety net, next to TTL). */
+  importExpiry: (expiryDate: string, importId: string): Gsi2Key => ({
+    GSI2PK: `IMPEXP#${dateSeg(expiryDate, 'expiryDate')}`,
+    GSI2SK: seg(importId, 'importId'),
+  }),
+  /** Planned appointment day (FR-077 follow-up job), on visit records with status 'planned'. */
+  appointmentDue: (date: string, ownerSub: string, petId: string, recordId: string): Gsi2Key => ({
+    GSI2PK: `APPT#${dateSeg(date)}`,
+    GSI2SK: `${seg(ownerSub, 'sub')}#${seg(petId, 'petId')}#${seg(recordId, 'recordId')}`,
+  }),
+} as const;
+
+// ---------------------------------------------------------------------------
+// LSI1 / LSI2: alternative sort keys inside a partition
+// ---------------------------------------------------------------------------
+
+export const lsi1 = {
+  recordByDate: (recordDate: string, recordId: string): Lsi1Key => ({
+    LSI1SK: `REC#${dateSeg(recordDate, 'recordDate')}#${seg(recordId, 'recordId')}`,
+  }),
+  weightByDate: (date: string, weightId: string): Lsi1Key => ({
+    LSI1SK: `WEIGHT#${dateSeg(date)}#${seg(weightId, 'weightId')}`,
+  }),
+  /** dueLocal 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM'. */
+  occurrenceByDue: (dueLocal: string, occ: OccurrenceRef): Lsi1Key => ({
+    LSI1SK: `OCC#${seg(dueLocal, 'dueLocal')}#${seg(occ.seriesId, 'seriesId')}#${padSeq(occ.seq)}`,
+  }),
+  documentByDate: (docDate: string, docId: string): Lsi1Key => ({
+    LSI1SK: `DOC#${dateSeg(docDate, 'docDate')}#${seg(docId, 'docId')}`,
+  }),
+  contactByName: (clinicName: string, contactId: string): Lsi1Key => ({
+    LSI1SK: `CONTACT#${normaliseName(clinicName)}#${seg(contactId, 'contactId')}`,
+  }),
+  /** lastDay = returnDate ?? entry date (local, destination zone). */
+  tripByLastDay: (lastDay: string, tripId: string): Lsi1Key => ({
+    LSI1SK: `TRIP#${dateSeg(lastDay, 'lastDay')}#${seg(tripId, 'tripId')}`,
+  }),
+  /** Only on published or superseded rules versions (sparse). */
+  rulesEffective: (effectiveFrom: string, publishedAtIso: string): Lsi1Key => ({
+    LSI1SK: `PUB#${dateSeg(effectiveFrom, 'effectiveFrom')}#${seg(publishedAtIso, 'publishedAt')}`,
+  }),
+} as const;
+
+export const lsi2 = {
+  recordByCategory: (category: HealthRecordCategory, recordDate: string, recordId: string): Lsi2Key => ({
+    LSI2SK: `REC#${category}#${dateSeg(recordDate, 'recordDate')}#${seg(recordId, 'recordId')}`,
+  }),
+} as const;
+
+// ---------------------------------------------------------------------------
+// Audit table indexes
+// ---------------------------------------------------------------------------
+
+export const auditIndexKeys = {
+  byActor: (actorId: string, tsIso: string, auditId: string): Gsi1Key => ({
+    GSI1PK: `ACTOR#${seg(actorId, 'actorId')}`,
+    GSI1SK: `${seg(tsIso, 'ts')}#${seg(auditId, 'auditId')}`,
+  }),
+  byTarget: (targetType: AuditTargetType, targetId: string, tsIso: string, auditId: string): Gsi2Key => ({
+    GSI2PK: `TARGET#${targetType}#${seg(targetId, 'targetId')}`,
+    GSI2SK: `${seg(tsIso, 'ts')}#${seg(auditId, 'auditId')}`,
+  }),
+} as const;
+
+// ---------------------------------------------------------------------------
+// TTL helpers (epoch seconds)
+// ---------------------------------------------------------------------------
+
+export const TTL_SECONDS = {
+  rateLimitGrace: 3_600,
+  lockout: 86_400,
+  idempotency: 86_400,
+  exportGate: 90_000, // 25 h
+  summaryJob: 86_400,
+  dataExport: 7 * 86_400,
+  sentMarker: 30 * 86_400,
+  sentEntry: 30 * 86_400,
+  unconfirmedImport: 30 * 86_400,
+  proposalsAfterConfirm: 30 * 86_400,
+  notification: 396 * 86_400, // 13 months
+  aiQuota: 396 * 86_400,
+  monthlyActive: 396 * 86_400,
+  feedbackAfterResolution: 365 * 86_400,
+  aiConfigHistory: 365 * 86_400,
+  audit: 365 * 86_400,
+  deletionEvidence: 3 * 365 * 86_400,
+  grantAfterEnd: 30 * 86_400, // v1.1
+  pushDeviceIdle: 90 * 86_400, // v1.1
+} as const;
+
+export function ttlFrom(from: Date, seconds: number): number {
+  return Math.floor(from.getTime() / 1000) + seconds;
+}
+
+/** TTL deletion is asynchronous (typically within a few days): readers MUST treat expired items as absent. */
+export function isExpired(expiresAt: number | undefined, now: Date): boolean {
+  return expiresAt !== undefined && expiresAt <= Math.floor(now.getTime() / 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Export and purge registry (architecture §12: services/api/src/account/registry.ts builds on this)
+// ---------------------------------------------------------------------------
+
+export type DataLocation =
+  | 'user-partition' // PK = USER#<sub>
+  | 'pet-partition' // PK = PET#<petId>, found through GSI1 'PET#'
+  | 'import-partition' // PK = IMPORT#<importId>, found through GSI1 'IMPORT#'
+  | 'user-lookup' // own partition, pointer held by a user-partition item
+  | 'grant-received' // PET#<other>/GRANT#<sub>, found through GSI1 'GRANT#'
+  | 'global' // no personal data
+  | 'retained' // personal identifier kept by design (evidence, audit)
+  | 'ttl-only'; // short-lived, removed by TTL within the purge SLA
+
+export interface RegistryEntry {
+  location: DataLocation;
+  /** Included in the GDPR export (FR-020). */
+  exported: boolean;
+  /** How the account purge removes it (FR-024). */
+  purge: string;
+}
+
+export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
+  UserProfile: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>, delete last' },
+  UserCounters: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  UserActivity: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  SignInLockout: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  ConsentRecord: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  Document: { location: 'user-partition', exported: true, purge: 'Query USER#<sub> + S3 vault/<sub>/' },
+  VetContact: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  TravelPlan: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  CheckResult: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  NotificationEntry: { location: 'user-partition', exported: false, purge: 'Query USER#<sub> (cancelled first at deletion)' },
+  SentMarker: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  Notification: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  AiQuotaUsage: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  MonthlyActive: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  DataExport: { location: 'user-partition', exported: false, purge: 'Query USER#<sub> + S3 exports/<sub>/' },
+  ExportGate: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  SummaryJob: { location: 'user-partition', exported: false, purge: 'Query USER#<sub> + S3 summaries/<sub>/' },
+  Feedback: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  CalendarFeed: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>; delete ICS#<tokenHash> first' },
+  PushDevice: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  Pet: { location: 'pet-partition', exported: true, purge: 'GSI1 PET# -> Query PET#<id>, delete META last' },
+  PetIdentification: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  Passport: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  WeightEntry: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  HealthRecord: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  ReminderSeries: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  ReminderOccurrence: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  PetDocumentLink: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  RecordDocumentLink: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  PetTripLink: { location: 'pet-partition', exported: false, purge: 'Query PET#<id>' },
+  ShareGrant: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>; notify viewers (FR-026)' },
+  Import: { location: 'import-partition', exported: true, purge: 'GSI1 IMPORT# -> Query IMPORT#<id>, META last + S3 uploads/<sub>/' },
+  ImportFile: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
+  ImportPageResult: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
+  ExtractionProposal: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
+  CalendarFeedLookup: { location: 'user-lookup', exported: false, purge: 'DeleteItem from CalendarFeed.tokenHash' },
+  ShareInvite: { location: 'user-lookup', exported: false, purge: 'DeleteItem from ShareGrant.inviteTokenHash (TTL as backstop)' },
+  LegalDocumentVersion: { location: 'global', exported: false, purge: 'none' },
+  RulesVersion: { location: 'global', exported: false, purge: 'none' },
+  RulesVerificationState: { location: 'global', exported: false, purge: 'none' },
+  RulesVerification: { location: 'global', exported: false, purge: 'none (staff identifier, audit-grade)' },
+  ReferenceCase: { location: 'global', exported: false, purge: 'none' },
+  ReferenceCaseRun: { location: 'global', exported: false, purge: 'none' },
+  AiConfig: { location: 'global', exported: false, purge: 'none' },
+  AiConfigHistory: { location: 'global', exported: false, purge: 'none (TTL 1 year)' },
+  AppConfig: { location: 'global', exported: false, purge: 'none' },
+  AiSpend: { location: 'global', exported: false, purge: 'none' },
+  MetricAggregate: { location: 'global', exported: false, purge: 'none (no personal data)' },
+  SweepWatermark: { location: 'global', exported: false, purge: 'none' },
+  JobWatermark: { location: 'global', exported: false, purge: 'none' },
+  RateLimitWindow: { location: 'ttl-only', exported: false, purge: 'TTL (window + 1 h), hashed subject' },
+  DeletionEvidence: { location: 'retained', exported: false, purge: 'kept 3 years by design (FR-027), TTL' },
+  IdempotencyRecord: { location: 'ttl-only', exported: false, purge: 'TTL 24 h' },
+  AuditEntry: { location: 'retained', exported: false, purge: 'kept 1 year by design (FR-194, NFR-014), TTL' },
+};

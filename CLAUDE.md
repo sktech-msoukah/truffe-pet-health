@@ -36,4 +36,6 @@ tests/             acceptance (API), e2e (Playwright), smoke
 - New AWS permission? Update `iam/*.json`, `iam/README.md` (changelog) and the boundary in the same PR.
 - Never commit secrets, AWS keys or `.env.local`. CI authenticates to AWS with OIDC only.
 - Resource names: `truffe-pet-health-<env>-<name>`. Tags: Project, Environment, ManagedBy, Repository.
-- Branch per feature: `NNN-feature-name`, with PRs to `main`. `main` deploys dev. Tags `vX.Y.Z` deploy prod (after approval).
+- Branch per feature: `NNN-feature-name`, with PRs to `main`. `main` deploys dev automatically. **Prod deploys only via a manual `workflow_dispatch` started by the owner (sktech-msoukah)**; `vX.Y.Z` tags only mark releases (ADR-0015).
+- One shared AWS account for dev and prod (ADR-0016): never touch `*-prod-*` resources from dev work.
+- AI: Amazon Bedrock only, EU inference profiles (ADR-0004/0005). Uploads are scanned by ClamAV before use (ADR-0009).

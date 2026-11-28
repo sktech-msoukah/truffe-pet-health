@@ -1,0 +1,774 @@
+# Global data model: Truffe
+
+> Version 1.0 · 2026-11-28 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Inputs: `architecture.md` (§8 to §13), ADR-0002, ADR-0003, ADR-0006, ADR-0007, `02-product-definition.md` (Business data entities, Roles & permissions, NFRs), `feature-map.md`.
+> Code: `packages/shared/src/model/keys.ts` holds every key format and entity type name in this document. **When this document and `keys.ts` disagree, fix both in the same PR.**
+> Scope: all MVP slices (000 to 011), forward compatible with v1.1 (F-022 push, F-023 ICS, F-037 sharing) and v2-mobile (F-045).
+
+---
+
+## 1. Principles
+
+1. **Two tables** (ADR-0002): `truffe-pet-health-<env>-main` (single table, every application entity) and `truffe-pet-health-<env>-audit` (append-only). No other table without an ADR.
+2. **Three partition families** carry all personal data:
+   - `USER#<sub>`: everything user-level (profile, consents, documents, contacts, trips, notification entries, notifications, jobs, feedback).
+   - `PET#<petId>`: everything about one pet (profile, identification, passport, weights, records, reminders, links, v1.1 grants). The ownership check stays **one GetItem** on `PET#<petId>/META` (`ownerId`). Read-only sharing (v1.1) needs no re-keying.
+   - `IMPORT#<importId>`: one AI import with its files, page results and proposals (write-heavy during the pipeline, short-lived).
+3. **Every user-owned item is reachable from the user**: either in `USER#<sub>`, or in a partition found through GSI1 (`PET#`, `IMPORT#`, `GRANT#`), or a lookup whose pointer sits in `USER#<sub>` (section 11).
+4. **No `Scan` anywhere** (request paths, jobs, purge). Jobs use sparse GSI2 buckets.
+5. **Few indexes**: 2 LSIs (free capacity-wise, they share the table throughput) and 2 GSIs on the main table; 2 GSIs on the audit table. Each is justified in section 3.
+6. **Stable ids in primary keys, mutable sort orders in indexes**: a record whose date changes keeps its key; only `LSI1SK`/`LSI2SK` change.
+7. Every item carries `entityType` (stream filters, registry checks), and every mutable item carries `version` (optimistic locking, `If-Match`), `createdAt`, `updatedAt`.
+
+## 2. Tables
+
+### 2.1 `truffe-pet-health-<env>-main`
+
+| Attribute | Type | Role |
+|---|---|---|
+| `PK` | S | partition key |
+| `SK` | S | sort key |
+| `LSI1SK` | S | LSI1 sort key (by date / by name inside a partition) |
+| `LSI2SK` | S | LSI2 sort key (health records by category + date) |
+| `GSI1PK`, `GSI1SK` | S | GSI1 (owner collection) |
+| `GSI2PK`, `GSI2SK` | S | GSI2 (sparse lookups and work queues) |
+| `expiresAt` | N | TTL, epoch **seconds** |
+| `entityType` | S | entity name from `ENTITY_TYPES` (not a key) |
+| `version` | N | optimistic lock counter (not a key) |
+
+Streams: `NEW_AND_OLD_IMAGES`. Encryption: AWS owned key (default; ADR-0013 keeps the CMK for S3 user content only; switching the table to the CMK is a one-line change if the owner wants it, at about $0.03 per 10k requests through KMS).
+
+### 2.2 `truffe-pet-health-<env>-audit`
+
+| Attribute | Type | Role |
+|---|---|---|
+| `PK` | S | `AUDIT#<yyyy-mm-dd>#<shard>` (shard 0..`AUDIT_SHARDS-1`, 1 shard in the MVP) |
+| `SK` | S | `<tsIso>#<auditId>` |
+| `GSI1PK`, `GSI1SK` | S | `ACTOR#<actorId>` / `<tsIso>#<auditId>` |
+| `GSI2PK`, `GSI2SK` | S | `TARGET#<targetType>#<targetId>` / `<tsIso>#<auditId>` |
+| `expiresAt` | N | TTL = ts + 365 days |
+
+No stream. App roles: `PutItem` with `attribute_not_exists(PK)` and `Query` only. Explicit Deny on `UpdateItem`, `DeleteItem`, `BatchWriteItem` (architecture §17). TTL deletions are done by the service and are not affected by the Deny.
+
+## 3. Indexes and why each exists
+
+| Index | Table | Keys | Projection | Used by | Why it is needed |
+|---|---|---|---|---|---|
+| **LSI1** | main | `PK` + `LSI1SK` | ALL | records timeline (AP-11), weights by date (AP-10), occurrences by due date in a pet (AP-15), documents by date (AP-25), contacts by normalised name (AP-32), trips by last day (AP-33), published rules by effective date (AP-36) | the base `SK` holds a stable id, so date or name order needs a second sort key **in the same partition**. An LSI gives it with strongly consistent reads and **no extra provisioned capacity** (important for the 25-unit free tier). Must be created with the table (slice 000) |
+| **LSI2** | main | `PK` + `LSI2SK` | ALL | records by category then date (AP-12 rabies status, AP-14 duplicate detection, FR-066 status per valence) | the rabies path is hot (NFR-004) and needs `category + date` order. Only `HealthRecord` items carry it |
+| **GSI1** "owner collection" | main | `GSI1PK = USER#<sub>`, `GSI1SK` | ALL | pets of an owner (AP-07), identification numbers (AP-09), active reminder series (AP-16), agenda of pending and past occurrences (AP-17, AP-18), imports of a user (AP-27), v1.1 grants received (AP-47), purge enumeration (AP-45) | these items live in `PET#` / `IMPORT#` partitions but must be listed **across pets of a user**. One overloaded GSI covers all of them. ALL projection because the dashboard and calendar render directly from it |
+| **GSI2** "sparse lookups and work queues" | main | `GSI2PK`, `GSI2SK` | KEYS_ONLY | sweep slots (AP-20, AP-22), email lookup (AP-02), inactivity buckets (AP-06), trips by month (AP-35), feedback inbox (AP-42), unconfirmed import expiry (AP-30), appointment follow-up (FR-077) | global (cross-user) queries for jobs and staff. Every entry is **sparse** (the attribute exists only while the item is in the queue or lookup). KEYS_ONLY keeps the hot sweep writes small; consumers re-read the base item (they must re-check state anyway, ADR-0006) |
+| **GSI1** "by actor" | audit | `ACTOR#<actorId>` / ts | ALL | AP-44 by actor | FR-194 filter |
+| **GSI2** "by target" | audit | `TARGET#<type>#<id>` / ts | ALL | AP-44 by target | FR-194 filter. "By action" is a `FilterExpression` on a day or actor/target query, with the API bounding a day range to 31 days (no third GSI) |
+
+Rejected: a separate GSI per job (more capacity units in dev, more write amplification); a GSI for records by date (LSI1 does it for free); an index for text search (FR-080 searches at most a few hundred records per pet in memory).
+
+**LSI consequence**: with LSIs, an item collection (all items with the same `PK`, including LSI copies) is limited to **10 GB**. The largest collections are a pet partition (records, weights, dose history: about 1-3 MB after years) and a user partition (notifications for 13 months, documents metadata: about 1-2 MB). The idempotency partition per function (`IDEMP#<fn>`) is bounded by its 24 h TTL. No collection gets near 10 GB.
+
+## 4. Key schema per entity
+
+Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.ts` builder in the last column.
+
+### 4.1 User partition `PK = USER#<sub>`
+
+| Entity (`entityType`) | SK | LSI1SK | GSI1 | GSI2 | TTL | keys.ts |
+|---|---|---|---|---|---|---|
+| UserProfile (account + preferences + status) | `PROFILE` | | | `EMAIL#<emailHmac>` / `PROFILE` | | `keys.userProfile`, `gsi2.email` |
+| UserCounters | `COUNTERS` | | | | | `keys.userCounters` |
+| UserActivity (last sign-in, inactivity) | `ACTIVITY` | | | `INACTIVE#<yyyy-mm>` / `<sub>` then `PURGEDUE#<yyyy-mm-dd>` / `<sub>` | | `keys.userActivity`, `gsi2.inactive`, `gsi2.purgeDue` |
+| SignInLockout | `LOCKOUT` | | | | 24 h | `keys.signInLockout` |
+| ConsentRecord | `CONSENT#<docType>#<acceptedAtIso>` | | | | | `keys.consentRecord` |
+| Document (vault) | `DOC#<docId>` | `DOC#<docDate>#<docId>` | | | 1 day while `pending_upload` | `keys.document`, `lsi1.documentByDate` |
+| VetContact | `CONTACT#<contactId>` | `CONTACT#<normClinic>#<contactId>` | | | | `keys.vetContact`, `lsi1.contactByName` |
+| TravelPlan | `TRIP#<tripId>` | `TRIP#<lastDay>#<tripId>` | | `TRIPMONTH#<yyyy-mm of lastDay>` / `<entryAtUtc>#<sub>#<tripId>` | | `keys.travelPlan`, `lsi1.tripByLastDay`, `gsi2.tripMonth` |
+| CheckResult (last 10 per plan) | `TRIP#<tripId>#RES#<evaluatedAtIso>` | | | | | `keys.checkResult` |
+| NotificationEntry | `NE#<petId>#<seriesId>#<seq6>#<lead>#<channel>`, digest `NE#DIGEST#<monday>#<channel>` | | | pending only: `SLOT#<utcSlot>#<shard>` / `<sub>#<SK>` | 30 days after sent/cancelled | `keys.notificationEntry`, `keys.digestEntry`, `gsi2.slot` |
+| SentMarker (dedupe user × slot × channel) | `SENT#<utcSlot>#<channel>` | | | | 30 days | `keys.sentMarker` |
+| Notification (in-app centre) | `NOTIF#<ulid>` | | | | 13 months | `keys.notification` |
+| AiQuotaUsage | `QUOTA#<yyyy-mm>` | | | | 13 months | `keys.aiQuotaUsage` |
+| MonthlyActive (MAU marker) | `ACTIVE#<yyyy-mm>` | | | | 13 months | `keys.monthlyActive` |
+| DataExport | `EXPORT#<exportId>` | | | | 7 days | `keys.dataExport` |
+| ExportGate (1 per 24 h) | `EXPORTGATE` | | | | 25 h | `keys.exportGate` |
+| SummaryJob (PDF) | `SUMMARY#<jobId>` | | | | 1 day | `keys.summaryJob` |
+| Feedback | `FEEDBACK#<feedbackId>` | | | `FEEDBACK#<status>` / `<createdAt>#<sub>#<id>` | 12 months after resolution | `keys.feedback`, `gsi2.feedback` |
+| CalendarFeed (v1.1) | `ICS#<feedId>` | | | | | `keys.calendarFeed` |
+| PushDevice (v1.1, v2) | `DEVICE#<deviceId>` | | | | 90 days after last delivery | `keys.pushDevice` |
+
+### 4.2 Pet partition `PK = PET#<petId>`
+
+| Entity | SK | LSI1SK | LSI2SK | GSI1 (`GSI1PK = USER#<ownerSub>`) | GSI2 | keys.ts |
+|---|---|---|---|---|---|---|
+| Pet | `META` | | | `PET#<status>#<petId>` | | `keys.pet`, `gsi1.pet` |
+| PetIdentification | `IDENT` | | | `CHIP#<normalisedNumber>#<petId>` (when a number exists) | | `keys.petIdentification`, `gsi1.identificationNumber` |
+| Passport | `PASSPORT#<passportId>` | | | | | `keys.passport` |
+| WeightEntry | `WEIGHT#<weightId>` | `WEIGHT#<date>#<weightId>` | | | | `keys.weightEntry`, `lsi1.weightByDate` |
+| HealthRecord (all subtypes) | `REC#<recordId>` | `REC#<recordDate>#<recordId>` | `REC#<category>#<recordDate>#<recordId>` | | planned appointments only: `APPT#<date>` / `<sub>#<petId>#<recordId>` | `keys.healthRecord`, `lsi1.recordByDate`, `lsi2.recordByCategory`, `gsi2.appointmentDue` |
+| ReminderSeries | `RSER#<seriesId>` | | | active series only: `RSER#<petId>#<seriesId>` | | `keys.reminderSeries`, `gsi1.activeSeries` |
+| ReminderOccurrence | `OCC#<seriesId>#<seq6>` | `OCC#<dueLocal>#<seriesId>#<seq6>` | | `AGD#P#<dueDate>#<HH:MM or --:-->#<petId>#<seriesId>#<seq6>` (pending) / `AGD#H#...` (done, skipped, cancelled) | | `keys.reminderOccurrence`, `lsi1.occurrenceByDue`, `gsi1.agenda` |
+| PetDocumentLink | `PDOC#<docId>` | | | | | `keys.petDocumentLink` |
+| RecordDocumentLink (2 items) | `LINK#REC#<recordId>#DOC#<docId>` and `LINK#DOC#<docId>#REC#<recordId>` | | | | | `keys.recordDocumentLinks` |
+| PetTripLink | `TRIPREF#<lastDay>#<tripId>` | | | | | `keys.petTripLink` |
+| ShareGrant (v1.1) | `GRANT#<viewerSub>` | | | `GSI1PK = USER#<viewerSub>`, `GRANT#<petId>` | | `keys.shareGrant`, `gsi1.grantReceived` |
+
+### 4.3 Import partition `PK = IMPORT#<importId>`
+
+| Entity | SK | GSI1 | GSI2 | TTL | keys.ts |
+|---|---|---|---|---|---|
+| Import | `META` | `USER#<sub>` / `IMPORT#<createdAt>#<importId>` | unconfirmed only: `IMPEXP#<expiryDate>` / `<importId>` | created + 30 d until confirmed; then removed (metadata kept with account) | `keys.import`, `gsi1.import`, `gsi2.importExpiry` |
+| ImportFile | `FILE#<fileId>` | | | same as import; confirmed: + 30 d | `keys.importFile` |
+| ImportPageResult | `PAGE#<fileId>#<page3>` | | | same as import; confirmed: + 30 d | `keys.importPageResult` |
+| ExtractionProposal | `PROP#<petGroup>#<recordType>#<proposalId>` | | | same as import; confirmed: + 30 d | `keys.extractionProposal` |
+
+### 4.4 Global, staff-managed and lookup partitions
+
+| Entity | PK | SK | Other keys | TTL | keys.ts |
+|---|---|---|---|---|---|
+| LegalDocumentVersion | `LEGAL#<docType>` | `<lang>#<seq4>` | | | `keys.legalDocumentVersion` |
+| RulesVersion | `RULES#<packId>` | `VER#<yyyy.nnnn>` | LSI1 (published/superseded only) `PUB#<effectiveFrom>#<publishedAt>` | | `keys.rulesVersion`, `lsi1.rulesEffective` |
+| RulesVerificationState | `RULES#<packId>` | `VERIFYSTATE#<yyyy.nnnn>` | | | `keys.rulesVerificationState` |
+| RulesVerification | `RULES#<packId>` | `VERIFY#<yyyy.nnnn>#<ruleCode>#<verifiedAt>` | | | `keys.rulesVerification` |
+| ReferenceCase | `RULES#<packId>` | `CASE#<caseId>` | | | `keys.referenceCase` |
+| ReferenceCaseRun | `RULES#<packId>` | `RUN#<yyyy.nnnn>#<runAt>` | | | `keys.referenceCaseRun` |
+| AiConfig | `CONFIG#ai` | `CURRENT` | | | `keys.aiConfig` |
+| AiConfigHistory | `CONFIG#ai` | `HIST#<changedAt>` | | 1 year | `keys.aiConfigHistory` |
+| AppConfig (limits: pets, storage, files, quotas) | `CONFIG#app` | `CURRENT` | | | `keys.appConfig` |
+| AiSpend | `AISPEND#<yyyy-mm>` | `TOTAL` | | | `keys.aiSpend` |
+| MetricAggregate | `METRICS#<yyyy-mm>` | `<metric>#<dimension>` | | | `keys.metricAggregate` |
+| SweepWatermark / JobWatermark | `SYS#JOBS` | `notification-sweep` / `<jobName>` | | | `keys.sweepWatermark`, `keys.jobWatermark` |
+| RateLimitWindow | `RATE#<scope>#<subjectHash>` | `W#<windowStartEpoch10>` | | window end + 1 h | `keys.rateLimitWindow` |
+| DeletionEvidence | `DELETION#<hmac(sub)>` | `EVIDENCE` | | 3 years | `keys.deletionEvidence` |
+| IdempotencyRecord (Powertools) | `IDEMP#<functionName>` | `<idempotency hash>` | | 24 h (`expiresAt`) | `pk.idempotency` |
+| CalendarFeedLookup (v1.1) | `ICS#<tokenHash>` | `FEED` | | | `keys.calendarFeedLookup` |
+| ShareInvite (v1.1) | `INVITE#<tokenHash>` | `INVITE` | | invite expiry | `keys.shareInvite` |
+| AuditEntry (audit table) | `AUDIT#<day>#<shard>` | `<ts>#<auditId>` | GSI1 actor, GSI2 target | 1 year | `keys.auditEntry`, `auditIndexKeys` |
+
+Countries (product entity) are part of the rules version content (country list, IANA zones, covered flag); their names are i18n catalogue entries. They have no item of their own.
+
+## 5. Item examples (JSON, DynamoDB document form)
+
+Shared example ids: owner `sub = 5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60`, pet `01JDX5K8Q2N3V4W5X6Y7Z8A9BC` (Truffe the dog), series `01JDX6A0R3MS7Z2C1B4E5F6G7H`. Timestamps are UTC.
+
+### 5.1 User partition
+
+```json
+{ "PK": "USER#5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60", "SK": "PROFILE", "entityType": "UserProfile",
+  "GSI2PK": "EMAIL#9b1d0c...e4 (hex HMAC-SHA256 of the normalised email)", "GSI2SK": "PROFILE",
+  "status": "active", "tokensValidAfter": "2026-11-20T10:00:00Z", "emailVerified": true,
+  "displayName": "Claire", "language": "fr", "timeZone": "Europe/Paris", "homeCountry": "FR",
+  "notify": { "emailReminders": true, "sendTime": "09:00", "defaultLeadDays": [7, 0], "weeklyDigest": false,
+              "importReadyEmails": true, "overdueFollowUps": true },
+  "emailDeliveryStatus": "ok", "emailSuppressedAt": null,
+  "consents": { "terms": { "seq": 3, "at": "2026-11-20T10:01:00Z" }, "privacy": { "seq": 2, "at": "2026-11-20T10:01:00Z" },
+                "disc1": { "seq": 1, "at": "2026-11-20T10:02:00Z" }, "disc2": { "seq": 1, "processor": "bedrock-eu", "at": "2026-11-21T08:00:00Z" } },
+  "mfaEnabled": false, "createdAt": "2026-11-20T09:58:00Z", "updatedAt": "2026-11-21T08:00:00Z", "version": 4 }
+```
+The email itself is **not** stored in the table (Cognito is the source; the email-sender reads it with `AdminGetUser` or from a cached `email` attribute if spec 004 measures a need, then it MUST be kept in sync on email change). Only the HMAC lookup key is stored.
+
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "COUNTERS", "entityType": "UserCounters",
+  "activePets": 2, "petsTotal": 2, "documents": 12, "imports": 3,
+  "storageBytesUsed": 48213990, "unreadNotifications": 1, "updatedAt": "2026-11-28T08:00:00Z" }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "ACTIVITY", "entityType": "UserActivity",
+  "GSI2PK": "INACTIVE#2026-11", "GSI2SK": "5f0c...5f60",
+  "lastSignInAt": "2026-11-28T07:55:00Z", "inactivityWarnedAt": null, "purgeDueOn": null }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "LOCKOUT", "entityType": "SignInLockout",
+  "failedAttempts": 2, "lastAttemptAt": "2026-11-28T07:54:10Z", "expiresAt": 1796457250 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "CONSENT#terms#2026-11-20T10:01:00Z", "entityType": "ConsentRecord",
+  "docType": "terms", "seq": 3, "versionLabel": "3", "lang": "fr", "source": "sign-up", "acceptedAt": "2026-11-20T10:01:00Z" }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "DOC#01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "entityType": "Document",
+  "LSI1SK": "DOC#2026-03-14#01JDY0Q4ZB7K2M3N4P5Q6R7S8T",
+  "title": "Passeport européen", "docType": "eu-passport", "docDate": "2026-03-14", "petIds": ["01JDX5K8Q2N3V4W5X6Y7Z8A9BC"],
+  "status": "available", "mime": "application/pdf", "sizeBytes": 2483120, "pages": 6,
+  "s3Key": "vault/5f0c...5f60/01JDY0Q4ZB7K2M3N4P5Q6R7S8T/original", "renditionPrefix": "vault/5f0c...5f60/01JDY0Q4ZB7K2M3N4P5Q6R7S8T/pages/",
+  "importId": "01JDXZ9C2D3E4F5G6H7J8K9M0N", "notes": null,
+  "createdAt": "2026-11-21T08:10:00Z", "updatedAt": "2026-11-21T08:12:00Z", "version": 2 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "CONTACT#01JDY1A2B3C4D5E6F7G8H9J0K1", "entityType": "VetContact",
+  "LSI1SK": "CONTACT#clinique veterinaire des lilas#01JDY1A2B3C4D5E6F7G8H9J0K1",
+  "clinicName": "Clinique Vétérinaire des Lilas", "vetName": "Dr Martin", "phone": "+33 1 23 45 67 89",
+  "email": "accueil@vet-lilas.example", "address": "12 rue des Lilas, 75019 Paris", "website": null,
+  "emergency": false, "primaryForPetIds": ["01JDX5K8Q2N3V4W5X6Y7Z8A9BC"], "notes": null,
+  "createdAt": "2026-11-21T09:00:00Z", "updatedAt": "2026-11-21T09:00:00Z", "version": 1 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "TRIP#01JDZ2B3C4D5E6F7G8H9J0K1L2", "entityType": "TravelPlan",
+  "LSI1SK": "TRIP#2027-07-20#01JDZ2B3C4D5E6F7G8H9J0K1L2",
+  "GSI2PK": "TRIPMONTH#2027-07", "GSI2SK": "2027-07-05T08:00:00Z#5f0c...5f60#01JDZ2B3C4D5E6F7G8H9J0K1L2",
+  "name": "Été en Irlande", "petIds": ["01JDX5K8Q2N3V4W5X6Y7Z8A9BC"], "origin": "FR", "destination": "IE",
+  "entryLocal": "2027-07-05T10:00", "entryZone": "Europe/Dublin", "entryAtUtc": "2027-07-05T09:00:00Z", "returnDate": "2027-07-20",
+  "saved": true,
+  "latest": { "evaluatedAt": "2026-11-28T08:00:00Z", "overall": "action-needed", "rulesPack": "eu-internal", "rulesVersion": "2026.1" },
+  "createdAt": "2026-11-25T18:00:00Z", "updatedAt": "2026-11-28T08:00:00Z", "version": 3 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "TRIP#01JDZ2B3C4D5E6F7G8H9J0K1L2#RES#2026-11-28T08:00:00Z", "entityType": "CheckResult",
+  "rulesPack": "eu-internal", "rulesVersion": "2026.1", "rulesVersionLabel": "current", "overall": "action-needed",
+  "pets": [ { "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "items": [
+      { "rule": "RULE-ECH-1", "status": "action-needed", "explanationKey": "travel.ech.window",
+        "params": { "opensAt": "2027-07-01T09:00:00Z", "closesAt": "2027-07-04T09:00:00Z" },
+        "legalBasis": "Reg. (EU) 2018/772", "lastVerified": "2026-11-10" } ] } ] }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "NE#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000003#L030#email", "entityType": "NotificationEntry",
+  "GSI2PK": "SLOT#2027-02-12T08:00#0", "GSI2SK": "5f0c...5f60#NE#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000003#L030#email",
+  "status": "pending", "channel": "email", "lead": "L030", "kind": "reminder",
+  "occurrenceId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC.01JDX6A0R3MS7Z2C1B4E5F6G7H.000003", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
+  "sendAtUtc": "2027-02-12T08:00:00Z", "computedWith": { "timeZone": "Europe/Paris", "sendTime": "09:00" },
+  "createdAt": "2026-11-28T08:00:00Z", "version": 1 }
+```
+After sending: `status = "sent"`, `sentAt`, `GSI2PK`/`GSI2SK` removed, `expiresAt = sentAt + 30 d`.
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "NE#DIGEST#2026-11-30#email", "entityType": "NotificationEntry",
+  "GSI2PK": "SLOT#2026-11-30T08:00#0", "GSI2SK": "5f0c...5f60#NE#DIGEST#2026-11-30#email",
+  "status": "pending", "channel": "email", "kind": "digest", "sendAtUtc": "2026-11-30T08:00:00Z", "version": 1 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "SENT#2027-02-12T08:00#email", "entityType": "SentMarker",
+  "state": "sent", "entrySks": ["NE#01JD...#000003#L030#email"], "sesMessageId": "0102018f...", "at": "2027-02-12T08:01:12Z",
+  "expiresAt": 1773907272 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "NOTIF#01JE0A1B2C3D4E5F6G7H8J9K0L", "entityType": "Notification",
+  "type": "import-ready", "channel": "inapp", "read": false, "titleKey": "notif.import.ready",
+  "params": { "importId": "01JDXZ9C2D3E4F5G6H7J8K9M0N" }, "link": "/app/imports/01JDXZ9C2D3E4F5G6H7J8K9M0N",
+  "createdAt": "2026-11-21T08:12:00Z", "expiresAt": 1829553120 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "QUOTA#2026-11", "entityType": "AiQuotaUsage",
+  "importsCounted": 3, "importsCommitted": 2, "pages": 9, "resetBy": null, "expiresAt": 1829000000 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "ACTIVE#2026-11", "entityType": "MonthlyActive", "firstSeenAt": "2026-11-01T07:10:00Z", "expiresAt": 1828400000 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "EXPORT#01JE0C...", "entityType": "DataExport",
+  "status": "ready", "requestedAt": "2026-11-28T08:00:00Z", "readyAt": "2026-11-28T08:02:30Z",
+  "s3Key": "exports/5f0c...5f60/01JE0C....zip", "sizeBytes": 51234567, "expiresAt": 1795507200 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "EXPORTGATE", "entityType": "ExportGate", "lastRequestedAt": "2026-11-28T08:00:00Z", "expiresAt": 1794733200 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "SUMMARY#01JE0D...", "entityType": "SummaryJob",
+  "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "status": "ready", "language": "en",
+  "sections": ["identification", "vaccinations", "allergies"], "includeOwner": false,
+  "s3Key": "summaries/5f0c...5f60/01JE0D....pdf", "expiresAt": 1794902400 }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "FEEDBACK#01JE0E...", "entityType": "Feedback",
+  "GSI2PK": "FEEDBACK#open", "GSI2SK": "2026-11-28T08:30:00Z#5f0c...5f60#01JE0E...",
+  "category": "extraction-problem", "text": "La date de rappel est fausse", "importId": "01JDXZ9C2D3E4F5G6H7J8K9M0N",
+  "field": { "proposalId": "p-7", "path": "validUntil" }, "page": { "fileId": "01JDXZA...", "page": 2 },
+  "pagePermissionUntil": "2026-12-28T08:30:00Z", "status": "open", "createdAt": "2026-11-28T08:30:00Z", "version": 1 }
+```
+On resolve: `status = resolved`, `GSI2PK = FEEDBACK#resolved`, `pagePermissionUntil` removed, `expiresAt = resolvedAt + 12 months`.
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "ICS#01JF...", "entityType": "CalendarFeed",
+  "tokenHash": "c2f1...", "petIds": ["*"], "createdAt": "2027-03-01T10:00:00Z", "revokedAt": null }
+```
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "DEVICE#01JF...", "entityType": "PushDevice",
+  "platform": "web", "label": "Pixel 8 · Chrome", "endpointRef": "<encrypted subscription or SNS endpoint ARN>",
+  "createdAt": "2027-03-01T10:00:00Z", "lastDeliveryAt": "2027-03-02T08:00:00Z", "expiresAt": 1780387200 }
+```
+
+### 5.2 Pet partition
+
+```json
+{ "PK": "PET#01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "SK": "META", "entityType": "Pet",
+  "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "PET#active#01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
+  "ownerId": "5f0c...5f60", "status": "active", "name": "Truffe", "species": "dog", "sex": "female", "neutered": true,
+  "birthDate": "2021-04", "birthDateApproximate": true, "breed": "Lagotto Romagnolo", "colour": "brun",
+  "frenchCategory": "none", "photoKey": "photos/5f0c...5f60/01JDX5K8Q2N3V4W5X6Y7Z8A9BC/01JDY....webp",
+  "primaryVetContactId": "01JDY1A2B3C4D5E6F7G8H9J0K1", "notes": null,
+  "rabiesSnapshot": { "validFrom": "2024-05-02", "validUntil": "2027-04-10", "rulesVersion": "2026.1", "computedAt": "2026-11-28T08:00:00Z" },
+  "createdAt": "2026-11-20T10:05:00Z", "updatedAt": "2026-11-28T08:00:00Z", "version": 6 }
+```
+`rabiesSnapshot` is an optional denormalisation for the dashboard (decided in slice 009). The status for "today" is derived from the dates at read time, so the snapshot does not go stale with the passing of time.
+```json
+{ "PK": "PET#01JDX5...", "SK": "IDENT", "entityType": "PetIdentification",
+  "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "CHIP#250269812345678#01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
+  "ownerId": "5f0c...5f60", "type": "microchip", "number": "250269812345678", "date": "2021-06-01", "location": "left neck",
+  "isoCompliant": true, "updatedAt": "2026-11-20T10:06:00Z", "version": 1 }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "PASSPORT#01JDX7...", "entityType": "Passport",
+  "ownerId": "5f0c...5f60", "number": "FR-2502698-01234", "issueDate": "2021-06-01", "issuingVet": "Dr Martin", "country": "FR",
+  "model": "legacy-577-2013", "modelDerived": true, "current": true, "version": 1 }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "WEIGHT#01JDY5...", "entityType": "WeightEntry",
+  "LSI1SK": "WEIGHT#2026-11-15#01JDY5...", "ownerId": "5f0c...5f60", "date": "2026-11-15", "kg": 14.2, "note": null, "version": 1 }
+```
+HealthRecord, one item per record, subtype attributes depend on `category`:
+```json
+{ "PK": "PET#01JDX5...", "SK": "REC#01JDY6...", "entityType": "HealthRecord",
+  "LSI1SK": "REC#2024-04-11#01JDY6...", "LSI2SK": "REC#vaccination#2024-04-11#01JDY6...",
+  "ownerId": "5f0c...5f60", "category": "vaccination", "date": "2024-04-11",
+  "valences": ["rabies"], "isRabies": true, "product": "Rabisin", "manufacturer": "Boehringer Ingelheim", "batch": "L123456",
+  "validFrom": "2024-05-02", "validUntil": "2027-04-10", "rabiesClassification": "booster", "classificationOverride": null,
+  "vetContactId": "01JDY1A2B3C4D5E6F7G8H9J0K1", "notes": null, "searchText": "rabisin l123456",
+  "origin": "ai-import", "importId": "01JDXZ9C2D3E4F5G6H7J8K9M0N", "proposalId": "p-3",
+  "confirmedBy": "5f0c...5f60", "confirmedAt": "2026-11-21T08:20:00Z", "editedFields": ["batch"],
+  "createdAt": "2026-11-21T08:20:00Z", "updatedAt": "2026-11-21T08:20:00Z", "version": 1 }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "REC#01JE10...", "entityType": "HealthRecord",
+  "LSI1SK": "REC#2027-07-02#01JE10...", "LSI2SK": "REC#antiparasitic#2027-07-02#01JE10...",
+  "ownerId": "5f0c...5f60", "category": "antiparasitic", "date": "2027-07-02", "time": "10:30", "zone": "Europe/Paris",
+  "type": "echinococcus", "product": "Milbemax", "administeredBy": "vet", "vetName": "Dr Martin", "clinic": "Clinique des Lilas",
+  "origin": "manual", "version": 1 }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "REC#01JE11...", "entityType": "HealthRecord",
+  "LSI1SK": "REC#2026-11-28#01JE11...", "LSI2SK": "REC#medication#2026-11-28#01JE11...",
+  "ownerId": "5f0c...5f60", "category": "medication", "date": "2026-11-28",
+  "medication": "Amoxicilline", "dosageText": "1 comprimé 2 fois par jour", "route": "oral",
+  "schedule": { "kind": "times-per-day", "times": ["08:00", "20:00"] }, "start": "2026-11-28", "end": "2026-12-05",
+  "prescriber": "Dr Martin", "doseSeriesId": "01JE12...", "doseEmails": false, "stoppedOn": null, "stopReason": null, "version": 1 }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "REC#01JE13...", "entityType": "HealthRecord",
+  "LSI1SK": "REC#2026-12-10#01JE13...", "LSI2SK": "REC#visit#2026-12-10#01JE13...",
+  "GSI2PK": "APPT#2026-12-10", "GSI2SK": "5f0c...5f60#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JE13...",
+  "ownerId": "5f0c...5f60", "category": "visit", "status": "planned", "date": "2026-12-10", "time": "17:30", "zone": "Europe/Paris",
+  "visitType": "check-up", "reason": "Bilan annuel", "vetContactId": "01JDY1A2B3C4D5E6F7G8H9J0K1", "reminderSeriesId": "01JE14...", "version": 1 }
+```
+When completed or cancelled: `status` changes, `GSI2PK`/`GSI2SK` removed.
+```json
+{ "PK": "PET#01JDX5...", "SK": "REC#01JE15...", "entityType": "HealthRecord",
+  "LSI1SK": "REC#2023-05-01#01JE15...", "LSI2SK": "REC#condition#2023-05-01#01JE15...",
+  "ownerId": "5f0c...5f60", "category": "condition", "date": "2023-05-01", "name": "Allergie au poulet", "conditionType": "allergy",
+  "since": "2023-05-01", "status": "active", "version": 1 }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "RSER#01JDX6A0R3MS7Z2C1B4E5F6G7H", "entityType": "ReminderSeries",
+  "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "RSER#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H",
+  "ownerId": "5f0c...5f60", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "kind": "reminder", "title": "Rappel rage", "category": "vaccination",
+  "firstDue": "2027-04-10", "dueTime": null, "recurrence": { "every": 3, "unit": "year", "ends": { "type": "never" } },
+  "repeatFrom": "completion", "leadDays": [60, 30, 7, 0], "channels": ["inapp", "email"],
+  "sourceRecordId": "01JDY6...", "sourceTripId": null, "nextSeq": 1, "state": "active", "splitFrom": null,
+  "createdAt": "2026-11-21T08:21:00Z", "updatedAt": "2026-11-21T08:21:00Z", "version": 1 }
+```
+Ended or cancelled series: `state` changes, `GSI1PK`/`GSI1SK` removed (sparse).
+```json
+{ "PK": "PET#01JDX5...", "SK": "OCC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001", "entityType": "ReminderOccurrence",
+  "LSI1SK": "OCC#2027-04-10#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001",
+  "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "AGD#P#2027-04-10#--:--#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001",
+  "ownerId": "5f0c...5f60", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "seriesId": "01JDX6A0R3MS7Z2C1B4E5F6G7H", "seq": 1,
+  "title": "Rappel rage", "category": "vaccination", "dueDate": "2027-04-10", "dueTime": null,
+  "state": "pending", "snoozedUntil": null, "completedOn": null, "skipReason": null, "version": 1 }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "PDOC#01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "entityType": "PetDocumentLink",
+  "ownerId": "5f0c...5f60", "docId": "01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "title": "Passeport européen", "docDate": "2026-03-14", "docType": "eu-passport" }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "LINK#REC#01JDY6...#DOC#01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "entityType": "RecordDocumentLink",
+  "ownerId": "5f0c...5f60", "recordId": "01JDY6...", "docId": "01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "page": 3 }
+```
+(The mirror item `LINK#DOC#01JDY0...#REC#01JDY6...` carries the same attributes.)
+```json
+{ "PK": "PET#01JDX5...", "SK": "TRIPREF#2027-07-20#01JDZ2B3C4D5E6F7G8H9J0K1L2", "entityType": "PetTripLink",
+  "ownerId": "5f0c...5f60", "tripId": "01JDZ2B3C4D5E6F7G8H9J0K1L2", "entryAtUtc": "2027-07-05T09:00:00Z" }
+```
+```json
+{ "PK": "PET#01JDX5...", "SK": "GRANT#8a7b6c5d-...", "entityType": "ShareGrant",
+  "GSI1PK": "USER#8a7b6c5d-...", "GSI1SK": "GRANT#01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
+  "ownerId": "5f0c...5f60", "viewerId": "8a7b6c5d-...", "role": "viewer", "status": "active", "includeDocuments": false,
+  "remindersOptIn": false, "endsOn": "2027-09-01", "inviteTokenHash": "e1a9...", "version": 1 }
+```
+
+### 5.3 Import partition
+
+```json
+{ "PK": "IMPORT#01JDXZ9C2D3E4F5G6H7J8K9M0N", "SK": "META", "entityType": "Import",
+  "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "IMPORT#2026-11-21T08:00:00Z#01JDXZ9C2D3E4F5G6H7J8K9M0N",
+  "GSI2PK": "IMPEXP#2026-12-21", "GSI2SK": "01JDXZ9C2D3E4F5G6H7J8K9M0N",
+  "ownerId": "5f0c...5f60", "target": { "kind": "pet", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC" },
+  "status": "ready_for_review", "provider": "bedrock", "modelId": "eu.amazon.nova-lite-v1:0", "pageCount": 6,
+  "files": [ { "fileId": "01JDXZA...", "status": "done", "pages": 6 } ], "keepOriginals": true,
+  "quotaMonth": "2026-11", "createdAt": "2026-11-21T08:00:00Z", "submittedAt": "2026-11-21T08:01:00Z",
+  "readyAt": "2026-11-21T08:02:10Z", "confirmedAt": null, "expiresAt": 1797840000, "version": 5 }
+```
+On confirm: `status = confirmed`, `confirmedAt`, `GSI2PK`/`GSI2SK` and `expiresAt` removed (metadata kept with the account). FILE, PAGE and PROP items get `expiresAt = confirmedAt + 30 d`.
+```json
+{ "PK": "IMPORT#01JDXZ9C...", "SK": "FILE#01JDXZA...", "entityType": "ImportFile",
+  "s3Key": "uploads/5f0c...5f60/01JDXZ9C.../01JDXZA...", "vaultDocId": null, "declaredMime": "application/pdf",
+  "sizeBytes": 2483120, "scan": "NO_THREATS_FOUND", "status": "done", "pages": 6, "failure": null, "expiresAt": 1797840000 }
+```
+```json
+{ "PK": "IMPORT#01JDXZ9C...", "SK": "PAGE#01JDXZA...#002", "entityType": "ImportPageResult",
+  "docType": "eu-passport-legacy", "section": "rabies-vaccination", "attempts": 1,
+  "fields": [ { "name": "validUntil", "value": "10/04/2027", "confidence": "high", "bbox": [0.41, 0.33, 0.58, 0.36] } ],
+  "usage": { "inputTokens": 3120, "outputTokens": 640, "costMicroUsd": 455 }, "expiresAt": 1797840000 }
+```
+```json
+{ "PK": "IMPORT#01JDXZ9C...", "SK": "PROP#g1#vaccination#p-3", "entityType": "ExtractionProposal",
+  "petGroup": "g1", "assignedPetId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "recordType": "vaccination",
+  "fields": { "product": { "value": "Rabisin", "confidence": "high", "source": { "fileId": "01JDXZA...", "page": 2, "bbox": [0.1, 0.3, 0.3, 0.33] } },
+              "batch": { "value": "L12345G", "confidence": "low", "flags": ["not-readable"] } },
+  "duplicateOf": null, "decision": "accepted", "acknowledged": ["batch"], "edited": { "batch": "L123456" },
+  "createdRecordId": "01JDY6...", "expiresAt": 1797840000, "version": 3 }
+```
+
+### 5.4 Global and staff partitions
+
+```json
+{ "PK": "LEGAL#terms", "SK": "fr#0003", "entityType": "LegalDocumentVersion",
+  "lang": "fr", "seq": 3, "versionLabel": "3", "material": true, "requiredSeq": 3, "publishedAt": "2026-11-15T00:00:00Z",
+  "contentMd": "# Conditions générales d'utilisation ...", "contentSha256": "4f1e..." }
+```
+`requiredSeq` is the sequence of the latest material version at publication time; the terms gate compares it with `UserProfile.consents.terms.seq`.
+```json
+{ "PK": "RULES#eu-internal", "SK": "VER#2026.0001", "entityType": "RulesVersion",
+  "LSI1SK": "PUB#2026-04-22#2026-12-15T09:00:00Z",
+  "packId": "eu-internal", "version": "2026.1", "status": "published", "effectiveFrom": "2026-04-22", "engineCompat": "^1.0.0",
+  "contentGz": "<Binary: gzip of the RulesVersionSchema JSON>", "contentSha256": "9ac0...", "contentBytes": 81234,
+  "author": "<staff sub>", "publishedBy": "<staff sub>", "publishedAt": "2026-12-15T09:00:00Z", "justification": null, "version": 7 }
+```
+Drafts have no `LSI1SK`. Publication is `UpdateItem ... ConditionExpression: #status = :draft AND version = :v`. Any later update requires `#status = :draft`, so published content is immutable (FR-202).
+```json
+{ "PK": "RULES#eu-internal", "SK": "VERIFYSTATE#2026.0001", "entityType": "RulesVerificationState",
+  "lastVerified": { "RULE-RAB-1": { "date": "2026-11-10", "by": "<staff sub>", "source": "EUR-Lex 32026R0131" } }, "version": 4 }
+```
+```json
+{ "PK": "RULES#eu-internal", "SK": "VERIFY#2026.0001#RULE-RAB-1#2026-11-10T14:00:00Z", "entityType": "RulesVerification",
+  "by": "<staff sub>", "source": "EUR-Lex 32026R0131", "note": "checked art. 10" }
+```
+```json
+{ "PK": "RULES#eu-internal", "SK": "CASE#rab-day-21-boundary", "entityType": "ReferenceCase",
+  "origin": "repo", "input": { "...": "scenario" }, "expected": { "RULE-RAB-3": "pass" }, "version": 1 }
+```
+```json
+{ "PK": "RULES#eu-internal", "SK": "RUN#2026.0002#2027-03-01T10:00:00Z", "entityType": "ReferenceCaseRun",
+  "draftVersion": "2026.2", "engineVersion": "1.2.0", "passed": 41, "failed": 1, "differs": 2,
+  "results": [ { "caseId": "rab-day-21-boundary", "status": "failed", "diff": { "...": "..." } } ] }
+```
+```json
+{ "PK": "CONFIG#ai", "SK": "CURRENT", "entityType": "AiConfig",
+  "activeProvider": "bedrock", "models": { "bedrock": "eu.amazon.nova-lite-v1:0", "vertex": "gemini-2.5-flash-lite@001" },
+  "prices": { "eu.amazon.nova-lite-v1:0": { "inMicroUsdPerKTok": 80, "outMicroUsdPerKTok": 320 } },
+  "monthlyImportQuota": 20, "spendCapUsd": 10, "fileLimits": { "maxFiles": 10, "maxPages": 30, "maxBytes": 10485760 },
+  "disclosedProcessors": ["bedrock-eu"], "updatedBy": "<staff sub>", "updatedAt": "2026-11-28T08:00:00Z", "version": 3 }
+```
+```json
+{ "PK": "CONFIG#ai", "SK": "HIST#2026-11-28T08:00:00Z", "entityType": "AiConfigHistory",
+  "before": { "...": "..." }, "after": { "...": "..." }, "by": "<staff sub>", "expiresAt": 1827000000 }
+```
+```json
+{ "PK": "CONFIG#app", "SK": "CURRENT", "entityType": "AppConfig",
+  "maxActivePets": 20, "storageQuotaBytes": 524288000, "announcement": null, "version": 1 }
+```
+```json
+{ "PK": "AISPEND#2026-11", "SK": "TOTAL", "entityType": "AiSpend", "spentMicroUsd": 412345, "pages": 812, "updatedAt": "2026-11-28T08:00:00Z" }
+```
+```json
+{ "PK": "METRICS#2026-11", "SK": "signups#_", "entityType": "MetricAggregate", "value": 187, "updatedAt": "2026-11-28T08:00:00Z" }
+```
+```json
+{ "PK": "SYS#JOBS", "SK": "notification-sweep", "entityType": "SweepWatermark", "lastSlot": "2026-11-28T08:55", "runAt": "2026-11-28T08:55:04Z", "version": 105120 }
+```
+```json
+{ "PK": "RATE#signup-ip#3f9a...", "SK": "W#1795334400", "entityType": "RateLimitWindow", "count": 3, "expiresAt": 1795341600 }
+```
+```json
+{ "PK": "DELETION#b71c...", "SK": "EVIDENCE", "entityType": "DeletionEvidence",
+  "requestedAt": "2026-11-28T08:00:00Z", "completedAt": "2026-11-28T08:06:00Z", "trigger": "user", "expiresAt": 1890000000 }
+```
+```json
+{ "PK": "IDEMP#truffe-pet-health-prod-api-reminders", "SK": "truffe-pet-health-prod-api-reminders#a3c9...", "status": "COMPLETED",
+  "data": "<serialised response>", "expiresAt": 1794826800 }
+```
+```json
+{ "PK": "ICS#c2f1...", "SK": "FEED", "entityType": "CalendarFeedLookup", "ownerId": "5f0c...5f60", "feedId": "01JF...", "petIds": ["*"] }
+```
+```json
+{ "PK": "INVITE#e1a9...", "SK": "INVITE", "entityType": "ShareInvite",
+  "ownerId": "5f0c...5f60", "petIds": ["01JDX5K8Q2N3V4W5X6Y7Z8A9BC"], "inviteeEmailHmac": "77ab...", "expiresAt": 1798000000 }
+```
+Audit table:
+```json
+{ "PK": "AUDIT#2026-11-28#0", "SK": "2026-11-28T08:10:00.123Z#01JE0F...", "entityType": "AuditEntry",
+  "GSI1PK": "ACTOR#<staff sub>", "GSI1SK": "2026-11-28T08:10:00.123Z#01JE0F...",
+  "GSI2PK": "TARGET#user#5f0c...5f60", "GSI2SK": "2026-11-28T08:10:00.123Z#01JE0F...",
+  "action": "support.account.disable", "actorRoles": ["support"], "reason": "user request by email",
+  "correlationId": "c-91f2...", "sourceIpHash": "1d2e...", "expiresAt": 1826000000 }
+```
+Audit entries hold identifiers only (subs, ids, hashed IPs), never emails, health content or tokens (NFR-014).
+
+## 6. Access patterns to operations
+
+Consistency: **EC** eventual, **SC** strongly consistent (only on the base table or an LSI). "Freq" at month-12 volume (2,000 MAU): VH = on most requests, H = per screen view, M = per user action, L = rare or staff, J = job.
+
+| AP | Operation and key condition | Index | Freq · consistency · items |
+|---|---|---|---|
+| AP-01 | `GetItem PK=USER#<sub>, SK=PROFILE` (cached 30 s in the Lambda) | base | VH · EC · 1 |
+| AP-02 | `Query GSI2 GSI2PK=EMAIL#<hmac(normalised email)>` then `GetItem PROFILE` + `GetItem COUNTERS` | GSI2 | L · EC · 0-1 |
+| AP-03 | list: `Query PK=USER#<sub>, SK begins_with CONSENT#`; latest per type: `Query ... begins_with CONSENT#<type>#, ScanIndexForward=false, Limit=1`. Hot gate reads `PROFILE.consents` (AP-01) instead | base | M · SC · ≤ 20 |
+| AP-04 | current: `Query PK=LEGAL#<type>, SK begins_with <lang>#, ScanIndexForward=false, Limit=1`; versions: same without Limit (cached 60 s) | base | H (cached) · EC · 1 / ≤ 50 |
+| AP-05 | `UpdateItem PK=RATE#<scope>#<hash>, SK=W#<windowStart> ADD count :1 SET expiresAt` (ReturnValues UPDATED_NEW, compare with limit); lockout: `UpdateItem USER#<sub>/LOCKOUT ADD failedAttempts :1`, reset with `PutItem` | base | M · n/a · 1 |
+| AP-06 | job: `Query GSI2 GSI2PK=INACTIVE#<month now-36>` (and earlier unprocessed months from the job watermark); then `Query GSI2 GSI2PK=PURGEDUE#<today>` for the 30-day follow-up | GSI2 | J daily · EC · bucket size |
+| AP-07 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with PET#active#` (all pets: `begins_with PET#`). Count for the limit: `COUNTERS.activePets` | GSI1 | VH · EC · ≤ 20 |
+| AP-08 | `GetItem PK=PET#<petId>, SK=META` then check `ownerId` (v1.1: else `GetItem PET#<petId>/GRANT#<sub>`), mismatch → 404 | base | VH · EC (SC on writes) · 1 |
+| AP-09 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with CHIP#<normalisedNumber>#` | GSI1 | M · EC · 0-2 |
+| AP-10 | `Query LSI1 PK=PET#<petId>, LSI1SK BETWEEN WEIGHT#<from> AND WEIGHT#<to>#~` | LSI1 | H · EC · ≤ 500 |
+| AP-11 | `Query LSI1 PK=PET#<petId>, LSI1SK BETWEEN REC#<from> AND REC#<to>#~, ScanIndexForward=false`, paginated (Limit 50); text search: `FilterExpression contains(searchText, :q)` or in memory | LSI1 | H · EC · ≤ few hundred |
+| AP-12 | `Query LSI2 PK=PET#<petId>, LSI2SK begins_with REC#vaccination#` (+ `FilterExpression isRabies = true` for rabies status), date order | LSI2 | H (NFR-004) · EC · ≤ 30 |
+| AP-13 | `GetItem PET#<petId>/REC#<recordId>`; `UpdateItem ... ConditionExpression version = :v` (`SET version = version + 1`, recompute `LSI1SK`/`LSI2SK` if the date changes); `DeleteItem ... ConditionExpression version = :v` plus its links (TransactWrite) | base | M · SC · 1 |
+| AP-14 | `Query LSI2 PK=PET#<petId>, LSI2SK begins_with REC#<category>#<date>#`, compare product/batch in memory | LSI2 | M (import aggregate) · EC · 0-3 |
+| AP-15 | course: `GetItem REC#<courseId>`; doses in range: `Query LSI1 PK=PET#<petId>, LSI1SK BETWEEN OCC#<from> AND OCC#<to>~` with `FilterExpression seriesId = :doseSeriesId`; future doses expanded from the series | LSI1 | H · EC · ≤ 3/day × days |
+| AP-16 | by pet: `Query PK=PET#<petId>, SK begins_with RSER#`; by user (active): `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with RSER#` | base / GSI1 | H · EC · ≤ 100 |
+| AP-17 | in parallel: (1) `Query GSI1 USER#<sub>, GSI1SK BETWEEN AGD#P#<from> AND AGD#P#<to>#~`, (2) same with `AGD#H#` (past done/skipped), (3) `Query GSI1 begins_with RSER#` (expand series in [from, to] on read, skipping seqs already materialised), (4) `Query LSI1 PK=USER#<sub>, LSI1SK BETWEEN TRIP#<from> AND TRIP#~` (trips whose last day is on or after `from`; keep those with entry ≤ `to`). Pet filter in memory | GSI1 + LSI1 | VH · EC · ≤ 200 per month view |
+| AP-18 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with AGD#P#` (every pending occurrence: one per active series plus pending doses), bucket overdue / today / next 30 days in the user's zone; "next 3 per pet" adds series expansion from AP-16 | GSI1 | VH · EC · ≤ 150 |
+| AP-19 | `GetItem PET#<petId>/OCC#<seriesId>#<seq>` (id decoded from `<petId>.<seriesId>.<seq>`, ConsistentRead) then `TransactWrite`: Update OCC (`state = :pending AND version = :v` → done/skipped, `GSI1SK` to `AGD#H#...`), Put next OCC (`attribute_not_exists(PK)`, deterministic seq + 1), Update RSER (`nextSeq`, `version`). Then BatchWrite the entries (delete old, put new). Snooze: Update OCC `snoozedUntil` + re-slot its entries. Idempotency-Key on the route | base | M · SC · 3 + entries |
+| AP-20 | per slot from watermark to now (max 24 h back) and per shard 0..3: `Query GSI2 GSI2PK=SLOT#<slot>#<shard>` (results sorted by `<sub>#...`, so grouped by user), then `BatchGetItem` of the entries per user in the sender | GSI2 | J every 5 min · EC · peak ≈ 2,500 per shard at 10x |
+| AP-21 | `Query PK=USER#<sub>, SK begins_with NE#` (all), or `begins_with NE#<petId>#` (one pet), then BatchWrite (re-slot = update `GSI2PK`; cancel = delete) | base | M · SC · ≤ 100 |
+| AP-22 | digest entries are `NE#DIGEST#<monday>#email` items in the same AP-20 slot query; after sending, the sender puts next Monday's entry | GSI2 | J · EC |
+| AP-23 | `Query PK=USER#<sub>, SK begins_with NOTIF#, ScanIndexForward=false, Limit 20` + cursor; unread from `COUNTERS.unreadNotifications`; mark read: TransactWrite (Update NOTIF `read = false` → true, Update COUNTERS `ADD unreadNotifications -1`) | base | H · EC · ≤ 20 per page |
+| AP-24 | `GetItem USER#<sub>/PROFILE` (`emailDeliveryStatus`, `emailSuppressedHash`); account-level SES suppression list as second guard | base | M · EC · 1 |
+| AP-25 | user: `Query LSI1 PK=USER#<sub>, LSI1SK begins_with DOC#, ScanIndexForward=false`; pet: `Query PK=PET#<petId>, SK begins_with PDOC#` (title and date denormalised); get: `GetItem USER#<sub>/DOC#<docId>`; usage: `COUNTERS.storageBytesUsed` | LSI1 / base | H · EC · ≤ 500 |
+| AP-26 | record → docs: `Query PK=PET#<petId>, SK begins_with LINK#REC#<recordId>#`; doc → records: for each `petId` in `Document.petIds`, `Query PK=PET#<petId>, SK begins_with LINK#DOC#<docId>#` | base | M · SC · ≤ 20 |
+| AP-27 | import: `Query PK=IMPORT#<id>` (META, FILE#, PAGE#, PROP#; or `SK = META` + `begins_with FILE#` for the status poll); list: `Query GSI1 USER#<sub>, GSI1SK begins_with IMPORT#, ScanIndexForward=false`, pending-review first in memory | base / GSI1 | H (poll every 3-10 s) · SC on poll · ≤ 50 |
+| AP-28 | `Query PK=IMPORT#<id>, SK begins_with PROP#` (sorted by pet group then record type) or `begins_with PROP#<group>#<type>#`; decision: `UpdateItem PROP ... version = :v` | base | M · SC · ≤ 200 |
+| AP-29 | user: `UpdateItem USER#<sub>/QUOTA#<month> ADD importsCounted :1 ConditionExpression attribute_not_exists(importsCounted) OR importsCounted < :limit`; release `ADD -1` on failure; global: `GetItem AISPEND#<month>/TOTAL`, `UpdateItem ... ADD spentMicroUsd :cost, pages :1` per page | base | M · SC · 1 |
+| AP-30 | TTL `expiresAt` on every item of an unconfirmed import (primary), S3 lifecycle on `uploads/` (31 d), daily job `Query GSI2 GSI2PK=IMPEXP#<date>` for dates ≤ today (from the job watermark), then `Query PK=IMPORT#<id>` + BatchWrite delete | TTL + GSI2 | J daily |
+| AP-31 | `GetItem CONFIG#ai/CURRENT` (cached 60 s); history: `Query PK=CONFIG#ai, SK begins_with HIST#, ScanIndexForward=false` | base | H (cached) · SC on admin writes · 1 / ≤ 365 |
+| AP-32 | list: `Query PK=USER#<sub>, SK begins_with CONTACT#`; by name: `Query LSI1 PK=USER#<sub>, LSI1SK begins_with CONTACT#<normalisedName>` (fuzzy matching in memory over the list for FR-176) | base / LSI1 | M · EC · ≤ 50 |
+| AP-33 | upcoming/ongoing: `Query LSI1 PK=USER#<sub>, LSI1SK BETWEEN TRIP#<today> AND TRIP#~`; past: `LSI1SK BETWEEN TRIP# AND TRIP#<yesterday>#~`, `ScanIndexForward=false`; plan: `GetItem USER#<sub>/TRIP#<id>` (holds `latest`); history: `Query SK begins_with TRIP#<id>#RES#, ScanIndexForward=false, Limit 10` | LSI1 / base | H · EC · ≤ 50 |
+| AP-34 | `Query PK=PET#<petId>, SK BETWEEN TRIPREF#<today> AND TRIPREF#~` then `GetItem` each trip | base | J (stream) · SC · ≤ 5 |
+| AP-35 | for each month from the current one to +`TRIP_HORIZON_MONTHS`: `Query GSI2 GSI2PK=TRIPMONTH#<yyyy-mm>`, each key enqueued to SQS `trip-reevaluation` | GSI2 | J on publication · EC · all upcoming trips |
+| AP-36 | effective at D: `Query LSI1 PK=RULES#<pack>, LSI1SK BETWEEN PUB# AND PUB#<D>#~, ScanIndexForward=false, Limit=1` (if empty: newest published, labelled "current", FR-169) (result cached; version content immutable, cached for the container lifetime); list: `Query PK=RULES#<pack>, SK begins_with VER#`; draft: `GetItem RULES#<pack>/VER#<sortable>` | LSI1 / base | H (cached) · SC on admin · 1 |
+| AP-37 | cases: `Query PK=RULES#<pack>, SK begins_with CASE#`; store run: `PutItem RUN#<version>#<runAt>`; runs of a draft: `Query begins_with RUN#<version>#` | base | L · SC · ≤ 300 |
+| AP-38 | `GetItem RULES#<pack>/VERIFYSTATE#<version>`; history per rule: `Query begins_with VERIFY#<version>#<ruleCode>#` | base | H (cached) / J daily · EC · 1 |
+| AP-39 | gate: `PutItem USER#<sub>/EXPORTGATE ConditionExpression attribute_not_exists(PK) OR lastRequestedAt < :now-24h` (failure → 429 with retry time); list: `Query PK=USER#<sub>, SK begins_with EXPORT#` (expired filtered by `expiresAt`) | base | L · SC · ≤ 7 |
+| AP-40 | `Query PK=USER#<sub>, SK begins_with SUMMARY#`; poll: `GetItem USER#<sub>/SUMMARY#<id>` | base | M · SC · ≤ 5 |
+| AP-41 | `GetItem DELETION#<hmac(sub)>/EVIDENCE` | base | L · SC · 1 |
+| AP-42 | inbox: `Query GSI2 GSI2PK=FEEDBACK#open, ScanIndexForward=false` (+ BatchGet; rules editors filter `category = rule-error` in memory); by user: `Query PK=USER#<sub>, SK begins_with FEEDBACK#` | GSI2 / base | L · EC · ≤ 100 per page |
+| AP-43 | `Query PK=METRICS#<month>` (all metrics of the month), or `GetItem METRICS#<month>/<metric>#<dim>` | base | L · EC · ≤ 200 |
+| AP-44 | by day: `Query audit PK=AUDIT#<day>#<shard>, ScanIndexForward=false` for each shard; by actor: `Query GSI1 GSI1PK=ACTOR#<id>, GSI1SK BETWEEN <from> AND <to>`; by target: `Query GSI2 GSI2PK=TARGET#<type>#<id>`; by action: `FilterExpression action = :a` on the day query (API caps the range at 31 days) | audit | L · EC · paginated |
+| AP-45 | see section 11: `Query GSI1 GSI1PK=USER#<sub>` (pets, imports, grants received), then `Query PK=PET#<id>` per pet, `Query PK=IMPORT#<id>` per import, `Query PK=USER#<sub>`, then BatchWrite deletes | GSI1 + base | J · SC on base | 
+| AP-46 | Powertools Idempotency `DynamoDBPersistenceLayer({ tableName, keyAttr: 'PK', sortKeyAttr: 'SK', staticPkValue: 'IDEMP#<functionName>', expiryAttr: 'expiresAt' })`; the idempotency key hashes the caller `sub` + `Idempotency-Key` header + route | base | M · SC · 1 |
+| AP-47 | (v1.1) grants by pet: `Query PK=PET#<petId>, SK begins_with GRANT#`; by viewer: `Query GSI1 GSI1PK=USER#<viewerSub>, GSI1SK begins_with GRANT#`; ICS token: `GetItem ICS#<sha256(token)>/FEED`; invite: `GetItem INVITE#<sha256(token)>/INVITE`; push devices: `Query PK=USER#<sub>, SK begins_with DEVICE#` | base / GSI1 | M · EC |
+
+There is no `Scan` in this table. The only operations that read more than one partition per request are AP-17 (4 queries in parallel), AP-20 (4 shards per slot) and AP-35 (one query per month), and they are bounded.
+
+## 7. Due-notification index (AP-20 to AP-22, ADR-0006)
+
+**Writing entries** (materialiser, in `services/api/src/reminders`):
+- One `NotificationEntry` per pending occurrence × lead time × channel, plus the overdue follow-ups `F1` and `F7` (FR-098, unless disabled), plus one `DIGEST` entry per opted-in user. The SK is deterministic (`keys.notificationEntry`), so re-materialising is an idempotent `PutItem`.
+- `sendAtUtc` is computed with Luxon from the local due date, the user's `sendTime` and IANA zone (or the due time for lead 0 on timed items), then `GSI2PK = SLOT#<sendSlot(sendAt, now)>#<slotShard(sub)>`. `sendSlot` never returns a slot at or before the current slot, so a slot the sweep has passed never receives a new entry.
+- Channel `inapp` entries always exist (they feed the notification centre, FR-100). `email` entries exist only when email reminders are on globally and on the reminder (FR-101, FR-072 for doses). `webpush`/`native` (v1.1/v2) are extra channels on the same index, with no new scheduler.
+- Entries are written in the same request that changes the occurrence, after its TransactWrite (BatchWrite, at most about 40 items per occurrence). The sender re-checks the occurrence, so a stale entry can never send a wrong email.
+
+**Sweep** (`notification-sweep`, every 5 min): read `SYS#JOBS/notification-sweep.lastSlot`; for each slot in `slotsBetween(max(lastSlot, now-24h), slotFloor(now))` and each shard `0..SLOT_SHARDS-1`: `Query GSI2 GSI2PK=SLOT#<slot>#<shard>` (paginate). Group the keys by the `<sub>#` prefix of `GSI2SK`, enqueue **one SQS message per user and slot**, then advance the watermark with `UpdateItem ... ConditionExpression lastSlot = :old` (a concurrent run cannot double-advance). Entries older than 24 h are never queried again; they stay visible in-app (FR-107).
+
+**Sender** (`email-sender`): `BatchGetItem` the entries, `GetItem PROFILE`, then for each entry `GetItem` its occurrence (state pending, not snoozed past the slot, pet active, user active, email not suppressed, preferences on). Then:
+1. `PutItem USER#<sub>/SENT#<slot>#<channel>` with `attribute_not_exists(PK)`, `state = sending`. If it exists, stop (NFR-006: never twice; a `sending` marker older than 15 minutes raises an alarm instead of a resend).
+2. Send the grouped email through SES, then update the marker `state = sent`.
+3. For each entry: `UpdateItem ... ConditionExpression status = :pending SET status = :sent, sentAt, expiresAt REMOVE GSI2PK, GSI2SK`. Write the `Notification` items for `inapp` entries and `ADD unreadNotifications`.
+
+**Hot-partition analysis**: the 09:00 Europe/Paris slot (`SLOT#...T08:00` in winter, `T07:00` in summer) concentrates most entries. At 5x month-12 (NFR-008) about 10,000 entries fall into one slot, so 2,500 per shard. Reads: 2,500 keys-only items (≈ 200 bytes each) ≈ 0.5 MB per shard ≈ 63 RCU eventually consistent, read over several pages. Writes: the removal of the GSI2 attributes on send (≈ 10,000 GSI writes over the 1-2 minutes of SES sending ≈ 100-170 WCU/s in total, 25-45 per shard), far under the 1,000 WCU/s per-partition limit. Without sharding the numbers would also fit, but the shards keep headroom for 10x growth, allow parallel sweep pages, and keep one user's entries together (the shard is `fnv1a32(sub) % 4`). **Changing `SLOT_SHARDS`** later: the sweep must query `max(old, new)` shards for 24 h after the change; the materialiser uses the new value at once.
+
+## 8. TTL (`expiresAt`, epoch seconds)
+
+| Entity | TTL | Requirement |
+|---|---|---|
+| RateLimitWindow | window end + 1 h | NFR-011 |
+| SignInLockout | 24 h after the last attempt | FR-008 |
+| IdempotencyRecord | 24 h | NFR-034 |
+| ExportGate | 25 h | FR-022 |
+| DataExport | 7 days (S3 `exports/` lifecycle 7 d) | FR-021 |
+| SummaryJob | 1 day (S3 `summaries/` 1 d) | FR-177 |
+| Import, ImportFile, ImportPageResult, ExtractionProposal (unconfirmed) | created + 30 days | FR-134 |
+| ImportFile, ImportPageResult, ExtractionProposal (confirmed) | confirmed + 30 days (decisions aggregated into metrics before) | FR-134, architecture §10 |
+| Document (status `pending_upload`) | 1 day, removed when the file becomes available | FR-114 |
+| NotificationEntry (sent or cancelled) | 30 days | NFR-006 debugging |
+| SentMarker | 30 days | NFR-006 |
+| Notification | 13 months | NFR-020 |
+| AiQuotaUsage, MonthlyActive | 13 months | entity table |
+| Feedback | 12 months after resolution | FR-212 |
+| AiConfigHistory | 1 year | FR-198 |
+| AuditEntry (audit table) | 1 year | FR-194, NFR-014 |
+| DeletionEvidence | 3 years | FR-027 |
+| ShareGrant (v1.1) | end or revocation + 30 days | entity table |
+| ShareInvite (v1.1) | invite expiry | F-037 |
+| PushDevice (v1.1) | 90 days after the last delivery (refreshed on delivery) | entity table |
+
+TTL deletion is asynchronous (usually within a few days, no guarantee). **Every reader treats `expiresAt <= now` as absent** (`isExpired` in `keys.ts`), and expired items are never served (exports, imports, grants, invites). TTL deletions appear in the stream with `userIdentity.principalId = dynamodb.amazonaws.com`; the stream consumers ignore them unless stated.
+
+## 9. Versioning, optimistic locking, idempotency and transactions
+
+- **Version attribute**: every mutable item starts at `version = 1`. Updates use `ConditionExpression: version = :expected` and `SET version = version + 1, updatedAt = :now`. The API exposes `version` (or an ETag `"v<version>"`) and requires `If-Match`; a `ConditionalCheckFailedException` becomes **409 `VERSION_CONFLICT`** with the current item (read with `ReturnValuesOnConditionCheckFailure: ALL_OLD`) (FR-213, NFR-034).
+- **State transitions** add the state to the condition (`state = :pending AND version = :v`) so two devices cannot both complete an occurrence (FR-093).
+- **Immutability**: published rules versions (`#status = :draft` required on every update), legal document versions (`attribute_not_exists(PK)` on put, no update route), audit entries (IAM).
+- **Deterministic ids**: next occurrence `seq + 1` with `attribute_not_exists(PK)`; notification entries; records created at import confirmation with `recordId = first 26 chars of base32(sha256(importId + '#' + proposalId))` and `attribute_not_exists(PK)` (FR-214).
+- **Import confirmation** (can exceed 100 items: records, links, new pet, contacts, proposal updates): (1) `UpdateItem IMPORT META status ready_for_review → confirming` with the version (a second device gets 409 with the current state); (2) TransactWrite chunks of at most 25 items, each record put conditional on `attribute_not_exists(PK)`; when a chunk is cancelled only because items already exist, they are the same deterministic records, so the chunk is retried without them; (3) `status = confirmed`. A crash leaves `confirming`, and the same user can resume idempotently.
+- **Counters with limits** use one attribute per limit because condition expressions cannot add attributes together: `COUNTERS.activePets < :maxActivePets` (FR-057, in a TransactWrite with the pet put), `QUOTA#<month>.importsCounted < :limit` (reserved at submit, released on failure; `importsCommitted` for display), `COUNTERS.storageBytesUsed <= :quota - :size` checked at presign (fast refusal) and **committed atomically** when the document becomes available (the processor refuses the document if the commit condition fails). This replaces a leak-prone reservation (abandoned uploads never consume quota).
+- **Transaction sizes** (limit 100 items, 4 MB): create pet 2-3, occurrence done/skip 3, record + booster reminder ≤ 5, trip create ≤ 6 (trip + 5 `TRIPREF`), document link 2-3, rules publication 2 (draft → published, previous published → superseded), import confirmation chunks ≤ 25. Nothing approaches the limit.
+
+## 10. Pagination cursors
+
+- Every list route takes `limit` (default 20, max 100) and returns `nextCursor` when DynamoDB returns `LastEvaluatedKey`.
+- `cursor = base64url(JSON { v: 1, q: <query fingerprint>, k: LastEvaluatedKey }) + "." + base64url(HMAC-SHA256(key, payload))`. The HMAC key is an SSM SecureString `/truffe-pet-health/<env>/api/cursor-hmac-key` read at cold start (Powertools Parameters, 5 min cache).
+- On input, the API verifies the signature and that `q` matches the current route, caller and filters, **and** that the decoded key's `PK` (or `GSI1PK`) equals the partition it is about to query. A tampered or foreign cursor returns 400 `INVALID_CURSOR` (NFR-010).
+- Cursors are not stable across key format changes (`v` field). Clients restart from the first page on 400.
+- Signing lives in `services/api/src/platform/cursor.ts` (uses `node:crypto`), not in `packages/shared` (the web client never decodes cursors).
+
+## 11. GDPR purge (AP-45) and export registry
+
+`DATA_REGISTRY` in `keys.ts` is typed `Record<EntityType, RegistryEntry>`: adding an entity type without a registry entry fails the build. `services/api/src/account/registry.ts` builds the export and purge steps on it, and the spec-compliance review of each slice checks it.
+
+**How the purge finds every item of a user** (Step Functions `account-purge`, started after `status = deleting`, `tokensValidAfter = now`, `AdminDeleteUser`):
+
+1. **Stop new writes**: the deletion handler has set `PROFILE.status = deleting`; every write route checks it (middleware, AP-01) and the sender skips non-active users.
+2. **Enumerate through GSI1**: `Query GSI1 GSI1PK=USER#<sub>` (all pages, all prefixes). Collect `PET#*` → petIds, `IMPORT#*` → importIds, `GRANT#*` → grants received (v1.1). All other GSI1 items (`CHIP#`, `RSER#`, `AGD#`) are copies of items in those pet partitions.
+3. **Each pet** (Map state): `Query PK=PET#<petId>` (paginated, ConsistentRead), notify and delete `GRANT#*` viewers (FR-026), `BatchWriteItem` deletes in 25s, **`META` last** so a retried run still finds the pet through GSI1.
+4. **Each import**: `Query PK=IMPORT#<importId>`, delete, `META` last.
+5. **Grants received** (v1.1): `DeleteItem PET#<otherPet>/GRANT#<sub>`.
+6. **Lookups owned by the user**: for each `CalendarFeed` item, `DeleteItem ICS#<tokenHash>/FEED`; for each pending `ShareGrant.inviteTokenHash`, `DeleteItem INVITE#<hash>/INVITE`.
+7. **User partition**: `Query PK=USER#<sub>` (all items: counters, activity, consents, documents, contacts, trips and results, entries, markers, notifications, quotas, MAU markers, jobs, feedback, devices), delete, **`PROFILE` last**.
+8. **S3**: list and delete `vault/<sub>/`, `uploads/<sub>/`, `photos/<sub>/`, `exports/<sub>/`, `summaries/<sub>/` (including noncurrent versions where versioning is on).
+9. **Evidence**: `UpdateItem DELETION#<hmac(sub)>/EVIDENCE SET completedAt`.
+
+Not deleted by the purge, by design:
+- `RateLimitWindow` (hashed subjects, TTL ≤ 25 h) and `IdempotencyRecord` (TTL 24 h; may hold a response payload, gone well within the 30-day SLA).
+- `DeletionEvidence` (3 years, FR-027) and `AuditEntry` (1 year, FR-194 and NFR-014, identifiers only). The audit table keeping the `sub` of a deleted user for up to 1 year is a legitimate-interest retention (NFR-018) that the record of processing must state. **To confirm in slice 002** with the technical-writer (DPIA screening).
+- `MetricAggregate` (no personal data).
+- PITR backups age out within 35 days (FR-024, NFR-020).
+
+**Pet deletion** (FR-055) reuses step 3 for one pet, plus: delete the user-partition `NotificationEntry` items `begins_with NE#<petId>#`; for each `PDOC#<docId>`, delete the `Document` (and its S3 objects) when `petIds` contains only this pet, otherwise remove the pet from `petIds`; for each `TRIPREF#`, remove the pet from the trip's `petIds` (delete the trip if it becomes empty, after asking); decrement `COUNTERS`. The pet is set to `status = deleting` first (hidden at once), and the rest runs as an `account-purge`-style sub-flow so large pets never hit the API timeout.
+
+**Export** (FR-020) walks the same enumeration with `exported: true` entities only.
+
+## 12. Limits and hot partitions
+
+**Item size (400 KB)**:
+| Item | Expected | Guard |
+|---|---|---|
+| RulesVersion | 50-150 KB JSON (FR/EN texts, national notes for ~30 countries) | stored gzipped in `contentGz` (≈ 10-25 KB). Publication refuses compressed content above 300 KB; beyond that, split into `VER#<v>#PART#<nn>` items (not expected before v1.1 pack extensions) |
+| LegalDocumentVersion | 20-60 KB markdown | refuse > 300 KB |
+| ReferenceCaseRun | 40-300 cases × ≈ 300 bytes | if > 300 KB, store the details in `RUN#<v>#<ts>#<nn>` chunks |
+| ImportPageResult | 5-20 KB | field count and string length capped by the extraction schema (NFR-016) |
+| CheckResult | ≤ 5 pets × ≈ 15 items ≈ 20 KB | fine |
+| Import META | ≤ 10 files inline | fine |
+| HealthRecord, Pet, Document | ≤ 4 KB | notes ≤ 2,000 chars (Zod) |
+
+**Hot partitions**:
+- **Rules catalogue** (`RULES#eu-internal`): every rabies status and travel check needs the effective version. Published versions are immutable, so each Lambda container keeps decoded versions in memory for its lifetime, and the AP-36 "effective at D" lookup is cached for 60 s. Uncached reads happen at cold starts and once a minute per container: at 10x scale, well under 10 reads/s against the 3,000 RCU/s partition limit. Public "Rules and sources" requests use the same cache.
+- **Config** (`CONFIG#ai`, `CONFIG#app`): cached 60 s, same reasoning.
+- **Sweep slots**: section 7.
+- **AiSpend** (`AISPEND#<month>`): one `ADD` per extracted page, peak about 100 pages/min (50 concurrent imports): about 2 WCU/s.
+- **MetricAggregate** (`METRICS#<month>`): the stream aggregator sums each batch in memory and writes one `ADD` per metric per batch, so writes stay low (≤ a few per second).
+- **Idempotency** (`IDEMP#<fn>`): one partition per function (Powertools static PK). Idempotent POSTs are user actions (≤ about 5/s at 10x), against 1,000 WCU/s.
+- **Rate limits**: an abusive IP hammers one item, which is throttled by API Gateway route throttles first. One partition per subject keeps it isolated.
+- **GSI2 job buckets** (`INACTIVE#<month>`, `TRIPMONTH#<month>`, `FEEDBACK#open`, `IMPEXP#<date>`, `APPT#<date>`): written at user-action rates, read by daily jobs. The biggest is `TRIPMONTH#2027-07` (summer) with a few thousand keys at 10x, read once per publication.
+- **GSI1** partitions are per user and small.
+
+## 13. Capacity plan
+
+### dev (provisioned, inside the always-free 25 RCU + 25 WCU per account)
+
+| Resource | RCU | WCU |
+|---|---|---|
+| main (base, shared by LSI1 and LSI2) | 11 | 8 |
+| main GSI1 | 6 | 5 |
+| main GSI2 | 3 | 3 |
+| audit (base) | 2 | 3 |
+| audit GSI1 | 1 | 3 |
+| audit GSI2 | 2 | 3 |
+| **Total** | **25** | **25** |
+
+Audit GSIs get the same WCU as the audit base table because every audit entry writes both GSIs.
+
+**Recommendation: fixed provisioned capacity in dev, without auto scaling.** The free tier covers 25 units whatever the utilisation, so auto scaling saves nothing below the caps. It also costs money: Application Auto Scaling target tracking creates CloudWatch alarms for each scalable target (DynamoDB uses 4 alarms per target; 12 targets ≈ 48 alarms ≈ $4-5/month beyond the 10 free alarms; check current pricing). If the orchestrator still wants auto scaling (as the standards suggest), use `minCapacity: 1` and `maxCapacity` = the values above (so the sum of the maxima stays ≤ 25) on only the 2 main-table base dimensions. That gives 8 alarms, and everything else stays fixed. Bursts (purge, seeding, import confirmation) use DynamoDB burst capacity (up to 300 s of unused capacity) and SDK retries with backoff. If dev and prod share one account, prod stays on-demand and these numbers do not change.
+
+### prod (on-demand)
+
+- On-demand (ADR-0002): spiky traffic (09:00 sweep, import confirmations, purge batches), unknown volume at launch, a few dollars at month-12 volume.
+- **Maximum throughput guard**: set on-demand `maxReadRequestUnits = 2000` and `maxWriteRequestUnits = 1000` on each table and each GSI. These are runaway-cost guards, roughly 10x the expected peak, not performance limits.
+- PITR on with `recoveryPeriodInDays = 35`, deletion protection on, `RemovalPolicy.RETAIN` on both tables.
+- Revisit after 3 months of steady prod traffic (switch to provisioned with auto scaling if it saves more than $5/month, ADR-0002).
+- Contributor Insights: off by default. Turn it on temporarily on the main table if throttling appears.
+
+## 14. Streams
+
+Main table stream `NEW_AND_OLD_IMAGES`, **2 consumers maximum** (ADR-0003). Both use Lambda event filtering, `bisectBatchOnFunctionError`, a DLQ (SQS on-failure destination), `maxRetryAttempts 5`, and `reportBatchItemFailures`.
+
+| Consumer | Slice | Filter (OR of patterns) | Purpose |
+|---|---|---|---|
+| `trip-reevaluator` | 010 | (1) `eventName` INSERT/MODIFY, `NewImage.entityType` in [`PetIdentification`, `Passport`, `Pet`]; (2) INSERT/MODIFY, `NewImage.entityType = HealthRecord`, `NewImage.category` in [`vaccination`, `antiparasitic`]; (3) REMOVE, `OldImage.entityType` in [`PetIdentification`, `Passport`, `HealthRecord`], with no `userIdentity` (user deletes only) | AP-34 re-evaluation, FR-157 rabies snapshot refresh |
+| `metrics-aggregator` | 011 (skeleton earlier) | INSERT/MODIFY with `NewImage.entityType` in [`UserProfile`, `Pet`, `Import`, `DataExport`, `DeletionEvidence`, `Feedback`, `MonthlyActive`, `TravelPlan`, `SentMarker`, `ExtractionProposal`]. TTL removals are excluded | FR-206 counters (no PII written) |
+
+Exact filter JSON for the 000 skeleton (the consumers are added by their slices):
+```json
+{ "Filters": [
+  { "Pattern": "{\"eventName\":[\"INSERT\",\"MODIFY\"],\"dynamodb\":{\"NewImage\":{\"entityType\":{\"S\":[\"PetIdentification\",\"Passport\",\"Pet\"]}}}}" },
+  { "Pattern": "{\"eventName\":[\"INSERT\",\"MODIFY\"],\"dynamodb\":{\"NewImage\":{\"entityType\":{\"S\":[\"HealthRecord\"]},\"category\":{\"S\":[\"vaccination\",\"antiparasitic\"]}}}}" },
+  { "Pattern": "{\"eventName\":[\"REMOVE\"],\"userIdentity\":{\"principalId\":[{\"exists\":false}]},\"dynamodb\":{\"OldImage\":{\"entityType\":{\"S\":[\"PetIdentification\",\"Passport\",\"HealthRecord\"]}}}}" }
+] }
+```
+(Verify the `userIdentity` `exists` matching on the CDK version in use; if the matcher is not supported, filter TTL removals in code.)
+
+## 15. Infrastructure definition for slice 000 (aws-infrastructure-engineer)
+
+Use CDK `aws-dynamodb.TableV2` (it supports LSIs, GSIs, per-index capacity, on-demand maximum throughput, PITR recovery period and deletion protection).
+
+**Table `truffe-pet-health-<env>-main`**
+- `partitionKey: { name: 'PK', type: STRING }`, `sortKey: { name: 'SK', type: STRING }`
+- `localSecondaryIndexes`: `LSI1` (sortKey `LSI1SK` STRING, projection ALL), `LSI2` (sortKey `LSI2SK` STRING, projection ALL). **Must exist at creation; cannot be added later.**
+- `globalSecondaryIndexes`:
+  - `GSI1`: pk `GSI1PK` STRING, sk `GSI1SK` STRING, projection ALL
+  - `GSI2`: pk `GSI2PK` STRING, sk `GSI2SK` STRING, projection KEYS_ONLY
+- `timeToLiveAttribute: 'expiresAt'`
+- `dynamoStream: StreamViewType.NEW_AND_OLD_IMAGES`
+- encryption: AWS owned (default)
+- dev: provisioned. Base R 11 / W 8, GSI1 R 6 / W 5, GSI2 R 3 / W 3 (LSIs use the base capacity).
+  - **Recommended construct: classic `aws-dynamodb.Table`** with `billingMode: PROVISIONED` and fixed `readCapacity`/`writeCapacity` on the table and on each GSI: 0 auto scaling targets, 0 alarms. It supports LSIs, `pointInTimeRecoverySpecification` and on-demand `maxReadRequestUnits`/`maxWriteRequestUnits` for prod in current CDK v2 (check the installed version).
+  - If `TableV2` is preferred: in provisioned mode it only accepts **auto scaled write capacity** (`Billing.provisioned({ readCapacity: Capacity.fixed(11), writeCapacity: Capacity.autoscaled({ minCapacity: 1, maxCapacity: 8 }) })`, same per GSI). Across both tables that is 6 write targets ≈ 24 CloudWatch alarms. Keep each `maxCapacity` at the values of section 13 so the sum stays ≤ 25.
+  - The infrastructure engineer picks one and records the alarm count in the 000 plan.
+- dev: `pointInTimeRecoverySpecification` off, `deletionProtection: false`, `removalPolicy: DESTROY`
+- prod: `billing: Billing.onDemand({ maxReadRequestUnits: 2000, maxWriteRequestUnits: 1000 })` and the same maxima on each GSI; `pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true, recoveryPeriodInDays: 35 }`, `deletionProtection: true`, `removalPolicy: RETAIN`
+- Outputs / SSM: table name, table ARN, stream ARN (`/truffe-pet-health/<env>/data/main-table-name`, `.../main-table-stream-arn`)
+
+**Table `truffe-pet-health-<env>-audit`**
+- `PK` STRING, `SK` STRING
+- `GSI1`: `GSI1PK`/`GSI1SK` STRING, projection ALL; `GSI2`: `GSI2PK`/`GSI2SK` STRING, projection ALL
+- `timeToLiveAttribute: 'expiresAt'`, no stream
+- dev: provisioned, base R 2 / W 3, GSI1 R 1 / W 3, GSI2 R 2 / W 3 (same note on write auto scaling)
+- prod: on-demand with `maxReadRequestUnits: 500`, `maxWriteRequestUnits: 500`, PITR 35 days, deletion protection, RETAIN
+
+**Other**
+- SSM SecureString `/truffe-pet-health/<env>/api/cursor-hmac-key` (32 random bytes, created once by `iam/apply-iam.sh` or a runbook step, because CloudFormation cannot create SecureStrings) and `/truffe-pet-health/<env>/api/email-hmac-key` (for the `EMAIL#` lookup and `DELETION#` pseudonymised ids).
+- IAM (for aws-iam-security-engineer): API and worker roles get `dynamodb:GetItem, BatchGetItem, Query, PutItem, UpdateItem, DeleteItem, BatchWriteItem, TransactWriteItems, TransactGetItems, ConditionCheckItem` on the main table and `table/.../index/*`. **No `Scan`** in any app role, and an explicit Deny of `dynamodb:Scan` in the boundary for `table/truffe-pet-health-*`. Audit: `PutItem` + `Query` only, Deny `UpdateItem/DeleteItem/BatchWriteItem`. Stream consumers: `dynamodb:DescribeStream, GetRecords, GetShardIterator, ListStreams` on the stream ARN (CDK grants).
+- Seeds (slice 000 tooling, run by a seed script, not by CloudFormation): `CONFIG#ai/CURRENT`, `CONFIG#app/CURRENT`, `SYS#JOBS/notification-sweep` (watermark = now). Slice 002 seeds the legal documents; slice 009 seeds `RULES#eu-internal` version `2026.1` as a draft plus the reference cases.
+
+## 16. Migration, backfill and forward compatibility
+
+- **Greenfield**: nothing to migrate at 000. Every later key change follows this procedure: write both formats, backfill with a one-off Step Functions job that iterates the relevant partitions through GSI1 per user (never a Scan on a request path; a maintenance backfill may use a parallel Scan only with an ADR note), switch readers, then stop writing the old format.
+- **New GSIs** can be added later (online backfill; in dev they need capacity from the 25-unit budget, so drop or shrink something first). **New LSIs cannot**: LSI1 and LSI2 are created now and are generic on purpose.
+- **v1.1 F-037 sharing**: `ShareGrant` in the pet partition + `GSI1 GRANT#` for the viewer's "Shared with me", `ShareInvite` lookup, viewer reminder opt-in = entries in the viewer's own user partition (same index), max 10 viewers checked with `COUNTERS`-style `activeGrants` on `Pet` META. No re-keying.
+- **v1.1 F-023 ICS**: `CalendarFeed` + `CalendarFeedLookup` (hash only; the raw token is shown once). Revocation deletes the lookup at once (FR-112).
+- **v1.1 F-022 / v2 F-045 push**: `PushDevice` items + `webpush`/`native` channel entries in the same slot index.
+- **Later F-038 co-owner**: `ShareGrant.role = co-owner`. **F-039 emergency sheet**: `SHEET#<tokenHash>` lookup, same pattern as ICS. **F-040 stock**: attributes on the medication `HealthRecord` + an occurrence-done hook.
+- **Rules pack extension (016)**: new `RULES#<packId>` partitions, same keys.
+- **Seq width**: occurrence `seq` has 6 digits (999,999 occurrences per series; a dose series at 6 doses a day lasts 450 years).
+
+## 17. Open points for the next slices
+
+| # | Point | Slice |
+|---|---|---|
+| 1 | Audit entries keep the `sub` of deleted users for 1 year: confirm the legitimate-interest wording in the record of processing | 002 |
+| 2 | Whether the email-sender caches the email on `PROFILE` (then sync on FR-018 email change) or calls `AdminGetUser` per message | 004 |
+| 3 | `Pet.rabiesSnapshot` denormalisation for the dashboard (recommended) or per-pet LSI2 queries on read | 009 |
+| 4 | Travel plan horizon cap (`TRIP_HORIZON_MONTHS = 24`), enforced by validation | 010 |
+| 5 | Dev capacity: fixed provisioned (recommended, no alarms) or capped auto scaling (standards default, adds CloudWatch alarm cost) | 000 |
