@@ -1,11 +1,32 @@
 {
   "slug": "truffe-pet-health",
   "name": "Truffe",
-  "idea": "",
+  "idea": "Interactive app to follow a pet's medical requirements (vaccines, medicines, treatments, check-ups) following EU rules, with a reminder calendar, AI import of EU passport/vaccination records/prescriptions (Bedrock or Gemini by config), responsive web first then Android/iOS.",
   "repo": "https://github.com/sktech-msoukah/truffe-pet-health",
-  "phase": "3-scaffold",
-  "verdict": null,
+  "phase": "4-architecture",
+  "verdict": "CONDITIONAL-GO",
   "stackDeviations": [],
   "features": [],
-  "updatedAt": "2026-11-28"
+  "updatedAt": "2026-11-28T11:16:52.876462+00:00",
+  "decisions": {
+    "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Bedrock EU default, Gemini paid/Vertex EU only; PWA first, Capacitor later)",
+    "audience": "public-free",
+    "species": [
+      "dog",
+      "cat",
+      "ferret"
+    ],
+    "reminderChannelsMvp": [
+      "in-app calendar",
+      "email"
+    ],
+    "languages": [
+      "fr",
+      "en"
+    ]
+  },
+  "knownIssues": [
+    "prod GitHub environment has no required reviewers (private repo on free plan)",
+    "AWS credentials not configured locally yet"
+  ]
 }
