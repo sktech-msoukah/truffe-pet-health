@@ -30,10 +30,13 @@
     {
       "id": "000-platform-foundation",
       "release": "MVP",
-      "status": "spec",
+      "status": "implementing",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [
+        "docs/quality/000-platform-foundation/spec-analysis.md"
+      ],
+      "progress": "32/83 tasks, waves W1-W5 committed on branch 000-platform-foundation"
     },
     {
       "id": "001-identity-access-i18n-pwa",
@@ -172,7 +175,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-11-28T12:12:58.291714+00:00",
+  "updatedAt": "2026-11-28T20:17:17.609727+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
