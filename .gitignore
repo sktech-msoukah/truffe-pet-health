@@ -1,0 +1,27 @@
+node_modules/
+dist/
+build/
+coverage/
+.tmp/
+*.log
+
+# CDK
+cdk.out/
+cdk-outputs.json
+infra/*.js
+infra/*.d.ts
+!infra/jest.config.js
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+
+# Tooling
+.DS_Store
+.vscode/
+.idea/
+playwright-report/
+test-results/
+.claude/settings.local.json

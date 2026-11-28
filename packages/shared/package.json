@@ -1,0 +1,12 @@
+{
+  "name": "@truffe-pet-health/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "lint": "echo \"(shared) lint: configured in 000-platform-foundation\"",
+    "typecheck": "echo \"(shared) typecheck: configured in 000-platform-foundation\"",
+    "test": "echo \"(shared) tests: configured in 000-platform-foundation\""
+  }
+}

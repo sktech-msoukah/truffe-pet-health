@@ -1,0 +1,144 @@
+name: Deploy
+
+# dev  : every push to main
+# prod : tag vX.Y.Z or manual dispatch -> protected by the "prod" GitHub Environment (required reviewers)
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        options: [dev, prod]
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      env: ${{ steps.pick.outputs.env }}
+    steps:
+      - id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "env=${{ inputs.environment }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "env=prod" >> "$GITHUB_OUTPUT"
+          else
+            echo "env=dev" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    needs: [resolve, test]
+    runs-on: ubuntu-latest
+    # The environment name drives the OIDC "sub" claim:
+    #   repo:sktech-msoukah/truffe-pet-health:environment:<env>
+    # It must match iam/github-actions/trust-policy-<env>.json
+    environment: ${{ needs.resolve.outputs.env }}
+    permissions:
+      id-token: write   # required for OIDC
+      contents: read
+    concurrency:
+      group: deploy-${{ needs.resolve.outputs.env }}
+      cancel-in-progress: false
+    env:
+      DEPLOY_ENV: ${{ needs.resolve.outputs.env }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guard (AWS bootstrapped and infra present?)
+        id: guard
+        run: |
+          if [ -z "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ] || [ -z "${{ vars.AWS_REGION }}" ]; then
+            echo "::notice::AWS_DEPLOY_ROLE_ARN / AWS_REGION not set for environment $DEPLOY_ENV. Run iam/apply-iam.sh, then set the variables (see iam/README.md). Skipping deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ ! -f infra/package.json ]; then
+            echo "::notice::No infra/ yet. Skipping deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - if: steps.guard.outputs.ready == 'true'
+        run: npm ci
+
+      - name: Configure AWS credentials (OIDC, no long-lived keys)
+        if: steps.guard.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: CDK deploy
+        if: steps.guard.outputs.ready == 'true'
+        working-directory: infra
+        run: npx cdk deploy --all -c env=$DEPLOY_ENV --require-approval never --outputs-file ../cdk-outputs.json
+
+      - name: Read stack outputs
+        if: steps.guard.outputs.ready == 'true'
+        id: out
+        run: |
+          get() { jq -r --arg k "$1" '[.[] | .[$k] // empty][0] // ""' cdk-outputs.json; }
+          echo "api_url=$(get ApiUrl)"                   >> "$GITHUB_OUTPUT"
+          echo "user_pool_id=$(get UserPoolId)"          >> "$GITHUB_OUTPUT"
+          echo "user_pool_client_id=$(get UserPoolClientId)" >> "$GITHUB_OUTPUT"
+          echo "cognito_domain=$(get CognitoDomain)"     >> "$GITHUB_OUTPUT"
+          echo "web_bucket=$(get WebBucketName)"         >> "$GITHUB_OUTPUT"
+          echo "distribution_id=$(get DistributionId)"   >> "$GITHUB_OUTPUT"
+          echo "web_url=$(get WebUrl)"                   >> "$GITHUB_OUTPUT"
+
+      - name: Build web app
+        if: steps.guard.outputs.ready == 'true' && hashFiles('apps/web/package.json') != ''
+        env:
+          VITE_API_URL: ${{ steps.out.outputs.api_url }}
+          VITE_USER_POOL_ID: ${{ steps.out.outputs.user_pool_id }}
+          VITE_USER_POOL_CLIENT_ID: ${{ steps.out.outputs.user_pool_client_id }}
+          VITE_COGNITO_DOMAIN: ${{ steps.out.outputs.cognito_domain }}
+          VITE_REDIRECT_URL: ${{ steps.out.outputs.web_url }}
+          VITE_APP_ENV: ${{ env.DEPLOY_ENV }}
+        run: npm run build -w apps/web
+
+      - name: Publish web app to S3 + invalidate CloudFront
+        if: steps.guard.outputs.ready == 'true' && hashFiles('apps/web/package.json') != '' && steps.out.outputs.web_bucket != ''
+        run: |
+          aws s3 sync apps/web/dist "s3://${{ steps.out.outputs.web_bucket }}" --delete \
+            --cache-control "public,max-age=31536000,immutable" --exclude index.html
+          aws s3 cp apps/web/dist/index.html "s3://${{ steps.out.outputs.web_bucket }}/index.html" \
+            --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "${{ steps.out.outputs.distribution_id }}" --paths "/index.html" "/"
+
+      - name: Smoke test
+        if: steps.guard.outputs.ready == 'true' && steps.out.outputs.api_url != ''
+        run: curl -fsS --retry 5 --retry-delay 5 "${{ steps.out.outputs.api_url }}health"
+
+      - name: Summary
+        if: steps.guard.outputs.ready == 'true'
+        run: |
+          echo "### Deployed to $DEPLOY_ENV" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Web: ${{ steps.out.outputs.web_url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API: ${{ steps.out.outputs.api_url }}" >> "$GITHUB_STEP_SUMMARY"

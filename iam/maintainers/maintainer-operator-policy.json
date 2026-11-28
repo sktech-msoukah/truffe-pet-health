@@ -1,0 +1,98 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AttachWithReadOnlyPolicy",
+      "Effect": "Allow",
+      "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    },
+    {
+      "Sid": "CognitoUserSupportOnProjectPools",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:ListUsers",
+        "cognito-idp:ListUsersInGroup",
+        "cognito-idp:AdminGetUser",
+        "cognito-idp:AdminListGroupsForUser",
+        "cognito-idp:AdminResetUserPassword",
+        "cognito-idp:AdminDisableUser",
+        "cognito-idp:AdminEnableUser",
+        "cognito-idp:AdminUserGlobalSignOut",
+        "cognito-idp:AdminAddUserToGroup",
+        "cognito-idp:AdminRemoveUserFromGroup",
+        "cognito-idp:AdminConfirmSignUp",
+        "cognito-idp:AdminCreateUser"
+      ],
+      "Resource": "arn:aws:cognito-idp:eu-west-3:<AWS_ACCOUNT_ID>:userpool/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/Project": "truffe-pet-health" } }
+    },
+    {
+      "Sid": "CacheInvalidation",
+      "Effect": "Allow",
+      "Action": ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"],
+      "Resource": "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:distribution/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/Project": "truffe-pet-health" } }
+    },
+    {
+      "Sid": "AlarmOperations",
+      "Effect": "Allow",
+      "Action": ["cloudwatch:SetAlarmState", "cloudwatch:DisableAlarmActions", "cloudwatch:EnableAlarmActions"],
+      "Resource": "arn:aws:cloudwatch:eu-west-3:<AWS_ACCOUNT_ID>:alarm:truffe-pet-health-*"
+    },
+    {
+      "Sid": "DeadLetterQueueRedrive",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:ReceiveMessage",
+        "sqs:StartMessageMoveTask",
+        "sqs:ListMessageMoveTasks",
+        "sqs:CancelMessageMoveTask",
+        "sqs:ListDeadLetterSourceQueues"
+      ],
+      "Resource": "arn:aws:sqs:eu-west-3:<AWS_ACCOUNT_ID>:truffe-pet-health-*"
+    },
+    {
+      "Sid": "DevDataFixes",
+      "Effect": "Allow",
+      "Action": ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"],
+      "Resource": "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-*"
+    },
+    {
+      "Sid": "ProdDataReadForSupport",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:Query"],
+      "Resource": [
+        "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-*",
+        "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-*/index/*"
+      ]
+    },
+    {
+      "Sid": "ProdOnDemandBackup",
+      "Effect": "Allow",
+      "Action": ["dynamodb:CreateBackup", "dynamodb:DescribeBackup"],
+      "Resource": "arn:aws:dynamodb:eu-west-3:<AWS_ACCOUNT_ID>:table/truffe-pet-health-*"
+    },
+    {
+      "Sid": "ReadNonSecretConfig",
+      "Effect": "Allow",
+      "Action": ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"],
+      "Resource": "arn:aws:ssm:eu-west-3:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/*"
+    },
+    {
+      "Sid": "NoDestructiveOrPrivilegedActions",
+      "Effect": "Deny",
+      "Action": [
+        "dynamodb:DeleteTable",
+        "dynamodb:DeleteBackup",
+        "dynamodb:UpdateContinuousBackups",
+        "cognito-idp:DeleteUserPool",
+        "cognito-idp:AdminDeleteUser",
+        "cloudformation:DeleteStack",
+        "iam:*User*",
+        "iam:CreateAccessKey"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
