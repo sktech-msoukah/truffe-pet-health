@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://truffe-pet-health/contracts/events/scan-completed.schema.json",
+  "title": "ScanCompleted event detail (source truffe.av, detail-type ScanCompleted)",
+  "description": "Published by truffe-pet-health-<env>-av-scanner on the default event bus after tagging the object. Mirrored by ScanCompletedDetailSchema in packages/shared. Requirements: PFR-009, PFR-012, NFR-012, ADR-0009.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["env", "bucket", "key", "status", "engine", "dbVersion", "scannedAt"],
+  "properties": {
+    "env": { "type": "string", "enum": ["dev", "prod"] },
+    "bucket": { "type": "string", "pattern": "^truffe-pet-health-(dev|prod)-documents-[0-9]{12}$" },
+    "key": { "type": "string", "pattern": "^(uploads|vault)/", "maxLength": 1024 },
+    "versionId": { "type": "string", "maxLength": 1024 },
+    "status": { "type": "string", "enum": ["clean", "infected", "error"] },
+    "signature": { "type": "string", "maxLength": 256, "description": "Present only when status is infected or error" },
+    "engine": { "type": "string", "pattern": "^clamav-" },
+    "dbVersion": { "type": "string", "pattern": "^daily-[0-9]+$" },
+    "scannedAt": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    { "if": { "properties": { "status": { "const": "clean" } } }, "then": { "not": { "required": ["signature"] } } }
+  ]
+}

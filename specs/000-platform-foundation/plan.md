@@ -1,0 +1,198 @@
+# Implementation Plan: Platform foundation
+
+**Branch**: `000-platform-foundation` | **Date**: 2026-11-28 | **Spec**: [spec.md](./spec.md)
+**Input**: `specs/000-platform-foundation/spec.md`, architecture v1.1, data-model v1.0, ADR-0002 to ADR-0017, `iam/README.md`
+
+## Summary
+
+Deliver the monorepo, the full CDK skeleton of every stack (dev and prod, with or without a domain), the DynamoDB tables, the buckets and KMS key, the ClamAV malware-scan foundation with its scan gate, the HTTP API with the JWT authorizer and `GET /v1/health`, the Cognito pool skeleton, CloudFront hosting with strict headers, SES identity/configuration set, alarms, dashboard and budgets, the React PWA shell, CI and the OIDC deploy pipeline, the IAM reconciliation pass and the runbook. All of it is verifiable locally without AWS credentials and without Docker.
+
+## Technical Context
+
+**Language/Version**: TypeScript 5.x (`strict`), Node.js 22 LTS, ESM (`"type": "module"`) in every workspace
+**Primary Dependencies**: aws-cdk-lib 2.x + constructs 10 + cdk-nag 2.x, aws-cdk CLI (dev dependency of `infra`), esbuild, tsx; `@middy/core` + `@middy/http-router`, `@aws-lambda-powertools/{logger,tracer,metrics}` v2, AWS SDK v3 clients; Zod (latest stable major at implementation time; one version for the whole repo); React 19, Vite, `vite-plugin-pwa`, react-router, i18next + react-i18next, `aws-amplify` v6 (Auth only); Vitest, `aws-sdk-client-mock`, Testing Library, `vitest-axe`, Playwright + `@axe-core/playwright`. Executors fetch current docs with Context7 before using any library (constitution III) and pin versions in the lockfile.
+**Storage**: DynamoDB (main + audit), S3 (documents, exports, av-definitions, web)
+**Testing**: Vitest per workspace (`node` env for infra/api/scanner/shared, `jsdom` for web), CDK `assertions` + `Annotations`, Playwright for e2e, opt-in acceptance and smoke suites against dev
+**Target Platform**: AWS eu-west-1 (us-east-1 for EdgeCert only); browsers per NFR-024
+**Project Type**: web (SPA + serverless API) monorepo
+**Performance Goals**: health endpoint p95 < 300 ms warm; Lambda bundles < 1 MB; scanner warm scan of 10 MB ≤ 3 s
+**Constraints**: credential-free and Docker-free synth/tests; dev DynamoDB ≤ 25/25 units; no VPC/NAT; IAM within `iam/` policies; boundary size limit 6,144 characters
+**Scale/Scope**: 7 to 9 stacks per env, 4 functions (api-platform, av-scanner, av-definitions-updater, dev-only av-selftest)
+
+### AWS Architecture Impact (factory default stack, see the `aws-stack-standards` skill)
+
+**Requirements covered**: NFR-005, NFR-007, NFR-009, NFR-012, NFR-013, NFR-017, NFR-020, NFR-024, NFR-029, NFR-030, NFR-031 (baseline parts, spec table); PFR-001 to PFR-026; PLT-01 to PLT-10; NFR-010 harness only.
+**Cognito**: new user pool `truffe-pet-health-<env>-users` (Essentials), groups `admin`, `support`, `rules-editor`, public client `truffe-pet-health-<env>-web`; no triggers (001). Email: SES in domain mode, Cognito default otherwise.
+**API Gateway (HTTP API)**: new API `truffe-pet-health-<env>-api`, JWT authorizer `cognito-jwt`.
+- `GET /v1/health` → `truffe-pet-health-<env>-api-platform`, auth: **public**
+- `GET /v1/platform/whoami` → `truffe-pet-health-<env>-api-platform`, auth: **JWT**
+**Lambda**:
+| Function | Type | Memory / timeout | Trigger |
+|---|---|---|---|
+| `truffe-pet-health-<env>-api-platform` | zip (NodejsFunction) | 512 MB / 10 s | HTTP API |
+| `truffe-pet-health-<env>-av-scanner` | image, arm64 | 3,008 MB (ephemeral 2,048) / 120 s | SQS `av-scan`, batch 1, maxConcurrency 2/5 |
+| `truffe-pet-health-<env>-av-definitions-updater` | image, arm64 | 2,048 MB (ephemeral 2,048) / 300 s | Scheduler `rate(6 hours)` + post-deploy trigger |
+| `truffe-pet-health-dev-av-selftest` (dev only) | zip | 512 MB / 300 s | invoked by `deploy.yml` |
+**DynamoDB**: `truffe-pet-health-<env>-main` (PK/SK, LSI1, LSI2, GSI1 ALL, GSI2 KEYS_ONLY, TTL `expiresAt`, stream NEW_AND_OLD_IMAGES) and `truffe-pet-health-<env>-audit` (PK/SK, GSI1, GSI2 ALL, TTL). Dev: classic `Table`, fixed provisioned 25/25 total. Prod: on-demand with max throughput, PITR 35 days. See [data-model.md](./data-model.md).
+**Other AWS services**: S3 (4 buckets), KMS (1 CMK per env), SQS (av-scan + DLQ), EventBridge (default bus, 1 rule), EventBridge Scheduler (group + 1 schedule), CloudFront (distribution, OAC, function, headers policy), ACM (domain mode: us-east-1 + eu-west-1), Route 53 records (domain mode), SES v2 (configuration set, identity), SNS (alarm topic), CloudWatch (log groups, alarms, dashboard), AWS Budgets, SSM String parameters, X-Ray.
+**IAM impact**: app roles only through `grant*` within `iam/cdk/app-permissions-boundary-<env>.json`. Expected changes found by the reconciliation task T070: `lambda:InvokeFunction` on `truffe-pet-health-dev-av-selftest` in `iam/github-actions/deploy-policy-dev.json`; possibly `scheduler`/`iam:PassRole` details, `lambda:PutFunctionEventInvokeConfig` (trigger), `cloudfront` function actions, `ses` configuration-set options. Every change goes into `iam/*.json` and the README changelog in the same PR, with the remaining size budget reported (dev boundary is about 6,087 characters with the placeholder, about 6,050 rendered: about 90 characters left).
+**CI/CD impact**: `ci.yml` (format, i18n, three synths with `CDK_DOCKER=false`, Playwright axe, path-filtered scanner image job), `deploy.yml` (no tag trigger, prod guard, `oidc-claims` job, `CDK_QUALIFIER`, Docker + QEMU/buildx, `config.json`, self-test, smoke). New GitHub environment variable `CDK_QUALIFIER` (already in `iam/README.md`). `.github/dependabot.yml` (npm, github-actions, docker).
+**Cost impact (monthly, dev/prod)**: dev ≈ USD 1.5-2.5 (KMS key 1.00, CloudWatch alarms beyond the 10 free per account ≈ 0.40 for both envs, ECR image ≈ 0.05-0.10, S3 definitions ≈ 0.01, DynamoDB 0 (free tier), Lambda 0: updater ≈ 4 runs/day × ≈ 60 s × 2 GB ≈ 15k GB-s/month); prod ≈ USD 1.5-2.5 before traffic (KMS 1.00, DynamoDB on-demand + PITR ≈ 0.05 empty, same alarms/ECR). Within NFR-031.
+**Stack deviations**: none. Design refinements recorded below (not deviations).
+
+### Design decisions recorded for 000
+
+| # | Decision | Rationale |
+|---|---|---|
+| D1 | **Monorepo tooling**: npm workspaces (`apps/*`, `services/*`, `packages/*`, `infra`, `tests`); one `tsconfig.base.json` (`strict`, `moduleResolution: bundler`, `module: ESNext`, `target: ES2023`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`) and **one `tsconfig.json` per workspace with `noEmit` typecheck, no project references**; `packages/shared` is consumed as TypeScript source (`exports` → `src/*.ts`), resolved by esbuild, Vite, Vitest and tsc (`bundler` resolution). ESLint 9 flat config at the root (`eslint.config.mjs`: `typescript-eslint` `recommendedTypeChecked` + `stylisticTypeChecked`, `no-explicit-any: error`, explicit return types on exports, `eslint-plugin-react-hooks` + `eslint-plugin-jsx-a11y` for `apps/web`, `eslint-config-prettier`); each workspace's `lint` runs `eslint .`. Prettier at the root (`format`, `format:check`). Vitest per workspace (`vitest run`), coverage v8 with thresholds: shared 90%, api 80%, av-scanner 80%, infra n/a (assertion suite), web 70% lines. | project references add build ordering for no gain when nothing is emitted; source-consumed shared package keeps one source of truth (constitution II) |
+| D2 | **CDK app runs with `tsx`** (`cdk.json` `"app": "npx tsx bin/app.ts"`). `bin/app.ts` calls `buildApp(app)` from `lib/app-builder.ts` so tests build the same tree. | fast, ESM-native |
+| D3 | **One env per synth** (`-c env=dev|prod`, required, no default): the boundary aspect, qualifier and tags are app-wide and unambiguous. | ADR-0016 |
+| D4 | **Account id resolution**: `-c account` > `shared.ts account` > `CDK_DEFAULT_ACCOUNT` > dummy `000000000000` (warning annotation). The CLI refuses to deploy a stack whose account differs from the credentials, so the dummy can never be deployed. | credential-free synth |
+| D5 | **Qualifier**: `DefaultStackSynthesizer({ qualifier: config.cdkQualifier })`; `-c qualifier` or `CDK_QUALIFIER`, when set, must equal it or the synth throws. | ADR-0016, iam README |
+| D6 | **Docker-free synth**: CDK builds `DockerImageAsset`s only when publishing assets (`cdk deploy`); synth only stages the build context. `NodejsFunction` uses the local `esbuild` (dev dependency of `infra`, never `forceDockerBundling`). The scanner's TypeScript is bundled by **local esbuild at synth time** (`services/av-scanner/scripts/bundle.ts`, called by the construct only when `Stack.of(this).bundlingRequired`) into `services/av-scanner/dist/`; the Docker context is `services/av-scanner` (`.dockerignore` excludes `node_modules`, `src`, `test`). Unit tests set the context `aws:cdk:bundling-stacks: []` (no bundling, fast). CI runs every synth with `CDK_DOCKER=false`, so any Docker call fails. Optional `-c dockerCache=gha` adds buildx `cacheFrom/cacheTo type=gha` in the deploy job only. **No stub image and no `--exclusively` gating is needed.** | brief requirement; verified by T043/T045 and the CI synth |
+| D7 | **Stack order and dependencies** (refines architecture §15.1 to avoid cross-stack cycles in fallback mode): `EdgeCert` (us-east-1, domain mode) → `Foundation` → `Web` (needs only EdgeCert) → `Data` (Foundation; Web for the fallback CORS origin) → `Messaging` (Foundation) → `Auth` (Messaging, Web for callback URLs) → `Workflows` (Data) → `Api` (Auth, Data, Web for the CORS origin) → `Observability` (Foundation, Data, Api). The Web CSP therefore uses literal strings: `https://api.<domain>` in domain mode, `https://*.execute-api.eu-west-1.amazonaws.com` in fallback; the documents bucket host is deterministic (`truffe-pet-health-<env>-documents-<acct>.s3.eu-west-1.amazonaws.com`). `config.json` is written by `deploy.yml` from the stack outputs (no `BucketDeployment`), so Web does not depend on Api. | Api CORS needs the CloudFront domain, CSP needed the API URL: a cycle |
+| D8 | **CSP** (enforced from day 1, both envs; the architecture's "report-only first" is dropped because there is no report endpoint and the shell is minimal): `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://<documents host>; font-src 'self'; connect-src 'self' <api origin> https://cognito-idp.eu-west-1.amazonaws.com https://<documents host>; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests`. No localhost source is added: the CloudFront CSP does not apply to the local Vite server, and local development reaches the dev API through CORS (`http://localhost:5173`). | NFR-009, NFR-021 |
+| D9 | **DynamoDB construct**: classic `aws-dynamodb.Table` in both envs (dev fixed provisioned, prod `PAY_PER_REQUEST` with `maxReadRequestUnits`/`maxWriteRequestUnits` on table and GSIs, `pointInTimeRecoverySpecification` with `recoveryPeriodInDays: 35`). 0 auto-scaling targets, 0 auto-scaling alarms. Closes data-model open point 5. | ADR-0002 orchestrator note |
+| D10 | **Scanner concurrency**: SQS event-source `maxConcurrency` (dev 2, prod 5) instead of reserved concurrency (refines ADR-0009 §7): new accounts can have a 10-execution quota, and Lambda refuses reserved concurrency that leaves less than 100 unreserved. | deployability |
+| D11 | **Explicit role names** for the scanner (`truffe-pet-health-<env>-av-scanner-role`) and the reserved `doc-processor` (`truffe-pet-health-<env>-doc-processor-role`, created in 003), so the bucket policy uses literal ARNs. Allowed by `CreateEnvRolesOnlyWithEnvBoundary`. Other roles keep CDK-generated names (stack prefix). | no cross-stack tokens, policy fixed before 003 |
+| D12 | **Updater first run**: `aws-cdk-lib/triggers` `Trigger` with `InvocationType.EVENT` after the Data stack resources, plus the 6-hour schedule. The trigger's provider role must carry the boundary (checked by the generic invariant test). | definitions present soon after the first deploy |
+| D13 | **AV self-test (dev only)**: `truffe-pet-health-dev-av-selftest` writes an EICAR file (string assembled at runtime from fragments) and a clean file under `uploads/selftest/<runId>/`, polls tags (≤ 240 s), checks GetObject denied/allowed and tag forgery denied, deletes all versions, returns `{ status: PASS|FAIL|PENDING_DEFINITIONS, checks[] }`. `deploy.yml` invokes it (needs the deploy-policy change in T070). Its role is not exempt from the gate. | end-to-end proof of NFR-012 without maintainer KMS access |
+| D14 | **Seeds**: the seed items listed in data-model §15 (`CONFIG#ai`, `CONFIG#app`, `SYS#JOBS`) move to the slices that define their schemas (003/006/008 for `CONFIG#app`, 008 for `CONFIG#ai`, 004 for the sweep watermark, which initialises itself when absent). 000 writes no item. | schemas belong to the owning slices; recorded in data-model.md by T017 |
+| D15 | **Runtime config** (`config.json`): generated in `deploy.yml` by `apps/web/scripts/write-runtime-config.ts` from `cdk-outputs.json`, validated by `RuntimeConfigSchema`, uploaded with `Cache-Control: no-cache`. One web build serves every env. | build once, no secrets in the bundle |
+| D16 | **API access logs** exclude source IP and user agent (personal data; logs must hold no PII). Fields: `requestId`, `routeKey`, `status`, `responseLatency`, `integrationLatency`, `integrationErrorMessage`, `responseLength`, `requestTime`. | NFR-020, skill §5 |
+| D17 | **Health is shallow** (no DynamoDB call): no read capacity used, availability of dependencies is covered by alarms. | NFR-031 |
+| D18 | **`GET /v1/platform/whoami`** is a platform route (no product FR) used by the smoke and acceptance tests to prove the authorizer and by 001 to test tokens. It reads only JWT claims. | PLT-04 |
+| D19 | **cdk-nag**: `AwsSolutionsChecks` aspect on the app; error annotations fail `cdk synth`. Suppressions only in `infra/lib/nag-suppressions.ts`, each with a reason and the ADR/NFR: IAM4 (`AWSLambdaBasicExecutionRole`), IAM5 (prefix-scoped `grant*` wildcards), APIG4/COG4 on `GET /v1/health` (public by spec), COG2 (MFA optional, FR-013), COG3 (advanced security not used, ADR-0010), CFR1 (no geo restriction), CFR2 (no WAF, ADR-0012), CFR3 and S1 (no access-log bucket in the MVP), CFR4 (fallback default certificate only), DDB3 (dev PITR off), SNS2 (alarm topic holds no data; a CMK would need CloudWatch/Budgets key grants), SQS3 on the DLQ itself, L1 where the runtime is current. | skill §7 |
+| D20 | **EventBridge rules** only through `EnvScopedRule` (`infra/lib/constructs/env-scoped-rule.ts`); explicit names `truffe-pet-health-<env>-*`. | CF-1 |
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+- [x] Every FR/US/NFR in spec.md is mapped to tasks and tests (Principle IX): the 11 NFRs and PFR-001 to PFR-026 map to tasks and tests in tasks.md ("Traceability" table); no product FR/US is in scope.
+- [x] Default AWS serverless stack, or an Accepted ADR for each deviation (Principle X): Lambda (zip + container image per accepted ADR-0009), HTTP API, DynamoDB, S3 + CloudFront, Cognito, CDK v2. No new deviation.
+- [x] OIDC-only delivery; `iam/` JSON updated for every new permission (Principle XI): `deploy.yml` uses OIDC only; T070 reconciles `iam/` and updates the changelog.
+- [x] Authorizer + in-handler authorization on every non-public route; Zod validation at boundaries: route construct with authorizer by default + invariant test; `whoami` reads only the caller's own claims; Zod middleware in `services/api/src/platform`.
+- [x] No `Scan` on request paths; keys match data-model.md: tables built from `ATTR`/`MAIN_INDEX`/`AUDIT_INDEX` of `keys.ts`; invariant test denies any Scan grant.
+- [x] Types/schemas in `packages/shared` (Principle II); strict TypeScript (Principle V): health, whoami, error, runtime config, ScanCompleted schemas in `packages/shared`; `strict` + `no-explicit-any`.
+- [x] Pay-per-use, no idle fixed cost, Budgets per env (Principle X): no VPC/NAT/instances (invariant test), budgets in Observability.
+- [x] Naming `truffe-pet-health-<env>-<name>` and mandatory tags (Principle X): `naming.ts` helpers + tag invariant test.
+- [x] Accessibility (Principle XIV): shell axe checks in Vitest and Playwright, keyboard navigation, reduced motion, light/dark.
+- [x] Prod only by owner dispatch (Principle XI, ADR-0015): `deploy.yml` guard + workflow contract test + trust policy.
+
+Post-design re-check: PASS (no violation, Complexity Tracking empty).
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/000-platform-foundation/
+├── spec.md
+├── plan.md                 # this file
+├── data-model.md
+├── contracts/
+│   ├── openapi.yaml
+│   ├── runtime-config.schema.json
+│   └── events/scan-completed.schema.json
+├── checklists/requirements.md
+└── tasks.md
+```
+
+### Source Code (repository root)
+
+```text
+package.json                      # workspaces + root scripts (lint, typecheck, test, build, synth, format, format:check)
+tsconfig.base.json  eslint.config.mjs  .prettierrc.json  .prettierignore  .editorconfig  .nvmrc
+.github/
+├── workflows/ci.yml  deploy.yml
+└── dependabot.yml
+packages/shared/
+├── package.json  tsconfig.json  vitest.config.ts
+├── scripts/check-i18n.ts
+└── src/
+    ├── index.ts
+    ├── model/keys.ts (+ keys.test.ts)
+    ├── errors.ts
+    ├── api/health.ts  api/whoami.ts
+    ├── config/runtime-config.ts
+    ├── events/scan-completed.ts
+    └── i18n/{fr,en}/common.json  i18n/index.ts
+services/api/
+├── package.json  tsconfig.json  vitest.config.ts
+└── src/platform/
+    ├── handler.ts                # http-router: GET /v1/health, GET /v1/platform/whoami
+    ├── health.ts  whoami.ts
+    ├── http.ts  errors.ts  logger.ts
+    └── middleware/{correlation-id,error-handler,validate,auth-context}.ts
+services/av-scanner/
+├── package.json  tsconfig.json  vitest.config.ts  Dockerfile  .dockerignore
+├── config/{clamd.conf,freshclam.conf}
+├── scripts/bundle.ts  test/image-smoke.sh
+└── src/
+    ├── scan-handler.ts  update-handler.ts  selftest-handler.ts
+    ├── clamd-client.ts  definitions.ts  tags.ts  events.ts  metrics.ts
+infra/
+├── package.json  tsconfig.json  vitest.config.ts  cdk.json
+├── bin/app.ts
+├── config/{types,schema,shared,dev,prod,index}.ts
+├── lib/
+│   ├── app-builder.ts  naming.ts  nag-suppressions.ts
+│   ├── constructs/{app-function,api-routes,env-scoped-rule,tables,buckets,malware-scan,malware-scan-alarms,av-selftest}.ts
+│   └── stacks/{edge-cert,foundation,web,data,messaging,auth,workflows,api,observability}-stack.ts
+└── test/
+    ├── helpers/synth.ts
+    ├── config.test.ts  invariants.test.ts
+    └── {foundation-edge,tables,buckets-scan-gate,malware-scan,web,auth,api,messaging,workflows-observability}.test.ts
+apps/web/
+├── package.json  tsconfig.json  vite.config.ts  vitest.config.ts  index.html  .browserslistrc
+├── public/{icons/,robots.txt}
+├── scripts/write-runtime-config.ts
+└── src/
+    ├── main.tsx
+    ├── app/{App,Layout,routes,NotFound}.tsx  pages/{Home,AppPlaceholder,AuthCallback}.tsx  admin/AdminPlaceholder.tsx
+    ├── config/runtime-config.ts  auth/amplify.ts  i18n/index.ts  components/LanguageSwitcher.tsx
+    ├── pwa/register-sw.ts  platform/README.md  styles/
+tests/
+├── package.json  tsconfig.json  vitest.{smoke,acceptance,contract}.config.ts
+├── contract/{openapi-000,workflows}.test.ts
+├── smoke/platform.smoke.test.ts
+├── acceptance/platform/{api,av-scan-gate}.acceptance.test.ts
+├── acceptance/cross-account/{registry.ts,cross-account.test.ts,README.md}
+└── e2e/{playwright.config.ts,shell.a11y.spec.ts}
+docs/runbooks/platform-foundation.md
+docs/quality/000-platform-foundation/        # IAM reconciliation and acceptance reports
+```
+
+**Structure Decision**: web monorepo per the skill §4 and architecture §4, with `services/av-scanner` as the container-image package (ADR-0009) and `tests/` promoted to a workspace so its suites have their own dependencies and scripts.
+
+### Configuration (`infra/config`)
+
+`EnvConfig` (validated with a Zod schema in `infra/config/schema.ts`, infra-only):
+
+| Key | dev | prod |
+|---|---|---|
+| `envName`, `cdkQualifier`, `stackPrefix` | `dev`, `tphdev`, `TruffePetHealth-Dev` | `prod`, `tphprod`, `TruffePetHealth-Prod` |
+| `region` | `eu-west-1` | `eu-west-1` |
+| `requireDomain` | `false` | `true` (`-c allowNoDomain=true` overrides) |
+| `webHost`, `apiHost`, `mailDomain` | `dev.<d>`, `api.dev.<d>`, `dev.<d>` | `app.<d>`, `api.<d>`, `<d>` (undefined without domain) |
+| `fallbackFromEmail` | optional (`-c fallbackFromEmail=`) | none |
+| `emailAllowList` | `[]` (used from 004) | none |
+| `alarmEmail` | optional (`-c alarmEmail=`) | optional |
+| `budgetUsd`, `accountBudgetUsd` | 20, none | 60, 80 |
+| `removalPolicy`, `pitr`, `deletionProtection`, `autoDeleteObjects` | DESTROY, off, off, on | RETAIN, 35 d, on, off |
+| `dynamo` | provisioned per data-model §13 | on-demand, max R 2000 / W 1000 (main), 500/500 (audit) |
+| `logRetentionDays` | 30 | 30 |
+| `apiThrottle` | 10 / 20 | 50 / 100 |
+| `malwareScan` | arm64, 3008, 2048, maxConcurrency 2, `rate(6 hours)`, selftest on | same, maxConcurrency 5, selftest off |
+| `hstsPreload` | false | true in domain mode |
+
+`shared.ts`: `project: 'truffe-pet-health'`, `account?`, `region`, `domain?: { name, hostedZoneId }` (undefined until the owner provides it), `dmarcReportAddress?`, `githubOwner: 'sktech-msoukah'`, `repo: 'truffe-pet-health'`. Context overrides: `env`, `account`, `qualifier`, `domainName`, `hostedZoneId`, `allowNoDomain`, `alarmEmail`, `fallbackFromEmail`, `appVersion`, `dockerCache`.
+
+### Stack outputs (consumed by `deploy.yml`)
+
+`ApiUrl` (Api), `UserPoolId`, `UserPoolClientId` (Auth), `WebBucketName`, `DistributionId`, `DistributionDomainName`, `WebUrl` (Web), `DocumentsBucketName`, `MainTableName`, `AuditTableName` (Data), `AvSelftestFunctionName` (Data, dev). The smoke test calls `${ApiUrl}v1/health`.
+
+## Complexity Tracking
+
+No constitution violation. Nothing to justify.

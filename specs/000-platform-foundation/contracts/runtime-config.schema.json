@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://truffe-pet-health/contracts/runtime-config.schema.json",
+  "title": "Web runtime configuration (/config.json)",
+  "description": "Written by apps/web/scripts/write-runtime-config.ts from the CDK stack outputs during deploy.yml, served with Cache-Control no-cache. Public identifiers only, never a secret (NFR-013). Mirrored by RuntimeConfigSchema (strict) in packages/shared. Requirements: PFR-020, PFR-021, PFR-023.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["env", "region", "apiBaseUrl", "webUrl", "cognito", "appVersion"],
+  "properties": {
+    "env": { "type": "string", "enum": ["dev", "prod"] },
+    "region": { "type": "string", "const": "eu-west-1" },
+    "apiBaseUrl": { "type": "string", "format": "uri", "pattern": "^https://[^/]+$", "description": "Origin of the API without trailing slash and without /v1" },
+    "webUrl": { "type": "string", "format": "uri", "pattern": "^https://[^/]+$" },
+    "cognito": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userPoolId", "userPoolClientId"],
+      "properties": {
+        "userPoolId": { "type": "string", "pattern": "^eu-west-1_[A-Za-z0-9]+$" },
+        "userPoolClientId": { "type": "string", "pattern": "^[a-z0-9]{20,40}$" }
+      }
+    },
+    "appVersion": { "type": "string", "minLength": 1, "maxLength": 64 }
+  }
+}
