@@ -27,7 +27,7 @@
     }
   ],
   "features": [],
-  "updatedAt": "2026-11-28T11:54:08.178983+00:00",
+  "updatedAt": "2026-11-28T12:02:44.083761+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
@@ -51,7 +51,8 @@
     "malwareScan": "ClamAV Lambda",
     "devCapacity": "dev tables provisioned with FIXED capacity (25 RCU/WCU total), no auto scaling (avoids ~24 CloudWatch alarms); prod on-demand with max throughput",
     "oidcSubject": "immutable subject format: repo:sktech-msoukah@188326385/truffe-pet-health@1475496393:environment:<env>",
-    "budgets": "default: $80/month account-wide, $20 dev, $60 prod (alerts only); owner may change"
+    "budgets": "default: $80/month account-wide, $20 dev, $60 prod (alerts only); owner may change",
+    "region": "eu-west-1 (Ireland), ADR-0017; us-east-1 only for the CloudFront certificate"
   },
   "knownIssues": [
     "AWS credentials not configured locally yet",

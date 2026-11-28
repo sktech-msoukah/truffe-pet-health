@@ -6,7 +6,7 @@
 
 ## Context
 
-The skill prefers one AWS account per environment. The owner chose one account (eu-west-3) for both dev and prod, to keep the setup and billing simple. The design must keep dev mistakes from reaching prod data, and keep the free tiers useful.
+The skill prefers one AWS account per environment. The owner chose one account (eu-west-1) for both dev and prod, to keep the setup and billing simple. The design must keep dev mistakes from reaching prod data, and keep the free tiers useful.
 
 ## Options considered
 
@@ -20,7 +20,7 @@ The skill prefers one AWS account per environment. The owner chose one account (
 - **Names**: every resource is `truffe-pet-health-dev-*` or `truffe-pet-health-prod-*` (buckets `...-<acct>`), stacks `TruffePetHealth-Dev-*` / `TruffePetHealth-Prod-*`, SSM paths `/truffe-pet-health/<env>/...`, KMS aliases `alias/truffe-pet-health-<env>-*`, log groups `/aws/lambda/truffe-pet-health-<env>-*`. The `Environment` tag is mandatory.
 - **IAM scoping by prefix**:
   - the app permissions boundary is rendered **per env** (`truffe-pet-health-<env>-app-permissions-boundary`), with resource ARNs limited to that env's prefix, so a dev Lambda can never touch a prod table, bucket, key or queue even if its own policy were wrong;
-  - **one CDK bootstrap per env with its own qualifier** (`cdk bootstrap --qualifier tphdev` and `--qualifier tphprod`, in eu-west-3 and us-east-1; `DefaultStackSynthesizer({ qualifier })` set from `infra/config/<env>.ts`). Each env then has its own CDK deploy, file-publishing, image-publishing and lookup roles, its own assets bucket and ECR repository, and **its own CloudFormation execution policy scoped to `truffe-pet-health-<env>-*` resources and `TruffePetHealth-<Env>-*` stacks**. The dev GitHub deploy role may assume only `cdk-tphdev-*` roles and sync/invalidate only the dev web bucket and distribution; the prod deploy role only `cdk-tphprod-*`. This replaces the default `hnb659fds` qualifier currently referenced in `iam/github-actions/deploy-policy.json` (to be updated by aws-iam-security-engineer in 000);
+  - **one CDK bootstrap per env with its own qualifier** (`cdk bootstrap --qualifier tphdev` and `--qualifier tphprod`, in eu-west-1 and us-east-1; `DefaultStackSynthesizer({ qualifier })` set from `infra/config/<env>.ts`). Each env then has its own CDK deploy, file-publishing, image-publishing and lookup roles, its own assets bucket and ECR repository, and **its own CloudFormation execution policy scoped to `truffe-pet-health-<env>-*` resources and `TruffePetHealth-<Env>-*` stacks**. The dev GitHub deploy role may assume only `cdk-tphdev-*` roles and sync/invalidate only the dev web bucket and distribution; the prod deploy role only `cdk-tphprod-*`. This replaces the default `hnb659fds` qualifier currently referenced in `iam/github-actions/deploy-policy.json` (to be updated by aws-iam-security-engineer in 000);
   - maintainer policies distinguish dev (operator can fix data) from prod (read-only metadata, no data writes, deny deletes);
   - KMS key policies name only the roles of their own env.
 - **Shared, account-wide items** (accepted trade-offs): the GitHub OIDC provider, the DynamoDB always-free tier (25 RCU/WCU: dev uses provisioned capacity within it, prod is on-demand and outside it), the Lambda free tier, Bedrock quotas, SES sending quota, sandbox status and reputation, Cognito and API Gateway account quotas, the Route 53 hosted zone, CloudTrail, the Budgets.

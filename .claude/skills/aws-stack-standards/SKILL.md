@@ -13,7 +13,7 @@ Agents MUST follow it. Deviations are allowed only through the **Deviation Proto
 | Concern | Default | Escalate to (only if really necessary) |
 |---|---|---|
 | Cloud | AWS, single account per environment preferred (dev / prod) | — |
-| Region | `eu-west-3` (Paris) unless the project says otherwise | — |
+| Region | `eu-west-1` (Ireland, among the cheapest EU regions, wide Bedrock model availability) unless the project says otherwise | — |
 | Identity / Auth | **Amazon Cognito** User Pool (+ Hosted UI / managed login, PKCE). Groups for roles. | Cognito Identity Pool only if the browser must call AWS services directly |
 | API | **Amazon API Gateway HTTP API** with native **JWT authorizer** on the Cognito User Pool | API Gateway **REST API** when you need WAF, usage plans/API keys, request validation or caching. AppSync only if GraphQL/real-time is a core requirement |
 | Compute | **AWS Lambda** (Node.js 22.x, TypeScript, `arm64`, AWS Lambda Powertools) | **ECS Fargate** (suggest first: no cluster to run) → **EC2** → **EKS** only for long-running (>15 min), stateful, GPU, or heavy container workloads |
@@ -86,11 +86,11 @@ npm workspaces at the root. Node 22 LTS. `strict` TypeScript everywhere.
 
 ## 6. IAM deliverables (MANDATORY for every project)
 
-All IAM policies are delivered as **JSON files** in `iam/`, with placeholders `<AWS_ACCOUNT_ID>`, `eu-west-3`, `truffe-pet-health`, `sktech-msoukah`, `truffe-pet-health` replaced where known:
+All IAM policies are delivered as **JSON files** in `iam/`, with placeholders `<AWS_ACCOUNT_ID>`, `<AWS_REGION>`, `<PROJECT_SLUG>`, `<GITHUB_OWNER>`, `<GITHUB_REPO>` replaced where known:
 
 | File | Purpose |
 |---|---|
-| `iam/github-actions/trust-policy-dev.json`, `trust-policy-prod.json` | Trust policy for the OIDC deploy role per GitHub Environment (`sub` = `repo:<owner>/<repo>:environment:<env>`) |
+| `iam/github-actions/trust-policy-dev.json`, `trust-policy-prod.json` | Trust policy for the OIDC deploy role per GitHub Environment (`sub` = `<sub_claim_prefix>:environment:<env>`; newer repos use the immutable prefix `repo:<owner>@<owner_id>/<repo>@<repo_id>`: always read it with `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`) |
 | `iam/github-actions/deploy-policy.json` | Permissions of the deploy role (assume the CDK bootstrap roles, publish the frontend, read stack outputs) |
 | `iam/cdk/cfn-execution-policy.json` | Policy passed to `cdk bootstrap --cloudformation-execution-policies`, which replaces AdministratorAccess |
 | `iam/cdk/app-permissions-boundary.json` | Maximum permissions for any role CDK creates for the app |

@@ -176,7 +176,7 @@ Truffe is a public service: NFR-022 makes WCAG 2.1 AA a release gate for the web
 
 ### Compliance
 
-- **GDPR** (Reg. (EU) 2016/679): EU/EEA-only processing and storage (eu-west-3 primary, EU-only AI inference), data minimisation (no owner data extracted from passports, FR-129), self-service export (F-005) and erasure (F-006), retention per the product definition's "Business data entities" table, deletion from backups within 35 days, a DPA with every processor, no training use of user data (NFR-017 to NFR-021).
+- **GDPR** (Reg. (EU) 2016/679): EU/EEA-only processing and storage (eu-west-1 primary, EU-only AI inference), data minimisation (no owner data extracted from passports, FR-129), self-service export (F-005) and erasure (F-006), retention per the product definition's "Business data entities" table, deletion from backups within 35 days, a DPA with every processor, no training use of user data (NFR-017 to NFR-021).
 - **ePrivacy / CNIL**: strictly necessary storage only, no third-party trackers, analytics or advertising (FR-030, NFR-021).
 - **French law**: LCEN legal notice, Terms compliant with French consumer law, minimum age 15 (A-02) (NFR-033).
 - **EU AI Act** (limited-risk transparency): users are told AI is used (DISC-2) and AI-created records are labelled (FR-150); human confirmation before any save (FR-137).
@@ -202,9 +202,9 @@ Truffe is a public service: NFR-022 makes WCAG 2.1 AA a release gate for the web
 | Tests | Vitest, aws-sdk-client-mock, Testing Library, Playwright |
 | Async | SQS, Step Functions Standard (AI import, account purge), EventBridge Scheduler (cron), DynamoDB Streams (ADR-0003, ADR-0006) |
 | AI | Amazon Bedrock only, EU cross-region inference (`eu.` profiles), model selectable by config (ADR-0004; Gemini rejected, ADR-0005) |
-| Email | Amazon SES (eu-west-3), Cognito email through SES |
+| Email | Amazon SES (eu-west-1), Cognito email through SES |
 | Shared code | `packages/shared/src` (types, Zod schemas, i18n catalogues), `packages/rules-engine/src` (pure rules engine) |
-| Region | eu-west-3 |
+| Region | eu-west-1 |
 
 Deviations: see `docs/adr/` (only ADRs with `Status: Accepted` are in force).
 
