@@ -1,0 +1,72 @@
+/*
+ * Design tokens [PLT-03] [PFR-020] [NFR-022].
+ * Light by default, dark from `prefers-color-scheme`. Text/background pairs meet WCAG 2.1 AA
+ * (≥ 4.5:1 for text, ≥ 3:1 for focus rings and borders of controls).
+ * Brand colours match the PWA manifest (src/pwa/manifest.ts).
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Colours: light */
+  --color-bg: #fdf8f3; /* manifest background_color */
+  --color-surface: #ffffff;
+  --color-text: #2a1d15; /* 15.5:1 on bg */
+  --color-text-muted: #5c4a3d; /* 8.0:1 on bg */
+  --color-accent: #6b4226; /* manifest theme_color, 8.2:1 on bg */
+  --color-accent-contrast: #ffffff;
+  --color-border: #8a7262; /* 4.3:1 on bg (non-text, ≥ 3:1) */
+  --color-focus: #1f5fbf; /* 5.8:1 on bg */
+  --color-header-bg: #f3e8dc;
+
+  /* Typography */
+  --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-size-base: 1rem;
+  --font-size-small: 0.875rem;
+  --font-size-h1: clamp(1.5rem, 1.2rem + 1.5vw, 2.25rem);
+  --line-height: 1.5;
+
+  /* Spacing and sizes */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius: 0.5rem;
+  --target-min: 44px; /* NFR-022: touch targets ≥ 44×44 px */
+  --content-max: 72rem;
+  --focus-ring-width: 3px;
+
+  /* Motion */
+  --transition-fast: 150ms ease-out;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #1d1612;
+    --color-surface: #2a201a;
+    --color-text: #f5ece4; /* 15.3:1 on bg */
+    --color-text-muted: #cdbcad; /* 9.7:1 on bg */
+    --color-accent: #e8b98f; /* 10.0:1 on bg */
+    --color-accent-contrast: #1d1612;
+    --color-border: #a08c7c; /* 5.6:1 on bg */
+    --color-focus: #8cb8ff; /* 8.9:1 on bg */
+    --color-header-bg: #2a201a;
+  }
+}
+
+/* Reduced motion: no transitions or animations (NFR-022). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-fast: 0s;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

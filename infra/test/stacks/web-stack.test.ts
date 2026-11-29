@@ -1,6 +1,6 @@
 // Web stack assertions (T054): dev fallback, prod fallback (`allowNoDomain`), dev and prod domain
-// mode; unit test of the spa-rewrite CloudFront Function in Node; the permissions boundary on
-// every IAM role of every stack in every mode. [PLT-03] [PLT-09] [PFR-017] [NFR-009] [NFR-013]
+// mode; unit test of the spa-rewrite CloudFront Function in Node. (The permissions boundary on every
+// role lives in test/invariants.test.ts, T026.) [PLT-03] [PLT-09] [PFR-017] [NFR-009] [NFR-013]
 import { readFileSync } from 'node:fs';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
@@ -253,6 +253,19 @@ describe.each(CASES)('Web stack ($name)', (c) => {
     expect(csp.length).toBeLessThanOrEqual(1783);
   });
 
+  it('[PLT-03] [NFR-009] the CSP actually synthesized in every headers policy has no unsafe-* and has frame-ancestors none', () => {
+    const policies = resources(template, 'AWS::CloudFront::ResponseHeadersPolicy');
+    expect(policies).toHaveLength(3);
+    for (const policy of policies) {
+      const config = policy.Properties?.ResponseHeadersPolicyConfig as {
+        SecurityHeadersConfig: { ContentSecurityPolicy: { ContentSecurityPolicy: string } };
+      };
+      const csp = config.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy;
+      expect(csp).not.toMatch(/unsafe-/);
+      expect(csp).toContain("frame-ancestors 'none'");
+    }
+  });
+
   it(`[PLT-09] [PFR-017] [NFR-009] HSTS preload is ${c.preload ? 'on (prod domain mode)' : 'off'}`, () => {
     expect(result.config.hstsPreload).toBe(c.preload);
   });
@@ -401,59 +414,3 @@ describe.each(CASES)('Web stack ($name)', (c) => {
     }
   });
 });
-
-/**
- * Every role of every stack, in every mode, carries the env boundary. The last case forces strong
- * cross-stack references: CDK then creates the SSM cross-region export writer/reader providers
- * (roles created in `prepare`, after the aspects), covered by `applyBoundaryToLateRoles`.
- */
-const BOUNDARY_CASES: readonly { name: string; env: 'dev' | 'prod'; options: SynthOptions }[] = [
-  { name: 'dev fallback', env: 'dev', options: { env: 'dev' } },
-  { name: 'prod fallback', env: 'prod', options: { env: 'prod', allowNoDomain: true } },
-  { name: 'dev domain mode', env: 'dev', options: { env: 'dev', domain: true } },
-  {
-    name: 'dev domain mode, strong references',
-    env: 'dev',
-    options: {
-      env: 'dev',
-      domain: true,
-      context: { '@aws-cdk/core:defaultCrossStackReferences': 'strong' },
-    },
-  },
-];
-
-describe.each(BOUNDARY_CASES)(
-  'permissions boundary on every role ($name)',
-  ({ name, env, options }) => {
-    const result = synth(options);
-
-    it('[NFR-013] [PFR-002] every AWS::IAM::Role of every stack has the env permissions boundary (incl. CDK custom-resource roles)', () => {
-      const boundary = `:iam::${ACCOUNT}:policy/truffe-pet-health-${env}-app-permissions-boundary`;
-      const checked: string[] = [];
-      for (const [stackId, stackTemplate] of Object.entries(result.templates)) {
-        for (const [logicalId, role] of Object.entries(
-          stackTemplate.findResources('AWS::IAM::Role'),
-        )) {
-          checked.push(`${stackId}/${logicalId}`);
-          const value = JSON.stringify(
-            (role as CfnResourceJson).Properties?.PermissionsBoundary ?? null,
-          );
-          expect(value, `${stackId}/${logicalId}`).toContain(boundary);
-        }
-      }
-      // dev always has the CDK auto-delete provider roles (Web, Data).
-      if (env === 'dev')
-        expect(checked).toContain(
-          'Web/CustomS3AutoDeleteObjectsCustomResourceProviderRole3B1BD092',
-        );
-      if (name.endsWith('strong references')) {
-        expect(
-          checked.filter((id) => id.startsWith('EdgeCert/CustomCrossRegionExportWriter')),
-        ).toHaveLength(1);
-        expect(
-          checked.filter((id) => id.startsWith('Web/CustomCrossRegionExportReader')),
-        ).toHaveLength(1);
-      }
-    });
-  },
-);

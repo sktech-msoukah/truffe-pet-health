@@ -14,6 +14,7 @@
     "synth:domain": "cdk synth -c env=dev -c domainName=example.org -c hostedZoneId=Z0000000000000000TEST --quiet"
   },
   "dependencies": {
+    "@truffe-pet-health/av-scanner": "*",
     "@truffe-pet-health/shared": "*",
     "aws-cdk-lib": "^2.278.0",
     "cdk-nag": "^3.1.0",

@@ -12,6 +12,8 @@ import {
   SUPPORTED_LANGS,
   isSupportedLang,
   matchSupportedLang,
+  resolveVisitorLang,
+  LANG_STORAGE_KEY,
   resources,
 } from './index.ts';
 
@@ -52,9 +54,24 @@ describe('language matching', () => {
     expect(matchSupportedLang(['EN_us'])).toBe('en');
   });
 
-  it('[PFR-020] [PLT-03] falls back to fr for unsupported or missing languages', () => {
-    expect(matchSupportedLang(['de-DE', 'it'])).toBe('fr');
+  it('[PFR-020] [PLT-03] [FR-033] gives en when only unsupported languages are exposed', () => {
+    expect(matchSupportedLang(['de-DE', 'it'])).toBe('en');
+    expect(matchSupportedLang(['es'])).toBe('en');
+    expect(matchSupportedLang(['de-DE', 'fr-CH', 'en'])).toBe('fr');
+  });
+
+  it('[PFR-020] [PLT-03] [FR-033] gives fr only when no language is exposed', () => {
     expect(matchSupportedLang([])).toBe('fr');
+    expect(matchSupportedLang(['', '  '])).toBe('fr');
+  });
+
+  it('[PFR-020] [PLT-03] [FR-033] resolveVisitorLang: a valid stored choice wins over the browser', () => {
+    expect(resolveVisitorLang('fr', ['en-GB'])).toBe('fr');
+    expect(resolveVisitorLang('en', [])).toBe('en');
+    expect(resolveVisitorLang('de', ['de-DE'])).toBe('en');
+    expect(resolveVisitorLang(null, ['fr-BE'])).toBe('fr');
+    expect(resolveVisitorLang(undefined, [])).toBe('fr');
+    expect(LANG_STORAGE_KEY).toBe('truffe.lang');
   });
 
   it('[PFR-020] isSupportedLang accepts only supported codes', () => {

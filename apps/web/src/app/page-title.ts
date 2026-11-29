@@ -1,0 +1,33 @@
+// Per-route document title [PLT-03] [PFR-020]: each route declares the catalogue key of its
+// page name in `handle.titleKey`; the Layout renders it through `app.documentTitle`.
+import { type UIMatch } from 'react-router';
+
+/** Catalogue keys allowed as page names (typed against the shared FR catalogue). */
+export type PageTitleKey =
+  | 'nav.home'
+  | 'nav.app'
+  | 'nav.admin'
+  | 'placeholders.authCallback.title'
+  | 'notFound.title'
+  | 'routeError.title';
+
+export interface RouteHandle {
+  titleKey: PageTitleKey;
+}
+
+function isRouteHandle(handle: unknown): handle is RouteHandle {
+  return (
+    typeof handle === 'object' &&
+    handle !== null &&
+    typeof (handle as { titleKey?: unknown }).titleKey === 'string'
+  );
+}
+
+/** Title key of the deepest matched route declaring one (home when none does). */
+export function pageTitleKey(matches: readonly UIMatch[]): PageTitleKey {
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    const handle = matches[i]?.handle;
+    if (isRouteHandle(handle)) return handle.titleKey;
+  }
+  return 'nav.home';
+}

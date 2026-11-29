@@ -1,6 +1,6 @@
 # Data model: 000-platform-foundation
 
-> Source of truth: `docs/architecture/data-model.md` v1.0 (global model) and `packages/shared/src/model/keys.ts`. This file lists **only what slice 000 creates**. 000 writes **no business item** and no seed item (plan D14).
+> Source of truth: `docs/architecture/data-model.md` v1.1 (global model) and `packages/shared/src/model/keys.ts`. This file lists **only what slice 000 creates**. 000 writes **no business item** and no seed item (plan D14).
 
 ## 1. DynamoDB tables
 
@@ -87,7 +87,7 @@ Mapping of `clamd` results: `OK` → `clean`; `FOUND` with a signature → `infe
 | `db/main.cvd`, `db/daily.cvd` or `db/daily.cld`, `db/bytecode.cvd` | ClamAV databases (no user data) |
 | `manifest.json` | `{ "version": "<engine>", "daily": <int>, "builtAt": "<ISO daily build time>", "updatedAt": "<ISO>" }` |
 
-Writer: updater role only. Reader: scanner role only.
+Writer: updater role only. Readers: the scanner role (`db/*`, `manifest.json`, ListBucket) and, in dev only, the AV self-test role (`manifest.json` + ListBucket, to report PENDING_DEFINITIONS).
 
 ## 3. Event: `ScanCompleted`
 

@@ -264,6 +264,41 @@ describe('Data stack buckets', () => {
     expect(JSON.stringify(prodOrigins)).not.toContain('localhost');
   });
 
+  it('[PFR-007] [NFR-009] documents CORS rule: single app-origins rule, ETag exposed, max age 3000, no wildcard origin', () => {
+    for (const [env, template] of envs()) {
+      const cors = bucket(template, names(env).documents).Properties.CorsConfiguration as {
+        CorsRules: Record<string, unknown>[];
+      };
+      expect(cors.CorsRules).toHaveLength(1);
+      expect(cors.CorsRules[0]).toMatchObject({
+        Id: 'app-origins',
+        AllowedMethods: ['GET', 'POST'],
+        AllowedHeaders: ['*'],
+        ExposedHeaders: ['ETag'],
+        MaxAge: 3000,
+      });
+      expect(cors.CorsRules[0]?.AllowedOrigins).not.toContain('*');
+      expect(cors.CorsRules[0]?.AllowedMethods).not.toContain('PUT');
+      expect(cors.CorsRules[0]?.AllowedMethods).not.toContain('DELETE');
+    }
+  });
+
+  it('[PFR-007] [NFR-009] only the documents and exports buckets carry BucketKeyEnabled; no bucket uses an AWS managed key', () => {
+    for (const [env, template] of envs()) {
+      const n = names(env);
+      for (const name of [n.documents, n.exports]) {
+        const enc = bucket(template, name).Properties.BucketEncryption as {
+          ServerSideEncryptionConfiguration: { BucketKeyEnabled?: boolean }[];
+        };
+        expect(enc.ServerSideEncryptionConfiguration).toHaveLength(1);
+        expect(enc.ServerSideEncryptionConfiguration[0]?.BucketKeyEnabled).toBe(true);
+      }
+      expect(
+        JSON.stringify(bucket(template, n.avDefinitions).Properties.BucketEncryption),
+      ).not.toContain('BucketKeyEnabled');
+    }
+  });
+
   it('[PFR-007] documentsCorsRule rejects an empty origin list', () => {
     expect(() => documentsCorsRule([])).toThrow(/at least one origin/);
   });

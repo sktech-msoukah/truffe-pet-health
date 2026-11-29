@@ -700,7 +700,7 @@ Audit GSIs get the same WCU as the audit base table because every audit entry wr
 ### prod (on-demand)
 
 - On-demand (ADR-0002): spiky traffic (09:00 sweep, import confirmations, purge batches), unknown volume at launch, a few dollars at month-12 volume.
-- **Maximum throughput guard**: set on-demand `maxReadRequestUnits = 2000` and `maxWriteRequestUnits = 1000` on each table and each GSI. These are runaway-cost guards, roughly 10x the expected peak, not performance limits.
+- **Maximum throughput guard**: set on-demand `maxReadRequestUnits = 2000` / `maxWriteRequestUnits = 1000` on the main table and each of its GSIs, and `500` / `500` on the audit table and each of its GSIs (see §15 and `infra/config/prod.ts`). These are runaway-cost guards, roughly 10x the expected peak, not performance limits.
 - PITR on with `recoveryPeriodInDays = 35`, deletion protection on, `RemovalPolicy.RETAIN` on both tables.
 - Revisit after 3 months of steady prod traffic (switch to provisioned with auto scaling if it saves more than $5/month, ADR-0002).
 - Contributor Insights: off by default. Turn it on temporarily on the main table if throttling appears.
@@ -735,12 +735,12 @@ Use the classic CDK `aws-dynamodb.Table` construct in both envs (000 plan D9, AD
   - `GSI1`: pk `GSI1PK` STRING, sk `GSI1SK` STRING, projection ALL
   - `GSI2`: pk `GSI2PK` STRING, sk `GSI2SK` STRING, projection KEYS_ONLY
 - `timeToLiveAttribute: 'expiresAt'`
-- `dynamoStream: StreamViewType.NEW_AND_OLD_IMAGES`
+- `stream: StreamViewType.NEW_AND_OLD_IMAGES` (classic `Table` prop; `dynamoStream` is the `TableV2` name)
 - encryption: AWS owned (default)
 - dev: `billingMode: PROVISIONED` with fixed `readCapacity`/`writeCapacity`: base R 11 / W 8, GSI1 R 6 / W 5, GSI2 R 3 / W 3 (LSIs use the base capacity). No `autoScaleReadCapacity`/`autoScaleWriteCapacity`: 0 scalable targets, 0 auto-scaling alarms.
 - dev: `pointInTimeRecoverySpecification` off, `deletionProtection: false`, `removalPolicy: DESTROY`
 - prod: `billingMode: PAY_PER_REQUEST` with `maxReadRequestUnits: 2000`, `maxWriteRequestUnits: 1000` on the table and the same maxima on each GSI; `pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true, recoveryPeriodInDays: 35 }`, `deletionProtection: true`, `removalPolicy: RETAIN`
-- Outputs / SSM: table name, table ARN, stream ARN (`/truffe-pet-health/<env>/data/main-table-name`, `.../main-table-stream-arn`)
+- Outputs / SSM (both tables, see `specs/000-platform-foundation/data-model.md` §1.4): outputs `MainTableName`, `MainTableArn`, `MainTableStreamArn`, `AuditTableName`; SSM String parameters `/truffe-pet-health/<env>/data/main-table-name`, `main-table-arn`, `main-table-stream-arn`, `audit-table-name`
 
 **Table `truffe-pet-health-<env>-audit`**
 - `PK` STRING, `SK` STRING

@@ -47,5 +47,10 @@
       "title": "Connexion en cours…",
       "body": "Merci de patienter, la redirection va se faire automatiquement."
     }
+  },
+  "routeError": {
+    "title": "Une erreur est survenue",
+    "body": "Cette page n’a pas pu s’afficher. Rechargez la page ou revenez à l’accueil.",
+    "reload": "Recharger la page"
   }
 }

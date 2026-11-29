@@ -1,16 +1,17 @@
 // Bilingual "configuration unavailable" screen [PLT-03] [PFR-020] (PLT-03 scenario 5).
-// Rendered before i18next is initialised, so it reads the shared catalogues directly
-// (FR or EN from navigator.languages, FR by default).
-import { matchSupportedLang, resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+// Rendered before i18next is initialised, so it reads the shared catalogues directly.
+// Its language follows the same FR-033 rule as the app (stored `truffe.lang` choice →
+// browser languages → `fr`), through `detectLanguage()`, which never initialises i18next.
+import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
 import { type ReactElement, useEffect, useRef } from 'react';
+import { detectLanguage, type DetectionEnv } from '../i18n/index.ts';
 
-/** Picks the boot language from the browser preferences (fallback `fr`). */
-export function detectBootLang(
-  nav: Pick<Navigator, 'languages' | 'language'> | undefined = globalThis.navigator,
-): SupportedLang {
-  if (!nav) return matchSupportedLang([]);
-  const tags = nav.languages.length > 0 ? nav.languages : [nav.language];
-  return matchSupportedLang(tags);
+/**
+ * Picks the boot language (FR-033): stored choice, then the browser languages
+ * (only unsupported languages give `en`), then `fr` when none is exposed.
+ */
+export function detectBootLang(env: DetectionEnv = {}): SupportedLang {
+  return detectLanguage(env);
 }
 
 export interface ConfigErrorScreenProps {

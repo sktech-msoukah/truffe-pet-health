@@ -4,7 +4,9 @@
  * - i18next + `i18next-icu` (ICU MessageFormat) with the shared FR/EN catalogues.
  * - Detection order: stored choice (`localStorage['truffe.lang']`) → `navigator.languages`
  *   (first `fr*`/`en*` tag; a browser exposing only other languages gets English, FR-033)
- *   → `fr` when the browser exposes no language at all (DEFAULT_LANG).
+ *   → `fr` when the browser exposes no language at all (DEFAULT_LANG). The rule itself is
+ *   `resolveVisitorLang()` / `matchSupportedLang()` of `@truffe-pet-health/shared/i18n`
+ *   (single source of truth); this module only reads storage and `navigator`.
  * - Every storage access is wrapped in try/catch (private mode, blocked storage).
  * - `<html lang>` follows the active language.
  *
@@ -13,9 +15,13 @@
 import {
   DEFAULT_LANG,
   DEFAULT_NAMESPACE,
+  LANG_STORAGE_KEY,
   NAMESPACES,
+  NON_SUPPORTED_BROWSER_LANG,
   SUPPORTED_LANGS,
   isSupportedLang,
+  matchSupportedLang,
+  resolveVisitorLang,
   resources,
   type NamespaceMessages,
   type SupportedLang,
@@ -31,14 +37,11 @@ declare module 'i18next' {
   }
 }
 
-/** localStorage key of the visitor's explicit language choice. */
-export const LANG_STORAGE_KEY = 'truffe.lang';
-
 /** Language used when the browser exposes languages, none of them supported (FR-033). */
-export const NON_FRENCH_BROWSER_LANG: SupportedLang = 'en';
+export const NON_FRENCH_BROWSER_LANG: SupportedLang = NON_SUPPORTED_BROWSER_LANG;
 
 export type { SupportedLang };
-export { SUPPORTED_LANGS };
+export { LANG_STORAGE_KEY, SUPPORTED_LANGS };
 
 /** Returns `window.localStorage`, or null when unavailable (the getter itself may throw). */
 function getStorage(): Storage | null {
@@ -78,20 +81,8 @@ function getBrowserLanguages(): readonly string[] {
   return navigator.language ? [navigator.language] : [];
 }
 
-/**
- * Picks the language from browser tags (FR-033): the first `fr*`/`en*` tag wins
- * (`fr-BE` gives `fr`, `en-GB` gives `en`); other languages only give English;
- * no tag at all gives the default `fr`.
- */
-export function langFromBrowser(tags: readonly string[]): SupportedLang {
-  const usable = tags.map((tag) => tag.trim()).filter((tag) => tag.length > 0);
-  if (usable.length === 0) return DEFAULT_LANG;
-  for (const tag of usable) {
-    const base = tag.toLowerCase().split(/[-_]/)[0];
-    if (isSupportedLang(base)) return base;
-  }
-  return NON_FRENCH_BROWSER_LANG;
-}
+/** Picks the language from browser tags (FR-033); alias of the shared `matchSupportedLang`. */
+export const langFromBrowser: (tags: readonly string[]) => SupportedLang = matchSupportedLang;
 
 export interface DetectionEnv {
   storage?: Storage | null;
@@ -101,7 +92,7 @@ export interface DetectionEnv {
 /** Detection order: stored choice → browser languages → `fr`. */
 export function detectLanguage(env: DetectionEnv = {}): SupportedLang {
   const storage = 'storage' in env ? (env.storage ?? null) : getStorage();
-  return readStoredLang(storage) ?? langFromBrowser(env.languages ?? getBrowserLanguages());
+  return resolveVisitorLang(readStoredLang(storage), env.languages ?? getBrowserLanguages());
 }
 
 /** Sets `<html lang>` to the active language. */

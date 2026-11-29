@@ -47,5 +47,10 @@
       "title": "Signing you in…",
       "body": "Please wait, you will be redirected shortly."
     }
+  },
+  "routeError": {
+    "title": "Something went wrong",
+    "body": "This page could not be displayed. Reload the page or go back to home.",
+    "reload": "Reload the page"
   }
 }

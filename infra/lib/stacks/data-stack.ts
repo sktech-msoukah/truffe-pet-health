@@ -5,6 +5,7 @@ import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { ssmPath } from '../naming.ts';
 import { Buckets } from '../constructs/buckets.ts';
+import { MalwareScan } from '../constructs/malware-scan.ts';
 import { Tables } from '../constructs/tables.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { FoundationStack } from './foundation-stack.ts';
@@ -32,6 +33,8 @@ export class DataStack extends AppStack {
   public readonly tables: Tables;
   /** Documents, exports and av-definitions buckets (PFR-007). */
   public readonly buckets: Buckets;
+  /** ClamAV scanner, updater, scan queue and scan gate (T036, PFR-009 to PFR-011). */
+  public readonly malwareScan: MalwareScan;
 
   public constructor(scope: Construct, id: string, props: DataStackProps) {
     super(scope, id, props);
@@ -94,7 +97,20 @@ export class DataStack extends AppStack {
       },
     ]);
 
-    // --- Malware scan (T036+): add below, reusing `exportValues` when needed. ---------------
+    // --- Malware scan (T036, PFR-009 to PFR-011, ADR-0009) -----------------------------------
+    this.malwareScan = new MalwareScan(this, 'MalwareScan', {
+      config: this.config,
+      documents: this.buckets.documents,
+      avDefinitions: this.buckets.avDefinitions,
+      userContentKey: this.foundation.userContentKey,
+    });
+    if (this.malwareScan.selftest !== undefined) {
+      // Dev only (plan D13): invoked by deploy.yml after each dev deploy. Output only, no SSM.
+      new CfnOutput(this, 'AvSelftestFunctionName', {
+        value: this.malwareScan.selftest.functionName,
+        description: 'Name of the dev-only AV self-test function (plan D13).',
+      });
+    }
   }
 
   /**

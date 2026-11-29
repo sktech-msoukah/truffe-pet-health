@@ -5,7 +5,7 @@
 import { type RuntimeConfig } from '@truffe-pet-health/shared/config/runtime-config';
 import { StrictMode, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { App } from './App.tsx';
+import { App } from './app/App.tsx';
 import { configureAmplify } from './auth/amplify.ts';
 import { ConfigErrorScreen, detectBootLang } from './config/ConfigErrorScreen.tsx';
 import { loadRuntimeConfig, type RuntimeConfigResult } from './config/runtime-config.ts';

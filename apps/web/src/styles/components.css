@@ -1,0 +1,78 @@
+/*
+ * Shared components [PLT-03] [PFR-020] [NFR-022]: pages, buttons, language switcher,
+ * config error screen. Every interactive control is at least 44×44 px.
+ */
+.page-heading {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-h1);
+}
+
+.page p {
+  max-width: 65ch;
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.button,
+main > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-4);
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.button--secondary {
+  background: transparent;
+  color: var(--color-accent);
+}
+
+/* Language switcher (src/components/LanguageSwitcher.tsx). */
+.language-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.language-switcher__label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.language-switcher__options {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.language-switcher__option {
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+/* Selected language: border + weight + fill, not colour alone. */
+.language-switcher__option[aria-pressed='true'] {
+  border: 2px solid var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-weight: 700;
+}

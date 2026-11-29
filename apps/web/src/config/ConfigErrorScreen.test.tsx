@@ -35,10 +35,35 @@ describe('config error screen', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('[PLT-03] [PFR-020] picks the boot language from navigator.languages, fr by default', () => {
-    expect(detectBootLang({ languages: ['en-GB', 'fr'], language: 'en-GB' })).toBe('en');
-    expect(detectBootLang({ languages: ['de-DE', 'fr-BE'], language: 'de-DE' })).toBe('fr');
-    expect(detectBootLang({ languages: [], language: 'en-US' })).toBe('en');
-    expect(detectBootLang({ languages: ['es'], language: 'es' })).toBe('fr');
+  it('[PLT-03] [PFR-020] [FR-033] picks the boot language from the browser: unsupported-only gives en, none gives fr', () => {
+    const storage = window.localStorage;
+    storage.clear();
+    expect(detectBootLang({ storage, languages: ['en-GB', 'fr'] })).toBe('en');
+    expect(detectBootLang({ storage, languages: ['de-DE', 'fr-BE'] })).toBe('fr');
+    expect(detectBootLang({ storage, languages: ['es'] })).toBe('en');
+    expect(detectBootLang({ storage, languages: ['de-DE'] })).toBe('en');
+    expect(detectBootLang({ storage, languages: [] })).toBe('fr');
+  });
+
+  it('[PLT-03] [PFR-020] [FR-033] the stored truffe.lang choice wins over the browser languages', () => {
+    const storage = window.localStorage;
+    storage.setItem('truffe.lang', 'fr');
+    expect(detectBootLang({ storage, languages: ['en-US'] })).toBe('fr');
+    storage.setItem('truffe.lang', 'en');
+    expect(detectBootLang({ storage, languages: ['fr-FR'] })).toBe('en');
+    storage.setItem('truffe.lang', 'xx');
+    expect(detectBootLang({ storage, languages: ['fr-FR'] })).toBe('fr');
+    storage.clear();
+  });
+
+  it('[PLT-03] [PFR-020] [FR-033] without arguments it reads the real localStorage and navigator', () => {
+    window.localStorage.setItem('truffe.lang', 'en');
+    expect(detectBootLang()).toBe('en');
+    window.localStorage.removeItem('truffe.lang');
+    const spy = vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['de-DE']);
+    expect(detectBootLang()).toBe('en');
+    spy.mockReturnValue([]);
+    vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('');
+    expect(detectBootLang()).toBe('fr');
   });
 });

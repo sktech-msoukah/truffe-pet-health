@@ -1,3 +1,4 @@
+import * as sharedI18n from '@truffe-pet-health/shared/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LANG_STORAGE_KEY,
@@ -64,6 +65,16 @@ describe('language detection', () => {
   it('[PLT-03] [PFR-020] no browser language at all gives the default fr', () => {
     expect(detectLanguage({ languages: [] })).toBe('fr');
     expect(langFromBrowser(['', '  '])).toBe('fr');
+  });
+
+  it('[PLT-03] [PFR-020] [FR-033] uses the shared detection rule (single source of truth)', () => {
+    expect(langFromBrowser).toBe(sharedI18n.matchSupportedLang);
+    expect(LANG_STORAGE_KEY).toBe(sharedI18n.LANG_STORAGE_KEY);
+    for (const tags of [['de-DE'], [], ['fr-CH'], ['en-AU', 'fr']]) {
+      expect(detectLanguage({ storage: null, languages: tags })).toBe(
+        sharedI18n.resolveVisitorLang(null, tags),
+      );
+    }
   });
 
   it('[PLT-03] [PFR-020] reads navigator.languages by default', () => {
