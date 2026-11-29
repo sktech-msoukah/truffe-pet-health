@@ -11,6 +11,9 @@ export const AvErrorCode = {
   INVALID_SCAN_TAGS: 'INVALID_SCAN_TAGS',
   INVALID_SCAN_EVENT: 'INVALID_SCAN_EVENT',
   EVENT_PUBLISH_FAILED: 'EVENT_PUBLISH_FAILED',
+  FRESHCLAM_FAILED: 'FRESHCLAM_FAILED',
+  FRESHCLAM_TIMEOUT: 'FRESHCLAM_TIMEOUT',
+  DEFINITIONS_INVALID: 'DEFINITIONS_INVALID',
 } as const;
 
 export type AvErrorCode = (typeof AvErrorCode)[keyof typeof AvErrorCode];
@@ -76,5 +79,28 @@ export class EventPublishError extends AvScannerError {
       `ScanCompleted was not published (${awsErrorCode ?? 'unknown error'})`,
     );
     this.awsErrorCode = awsErrorCode;
+  }
+}
+
+/** `freshclam` could not be started, exited with an error code, or ran past its timeout (PFR-010). */
+export class FreshclamError extends AvScannerError {
+  /** Exit code of the process (`null` when it was killed or never started). */
+  readonly exitCode: number | null;
+
+  constructor(
+    code: typeof AvErrorCode.FRESHCLAM_FAILED | typeof AvErrorCode.FRESHCLAM_TIMEOUT,
+    message: string,
+    exitCode: number | null,
+    options?: ErrorOptions,
+  ) {
+    super(code, message, options);
+    this.exitCode = exitCode;
+  }
+}
+
+/** A database file has no readable CVD/CLD header (truncated or corrupted download). */
+export class DefinitionsInvalidError extends AvScannerError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(AvErrorCode.DEFINITIONS_INVALID, message, options);
   }
 }

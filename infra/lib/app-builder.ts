@@ -2,13 +2,15 @@
 // so both build exactly the same tree. [PLT-01] [PFR-002] [PFR-005] [NFR-013] [NFR-017]
 import {
   Annotations,
+  CfnResource,
   DefaultStackSynthesizer,
+  Stack,
   Tags,
   Validations,
   type App,
   type IStackSynthesizer,
 } from 'aws-cdk-lib';
-import { ManagedPolicy, PermissionsBoundary } from 'aws-cdk-lib/aws-iam';
+import { ManagedPolicy, PermissionsBoundary, type IManagedPolicy } from 'aws-cdk-lib/aws-iam';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { resolveConfig, type ResolveConfigOptions, type ResolvedConfig } from '../config/index.ts';
 import { registerNagSuppressions } from './nag-suppressions.ts';
@@ -86,6 +88,38 @@ function stackProps(config: ResolvedConfig, id: StackId): AppStackProps {
 }
 
 /**
+ * Gives the permissions boundary to the IAM roles that `PermissionsBoundary.of(app)` cannot reach
+ * (plan "Orchestrator amendments", wave 5; NFR-013, iam/README.md: roles only with the env's
+ * boundary).
+ *
+ * `crossRegionReferences` creates the `Custom::CrossRegionExport{Writer,Reader}` providers (and
+ * their `AWS::IAM::Role` as a plain CfnResource) while CDK resolves references in `prepare`,
+ * which runs AFTER the aspects, so neither `PermissionsBoundary.of(app)` nor the
+ * `@aws-cdk/core:permissionsBoundary` context (also an aspect, and not read by
+ * CustomResourceProviderBase in aws-cdk-lib 2.278) touch them. Construct validations run after
+ * `prepare` and before the templates are rendered, so this validation adds the same
+ * `PermissionsBoundary` property override to every role of the stack (same ARN as the aspect). It
+ * reports no error; the invariant is asserted by test/stacks/web-stack.test.ts on every role.
+ *
+ * With cdk.json's `@aws-cdk/core:defaultCrossStackReferences: weak` (the CLI and the tests),
+ * CDK renders the EdgeCert -> Web reference as `Fn::GetStackOutput` and creates no such provider;
+ * this is the safety net for strong references (tested with `strong` forced in the context).
+ */
+export function applyBoundaryToLateRoles(stack: Stack, boundary: IManagedPolicy): void {
+  stack.node.addValidation({
+    validate: (): string[] => {
+      for (const node of stack.node.findAll()) {
+        if (!CfnResource.isCfnResource(node) || Stack.of(node) !== stack) continue;
+        if (node.cfnResourceType !== 'AWS::IAM::Role') continue;
+        // Same value as the aspect sets on the other roles, so the override is idempotent.
+        node.addPropertyOverride('PermissionsBoundary', boundary.managedPolicyArn);
+      }
+      return [];
+    },
+  });
+}
+
+/**
  * Builds the app for the env selected by `-c env`: config, tags, permissions boundary, cdk-nag,
  * then the stacks in the order and with the dependencies of plan D7.
  *
@@ -114,9 +148,12 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
   // `ManagedPolicy.fromManagedPolicyName` needs a stack scope (an App scope throws
   // ShouldBeCreatedInStackScope). The ARN is fully literal (concrete account, IAM has no region,
   // partition literal), so applying it app-wide creates no cross-stack or cross-region reference.
-  PermissionsBoundary.of(app).apply(
-    ManagedPolicy.fromManagedPolicyName(foundation, 'Boundary', permissionsBoundaryName(config)),
+  const boundary = ManagedPolicy.fromManagedPolicyName(
+    foundation,
+    'Boundary',
+    permissionsBoundaryName(config),
   );
+  PermissionsBoundary.of(app).apply(boundary);
 
   const web = new WebStack(app, id('Web'), { ...stackProps(config, 'Web'), edgeCert });
   const data = new DataStack(app, id('Data'), { ...stackProps(config, 'Data'), foundation, web });
@@ -151,6 +188,12 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
   observability.addStackDependency(foundation, 'alarm topic');
   observability.addStackDependency(data, 'table and scanner metrics');
   observability.addStackDependency(api, 'API metrics');
+
+  // Roles CDK creates during `prepare` (after the aspects): the cross-region export writer and
+  // reader providers of domain mode (EdgeCert, Web). See applyBoundaryToLateRoles.
+  for (const stack of [edgeCert, web]) {
+    if (stack) applyBoundaryToLateRoles(stack, boundary);
+  }
 
   // cdk-nag acknowledgements of plan D19, applied lazily at synth on the final tree (T019, PFR-022).
   registerNagSuppressions(

@@ -1,9 +1,10 @@
-// Data stack: tables (T021), buckets and malware-scan construct (T022+). Depends on Foundation and
-// Web (plan D7). [PLT-06] [PFR-006] [NFR-007] [NFR-031]
+// Data stack: tables (T021), buckets (T022) and malware-scan construct (T036+). Depends on
+// Foundation and Web (plan D7). [PLT-06] [PFR-006] [PFR-007] [NFR-007] [NFR-009] [NFR-020] [NFR-031]
 import { CfnOutput } from 'aws-cdk-lib';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import { ssmPath } from '../naming.ts';
+import { Buckets } from '../constructs/buckets.ts';
 import { Tables } from '../constructs/tables.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { FoundationStack } from './foundation-stack.ts';
@@ -29,6 +30,8 @@ export class DataStack extends AppStack {
   public readonly web: WebStack;
   /** Main and audit tables (data-model §1). */
   public readonly tables: Tables;
+  /** Documents, exports and av-definitions buckets (PFR-007). */
+  public readonly buckets: Buckets;
 
   public constructor(scope: Construct, id: string, props: DataStackProps) {
     super(scope, id, props);
@@ -64,7 +67,43 @@ export class DataStack extends AppStack {
       },
     ]);
 
-    // --- Buckets, malware scan (T022+): add below, reusing `exportValues` when needed. -------
+    // --- Buckets (T022, PFR-007) -------------------------------------------------------------
+    this.buckets = new Buckets(this, 'Buckets', {
+      config: this.config,
+      userContentKey: this.foundation.userContentKey,
+      corsOrigins: this.documentsCorsOrigins(),
+    });
+    this.exportValues([
+      {
+        outputId: 'DocumentsBucketName',
+        ssmName: 'documents-bucket-name',
+        value: this.buckets.documents.bucketName,
+        description: 'Name of the documents bucket (uploads/, vault/, photos/).',
+      },
+      {
+        outputId: 'ExportsBucketName',
+        ssmName: 'exports-bucket-name',
+        value: this.buckets.exports.bucketName,
+        description: 'Name of the exports bucket (exports/, summaries/).',
+      },
+      {
+        outputId: 'AvDefinitionsBucketName',
+        ssmName: 'av-definitions-bucket-name',
+        value: this.buckets.avDefinitions.bucketName,
+        description: 'Name of the ClamAV definitions bucket.',
+      },
+    ]);
+
+    // --- Malware scan (T036+): add below, reusing `exportValues` when needed. ---------------
+  }
+
+  /**
+   * CORS origins of the documents bucket (PFR-007): the env's web origin from the Web stack
+   * (`https://<webHost>` in domain mode, the CloudFront domain in fallback mode, plan D7) plus the
+   * env's extra origins (`http://localhost:5173` in dev only).
+   */
+  private documentsCorsOrigins(): string[] {
+    return [this.web.webOrigin, ...this.config.extraCorsOrigins];
   }
 
   /** Stack output (exact id) + SSM String parameter under `/truffe-pet-health/<env>/data/` (data-model §1.4). */

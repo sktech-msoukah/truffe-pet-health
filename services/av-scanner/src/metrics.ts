@@ -12,6 +12,7 @@ export const AvMetric = {
   SCAN_RESULT: 'ScanResult',
   SCAN_DURATION_MS: 'ScanDurationMs',
   DEFINITIONS_AGE_HOURS: 'DefinitionsAgeHours',
+  DEFINITIONS_UPDATE_ERRORS: 'DefinitionsUpdateErrors',
 } as const;
 
 /** Dimension of `ScanResult` carrying `clean` | `infected` | `error`. */
@@ -45,6 +46,11 @@ export function recordScan(
 /** Age of the daily database build in hours (alarm > 48 h, missing data breaching). */
 export function recordDefinitionsAge(ageHours: number, target: Metrics = metrics): void {
   target.addMetric(AvMetric.DEFINITIONS_AGE_HOURS, MetricUnit.NoUnit, Math.max(0, ageHours));
+}
+
+/** One failed updater run (freshclam error or timeout, invalid set); complements Lambda `Errors`. */
+export function recordDefinitionsUpdateError(target: Metrics = metrics): void {
+  target.addMetric(AvMetric.DEFINITIONS_UPDATE_ERRORS, MetricUnit.Count, 1);
 }
 
 /** Flushes the buffered metrics (EMF); call at the end of every invocation. */

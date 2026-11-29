@@ -81,7 +81,11 @@ describe.each(CASES)('EdgeCert stack ($env, domain mode)', ({ env, stackName, we
     for (const type of extra) expect(CROSS_REGION_WRITER_TYPES).toContain(type);
     // The provider role/function only ever come with a writer (i.e. once Web consumes the ARN).
     if (extra.length > 0) expect(types).toContain('Custom::CrossRegionExportWriter');
-    expect(Object.keys(template.findOutputs('*'))).toEqual(['WebCertificateArn']);
+    // Plus the outputs CDK publishes for weak references (`PublishOutputRef...`, read by Web).
+    const outputs = Object.keys(template.findOutputs('*'));
+    expect(outputs.filter((name) => !name.startsWith('PublishOutputRef'))).toEqual([
+      'WebCertificateArn',
+    ]);
     template.hasOutput('WebCertificateArn', {
       Value: { Ref: Match.stringLikeRegexp('^WebCertificate') },
     });
@@ -101,28 +105,31 @@ describe('EdgeCert -> Web cross-region reference (domain mode)', () => {
     },
   });
 
-  it('[PFR-005] Web consumes the certificate through an SSM cross-region export, not a CFN export', () => {
+  // cdk.json sets `@aws-cdk/core:defaultCrossStackReferences: weak`: CDK renders the
+  // cross-region reference as `Fn::GetStackOutput` on a published output of EdgeCert, with no
+  // SSM export writer/reader custom resources (verified against `npm run synth:domain`).
+  it('[PFR-005] Web reads the certificate ARN with Fn::GetStackOutput from EdgeCert in us-east-1 (weak reference)', () => {
     const edge = result.template('EdgeCert');
-    edge.resourceCountIs('Custom::CrossRegionExportWriter', 1);
-    edge.hasResourceProperties('Custom::CrossRegionExportWriter', {
-      WriterProps: {
-        region: 'eu-west-1',
-        exports: Match.objectLike({}),
-      },
-    });
-    const writer = Object.values(edge.findResources('Custom::CrossRegionExportWriter'))[0] as {
-      Properties: { WriterProps: { exports: Record<string, unknown> } };
-    };
-    const names = Object.keys(writer.Properties.WriterProps.exports);
-    expect(names).toHaveLength(1);
-    expect(names[0]).toMatch(/^\/cdk\/exports\/TruffePetHealth-Dev-Web\//);
-    expect(Object.values(writer.Properties.WriterProps.exports)[0]).toEqual({
+    edge.resourceCountIs('Custom::CrossRegionExportWriter', 0);
+    const published = Object.entries(edge.findOutputs('*')).filter(([name]) =>
+      name.startsWith('PublishOutputRef'),
+    );
+    expect(published).toHaveLength(1);
+    const [outputName, output] = published[0] ?? ['', {}];
+    expect((output as { Value: unknown }).Value).toEqual({
       Ref: expect.stringMatching(/^WebCertificate/) as unknown,
     });
 
     const web = result.template('Web');
+    web.resourceCountIs('Custom::CrossRegionExportReader', 0);
     web.hasOutput('ProbeEdgeCertificateArn', {
-      Value: { 'Fn::GetAtt': [Match.stringLikeRegexp('^ExportsReader'), names[0]] },
+      Value: {
+        'Fn::GetStackOutput': {
+          StackName: 'TruffePetHealth-Dev-EdgeCert',
+          Region: 'us-east-1',
+          OutputName: outputName,
+        },
+      },
     });
     expect(JSON.stringify(web.toJSON())).not.toContain('Fn::ImportValue');
   });

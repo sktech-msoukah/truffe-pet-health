@@ -30,6 +30,13 @@ export const AV_SCANNER_DIST_DIR: string = path.join(AV_SCANNER_DIR, 'dist');
 export const IMAGE_HANDLERS = ['scan-handler', 'update-handler'] as const;
 export type ImageHandler = (typeof IMAGE_HANDLERS)[number];
 
+/**
+ * Handlers of this package excluded from the image bundle (plan D13, T032): the dev-only
+ * self-test is a zip Lambda built by the infra `av-selftest` construct (T038) with `NodejsFunction`
+ * from `src/selftest-handler.ts`.
+ */
+export const EXCLUDED_HANDLERS = ['selftest-handler'] as const;
+
 export interface BundleResult {
   /** Absolute output directory. */
   readonly outDir: string;

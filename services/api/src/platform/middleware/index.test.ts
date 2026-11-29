@@ -139,6 +139,30 @@ describe('httpHandler composition', () => {
     expect(raw).not.toContain(SUB);
   });
 
+  it('[PLT-04] [PFR-015] [NFR-029] 400 and 401 responses echo the correlation id; every log line carries it and no authorization key', async () => {
+    const logger = createLogger();
+    const handler = httpHandler(
+      { logger, schemas: { body: z.strictObject({ name: z.string() }) } },
+      () => ok({}),
+    );
+    const headers = { 'x-correlation-id': 'gap-check-0001' };
+    const invalid = asStructured(
+      await handler(jwtEvent({ method: 'POST', body: '{"name":1}', headers }), lambdaContext()),
+    );
+    const claims = { ...accessClaims(), token_use: 'id' };
+    const unauthorized = asStructured(
+      await handler(jwtEvent({ claims, headers }), lambdaContext()),
+    );
+    expect(invalid.statusCode).toBe(400);
+    expect(unauthorized.statusCode).toBe(401);
+    expect(invalid.headers['x-correlation-id']).toBe('gap-check-0001');
+    expect(unauthorized.headers['x-correlation-id']).toBe('gap-check-0001');
+    const lines = logs.lines();
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line.correlation_id).toBe('gap-check-0001');
+    expect(logs.raw().toLowerCase()).not.toContain('authorization');
+  });
+
   it('[PFR-015] [NFR-029] does not leak the correlation id into the next invocation', async () => {
     const logger = createLogger();
     const handler = httpHandler({ logger }, () => ok({}));

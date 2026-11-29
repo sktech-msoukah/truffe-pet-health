@@ -102,3 +102,58 @@ describe('[PLT-05] [PFR-009] scan tags (data-model §2.1)', () => {
     expect(buildTagSet(TAGS, existing.slice(0, 7))).toHaveLength(10);
   });
 });
+
+describe('[PLT-05] [PFR-009] scan tags (gap cases)', () => {
+  it.each(['clean', 'infected', 'error'] as const)(
+    '[PFR-009] writes scan-status=%s',
+    async (status) => {
+      s3Mock.on(PutObjectTaggingCommand).resolves({});
+      await writeScanTags(REF, { ...TAGS, status });
+      const set = s3Mock.commandCalls(PutObjectTaggingCommand)[0]?.args[0].input.Tagging?.TagSet;
+      expect(set?.find((tag) => tag.Key === 'scan-status')?.Value).toBe(status);
+    },
+  );
+
+  it('[PFR-009] replaces stale scan tags instead of duplicating them', () => {
+    const set = buildTagSet(TAGS, [
+      { Key: 'scan-engine', Value: 'clamav-0.0.1' },
+      { Key: 'scan-db', Value: 'daily-1' },
+      { Key: 'keep', Value: 'me' },
+    ]);
+    expect(set.map((tag) => tag.Key)).toEqual(['keep', 'scan-status', 'scan-engine', 'scan-db']);
+    expect(set.find((tag) => tag.Key === 'scan-engine')?.Value).toBe('clamav-1.5.5');
+  });
+
+  it('[PFR-009] makes no S3 call when the tags are invalid', async () => {
+    s3Mock.on(PutObjectTaggingCommand).resolves({});
+    await expect(writeScanTags(REF, { ...TAGS, engine: 'x' })).rejects.toBeInstanceOf(
+      InvalidScanTagsError,
+    );
+    expect(s3Mock.calls()).toHaveLength(0);
+  });
+
+  it('[PFR-009] rejects a tag value above 256 characters', () => {
+    expect(() => buildTagSet({ ...TAGS, engine: `clamav-${'1'.repeat(260)}` })).toThrow(
+      InvalidScanTagsError,
+    );
+  });
+
+  it('[PFR-009] propagates S3 errors of the tag write (the message is retried)', async () => {
+    s3Mock.on(PutObjectTaggingCommand).rejects(new Error('throttled'));
+    await expect(writeScanTags(REF, TAGS)).rejects.toThrow('throttled');
+  });
+
+  it('[PFR-009] propagates S3 errors of the tag read', async () => {
+    s3Mock.on(GetObjectTaggingCommand).rejects(new Error('denied'));
+    await expect(readScanTags(REF)).rejects.toThrow('denied');
+  });
+
+  it('[PFR-009] reads partial scan tags (status without engine and db)', async () => {
+    s3Mock
+      .on(GetObjectTaggingCommand)
+      .resolves({ TagSet: [{ Key: 'scan-status', Value: 'clean' }] });
+    const tags = await readScanTags(REF);
+    expect(tags.scan).toEqual({ status: 'clean' });
+    expect(tags.hasScanStatus).toBe(true);
+  });
+});

@@ -78,3 +78,82 @@ describe('[PLT-05] [PFR-012] ScanCompleted publication', () => {
     await expect(publishScanCompleted(DETAIL)).rejects.toThrow(/unknown error/);
   });
 });
+
+describe('[PLT-05] [PFR-012] ScanCompleted detail validation (gap cases)', () => {
+  beforeEach(() => {
+    ebMock.on(PutEventsCommand).resolves({ FailedEntryCount: 0, Entries: [{ EventId: 'evt-2' }] });
+  });
+
+  async function pathsOf(detail: unknown): Promise<readonly string[]> {
+    const error: unknown = await publishScanCompleted(detail as ScanCompletedDetail).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(InvalidScanEventError);
+    expect(ebMock.calls()).toHaveLength(0);
+    return (error as InvalidScanEventError).paths;
+  }
+
+  it.each(['infected', 'error'] as const)(
+    '[PFR-012] publishes a %s detail carrying a signature',
+    async (status) => {
+      await expect(
+        publishScanCompleted({ ...DETAIL, status, signature: 'Heuristics.Limits.Exceeded' }),
+      ).resolves.toBe('evt-2');
+      const entry = ebMock.commandCalls(PutEventsCommand)[0]?.args[0].input.Entries?.[0];
+      expect(JSON.parse(entry?.Detail ?? '{}')).toMatchObject({ status });
+    },
+  );
+
+  it('[PFR-012] publishes a clean detail without signature and without versionId', async () => {
+    const { signature: _s, versionId: _v, ...rest } = DETAIL;
+    await expect(publishScanCompleted({ ...rest, status: 'clean' })).resolves.toBe('evt-2');
+  });
+
+  it('[PFR-012] accepts a vault/ key', async () => {
+    await expect(publishScanCompleted({ ...DETAIL, key: 'vault/sub-1/doc.pdf' })).resolves.toBe(
+      'evt-2',
+    );
+  });
+
+  it('[PFR-012] rejects an unknown status', async () => {
+    expect(await pathsOf({ ...DETAIL, status: 'pending' })).toEqual(['status']);
+  });
+
+  it('[PFR-012] rejects an unknown env', async () => {
+    expect(await pathsOf({ ...DETAIL, env: 'staging' })).toContain('env');
+  });
+
+  it('[PFR-012] rejects engine and dbVersion outside the data-model formats', async () => {
+    expect(await pathsOf({ ...DETAIL, engine: '1.5.5', dbVersion: '27480' })).toEqual([
+      'engine',
+      'dbVersion',
+    ]);
+  });
+
+  it('[PFR-012] rejects a scannedAt that is not an ISO datetime', async () => {
+    expect(await pathsOf({ ...DETAIL, scannedAt: 'yesterday' })).toEqual(['scannedAt']);
+  });
+
+  it('[PFR-012] rejects a signature above 256 characters', async () => {
+    expect(await pathsOf({ ...DETAIL, status: 'infected', signature: 'A'.repeat(257) })).toEqual([
+      'signature',
+    ]);
+  });
+
+  it('[PFR-012] rejects unknown extra properties (strict contract)', async () => {
+    expect(await pathsOf({ ...DETAIL, extra: 'x' })).toEqual(['(root)']);
+  });
+
+  it('[PFR-012] rejects a bucket that is not a documents bucket', async () => {
+    expect(await pathsOf({ ...DETAIL, bucket: 'some-other-bucket' })).toEqual(['bucket']);
+  });
+
+  it('[PFR-012] never leaks detail values in the error message', async () => {
+    const error: unknown = await publishScanCompleted({
+      ...DETAIL,
+      key: 'uploads/owner-sub-secret/x.pdf',
+      scannedAt: 'nope',
+    }).catch((e: unknown) => e);
+    expect((error as Error).message).not.toContain('owner-sub-secret');
+  });
+});

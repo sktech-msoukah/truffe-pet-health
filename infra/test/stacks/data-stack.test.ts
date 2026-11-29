@@ -281,7 +281,8 @@ describe('Data stack tables', () => {
       it(`[PFR-006] ${env}: exact output ids and SSM parameters bound to the tables`, () => {
         const template = env === 'dev' ? dev : prod;
         const outputs = template.toJSON().Outputs as Record<string, { Value: unknown }>;
-        template.resourceCountIs('AWS::SSM::Parameter', 4);
+        // 4 table parameters + 3 bucket parameters (T022, asserted in test/constructs/buckets.test.ts).
+        template.resourceCountIs('AWS::SSM::Parameter', 7);
         const logicalIds = Object.fromEntries(
           Object.entries(tables(template)).map(([id, t]) => [
             String(t.Properties.TableName).endsWith('-main') ? 'Main' : 'Audit',

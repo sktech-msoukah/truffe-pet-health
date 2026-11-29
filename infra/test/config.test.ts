@@ -386,12 +386,19 @@ describe('resolveConfig: warnings', () => {
 
 describe('test helper synth() (tasks.md "Format", PFR-003)', () => {
   it('[PFR-003] builds the context: env, bundling disabled, domain and allowNoDomain, extra context last', () => {
-    expect(synthContext({ env: 'dev' })).toEqual({ env: 'dev', 'aws:cdk:bundling-stacks': [] });
+    // The cross-stack reference strength comes from cdk.json, like in the CLI.
+    const strength = { '@aws-cdk/core:defaultCrossStackReferences': 'weak' };
+    expect(synthContext({ env: 'dev' })).toEqual({
+      env: 'dev',
+      'aws:cdk:bundling-stacks': [],
+      ...strength,
+    });
     expect(
       synthContext({ env: 'prod', domain: true, allowNoDomain: true, context: { env: 'dev' } }),
     ).toEqual({
       env: 'dev',
       'aws:cdk:bundling-stacks': [],
+      ...strength,
       domainName: TEST_DOMAIN.name,
       hostedZoneId: TEST_DOMAIN.hostedZoneId,
       allowNoDomain: 'true',

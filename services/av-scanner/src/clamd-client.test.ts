@@ -266,3 +266,110 @@ describe('[PLT-05] [PFR-009] clamd process lifecycle (once per container)', () =
     expect(error.message).toContain('not ready in time');
   });
 });
+
+describe('[PLT-05] [PFR-009] clamd reply classification (gap cases)', () => {
+  it.each([
+    'Heuristics.Limits.Exceeded',
+    'Heuristics.Limits.Exceeded.MaxRecursion',
+    'Heuristics.Limits.Exceeded.MaxFiles',
+    'Heuristics.Limits.Exceeded.MaxScanSize',
+  ])('[PFR-009] maps %s to error, not infected', (signature) => {
+    const verdict = parseScanReply(`stream: ${signature} FOUND\0`);
+    expect(verdict).toEqual({ result: 'FOUND', signature });
+    expect(verdictToScanStatus(verdict)).toBe('error');
+  });
+
+  it.each(['Heuristics.Encrypted.PDF', 'Heuristics.Encrypted.Zip', 'Heuristics.Encrypted.DOC'])(
+    '[PFR-009] maps %s to infected',
+    (signature) => {
+      expect(verdictToScanStatus(parseScanReply(`stream: ${signature} FOUND\0`))).toBe('infected');
+    },
+  );
+
+  it('[PFR-009] only a leading Heuristics.Limits.Exceeded prefix means error', () => {
+    const verdict = parseScanReply('stream: Win.Test.Heuristics.Limits.Exceeded-1 FOUND');
+    expect(verdictToScanStatus(verdict)).toBe('infected');
+  });
+
+  it('[PFR-009] strips the extended detection info from a limits signature too', () => {
+    const verdict = parseScanReply(
+      'stream: Heuristics.Limits.Exceeded.MaxFileSize(44d88612fea8a8f36de82e1278abb02f:10) FOUND',
+    );
+    expect(verdict).toEqual({
+      result: 'FOUND',
+      signature: 'Heuristics.Limits.Exceeded.MaxFileSize',
+    });
+  });
+
+  it('[PFR-009] accepts a reply without the `stream:` prefix and with whitespace', () => {
+    expect(parseScanReply('  OK \0')).toEqual({ result: 'OK' });
+    expect(parseScanReply('Some.Sig FOUND')).toEqual({ result: 'FOUND', signature: 'Some.Sig' });
+  });
+
+  it('[PFR-009] caps the ERROR detail of the message at 200 characters', () => {
+    let caught: unknown;
+    try {
+      parseScanReply(`${'x'.repeat(400)} ERROR`);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ClamdError);
+    expect((caught as ClamdError).message.length).toBeLessThan(260);
+  });
+
+  it('[PFR-009] never maps an ERROR reply to a verdict (no tag is written)', () => {
+    expect(() => parseScanReply('stream: Heuristics.Limits.Exceeded ERROR')).toThrow(ClamdError);
+  });
+});
+
+describe('[PLT-05] [PFR-009] INSTREAM framing and replies (gap cases)', () => {
+  it('[PFR-009] classifies an encrypted PDF reply over the socket as infected', async () => {
+    const { client } = await connected({ reply: () => 'stream: Heuristics.Encrypted.PDF FOUND' });
+    const verdict = await client.scan(Readable.from([Buffer.from('%PDF-1.7 /Encrypt')]));
+    expect(verdictToScanStatus(verdict)).toBe('infected');
+  });
+
+  it('[PFR-009] classifies a limits reply over the socket as error', async () => {
+    const { client } = await connected({
+      reply: () => 'stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND',
+    });
+    const verdict = await client.scan(Readable.from([Buffer.from('big')]));
+    expect(verdictToScanStatus(verdict)).toBe('error');
+  });
+
+  it('[PFR-009] sends only the zero-length terminator for an empty stream', async () => {
+    const { client, fake } = await connected();
+    await expect(client.scan(Readable.from([]))).resolves.toEqual({ result: 'OK' });
+    expect(fake.requests[0]?.chunkSizes).toEqual([]);
+    expect(fake.requests[0]?.payload.length).toBe(0);
+    expect(fake.requests[0]?.terminated).toBe(true);
+  });
+
+  it('[PFR-009] splits an exact multiple of chunkSize without an empty chunk', async () => {
+    const { client, fake } = await connected({}, { chunkSize: 512 });
+    await client.scan(Readable.from([Buffer.alloc(1024, 9)]));
+    expect(fake.requests[0]?.chunkSizes).toEqual([512, 512]);
+    expect(fake.requests[0]?.terminated).toBe(true);
+  });
+
+  it('[PFR-009] frames string chunks by their UTF-8 byte length', async () => {
+    const { client, fake } = await connected();
+    await client.scan(Readable.from(['héllo']));
+    expect(fake.requests[0]?.chunkSizes).toEqual([6]);
+    expect(fake.requests[0]?.payload.toString('utf8')).toBe('héllo');
+  });
+
+  it('[PFR-009] respects the byte offset of a Uint8Array view', async () => {
+    const { client, fake } = await connected();
+    const backing = new Uint8Array([9, 9, 1, 2, 3, 9]);
+    await client.scan(Readable.from([backing.subarray(2, 5)]));
+    expect([...(fake.requests[0]?.payload ?? [])]).toEqual([1, 2, 3]);
+  });
+
+  it('[PFR-009] opens a fresh connection per scan', async () => {
+    const { client, fake } = await connected();
+    await client.scan(Readable.from(['a']));
+    await client.scan(Readable.from(['b']));
+    expect(fake.requests.map((request) => request.command)).toEqual(['INSTREAM', 'INSTREAM']);
+  });
+});

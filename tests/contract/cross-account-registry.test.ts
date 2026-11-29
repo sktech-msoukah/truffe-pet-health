@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  assertRegistryValid,
+  crossAccountRegistry,
+  findDuplicateRouteKeys,
+  isValidRouteKey,
+  validateEntry,
+  type CrossAccountEntry,
+} from '../acceptance/cross-account/registry.ts';
+
+const entry = (routeKey: string): CrossAccountEntry => ({
+  routeKey,
+  buildRequest: () => ({ method: 'GET', path: '/x' }),
+  expectedStatus: 404,
+});
+
+describe('cross-account registry helpers [PFR-026][NFR-010]', () => {
+  it('[PFR-026] routeKey must be "METHOD /path"', () => {
+    expect(isValidRouteKey('GET /pets/{petId}')).toBe(true);
+    expect(isValidRouteKey('DELETE /pets')).toBe(true);
+    expect(isValidRouteKey('get /pets')).toBe(false);
+    expect(isValidRouteKey('GET pets')).toBe(false);
+    expect(isValidRouteKey('FETCH /pets')).toBe(false);
+    expect(isValidRouteKey('GET /pets extra')).toBe(false);
+  });
+
+  it('[NFR-010] a valid entry has no problems', () => {
+    expect(validateEntry(entry('GET /pets/{petId}'))).toEqual([]);
+  });
+
+  it('[NFR-010] rejects a bad routeKey, a non-function builder and a status other than 404', () => {
+    const bad = {
+      routeKey: 'oops',
+      buildRequest: 'nope',
+      expectedStatus: 403,
+    } as unknown as CrossAccountEntry;
+    expect(validateEntry(bad)).toHaveLength(3);
+  });
+
+  it('[PFR-026] detects duplicate routeKeys', () => {
+    const entries = [entry('GET /a'), entry('GET /b'), entry('GET /a')];
+    expect(findDuplicateRouteKeys(entries)).toEqual(['GET /a']);
+    expect(() => assertRegistryValid(entries)).toThrow(/duplicate routeKey "GET \/a"/);
+  });
+
+  it('[PFR-026] the shipped registry is valid', () => {
+    expect(() => assertRegistryValid(crossAccountRegistry)).not.toThrow();
+  });
+});
