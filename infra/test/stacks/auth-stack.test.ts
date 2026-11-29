@@ -273,6 +273,60 @@ describe('Auth stack, dev domain mode', () => {
   });
 });
 
+describe('Auth stack, prod domain mode', () => {
+  const result = synth({ env: 'prod', domain: true });
+  const template = result.template('Auth');
+  const config = userPoolProps(template).EmailConfiguration as Json;
+
+  commonSuite(template, 'prod');
+
+  it('[PFR-016] [PLT-09] sends through SES with the prod configuration set', () => {
+    expect(config.EmailSendingAccount).toBe('DEVELOPER');
+    expect(String(config.From)).toMatch(/<no-reply@[^>]+>/);
+    expect(String(config.From)).not.toContain('dev.');
+    expect(config.ConfigurationSet).toBe('truffe-pet-health-prod-default');
+    expect(result.stacks.auth.sendsWithSes).toBe(true);
+  });
+
+  it('[PFR-016] [NFR-009] uses https callback/logout URLs of the app.<domain> host and no localhost', () => {
+    const props = clientProps(template);
+    expect(props.CallbackURLs).toEqual([`https://app.${TEST_DOMAIN.name}/auth/callback`]);
+    expect(props.LogoutURLs).toEqual([`https://app.${TEST_DOMAIN.name}/`]);
+  });
+
+  it('[PFR-016] protects the prod pool: deletion protection ACTIVE and RETAIN', () => {
+    const pool = userPool(template);
+    expect((pool.Properties as Json).DeletionProtection).toBe('ACTIVE');
+    expect(pool.DeletionPolicy).toBe('Retain');
+  });
+});
+
+describe('Auth stack, invariants across modes', () => {
+  it('[PFR-016] creates exactly the three groups admin, support and rules-editor', () => {
+    const groups = synth({ env: 'dev' })
+      .template('Auth')
+      .findResources('AWS::Cognito::UserPoolGroup');
+    const names = Object.values(groups)
+      .map((g) => (g.Properties as Json).GroupName)
+      .sort();
+    expect(names).toEqual(['admin', 'rules-editor', 'support']);
+  });
+
+  it('[PFR-016] [NFR-009] never enables implicit or client-credentials OAuth flows, and has no client secret', () => {
+    for (const template of [
+      synth({ env: 'dev' }).template('Auth'),
+      synth({ env: 'prod', allowNoDomain: true }).template('Auth'),
+    ]) {
+      const props = clientProps(template);
+      expect(props.AllowedOAuthFlows).not.toContain('implicit');
+      expect(props.AllowedOAuthFlows).not.toContain('client_credentials');
+      expect(props.GenerateSecret).toBe(false);
+      expect(props.ExplicitAuthFlows).not.toContain('ALLOW_USER_PASSWORD_AUTH');
+      expect(props.ExplicitAuthFlows).not.toContain('ALLOW_ADMIN_USER_PASSWORD_AUTH');
+    }
+  });
+});
+
 describe('clientUrls', () => {
   it('[PFR-016] adds localhost in dev only', () => {
     expect(clientUrls({ envName: 'prod' }, 'https://app.example.org')).toEqual({

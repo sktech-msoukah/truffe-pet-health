@@ -13,6 +13,7 @@ import {
 import { ManagedPolicy, PermissionsBoundary, type IManagedPolicy } from 'aws-cdk-lib/aws-iam';
 import { AwsSolutionsChecks } from 'cdk-nag';
 import { resolveConfig, type ResolveConfigOptions, type ResolvedConfig } from '../config/index.ts';
+import { applyArm64ToLateFunctions } from './aspects/arm64.ts';
 import { registerNagSuppressions } from './nag-suppressions.ts';
 import { EDGE_REGION, permissionsBoundaryName, stackName, type StackId } from './naming.ts';
 import { ApiStack } from './stacks/api-stack.ts';
@@ -193,6 +194,22 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
   // reader providers of domain mode (EdgeCert, Web). See applyBoundaryToLateRoles.
   for (const stack of [edgeCert, web]) {
     if (stack) applyBoundaryToLateRoles(stack, boundary);
+  }
+
+  // CDK's own provider Lambdas have no Architectures (x86_64 default): force arm64 on every stack
+  // (NFR-017), late because some are created in `prepare`. See aspects/arm64.ts.
+  for (const stack of [
+    edgeCert,
+    foundation,
+    web,
+    data,
+    messaging,
+    auth,
+    workflows,
+    api,
+    observability,
+  ]) {
+    if (stack) applyArm64ToLateFunctions(stack);
   }
 
   // cdk-nag acknowledgements of plan D19, applied lazily at synth on the final tree (T019, PFR-022).

@@ -103,6 +103,7 @@ export class DataStack extends AppStack {
       documents: this.buckets.documents,
       avDefinitions: this.buckets.avDefinitions,
       userContentKey: this.foundation.userContentKey,
+      alarmTopic: this.foundation.alarmTopic,
     });
     if (this.malwareScan.selftest !== undefined) {
       // Dev only (plan D13): invoked by deploy.yml after each dev deploy. Output only, no SSM.

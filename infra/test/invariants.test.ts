@@ -222,11 +222,7 @@ describe.each(MODES)('invariants: $name', ({ name, env, options }) => {
     expect(entries.filter((e) => e.logicalId.startsWith('LogRetention')).map(where)).toEqual([]);
   });
 
-  // TODO(owner: aws-infrastructure-engineer): CDK's own custom-resource provider Lambdas
-  // (Custom::S3AutoDeleteObjects in dev Web/Data, BucketNotificationsHandler in Data of every env, cross-region export writer/reader) have no
-  // Architectures, so they run on x86_64. Fix: an Aspect that sets `Architectures: ['arm64']` on
-  // every CfnFunction without one (or provider-level override), then drop `.fails`.
-  it.fails('[NFR-017] every Lambda is arm64', () => {
+  it('[NFR-017] every Lambda is arm64', () => {
     const fns = ofType(entries, 'AWS::Lambda::Function');
     if (env === 'dev') expect(fns.length).toBeGreaterThan(0);
     for (const f of fns) expect(prop(f, 'Architectures'), where(f)).toEqual(['arm64']);

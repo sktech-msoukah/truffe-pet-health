@@ -1,5 +1,36 @@
-// Api stack: HTTP API, JWT authorizer, platform routes (T050...). Depends on Auth, Data and Web (plan D7). [PFR-013]
+// Api stack: HTTP API, JWT authorizer, platform routes (T050). Depends on Auth, Data and Web (plan D7).
+// [PLT-04] [PLT-09] [PFR-013] [PFR-014] [NFR-005] [NFR-009]
+//
+// - API `truffe-pet-health-<env>-api`, default stage `$default` (auto deploy) with stage throttling
+//   (config.apiThrottle) and a tighter route throttle on `GET /v1/health` (rate 5 / burst 10).
+// - JWT authorizer: issuer = the user pool, audience = the web client id (Auth stack, weak
+//   cross-stack references). Routes only through `ApiRoutes.addRoute`, so the authorizer is
+//   attached by default and only PUBLIC_ROUTES may skip it.
+// - Access logs (plan D16): JSON to `/truffe-pet-health/<env>/api-access`, 30 days, with no source
+//   IP and no user agent (personal data).
+// - CORS: explicit origins (web origin + `config.extraCorsOrigins`), never `*`.
+// - Domain mode (ADR-0014): regional ACM certificate in the stack region, `DomainName` TLS 1.2,
+//   mapping to `$default`, Route 53 alias. The `execute-api` URL stays enabled (smoke test).
+import { CfnOutput, Duration } from 'aws-cdk-lib';
+import {
+  type CfnStage,
+  CorsHttpMethod,
+  DomainName,
+  EndpointType,
+  HttpApi,
+  HttpMethod,
+  SecurityPolicy,
+} from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { ARecord, PublicHostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
+import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import type { Construct } from 'constructs';
+import { ApiRoutes } from '../constructs/api-routes.ts';
+import { AppFunction } from '../constructs/app-function.ts';
+import { logGroupName, resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
 import type { DataStack } from './data-stack.ts';
@@ -12,16 +43,178 @@ export interface ApiStackProps extends AppStackProps {
   readonly web: WebStack;
 }
 
-/** `TruffePetHealth-<Env>-Api`. Empty skeleton (T012); resources are added by later tasks. */
+/** Throttle of `GET /v1/health` (PFR-013), the same in every env. */
+export const HEALTH_THROTTLE = { rateLimit: 5, burstLimit: 10 } as const;
+/** Route key of the health check (stage `RouteSettings` key). */
+export const HEALTH_ROUTE_KEY = 'GET /v1/health';
+
+/** Headers a browser may send (PFR-013). */
+export const CORS_ALLOW_HEADERS = [
+  'authorization',
+  'content-type',
+  'idempotency-key',
+  'if-match',
+  'x-correlation-id',
+] as const;
+/** Response headers the browser may read (PFR-013). */
+export const CORS_EXPOSE_HEADERS = ['etag', 'x-correlation-id'] as const;
+
+/**
+ * Access log fields (plan D16). No `$context.identity.sourceIp`, no `$context.identity.userAgent`:
+ * logs must hold no personal data.
+ */
+export const ACCESS_LOG_FORMAT: Readonly<Record<string, string>> = {
+  requestId: '$context.requestId',
+  routeKey: '$context.routeKey',
+  status: '$context.status',
+  responseLatency: '$context.responseLatency',
+  integrationLatency: '$context.integrationLatency',
+  integrationErrorMessage: '$context.integrationErrorMessage',
+  responseLength: '$context.responseLength',
+  requestTime: '$context.requestTime',
+};
+
+/** `TruffePetHealth-<Env>-Api`: HTTP API, JWT authorizer, `api-platform` function, custom domain. */
 export class ApiStack extends AppStack {
   public readonly auth: AuthStack;
   public readonly data: DataStack;
   public readonly web: WebStack;
+  public readonly httpApi: HttpApi;
+  public readonly routes: ApiRoutes;
+  public readonly platformFunction: AppFunction;
+  public readonly accessLogGroup: LogGroup;
+  /** Custom domain, domain mode only. */
+  public readonly domainName: DomainName | undefined;
+  /** Base URL of the API, with a trailing slash (custom domain in domain mode). */
+  public readonly apiUrl: string;
 
   public constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
     this.auth = props.auth;
     this.data = props.data;
     this.web = props.web;
+    const { config } = this;
+
+    // --- Custom domain (domain mode only, ADR-0014 §4) ---------------------------------------
+    const { domain, apiHost } = config;
+    let zone: ReturnType<typeof PublicHostedZone.fromPublicHostedZoneAttributes> | undefined;
+    if (config.domainMode) {
+      if (domain === undefined || apiHost === undefined) {
+        throw new Error('ApiStack in domain mode needs domainName and hostedZoneId (ADR-0014).');
+      }
+      zone = PublicHostedZone.fromPublicHostedZoneAttributes(this, 'HostedZone', {
+        hostedZoneId: domain.hostedZoneId,
+        zoneName: domain.name,
+      });
+      const certificate = new Certificate(this, 'ApiCertificate', {
+        domainName: apiHost,
+        validation: CertificateValidation.fromDns(zone),
+      });
+      this.domainName = new DomainName(this, 'ApiDomainName', {
+        domainName: apiHost,
+        certificate,
+        endpointType: EndpointType.REGIONAL,
+        securityPolicy: SecurityPolicy.TLS_1_2,
+      });
+    }
+
+    // --- HTTP API ----------------------------------------------------------------------------
+    this.httpApi = new HttpApi(this, 'HttpApi', {
+      apiName: resourceName(config, 'api'),
+      description: 'Truffe HTTP API (JWT authorizer by default, PFR-013).',
+      createDefaultStage: true,
+      ...(this.domainName && { defaultDomainMapping: { domainName: this.domainName } }),
+      corsPreflight: {
+        allowOrigins: [props.web.webOrigin, ...config.extraCorsOrigins],
+        allowMethods: [
+          CorsHttpMethod.GET,
+          CorsHttpMethod.POST,
+          CorsHttpMethod.PUT,
+          CorsHttpMethod.PATCH,
+          CorsHttpMethod.DELETE,
+          CorsHttpMethod.OPTIONS,
+        ],
+        allowHeaders: [...CORS_ALLOW_HEADERS],
+        exposeHeaders: [...CORS_EXPOSE_HEADERS],
+        allowCredentials: false,
+        maxAge: Duration.hours(1),
+      },
+    });
+
+    // --- Access logs + throttling on the default stage ---------------------------------------
+    this.accessLogGroup = new LogGroup(this, 'AccessLogGroup', {
+      logGroupName: logGroupName(config, 'api-access'),
+      retention: RetentionDays.ONE_MONTH,
+      removalPolicy: config.removalPolicy,
+    });
+    const stage = this.httpApi.defaultStage?.node.defaultChild as CfnStage | undefined;
+    if (stage === undefined) throw new Error('The HTTP API has no default stage.');
+    stage.accessLogSettings = {
+      destinationArn: this.accessLogGroup.logGroupArn,
+      format: JSON.stringify(ACCESS_LOG_FORMAT),
+    };
+    stage.defaultRouteSettings = {
+      throttlingRateLimit: config.apiThrottle.rateLimit,
+      throttlingBurstLimit: config.apiThrottle.burstLimit,
+    };
+    stage.routeSettings = {
+      // `routeSettings` is an untyped map in the L1: its values are rendered verbatim, so the
+      // CloudFormation (PascalCase) property names are required here.
+      [HEALTH_ROUTE_KEY]: {
+        ThrottlingRateLimit: HEALTH_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: HEALTH_THROTTLE.burstLimit,
+      },
+    };
+
+    // --- Authorizer and routes ---------------------------------------------------------------
+    const authorizer = new HttpJwtAuthorizer(
+      'JwtAuthorizer',
+      `https://cognito-idp.${config.region}.amazonaws.com/${props.auth.userPool.userPoolId}`,
+      {
+        authorizerName: resourceName(config, 'jwt'),
+        jwtAudience: [props.auth.webClient.userPoolClientId],
+        identitySource: ['$request.header.Authorization'],
+      },
+    );
+    this.routes = new ApiRoutes(this, 'Routes', { httpApi: this.httpApi, authorizer });
+
+    this.platformFunction = new AppFunction(this, 'PlatformFunction', {
+      config,
+      name: 'api-platform',
+      metricsContext: 'Platform',
+      entry: 'services/api/src/platform/handler.ts',
+      description: 'Platform routes: GET /v1/health (public) and GET /v1/platform/whoami (JWT).',
+    });
+    const integration = new HttpLambdaIntegration('PlatformIntegration', this.platformFunction.fn);
+    this.routes.addRoute({ method: HttpMethod.GET, path: '/v1/health', integration });
+    this.routes.addRoute({ method: HttpMethod.GET, path: '/v1/platform/whoami', integration });
+
+    // --- Alias record (domain mode) ----------------------------------------------------------
+    if (this.domainName && zone && apiHost) {
+      new ARecord(this, 'ApiAliasRecord', {
+        zone,
+        recordName: apiHost,
+        target: RecordTarget.fromAlias(
+          new ApiGatewayv2DomainProperties(
+            this.domainName.regionalDomainName,
+            this.domainName.regionalHostedZoneId,
+          ),
+        ),
+      });
+    }
+
+    // --- Outputs -----------------------------------------------------------------------------
+    // `httpApi.url` ends with a slash. In domain mode the web CSP only allows `https://<apiHost>`
+    // (Web stack), so ApiUrl is the custom domain; the execute-api URL stays in ApiExecuteUrl.
+    this.apiUrl = this.domainName && apiHost ? `https://${apiHost}/` : (this.httpApi.url ?? '');
+    new CfnOutput(this, 'ApiUrl', {
+      value: this.apiUrl,
+      description:
+        'Base URL of the HTTP API, with a trailing slash (web runtime config, smoke test).',
+    });
+    new CfnOutput(this, 'ApiExecuteUrl', {
+      value: this.httpApi.url ?? '',
+      description: 'execute-api URL of the HTTP API (stays enabled in domain mode).',
+    });
   }
 }

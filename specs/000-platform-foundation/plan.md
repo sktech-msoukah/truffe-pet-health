@@ -242,3 +242,10 @@ No constitution violation. Nothing to justify.
   - **Web bundle**: the main chunk is 567 kB (mostly aws-amplify), above Vite's 500 kB warning. Revisit in the performance review (NFR-001/LCP).
   - **Language detection** now follows FR-033 via the shared `matchSupportedLang`/`resolveVisitorLang` (single source); `.visually-hidden` is defined.
   - **Data-model doc fixes** F1-F4 from the T027 review were applied.
+- 2026-11-29 (wave 8 handoffs):
+  - **arm64 everywhere**: `infra/lib/aspects/arm64.ts` (a late validation hook, same pattern as `applyBoundaryToLateRoles`) sets arm64 on every `AWS::Lambda::Function` without Architectures, including CDK providers. The NFR-017 invariant is now a normal test.
+  - **ApiUrl**: in domain mode it is `https://<apiHost>/` (the CSP connect-src allows only that host). `ApiExecuteUrl` is always the execute-api URL (smoke fallback). The T071 deploy.yml smoke step must use `ApiUrl`, and `ApiExecuteUrl` only as a fallback.
+  - **AV alarms**: 6 alarms. `av-definitions-age` uses a 12 h period with TreatMissingData BREACHING (it fires on 12 h without an updater metric as well as on > 48 h), and `av-updater-errors` also counts updater Lambda Errors.
+  - **E2E (T063)**: chromium, firefox and mobile-320 all pass with 0 axe violations. **WebKit is unverified** (timeouts on the overloaded dev machine, not violations): SC-008 for WebKit must be confirmed in CI. WebKit keyboard Tab-order tests are skipped by design (Safari doesn't tab links by default).
+  - **Orchestration lesson**: agents must run only their own test files. The orchestrator runs the full suite once per wave (parallel full-suite runs saturated the machine: 60+ node processes, 20+ min suites).
+  - **T052 (Api tests)** largely overlaps `infra/test/stacks/api-stack.test.ts`: gap analysis only.

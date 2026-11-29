@@ -135,3 +135,19 @@ for (const env of ['dev', 'prod'] as const) {
     });
   });
 }
+
+describe('Workflows stack, dev and prod isolation', () => {
+  const patternOf = (env: 'dev' | 'prod'): { detail: { env: string[]; bucket: string[] } } => {
+    const template = synth({ env, allowNoDomain: env === 'prod' }).template('Workflows');
+    const [, rule] = only(template, 'AWS::Events::Rule');
+    return rule.Properties.EventPattern as { detail: { env: string[]; bucket: string[] } };
+  };
+
+  it('[PLT-05] [PFR-012] [NFR-020] dev and prod rules never share an env or a bucket in their patterns', () => {
+    const dev = patternOf('dev');
+    const prod = patternOf('prod');
+    expect(dev.detail.env).not.toEqual(prod.detail.env);
+    expect(dev.detail.bucket).not.toEqual(prod.detail.bucket);
+    expect(dev.detail.bucket.join()).not.toContain('-prod-');
+  });
+});
