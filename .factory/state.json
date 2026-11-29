@@ -36,7 +36,7 @@
       "reports": [
         "docs/quality/000-platform-foundation/spec-analysis.md"
       ],
-      "progress": "46/83 tasks, waves W1-W6 committed on branch 000-platform-foundation"
+      "progress": "56/83 tasks, waves W1-W7 committed on branch 000-platform-foundation"
     },
     {
       "id": "001-identity-access-i18n-pwa",
@@ -175,7 +175,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-11-29T01:09:51.993380+00:00",
+  "updatedAt": "2026-11-29T07:50:49.703070+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
