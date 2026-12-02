@@ -30,13 +30,17 @@
     {
       "id": "000-platform-foundation",
       "release": "MVP",
-      "status": "implementing",
-      "reviewIteration": 0,
+      "status": "review",
+      "reviewIteration": 1,
       "pr": null,
       "reports": [
-        "docs/quality/000-platform-foundation/spec-analysis.md"
+        "docs/quality/000-platform-foundation/spec-analysis.md",
+        "docs/quality/000-platform-foundation/acceptance-local.md",
+        "docs/quality/000-platform-foundation/iam-reconciliation.md",
+        "docs/quality/000-platform-foundation/data-model-review.md",
+        "docs/quality/traceability-matrix.md"
       ],
-      "progress": "73/83 tasks, waves W1-W10 committed on branch 000-platform-foundation"
+      "progress": "81/83 tasks done (T082/T083 blocked on owner AWS bootstrap); entering review loop"
     },
     {
       "id": "001-identity-access-i18n-pwa",
@@ -175,7 +179,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-02T19:16:03.506983+00:00",
+  "updatedAt": "2026-12-02T20:38:50.630426+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
