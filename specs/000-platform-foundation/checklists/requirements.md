@@ -82,9 +82,9 @@
 
 ## Cross-cutting compliance (spec-compliance-reviewer)
 
-- [ ] CHK062 No change to `keys.ts` key formats; `DATA_REGISTRY` unchanged | not verifiable by T080: project directory is not a git repo, so keys.ts and DATA_REGISTRY cannot be diffed (packages/shared keys.test.ts passes). Left for spec-compliance-reviewer
+- [x] CHK062 No change to `keys.ts` key formats; `DATA_REGISTRY` unchanged | spec-compliance-reviewer iter 1: `git diff main..HEAD -- packages/shared/src/model/keys.ts` is Prettier reformatting plus the two lint fixes recorded in plan.md amendments (regex `[s.-]` → `[s.-]`, `m === null || m[1] === undefined` → `m?.[1] === undefined`), both behaviour-neutral; a whitespace-insensitive compare shows no other change; no key builder, format or `DATA_REGISTRY` entry added, removed or altered; keys.test.ts passes
 - [x] CHK063 Global `data-model.md` updated per this feature's data-model §5 (T017) | docs/architecture/data-model.md exists, T017 marked done
-- [ ] CHK064 `iam/` JSON and `iam/README.md` changelog updated in the same PR for every new permission | not verifiable by T080 (no git history here); iam-reconciliation.md (T070) covers it. Left for spec-compliance-reviewer
+- [x] CHK064 `iam/` JSON and `iam/README.md` changelog updated in the same PR for every new permission | spec-compliance-reviewer iter 1: `git log main..HEAD -- iam infra`: the IAM changes (commit 5fe575a: CFN parts 1-4, boundaries, deploy policies, 7 changelog rows dated 2026-12-02) are on the same branch as every infra commit and come after the last permission-bearing infra commit (94f5671); the only later infra change (2fe4530) removes dead cdk-nag entries and adds no permission
 - [x] CHK065 No secret, AWS key or `.env.local` committed; no literal EICAR string in the repository | grep: no literal EICAR string, no AKIA key pattern, no .env.local in the project (excluding node_modules/cdk.out)
 - [x] CHK066 Test names carry their PLT/PFR/NFR IDs | spot check: workflows.test.ts, infra tests and e2e spec names carry PLT/PFR/NFR/SC IDs
 - [x] CHK067 `docs/quality/traceability-matrix.md` 000 section complete (T081) | docs/quality/traceability-matrix.md written by T081: 11 NFR rows, 26 PFR rows, 10 PLT rows, 9 SC rows; every cited test name checked against the test files
