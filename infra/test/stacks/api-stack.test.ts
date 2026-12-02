@@ -169,6 +169,30 @@ function commonSuite(template: Template, env: Env): void {
     });
   });
 
+  it('[PFR-013] [NFR-009] every JWT route references the single authorizer by logical id', () => {
+    const authorizerId = Object.keys(template.findResources('AWS::ApiGatewayV2::Authorizer'))[0];
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as Json,
+    );
+    const secured = routes.filter((r) => r.RouteKey !== HEALTH_ROUTE_KEY);
+    expect(secured.length).toBeGreaterThan(0);
+    for (const route of secured) {
+      expect(route.AuthorizerId).toEqual({ Ref: authorizerId });
+    }
+  });
+
+  it('[PFR-013] [NFR-009] access log destination is the access log group of this API', () => {
+    const groupId = Object.keys(
+      template.findResources('AWS::Logs::LogGroup', {
+        Properties: { LogGroupName: `/truffe-pet-health/${env}/api-access` },
+      }),
+    )[0];
+    expect(groupId).toBeDefined();
+    const stage = props(template, 'AWS::ApiGatewayV2::Stage');
+    const settings = stage.AccessLogSettings as { DestinationArn: unknown };
+    expect(settings.DestinationArn).toEqual({ 'Fn::GetAtt': [groupId, 'Arn'] });
+  });
+
   it('[PFR-013] outputs ApiUrl ending with a slash', () => {
     const value = outputValue(template, 'ApiUrl');
     const last = typeof value === 'string' ? value : lastPart(value);

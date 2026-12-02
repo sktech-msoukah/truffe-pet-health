@@ -1,0 +1,199 @@
+// Observability stack assertions (T067): dashboard, API 5xx alarm, budgets. [PLT-07] [PFR-019]
+// [NFR-029] [NFR-031]
+import { Match, type Template } from 'aws-cdk-lib/assertions';
+import { describe, expect, it } from 'vitest';
+import { synth } from '../helpers/synth.ts';
+
+type Env = 'dev' | 'prod';
+
+const BUDGET = { dev: 20, prod: 60 } as const;
+
+function suite(env: Env, template: Template, hasEmail: boolean): void {
+  const prefix = `truffe-pet-health-${env}`;
+
+  it('[PFR-019] creates the dashboard truffe-pet-health-<env>-platform with the PFR-019 widgets', () => {
+    template.resourceCountIs('AWS::CloudWatch::Dashboard', 1);
+    template.hasResourceProperties('AWS::CloudWatch::Dashboard', {
+      DashboardName: `${prefix}-platform`,
+    });
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'API requests',
+      'API 4xx',
+      'API 5xx',
+      'p95',
+      'p99',
+      'api-platform errors',
+      'api-platform duration',
+      'AV scans by result',
+      'AV queue depth and age',
+      'AV definitions age',
+      `Truffe/${env}/AV`,
+      'ScanResult',
+      'DefinitionsAgeHours',
+      'ApproximateAgeOfOldestMessage',
+      'ApproximateNumberOfMessagesVisible',
+      'AWS/ApiGateway',
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
+  });
+
+  it('[PFR-019] [NFR-029] the 5xx alarm uses metric math with a 20 request guard, period 300, threshold 1', () => {
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 1);
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: `${prefix}-api-5xx-rate`,
+      Threshold: 1,
+      ComparisonOperator: 'GreaterThanThreshold',
+      EvaluationPeriods: 1,
+      TreatMissingData: 'notBreaching',
+      Metrics: Match.arrayWith([
+        Match.objectLike({
+          Expression: Match.stringLikeRegexp('>= 20.*100 \\* FILL\\(errors, 0\\) / requests'),
+          ReturnData: true,
+        }),
+        Match.objectLike({
+          MetricStat: Match.objectLike({
+            Period: 300,
+            Stat: 'Sum',
+            Metric: Match.objectLike({ MetricName: 'Count', Namespace: 'AWS/ApiGateway' }),
+          }),
+        }),
+        Match.objectLike({
+          MetricStat: Match.objectLike({
+            Period: 300,
+            Metric: Match.objectLike({ MetricName: '5xx', Namespace: 'AWS/ApiGateway' }),
+          }),
+        }),
+      ]),
+    });
+  });
+
+  it('[PFR-019] the 5xx alarm notifies the Foundation alarm topic', () => {
+    const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
+    const actions = (alarms[0]?.Properties as { AlarmActions?: unknown[] }).AlarmActions ?? [];
+    expect(actions).toHaveLength(1);
+    expect(JSON.stringify(actions)).toContain('AlarmTopic');
+  });
+
+  it('[PFR-019] does not duplicate the AV alarms (they live in the Data stack)', () => {
+    const names = Object.values(template.findResources('AWS::CloudWatch::Alarm')).map((r) =>
+      String((r.Properties as { AlarmName: unknown }).AlarmName),
+    );
+    expect(names.filter((n) => n.includes('-av-'))).toEqual([]);
+  });
+
+  it('[PLT-07] [NFR-031] the per-env budget has the tag filter, the limit and 50/80/100% ACTUAL notifications to the topic', () => {
+    template.hasResourceProperties('AWS::Budgets::Budget', {
+      Budget: {
+        BudgetName: `${prefix}-monthly`,
+        BudgetType: 'COST',
+        TimeUnit: 'MONTHLY',
+        BudgetLimit: { Amount: BUDGET[env], Unit: 'USD' },
+        CostFilters: { TagKeyValue: [`user:Environment$${env}`] },
+      },
+      NotificationsWithSubscribers: [50, 80, 100].map((threshold) =>
+        Match.objectLike({
+          Notification: {
+            NotificationType: 'ACTUAL',
+            ComparisonOperator: 'GREATER_THAN',
+            Threshold: threshold,
+            ThresholdType: 'PERCENTAGE',
+          },
+          Subscribers: Match.arrayWith([
+            Match.objectLike({ SubscriptionType: 'SNS', Address: Match.anyValue() }),
+          ]),
+        }),
+      ),
+    });
+  });
+
+  it('[PLT-07] budgets have an EMAIL subscriber only when alarmEmail is set', () => {
+    const body = JSON.stringify(template.findResources('AWS::Budgets::Budget'));
+    expect(body.includes('"EMAIL"')).toBe(hasEmail);
+  });
+
+  it('[PLT-07] [NFR-031] every budget notification subscribes the Foundation alarm topic over SNS', () => {
+    const topicStack = `TruffePetHealth-${env === 'dev' ? 'Dev' : 'Prod'}-Foundation`;
+    const budgets = Object.values(template.findResources('AWS::Budgets::Budget'));
+    expect(budgets.length).toBeGreaterThan(0);
+    for (const budget of budgets) {
+      const notifications = (
+        budget.Properties as {
+          NotificationsWithSubscribers: {
+            Subscribers: { SubscriptionType: string; Address: unknown }[];
+          }[];
+        }
+      ).NotificationsWithSubscribers;
+      for (const notification of notifications) {
+        const sns = notification.Subscribers.filter((s) => s.SubscriptionType === 'SNS');
+        expect(sns).toHaveLength(1);
+        const address = sns[0]?.Address as
+          { 'Fn::GetStackOutput'?: { StackName: string; OutputName: string } } | undefined;
+        expect(address?.['Fn::GetStackOutput']?.StackName).toBe(topicStack);
+        expect(address?.['Fn::GetStackOutput']?.OutputName).toContain('AlarmTopic');
+      }
+    }
+  });
+
+  if (env === 'dev') {
+    it('[PLT-07] [NFR-031] dev has no account budget', () => {
+      template.resourceCountIs('AWS::Budgets::Budget', 1);
+    });
+  } else {
+    it('[PLT-07] [NFR-031] prod adds the $80 account budget without a tag filter, same thresholds', () => {
+      template.resourceCountIs('AWS::Budgets::Budget', 2);
+      template.hasResourceProperties('AWS::Budgets::Budget', {
+        Budget: Match.objectLike({
+          BudgetName: `${prefix}-account`,
+          BudgetLimit: { Amount: 80, Unit: 'USD' },
+          CostFilters: Match.absent(),
+        }),
+        NotificationsWithSubscribers: Match.arrayWith([
+          Match.objectLike({ Notification: Match.objectLike({ Threshold: 50 }) }),
+          Match.objectLike({ Notification: Match.objectLike({ Threshold: 80 }) }),
+          Match.objectLike({ Notification: Match.objectLike({ Threshold: 100 }) }),
+        ]),
+      });
+    });
+  }
+}
+
+describe('ObservabilityStack dev [PLT-07] [PFR-019]', () => {
+  suite('dev', synth({ env: 'dev' }).template('Observability'), false);
+});
+
+describe('ObservabilityStack dev with alarmEmail [PLT-07]', () => {
+  suite(
+    'dev',
+    synth({ env: 'dev', context: { alarmEmail: 'ops@example.org' } }).template('Observability'),
+    true,
+  );
+});
+
+describe('ObservabilityStack prod [PLT-07] [PFR-019]', () => {
+  suite('prod', synth({ env: 'prod', allowNoDomain: true }).template('Observability'), false);
+});
+
+describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
+  for (const env of ['dev', 'prod'] as const) {
+    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 1 API 5xx alarm in Observability, total reported`, () => {
+      const result = synth({ env, allowNoDomain: env === 'prod' });
+      const alarmCount = (template: Template): number =>
+        Object.keys(template.findResources('AWS::CloudWatch::Alarm')).length;
+      const perStack = Object.entries(result.templates).map(
+        ([id, template]) => [id, template ? alarmCount(template) : 0] as const,
+      );
+      const total = perStack.reduce((sum, [, count]) => sum + count, 0);
+      const breakdown = perStack
+        .filter(([, count]) => count > 0)
+        .map(([id, count]) => `${id}=${count}`)
+        .join(', ');
+      console.log(`[T068] ${env} CloudWatch alarms total=${total} (${breakdown})`);
+
+      expect(alarmCount(result.template('Data'))).toBe(6);
+      expect(alarmCount(result.template('Observability'))).toBe(1);
+      expect(total).toBe(7);
+    });
+  }
+});

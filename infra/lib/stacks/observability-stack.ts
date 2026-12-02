@@ -1,5 +1,33 @@
-// Observability stack: alarms, dashboard, budgets. Depends on Foundation, Data and Api (plan D7). [PFR-019] [NFR-029]
+// Observability stack: operator dashboard, API 5xx-rate alarm and cost budgets. Depends on
+// Foundation (alarm topic), Data (AV queue) and Api (HTTP API) (plan D7).
+// [PLT-07] [PFR-019] [NFR-029] [NFR-031]
+//
+// - Dashboard `truffe-pet-health-<env>-platform` with the widgets of PFR-019. The six AV alarms are
+//   created by the malware-scan construct (PFR-009/PFR-010): they are only shown here, never
+//   duplicated.
+// - Alarm `truffe-pet-health-<env>-api-5xx-rate`: 5xx / requests > 1% over 5 minutes, evaluated
+//   only when the period had at least 20 requests (no alarm on a quiet API).
+// - Budgets: `<prefix>-monthly` (cost-allocation tag filter `Environment=<env>`) and, in prod only,
+//   `<prefix>-account` (whole account). ACTUAL notifications at 50/80/100% to the alarm topic, plus
+//   the alarm email when configured.
+import { Duration } from 'aws-cdk-lib';
+import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
+import {
+  Alarm,
+  AlarmStatusWidget,
+  ComparisonOperator,
+  Dashboard,
+  GraphWidget,
+  MathExpression,
+  Metric,
+  PeriodOverride,
+  TextWidget,
+  TreatMissingData,
+  type IMetric,
+} from 'aws-cdk-lib/aws-cloudwatch';
+import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import type { Construct } from 'constructs';
+import { resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { ApiStack } from './api-stack.ts';
 import type { DataStack } from './data-stack.ts';
@@ -11,16 +39,184 @@ export interface ObservabilityStackProps extends AppStackProps {
   readonly api: ApiStack;
 }
 
-/** `TruffePetHealth-<Env>-Observability`. Empty skeleton (T012); resources are added by later tasks. */
+/** Short names (`truffe-pet-health-<env>-<name>`). */
+export const OBSERVABILITY_NAMES = {
+  dashboard: 'platform',
+  api5xxAlarm: 'api-5xx-rate',
+  envBudget: 'monthly',
+  accountBudget: 'account',
+} as const;
+
+/** 5xx alarm settings (PFR-019, NFR-029: error rate > 1% over 5 minutes). */
+export const API_5XX_ALARM = {
+  period: Duration.minutes(5),
+  thresholdPercent: 1,
+  minRequests: 20,
+} as const;
+
+/** Budget notification thresholds in percent (NFR-031), all ACTUAL spend. */
+export const BUDGET_THRESHOLDS = [50, 80, 100] as const;
+
+/** Cost-allocation tag filter value of the per-env budget (`user:<TagKey>$<TagValue>`). */
+export function environmentTagFilter(envName: string): string {
+  return `user:Environment$${envName}`;
+}
+
+/** `TruffePetHealth-<Env>-Observability`: dashboard, API 5xx alarm and budgets. */
 export class ObservabilityStack extends AppStack {
   public readonly foundation: FoundationStack;
   public readonly data: DataStack;
   public readonly api: ApiStack;
+  public readonly dashboard: Dashboard;
+  public readonly api5xxAlarm: Alarm;
+  public readonly envBudget: CfnBudget;
+  /** Prod only. */
+  public readonly accountBudget: CfnBudget | undefined;
 
   public constructor(scope: Construct, id: string, props: ObservabilityStackProps) {
     super(scope, id, props);
     this.foundation = props.foundation;
     this.data = props.data;
     this.api = props.api;
+    const { config } = this;
+    const topic = this.foundation.alarmTopic;
+    const httpApi = this.api.httpApi;
+
+    // --- API 5xx rate alarm ------------------------------------------------------------------
+    const period = API_5XX_ALARM.period;
+    const requests = httpApi.metricCount({ period, statistic: 'Sum' });
+    const serverErrors = httpApi.metricServerError({ period, statistic: 'Sum' });
+    const errorRate = new MathExpression({
+      expression: `IF(FILL(requests, 0) >= ${API_5XX_ALARM.minRequests}, 100 * FILL(errors, 0) / requests, 0)`,
+      label: '5xx rate (%)',
+      period,
+      usingMetrics: { requests, errors: serverErrors },
+    });
+    this.api5xxAlarm = new Alarm(this, 'Api5xxRateAlarm', {
+      alarmName: resourceName(config, OBSERVABILITY_NAMES.api5xxAlarm),
+      alarmDescription: `API 5xx responses above ${API_5XX_ALARM.thresholdPercent}% of requests over 5 minutes, with at least ${API_5XX_ALARM.minRequests} requests (PFR-019, NFR-029).`,
+      metric: errorRate,
+      threshold: API_5XX_ALARM.thresholdPercent,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    this.api5xxAlarm.addAlarmAction(new SnsAction(topic));
+
+    // --- Dashboard ---------------------------------------------------------------------------
+    const avNamespace = `Truffe/${config.envName}/AV`;
+    const avService = { service: 'av-scanner' };
+    const avScan = (status: string): Metric =>
+      new Metric({
+        namespace: avNamespace,
+        metricName: 'ScanResult',
+        dimensionsMap: { ...avService, status },
+        statistic: 'Sum',
+        period: Duration.minutes(5),
+        label: status,
+      });
+    const platformFn = this.api.platformFunction.fn;
+    const queue = this.data.malwareScan.queue;
+    const widget = (title: string, left: IMetric[], width = 8): GraphWidget =>
+      new GraphWidget({ title, left, width, height: 6 });
+
+    this.dashboard = new Dashboard(this, 'PlatformDashboard', {
+      dashboardName: resourceName(config, OBSERVABILITY_NAMES.dashboard),
+      defaultInterval: Duration.hours(6),
+      periodOverride: PeriodOverride.AUTO,
+    });
+    this.dashboard.addWidgets(
+      new TextWidget({
+        markdown: `# Truffe ${config.envName} platform\nAPI, platform function, malware scan (PFR-019).`,
+        width: 24,
+        height: 2,
+      }),
+    );
+    this.dashboard.addWidgets(
+      widget('API requests', [requests.with({ label: 'Requests' })]),
+      widget('API 4xx', [httpApi.metricClientError({ period, statistic: 'Sum', label: '4xx' })]),
+      widget('API 5xx', [serverErrors.with({ label: '5xx' })]),
+    );
+    this.dashboard.addWidgets(
+      widget('API latency p95 / p99 (ms)', [
+        httpApi.metricLatency({ period, statistic: 'p95', label: 'p95' }),
+        httpApi.metricLatency({ period, statistic: 'p99', label: 'p99' }),
+      ]),
+      widget('API 5xx rate (%)', [errorRate]),
+      new AlarmStatusWidget({
+        title: 'Alarms',
+        alarms: [this.api5xxAlarm, ...this.data.malwareScan.alarms.alarms],
+        width: 8,
+        height: 6,
+      }),
+    );
+    this.dashboard.addWidgets(
+      widget('api-platform errors', [platformFn.metricErrors({ period, statistic: 'Sum' })], 12),
+      widget(
+        'api-platform duration (ms)',
+        [
+          platformFn.metricDuration({ period, statistic: 'Average', label: 'average' }),
+          platformFn.metricDuration({ period, statistic: 'p95', label: 'p95' }),
+        ],
+        12,
+      ),
+    );
+    this.dashboard.addWidgets(
+      widget('AV scans by result', [avScan('clean'), avScan('infected'), avScan('error')]),
+      widget('AV queue depth and age', [
+        queue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum' }),
+        queue.metricApproximateAgeOfOldestMessage({ period, statistic: 'Maximum' }),
+      ]),
+      widget('AV definitions age (hours)', [
+        new Metric({
+          namespace: avNamespace,
+          metricName: 'DefinitionsAgeHours',
+          dimensionsMap: avService,
+          statistic: 'Maximum',
+          period: Duration.hours(1),
+          label: 'definitions age',
+        }),
+      ]),
+    );
+
+    // --- Budgets (NFR-031) -------------------------------------------------------------------
+    const subscribers: CfnBudget.SubscriberProperty[] = [
+      { subscriptionType: 'SNS', address: topic.topicArn },
+      ...(config.alarmEmail === undefined
+        ? []
+        : [{ subscriptionType: 'EMAIL', address: config.alarmEmail }]),
+    ];
+    const notifications: CfnBudget.NotificationWithSubscribersProperty[] = BUDGET_THRESHOLDS.map(
+      (threshold) => ({
+        notification: {
+          notificationType: 'ACTUAL',
+          comparisonOperator: 'GREATER_THAN',
+          threshold,
+          thresholdType: 'PERCENTAGE',
+        },
+        subscribers,
+      }),
+    );
+    this.envBudget = new CfnBudget(this, 'EnvBudget', {
+      budget: {
+        budgetName: resourceName(config, OBSERVABILITY_NAMES.envBudget),
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        budgetLimit: { amount: config.budgetUsd, unit: 'USD' },
+        costFilters: { TagKeyValue: [environmentTagFilter(config.envName)] },
+      },
+      notificationsWithSubscribers: notifications,
+    });
+    if (config.accountBudgetUsd !== undefined) {
+      this.accountBudget = new CfnBudget(this, 'AccountBudget', {
+        budget: {
+          budgetName: resourceName(config, OBSERVABILITY_NAMES.accountBudget),
+          budgetType: 'COST',
+          timeUnit: 'MONTHLY',
+          budgetLimit: { amount: config.accountBudgetUsd, unit: 'USD' },
+        },
+        notificationsWithSubscribers: notifications,
+      });
+    }
   }
 }
