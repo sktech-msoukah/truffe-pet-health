@@ -212,8 +212,8 @@ emailAllowList: ['owner@example.org'],
 
 ```bash
 npm run synth           # dev, no domain
-npm run synth:prod      # prod with allowNoDomain=true
-npm run synth:domain    # dev in domain mode with test values
+npm run synth:prod -w infra      # prod with allowNoDomain=true
+npm run synth:domain -w infra    # dev in domain mode with test values
 ```
 
 Each exits 0. Commit the config change through a pull request.
@@ -438,7 +438,7 @@ The name and the zone id are provided before the first prod deploy (ADR-0014). D
 
    ```bash
    bash iam/apply-iam.sh --profile <admin-profile> --hosted-zone-id <HOSTED_ZONE_ID>
-   npm run synth:domain && npm run synth:prod
+   npm run synth:domain -w infra && npm run synth:prod -w infra
    ```
 
 4. Commit through a pull request, merge, and let `main` deploy dev (the EdgeCert stack in `us-east-1` now appears, then the certificates validate by DNS).
