@@ -41,7 +41,7 @@
     {
       "Sid": "PublishEnvWebObjects",
       "Effect": "Allow",
-      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Action": ["s3:PutObject", "s3:DeleteObject"],
       "Resource": "arn:aws:s3:::truffe-pet-health-dev-web-<AWS_ACCOUNT_ID>/*"
     },
     {
@@ -55,6 +55,12 @@
           "aws:ResourceTag/Environment": "dev"
         }
       }
+    },
+    {
+      "Sid": "InvokeDevAvSelftest",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-av-selftest"
     }
   ]
 }

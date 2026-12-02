@@ -1,74 +1,215 @@
+# Deploy (T071, PLT-02, PLT-08, PFR-023, NFR-005, ADR-0015, ADR-0016).
+#
+#   dev  : every push to main, or a manual dispatch with environment=dev
+#   prod : ONLY a manual workflow_dispatch with environment=prod, started and triggered by the owner,
+#          on main or a v* tag. Tags never deploy (ADR-0015). The prod role's OIDC trust policy
+#          repeats the actor check (hard gate); the guard-prod job below is the convenience gate and
+#          runs before any AWS credential is requested.
+#
+# GitHub-owned and AWS actions are pinned to a major version. Third-party actions are pinned to a
+# commit SHA (version in the trailing comment). Dependabot (github-actions) bumps both.
 name: Deploy
 
-# dev  : every push to main
-# prod : tag vX.Y.Z or manual dispatch -> protected by the "prod" GitHub Environment (required reviewers)
 on:
   push:
     branches: [main]
-    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target environment'
+        description: 'Target environment (prod: owner only, on main or a v* tag)'
         required: true
         type: choice
         options: [dev, prod]
 
-permissions:
-  contents: read
+# Least privilege: nothing by default. Each job declares what it needs.
+permissions: {}
+
+env:
+  NODE_VERSION: '22'
+  PROD_OWNER: sktech-msoukah
 
 jobs:
   resolve:
+    name: resolve
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
     outputs:
       env: ${{ steps.pick.outputs.env }}
     steps:
       - id: pick
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENV: ${{ github.event.inputs.environment }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "env=${{ inputs.environment }}" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            echo "env=prod" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            target="$INPUT_ENV"
           else
-            echo "env=dev" >> "$GITHUB_OUTPUT"
+            target="dev"
           fi
+          case "$target" in
+            dev|prod) ;;
+            *) echo "::error::Unknown environment '$target' (expected dev or prod)."; exit 1 ;;
+          esac
+          echo "env=$target" >> "$GITHUB_OUTPUT"
+
+  # Runs before any credential and before the test job. Succeeds immediately for dev.
+  guard-prod:
+    name: guard-prod
+    needs: [resolve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Only the owner may deploy prod, by manual dispatch, on main or a v* tag
+        if: needs.resolve.outputs.env == 'prod'
+        env:
+          IS_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          ACTOR_IS_OWNER: ${{ github.actor == 'sktech-msoukah' }}
+          TRIGGERING_ACTOR_IS_OWNER: ${{ github.triggering_actor == 'sktech-msoukah' }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::Prod deploy refused: $1"; exit 1; }
+          [ "$IS_DISPATCH" = "true" ] || fail "prod deploys only from a manual workflow_dispatch (ADR-0015)."
+          [ "$ACTOR_IS_OWNER" = "true" ] || fail "github.actor is not the owner."
+          [ "$TRIGGERING_ACTOR_IS_OWNER" = "true" ] || fail "github.triggering_actor is not the owner (re-run by another user?)."
+          case "$REF" in
+            refs/heads/main|refs/tags/v*) ;;
+            *) fail "ref must be refs/heads/main or a refs/tags/v* tag (got $REF)." ;;
+          esac
+          echo "Prod guard passed for ref $REF."
 
   test:
+    name: test
+    needs: [resolve, guard-prod]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: 22
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
+
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
 
-  deploy:
-    needs: [resolve, test]
+  # Prints the decoded OIDC claims (never the token) and compares `sub` with the trust policy file.
+  # No AWS call: it only asks GitHub for a token. A mismatch is a warning, not a failure.
+  oidc-claims:
+    name: oidc-claims
+    needs: [resolve, guard-prod]
     runs-on: ubuntu-latest
-    # The environment name drives the OIDC "sub" claim:
-    #   repo:sktech-msoukah/truffe-pet-health:environment:<env>
-    # It must match iam/github-actions/trust-policy-<env>.json
+    timeout-minutes: 10
     environment: ${{ needs.resolve.outputs.env }}
     permissions:
-      id-token: write # required for OIDC
+      id-token: write
+      contents: read
+    env:
+      DEPLOY_ENV: ${{ needs.resolve.outputs.env }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read the OIDC claims (payload only)
+        id: claims
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const token = await core.getIDToken('sts.amazonaws.com');
+            core.setSecret(token); // belt and braces: the raw token must never reach the log
+            const parts = token.split('.');
+            if (parts.length !== 3) {
+              core.setFailed('Unexpected OIDC token format.');
+              return;
+            }
+            const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+            const keys = [
+              'sub', 'aud', 'iss', 'repository', 'repository_id', 'repository_owner',
+              'repository_owner_id', 'actor', 'actor_id', 'event_name', 'ref', 'ref_type',
+              'environment', 'job_workflow_ref', 'sha', 'runner_environment',
+            ];
+            const rows = keys.map((k) => [k, payload[k] === undefined ? '(absent)' : String(payload[k])]);
+            for (const [k, v] of rows) core.info(`${k} = ${v}`);
+            await core.summary
+              .addHeading(`OIDC claims (${process.env.DEPLOY_ENV})`, 3)
+              .addTable([
+                [{ data: 'claim', header: true }, { data: 'value', header: true }],
+                ...rows,
+              ])
+              .write();
+            core.setOutput('sub', String(payload.sub ?? ''));
+
+      - name: Compare sub with the trust policy
+        env:
+          OBSERVED_SUB: ${{ steps.claims.outputs.sub }}
+        run: |
+          set -euo pipefail
+          policy="iam/github-actions/trust-policy-${DEPLOY_ENV}.json"
+          expected="$(jq -r '[.Statement[].Condition | (.StringEquals, .StringLike) | select(. != null) | ."token.actions.githubusercontent.com:sub"] | flatten | map(select(. != null)) | join(" | ")' "$policy")"
+          matched="false"
+          while IFS= read -r pattern; do
+            [ -z "$pattern" ] && continue
+            # shellcheck disable=SC2254
+            case "$OBSERVED_SUB" in $pattern) matched="true" ;; esac
+          done < <(jq -r '[.Statement[].Condition | (.StringEquals, .StringLike) | select(. != null) | ."token.actions.githubusercontent.com:sub"] | flatten | .[] | select(. != null)' "$policy")
+          {
+            echo "### OIDC sub vs $policy"
+            echo "- observed: \`$OBSERVED_SUB\`"
+            echo "- trust policy: \`$expected\`"
+            echo "- match: $matched"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$matched" = "true" ]; then
+            echo "sub matches $policy."
+          else
+            echo "::warning::OIDC sub '$OBSERVED_SUB' does not match $policy (expected: $expected). The role assumption will fail until one of them is corrected."
+          fi
+
+  deploy:
+    name: deploy (${{ needs.resolve.outputs.env }})
+    needs: [resolve, guard-prod, test, oidc-claims]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # The environment name drives the OIDC "sub" claim and must match
+    # iam/github-actions/trust-policy-<env>.json (immutable owner/repo ids + environment:<env>).
+    environment: ${{ needs.resolve.outputs.env }}
+    permissions:
+      id-token: write # OIDC to AWS
       contents: read
     concurrency:
       group: deploy-${{ needs.resolve.outputs.env }}
       cancel-in-progress: false
     env:
       DEPLOY_ENV: ${{ needs.resolve.outputs.env }}
+      CDK_QUALIFIER: ${{ vars.CDK_QUALIFIER }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Guard (AWS bootstrapped and infra present?)
+      - name: Guard (AWS bootstrapped?)
         id: guard
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
         run: |
-          if [ -z "${{ vars.AWS_DEPLOY_ROLE_ARN }}" ] || [ -z "${{ vars.AWS_REGION }}" ]; then
-            echo "::notice::AWS_DEPLOY_ROLE_ARN / AWS_REGION not set for environment $DEPLOY_ENV. Run iam/apply-iam.sh, then set the variables (see iam/README.md). Skipping deploy."
+          set -euo pipefail
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing AWS_DEPLOY_ROLE_ARN"
+          [ -n "$AWS_REGION" ] || missing="$missing AWS_REGION"
+          [ -n "$CDK_QUALIFIER" ] || missing="$missing CDK_QUALIFIER"
+          if [ -n "$missing" ]; then
+            echo "::notice::Variables not set for environment $DEPLOY_ENV:$missing. Run iam/apply-iam.sh and the CDK bootstrap, then set them (see iam/README.md and the runbook). Skipping deploy."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           elif [ ! -f infra/package.json ]; then
             echo "::notice::No infra/ yet. Skipping deploy."
@@ -77,18 +218,36 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.guard.outputs.ready == 'true'
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - if: steps.guard.outputs.ready == 'true'
+      - name: Install dependencies
+        if: steps.guard.outputs.ready == 'true'
         run: npm ci
+
+      # arm64 ClamAV image on an x86 runner: QEMU emulation + buildx (CDK builds the asset).
+      - name: Set up QEMU
+        if: steps.guard.outputs.ready == 'true'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        if: steps.guard.outputs.ready == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Exposes ACTIONS_RUNTIME_TOKEN / ACTIONS_CACHE_URL / ACTIONS_RESULTS_URL so that the buildx
+      # `type=gha` cache (-c dockerCache=gha) works when invoked by the CDK CLI.
+      - name: Expose the GitHub Actions cache runtime to buildx
+        if: steps.guard.outputs.ready == 'true'
+        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Configure AWS credentials (OIDC, no long-lived keys)
         if: steps.guard.outputs.ready == 'true'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -97,48 +256,131 @@ jobs:
       - name: CDK deploy
         if: steps.guard.outputs.ready == 'true'
         working-directory: infra
-        run: npx cdk deploy --all -c env=$DEPLOY_ENV --require-approval never --outputs-file ../cdk-outputs.json
+        run: >-
+          npx cdk deploy --all
+          -c env=$DEPLOY_ENV
+          -c qualifier=$CDK_QUALIFIER
+          -c appVersion=$GITHUB_SHA
+          -c dockerCache=gha
+          --require-approval never
+          --outputs-file ../cdk-outputs.json
 
       - name: Read stack outputs
         if: steps.guard.outputs.ready == 'true'
         id: out
         run: |
+          set -euo pipefail
           get() { jq -r --arg k "$1" '[.[] | .[$k] // empty][0] // ""' cdk-outputs.json; }
-          echo "api_url=$(get ApiUrl)"                   >> "$GITHUB_OUTPUT"
-          echo "user_pool_id=$(get UserPoolId)"          >> "$GITHUB_OUTPUT"
-          echo "user_pool_client_id=$(get UserPoolClientId)" >> "$GITHUB_OUTPUT"
-          echo "cognito_domain=$(get CognitoDomain)"     >> "$GITHUB_OUTPUT"
-          echo "web_bucket=$(get WebBucketName)"         >> "$GITHUB_OUTPUT"
-          echo "distribution_id=$(get DistributionId)"   >> "$GITHUB_OUTPUT"
-          echo "web_url=$(get WebUrl)"                   >> "$GITHUB_OUTPUT"
+          {
+            echo "web_bucket=$(get WebBucketName)"
+            echo "distribution_id=$(get DistributionId)"
+            echo "web_url=$(get WebUrl)"
+            echo "api_url=$(get ApiUrl)"
+            echo "api_execute_url=$(get ApiExecuteUrl)"
+            echo "selftest_function=$(get AvSelftestFunctionName)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build web app
-        if: steps.guard.outputs.ready == 'true' && hashFiles('apps/web/package.json') != ''
-        env:
-          VITE_API_URL: ${{ steps.out.outputs.api_url }}
-          VITE_USER_POOL_ID: ${{ steps.out.outputs.user_pool_id }}
-          VITE_USER_POOL_CLIENT_ID: ${{ steps.out.outputs.user_pool_client_id }}
-          VITE_COGNITO_DOMAIN: ${{ steps.out.outputs.cognito_domain }}
-          VITE_REDIRECT_URL: ${{ steps.out.outputs.web_url }}
-          VITE_APP_ENV: ${{ env.DEPLOY_ENV }}
+        if: steps.guard.outputs.ready == 'true'
         run: npm run build -w apps/web
 
-      - name: Publish web app to S3 + invalidate CloudFront
-        if: steps.guard.outputs.ready == 'true' && hashFiles('apps/web/package.json') != '' && steps.out.outputs.web_bucket != ''
-        run: |
-          aws s3 sync apps/web/dist "s3://${{ steps.out.outputs.web_bucket }}" --delete \
-            --cache-control "public,max-age=31536000,immutable" --exclude index.html
-          aws s3 cp apps/web/dist/index.html "s3://${{ steps.out.outputs.web_bucket }}/index.html" \
-            --cache-control "no-cache"
-          aws cloudfront create-invalidation --distribution-id "${{ steps.out.outputs.distribution_id }}" --paths "/index.html" "/"
+      # The web app reads /config.json at runtime (no VITE_* variables). Fails on a missing or
+      # conflicting output.
+      - name: Write the runtime config.json from the stack outputs
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          APP_ENV: ${{ env.DEPLOY_ENV }}
+          APP_VERSION: ${{ github.sha }}
+        run: npm run write-config -w apps/web -- --outputs ../../cdk-outputs.json --dist dist
 
-      - name: Smoke test
-        if: steps.guard.outputs.ready == 'true' && steps.out.outputs.api_url != ''
-        run: curl -fsS --retry 5 --retry-delay 5 "${{ steps.out.outputs.api_url }}health"
+      - name: Publish web app to S3
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          BUCKET: ${{ steps.out.outputs.web_bucket }}
+        run: |
+          set -euo pipefail
+          [ -n "$BUCKET" ] || { echo "::error::WebBucketName output is empty."; exit 1; }
+          # Hashed assets: immutable. The mutable files are excluded here (and thus not deleted)
+          # and uploaded below with no-cache.
+          aws s3 sync apps/web/dist "s3://$BUCKET" --delete \
+            --cache-control "public,max-age=31536000,immutable" \
+            --exclude index.html --exclude config.json --exclude sw.js --exclude manifest.webmanifest
+          for f in index.html config.json sw.js manifest.webmanifest; do
+            if [ -f "apps/web/dist/$f" ]; then
+              case "$f" in
+                manifest.webmanifest) ctype="application/manifest+json" ;;
+                config.json) ctype="application/json" ;;
+                sw.js) ctype="text/javascript" ;;
+                *) ctype="text/html; charset=utf-8" ;;
+              esac
+              aws s3 cp "apps/web/dist/$f" "s3://$BUCKET/$f" --cache-control "no-cache" --content-type "$ctype"
+            elif [ "$f" = "index.html" ] || [ "$f" = "config.json" ]; then
+              echo "::error::apps/web/dist/$f is missing."; exit 1
+            fi
+          done
+
+      - name: Invalidate CloudFront
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          DISTRIBUTION_ID: ${{ steps.out.outputs.distribution_id }}
+        run: |
+          set -euo pipefail
+          [ -n "$DISTRIBUTION_ID" ] || { echo "::error::DistributionId output is empty."; exit 1; }
+          id="$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" \
+            --paths "/index.html" "/config.json" "/sw.js" "/manifest.webmanifest" "/" \
+            --query 'Invalidation.Id' --output text)"
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION_ID" --id "$id"
+
+      # Dev only (plan D13): end-to-end check of the scan gate. FAIL fails the deploy.
+      # PENDING_DEFINITIONS (virus definitions not published yet) only warns.
+      - name: AV self-test (dev only)
+        if: steps.guard.outputs.ready == 'true' && env.DEPLOY_ENV == 'dev'
+        env:
+          FUNCTION_NAME: ${{ steps.out.outputs.selftest_function }}
+        run: |
+          set -euo pipefail
+          [ -n "$FUNCTION_NAME" ] || { echo "::error::AvSelftestFunctionName output is empty in dev."; exit 1; }
+          fn_error="$(aws lambda invoke --function-name "$FUNCTION_NAME" --invocation-type RequestResponse \
+            --cli-binary-format raw-in-base64-out --payload '{}' \
+            --cli-read-timeout 330 --query 'FunctionError' --output text selftest-report.json)"
+          if [ "$fn_error" != "None" ] && [ -n "$fn_error" ]; then
+            echo "::error::AV self-test function failed ($fn_error)."; exit 1
+          fi
+          status="$(jq -r '.status // "UNKNOWN"' selftest-report.json)"
+          {
+            echo "### AV self-test: $status"
+            jq -r '.checks[]? | "- " + (if .ok then "ok" else "FAILED" end) + " " + .name' selftest-report.json
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$status" in
+            PASS) echo "AV self-test PASS." ;;
+            PENDING_DEFINITIONS) echo "::warning::AV self-test PENDING_DEFINITIONS: virus definitions are not published yet. Run the definitions updater and re-run the acceptance test." ;;
+            *) echo "::error::AV self-test status $status."; jq -r '.checks[]? | select(.ok | not) | "failed check: " + .name' selftest-report.json; exit 1 ;;
+          esac
+
+      - name: Smoke tests (ApiUrl, WebUrl)
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          API_URL: ${{ steps.out.outputs.api_url }}
+          API_EXECUTE_URL: ${{ steps.out.outputs.api_execute_url }}
+          WEB_URL: ${{ steps.out.outputs.web_url }}
+        run: |
+          set -euo pipefail
+          # ApiUrl is the custom domain in domain mode, which may lag behind DNS: fall back to the
+          # execute-api URL only if ApiUrl is empty.
+          export SMOKE_API_URL="${API_URL:-$API_EXECUTE_URL}"
+          export SMOKE_WEB_URL="$WEB_URL"
+          [ -n "$SMOKE_API_URL" ] && [ -n "$SMOKE_WEB_URL" ] || { echo "::error::ApiUrl or WebUrl output is empty."; exit 1; }
+          npm run test:smoke -w tests
 
       - name: Summary
-        if: steps.guard.outputs.ready == 'true'
+        if: always() && steps.guard.outputs.ready == 'true'
+        env:
+          WEB_URL: ${{ steps.out.outputs.web_url }}
+          API_URL: ${{ steps.out.outputs.api_url }}
         run: |
-          echo "### Deployed to $DEPLOY_ENV" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Web: ${{ steps.out.outputs.web_url }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- API: ${{ steps.out.outputs.api_url }}" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Deploy to $DEPLOY_ENV"
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Web: $WEB_URL"
+            echo "- API: $API_URL"
+          } >> "$GITHUB_STEP_SUMMARY"

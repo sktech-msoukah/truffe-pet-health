@@ -78,15 +78,6 @@
       "Resource": "arn:aws:ssm:eu-west-1:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/prod*"
     },
     {
-      "Sid": "CdkExports",
-      "Effect": "Allow",
-      "Action": [
-        "ssm:*Parameter*",
-        "ssm:*Tags*"
-      ],
-      "Resource": "arn:aws:ssm:*:<AWS_ACCOUNT_ID>:parameter/cdk/exports/TruffePetHealth-Prod-*"
-    },
-    {
       "Sid": "KmsViaService",
       "Effect": "Allow",
       "Action": [

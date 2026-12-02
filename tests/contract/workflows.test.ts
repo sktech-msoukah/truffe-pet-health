@@ -1,0 +1,493 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+
+// Contract tests for the GitHub Actions workflows [PFR-022][PFR-023][PLT-02][PLT-08].
+// The YAML is parsed (never grepped as raw text) so the assertions follow the structure.
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+interface Step {
+  id?: string;
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  env?: Record<string, string>;
+  with?: Record<string, string>;
+}
+interface Concurrency {
+  group: string;
+  'cancel-in-progress': boolean | string;
+}
+interface Job {
+  needs?: string[] | string;
+  permissions?: Record<string, string>;
+  concurrency?: Concurrency;
+  environment?: string;
+  env?: Record<string, string>;
+  strategy?: { matrix: { project: string[] } };
+  steps: Step[];
+}
+interface Trigger {
+  branches?: string[];
+  'branches-ignore'?: string[];
+  inputs?: Record<string, { type: string; options: string[] }>;
+}
+interface Workflow {
+  on: Record<string, Trigger | null>;
+  permissions?: Record<string, string>;
+  concurrency?: Concurrency;
+  env?: Record<string, string>;
+  jobs: Record<string, Job>;
+}
+
+const read = (rel: string): string => readFileSync(resolve(repoRoot, rel), 'utf8');
+const load = (rel: string): Workflow => parse(read(rel)) as Workflow;
+
+const ci = load('.github/workflows/ci.yml');
+const deploy = load('.github/workflows/deploy.yml');
+const ciRaw = read('.github/workflows/ci.yml');
+const deployRaw = read('.github/workflows/deploy.yml');
+
+const job = (wf: Workflow, name: string): Job => {
+  const j = wf.jobs[name];
+  if (!j) throw new Error(`job ${name} not found`);
+  return j;
+};
+const needsOf = (j: Job): string[] =>
+  j.needs === undefined ? [] : Array.isArray(j.needs) ? j.needs : [j.needs];
+const stepOf = (j: Job, pred: (s: Step) => boolean): Step => {
+  const s = j.steps.find(pred);
+  if (!s) throw new Error('step not found');
+  return s;
+};
+const allSteps = (wf: Workflow): Step[] => Object.values(wf.jobs).flatMap((j) => j.steps);
+const jobsWithIdToken = (wf: Workflow): string[] =>
+  Object.entries(wf.jobs)
+    .filter(([, j]) => j.permissions?.['id-token'] === 'write')
+    .map(([n]) => n)
+    .sort();
+const isCredentialStep = (s: Step): boolean =>
+  Boolean(s.uses?.startsWith('aws-actions/configure-aws-credentials'));
+
+describe('deploy.yml triggers [PFR-023][PLT-08]', () => {
+  it('[PFR-023] triggers are exactly push and workflow_dispatch', () => {
+    expect(Object.keys(deploy.on).sort()).toEqual(['push', 'workflow_dispatch']);
+  });
+
+  it('[PLT-08] push deploys main only and never tags', () => {
+    const push = deploy.on.push;
+    expect(push?.branches).toEqual(['main']);
+    expect(push).not.toHaveProperty('tags');
+    expect(push).not.toHaveProperty('tags-ignore');
+    expect(JSON.stringify(deploy.on)).not.toMatch(/tags/);
+  });
+
+  it('[PFR-023] workflow_dispatch has the environment choice dev|prod', () => {
+    const input = deploy.on.workflow_dispatch?.inputs?.environment;
+    expect(input?.type).toBe('choice');
+    expect(input?.options).toEqual(['dev', 'prod']);
+  });
+});
+
+describe('deploy.yml prod guard [PLT-08][PFR-023]', () => {
+  const guardJob = job(deploy, 'guard-prod');
+  const guardStep = guardJob.steps[0];
+
+  it('[PLT-08] guard-prod has no permissions and no AWS credential step', () => {
+    expect(guardJob.permissions).toEqual({});
+    expect(guardJob.steps.some(isCredentialStep)).toBe(false);
+  });
+
+  it('[PLT-08] the guard step runs only for prod', () => {
+    expect(guardStep?.if).toBe("needs.resolve.outputs.env == 'prod'");
+  });
+
+  it('[PLT-08] the three owner/dispatch checks are built from expressions', () => {
+    expect(guardStep?.env).toEqual({
+      IS_DISPATCH: "${{ github.event_name == 'workflow_dispatch' }}",
+      ACTOR_IS_OWNER: "${{ github.actor == 'sktech-msoukah' }}",
+      TRIGGERING_ACTOR_IS_OWNER: "${{ github.triggering_actor == 'sktech-msoukah' }}",
+      REF: '${{ github.ref }}',
+    });
+  });
+
+  it('[PLT-08] the script fails on each check and on a ref outside main or v* tags', () => {
+    const script = guardStep?.run ?? '';
+    for (const v of ['IS_DISPATCH', 'ACTOR_IS_OWNER', 'TRIGGERING_ACTOR_IS_OWNER']) {
+      expect(script).toMatch(new RegExp(`\\[ "\\$${v}" = "true" \\] \\|\\| fail`));
+    }
+    expect(script).toContain('case "$REF" in');
+    expect(script).toContain('refs/heads/main|refs/tags/v*) ;;');
+    expect(script).toMatch(/\*\)\s*fail /);
+    expect(script).toContain('set -euo pipefail');
+  });
+
+  it('[PLT-08] the owner literal matches the workflow PROD_OWNER', () => {
+    expect(deploy.env?.PROD_OWNER).toBe('sktech-msoukah');
+  });
+
+  it('[PLT-08] test, oidc-claims and deploy all depend on guard-prod', () => {
+    for (const name of ['test', 'oidc-claims', 'deploy']) {
+      expect(needsOf(job(deploy, name)), name).toContain('guard-prod');
+    }
+  });
+
+  it('[PLT-08] guard-prod only depends on resolve, and deploy waits for test and oidc-claims', () => {
+    expect(needsOf(guardJob)).toEqual(['resolve']);
+    expect(needsOf(job(deploy, 'deploy'))).toEqual(
+      expect.arrayContaining(['resolve', 'guard-prod', 'test', 'oidc-claims']),
+    );
+  });
+
+  it('[PLT-08] only the deploy job requests AWS credentials', () => {
+    const withCreds = Object.entries(deploy.jobs)
+      .filter(([, j]) => j.steps.some(isCredentialStep))
+      .map(([n]) => n);
+    expect(withCreds).toEqual(['deploy']);
+  });
+
+  it('[PFR-023] resolve rejects an environment other than dev or prod', () => {
+    const script = stepOf(job(deploy, 'resolve'), (s) => s.id === 'pick').run ?? '';
+    expect(script).toContain('dev|prod) ;;');
+    expect(script).toContain('exit 1');
+  });
+});
+
+describe('deploy.yml OIDC, permissions and secrets [PLT-02][PFR-023]', () => {
+  it('[PLT-02] id-token: write only on oidc-claims and deploy', () => {
+    expect(jobsWithIdToken(deploy)).toEqual(['deploy', 'oidc-claims']);
+  });
+
+  it('[PLT-02] workflow-level permissions are empty (least privilege)', () => {
+    expect(deploy.permissions).toEqual({});
+  });
+
+  it('[PLT-02] resolve, guard-prod and test have no id-token and no write scope', () => {
+    for (const name of ['resolve', 'guard-prod', 'test']) {
+      const perms = job(deploy, name).permissions ?? {};
+      expect(perms['id-token'], name).toBeUndefined();
+      expect(
+        Object.values(perms).filter((v) => v === 'write'),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it('[PLT-02] no AWS secrets, long-lived keys or hard-coded role ARNs in either workflow', () => {
+    for (const [name, raw] of [
+      ['deploy.yml', deployRaw],
+      ['ci.yml', ciRaw],
+    ] as const) {
+      expect(raw, name).not.toMatch(/secrets\.AWS_/);
+      expect(raw, name).not.toMatch(/AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN/);
+      expect(raw, name).not.toMatch(/arn:aws:iam::\d{12}/);
+      expect(raw, name).not.toMatch(/\$\{\{\s*secrets\.(?!GITHUB_TOKEN)/);
+    }
+    const creds = stepOf(job(deploy, 'deploy'), isCredentialStep);
+    expect(Object.keys(creds.with ?? {}).sort()).toEqual([
+      'aws-region',
+      'role-session-name',
+      'role-to-assume',
+    ]);
+  });
+
+  it('[PLT-02] role ARN, region and qualifier come from vars', () => {
+    const deployJob = job(deploy, 'deploy');
+    const creds = stepOf(deployJob, isCredentialStep);
+    expect(creds.with?.['role-to-assume']).toBe('${{ vars.AWS_DEPLOY_ROLE_ARN }}');
+    expect(creds.with?.['aws-region']).toBe('${{ vars.AWS_REGION }}');
+    expect(deployJob.env?.CDK_QUALIFIER).toBe('${{ vars.CDK_QUALIFIER }}');
+    expect(deployJob.env?.AWS_REGION).toBe('${{ vars.AWS_REGION }}');
+  });
+
+  it('[PFR-023] a guard step skips every later step until the three variables exist', () => {
+    const deployJob = job(deploy, 'deploy');
+    const guard = stepOf(deployJob, (s) => s.id === 'guard');
+    expect(guard.env?.ROLE_ARN).toBe('${{ vars.AWS_DEPLOY_ROLE_ARN }}');
+    for (const v of ['AWS_DEPLOY_ROLE_ARN', 'AWS_REGION', 'CDK_QUALIFIER']) {
+      expect(guard.run).toContain(v);
+    }
+    expect(guard.run).toContain('ready=false');
+    const afterGuard = deployJob.steps.slice(deployJob.steps.indexOf(guard) + 1);
+    const ungated = afterGuard.filter(
+      (s) => !s.if?.includes("steps.guard.outputs.ready == 'true'"),
+    );
+    expect(ungated.map((s) => s.name ?? s.uses)).toEqual([]);
+  });
+
+  it('[PLT-02] the credential step comes after the guard step and is gated by it', () => {
+    const steps = job(deploy, 'deploy').steps;
+    const guardIdx = steps.findIndex((s) => s.id === 'guard');
+    const credIdx = steps.findIndex(isCredentialStep);
+    expect(guardIdx).toBeGreaterThanOrEqual(0);
+    expect(credIdx).toBeGreaterThan(guardIdx);
+    expect(steps[credIdx]?.if).toContain("steps.guard.outputs.ready == 'true'");
+  });
+
+  it('[PLT-02] oidc-claims and deploy run in the GitHub environment of the target', () => {
+    for (const name of ['oidc-claims', 'deploy']) {
+      expect(job(deploy, name).environment, name).toBe('${{ needs.resolve.outputs.env }}');
+    }
+  });
+});
+
+describe('deploy.yml concurrency [PFR-023]', () => {
+  it('[PFR-023] deploy concurrency is per environment and never cancels a running deploy', () => {
+    const c = job(deploy, 'deploy').concurrency;
+    expect(c?.group).toContain('needs.resolve.outputs.env');
+    expect(c?.['cancel-in-progress']).toBe(false);
+  });
+
+  it('[PFR-023] nothing in deploy.yml cancels in progress', () => {
+    expect(deploy.concurrency?.['cancel-in-progress']).not.toBe(true);
+    for (const [name, j] of Object.entries(deploy.jobs)) {
+      expect(j.concurrency?.['cancel-in-progress'], name).not.toBe(true);
+    }
+  });
+});
+
+describe('deploy.yml steps [PFR-023]', () => {
+  const steps = job(deploy, 'deploy').steps;
+  const idx = (needle: string): number => steps.findIndex((s) => (s.run ?? '').includes(needle));
+
+  it('[PFR-023] sets up QEMU and buildx before cdk deploy', () => {
+    const uses = steps.map((s) => s.uses ?? '');
+    const qemu = uses.findIndex((u) => u.startsWith('docker/setup-qemu-action@'));
+    const buildx = uses.findIndex((u) => u.startsWith('docker/setup-buildx-action@'));
+    expect(qemu).toBeGreaterThanOrEqual(0);
+    expect(buildx).toBeGreaterThanOrEqual(0);
+    expect(idx('cdk deploy')).toBeGreaterThan(Math.max(qemu, buildx));
+  });
+
+  it('[PFR-023] cdk deploy passes env, qualifier and appVersion after the credentials', () => {
+    const cdk = stepOf(job(deploy, 'deploy'), (s) => Boolean(s.run?.includes('cdk deploy')));
+    const cmd = (cdk.run ?? '').replace(/\s+/g, ' ');
+    expect(cmd).toContain('cdk deploy --all');
+    expect(cmd).toContain('-c env=$DEPLOY_ENV');
+    expect(cmd).toContain('-c qualifier=$CDK_QUALIFIER');
+    expect(cmd).toContain('-c appVersion=$GITHUB_SHA');
+    expect(cmd).toContain('--require-approval never');
+    expect(steps.indexOf(cdk)).toBeGreaterThan(steps.findIndex(isCredentialStep));
+  });
+
+  it('[PFR-023] writes config.json, syncs the web build, invalidates CloudFront, in that order', () => {
+    const config = idx('write-config');
+    const sync = idx('aws s3 sync');
+    const inval = idx('create-invalidation');
+    expect(config).toBeGreaterThan(idx('cdk deploy'));
+    expect(sync).toBeGreaterThan(config);
+    expect(inval).toBeGreaterThan(sync);
+  });
+
+  it('[PFR-023] the AV self-test runs in dev only and smoke tests use ApiUrl and WebUrl', () => {
+    const selftest = stepOf(job(deploy, 'deploy'), (s) =>
+      Boolean(s.run?.includes('aws lambda invoke')),
+    );
+    expect(selftest.if).toContain("env.DEPLOY_ENV == 'dev'");
+    const smoke = stepOf(job(deploy, 'deploy'), (s) => Boolean(s.run?.includes('test:smoke')));
+    expect(smoke.env?.API_URL).toBe('${{ steps.out.outputs.api_url }}');
+    expect(smoke.env?.WEB_URL).toBe('${{ steps.out.outputs.web_url }}');
+    expect(smoke.run).toContain('SMOKE_API_URL');
+    expect(smoke.run).toContain('SMOKE_WEB_URL');
+  });
+
+  it('[PFR-023] the test job runs lint, typecheck and tests', () => {
+    const cmds = job(deploy, 'test').steps.map((s) => s.run);
+    expect(cmds).toEqual(expect.arrayContaining(['npm run lint', 'npm run typecheck', 'npm test']));
+  });
+});
+
+describe('deploy.yml oidc-claims job [PLT-02]', () => {
+  const oidc = job(deploy, 'oidc-claims');
+  const script = stepOf(oidc, (s) => s.id === 'claims').with?.script ?? '';
+
+  // Drop string literals and keep only the ${...} parts of template literals.
+  const code = script
+    .replace(/`([^`]*)`/g, (_m, body: string) => (body.match(/\$\{[^}]*\}/g) ?? []).join(' '))
+    .replace(/'[^']*'|"[^"]*"/g, "''");
+
+  it('[PLT-02] asks GitHub for a token, masks it, and has no AWS credential step', () => {
+    expect(script).toContain("core.getIDToken('sts.amazonaws.com')");
+    expect(script).toContain('core.setSecret(token)');
+    expect(oidc.steps.some((s) => s.uses?.includes('aws-actions'))).toBe(false);
+  });
+
+  it('[PLT-02] never logs, outputs or summarises the raw token', () => {
+    const sinks = code.match(/\b(?:core\.\w+|console\.\w+|summary\.\w+)\([^;]*\)/g) ?? [];
+    const leaking = sinks.filter(
+      (call) => !call.startsWith('core.setSecret') && /\b(token|parts)\b/.test(call),
+    );
+    expect(leaking).toEqual([]);
+    expect(script).toContain('const keys = [');
+    expect(script).not.toMatch(/JSON\.stringify\(\s*(token|parts)/);
+  });
+
+  it('[PLT-02] no shell step in the job prints a token', () => {
+    for (const s of oidc.steps) {
+      expect(s.run ?? '').not.toMatch(/ACTIONS_ID_TOKEN_REQUEST|echo[^\n]*\$\{?(ID_)?TOKEN/);
+    }
+  });
+
+  it('[PLT-02] only the decoded payload is used and sub is compared with the trust policy', () => {
+    expect(script).toContain("Buffer.from(parts[1], 'base64url')");
+    const compare = stepOf(oidc, (s) => s.name === 'Compare sub with the trust policy');
+    expect(compare.env?.OBSERVED_SUB).toBe('${{ steps.claims.outputs.sub }}');
+    expect(compare.run).toContain('iam/github-actions/trust-policy-${DEPLOY_ENV}.json');
+    expect(compare.run).toContain('token.actions.githubusercontent.com:sub');
+  });
+
+  it('[PLT-02] the trust policy files compared exist for dev and prod and constrain sub', () => {
+    for (const env of ['dev', 'prod']) {
+      const policy = JSON.parse(read(`iam/github-actions/trust-policy-${env}.json`)) as {
+        Statement: { Condition: Record<string, Record<string, unknown>> }[];
+      };
+      const subs = policy.Statement.flatMap((st) =>
+        Object.values(st.Condition).map((c) => c['token.actions.githubusercontent.com:sub']),
+      ).filter(Boolean);
+      expect(subs.length, env).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('ci.yml [PFR-022][PLT-01]', () => {
+  it('[PFR-022] runs on pull requests and on pushes except main', () => {
+    expect(Object.keys(ci.on).sort()).toEqual(['pull_request', 'push']);
+    expect(ci.on.push?.['branches-ignore']).toEqual(['main']);
+  });
+
+  it('[PFR-022] has no AWS credentials, no id-token and read-only permissions', () => {
+    expect(ci.permissions).toEqual({ contents: 'read' });
+    expect(jobsWithIdToken(ci)).toEqual([]);
+    for (const [name, j] of Object.entries(ci.jobs)) {
+      expect(j.permissions?.['id-token'], name).toBeUndefined();
+    }
+    expect(ciRaw).not.toMatch(/^\s*id-token:/m);
+    expect(ciRaw).not.toMatch(/vars\.AWS_|secrets\.AWS_|AWS_ACCESS_KEY|AWS_SECRET|role-to-assume/);
+    for (const s of allSteps(ci)) {
+      expect(s.uses ?? '').not.toMatch(/^aws-actions\//);
+      expect(s.run ?? '').not.toMatch(/\bcdk deploy\b|\baws\s+(s3|cloudfront|lambda|sts)\b/);
+    }
+  });
+
+  it('[PFR-022] every cdk synth step sets CDK_DOCKER=false', () => {
+    const synthSteps = allSteps(ci).filter((s) => /synth|\bcdk\b/.test(s.run ?? ''));
+    expect(synthSteps.length).toBeGreaterThan(0);
+    for (const s of synthSteps) {
+      expect(s.env?.CDK_DOCKER, s.name).toBe('false');
+    }
+    expect(synthSteps.some((s) => s.run === 'npm run synth:all')).toBe(true);
+  });
+
+  it('[PFR-022] runs format, lint, typecheck, coverage tests, i18n check and the npm audit', () => {
+    const runs = job(ci, 'quality').steps.map((s) => s.run ?? '');
+    for (const cmd of [
+      'npm ci',
+      'npm run format:check',
+      'npm run lint',
+      'npm run typecheck',
+      'npm test -- --coverage',
+      'npm run i18n:check -w packages/shared',
+      'npm audit --audit-level=high --omit=dev',
+    ]) {
+      expect(runs, cmd).toContain(cmd);
+    }
+  });
+
+  it('[PFR-022] the av-scanner image job builds arm64 with QEMU and buildx, and never pushes', () => {
+    const avJob = job(ci, 'av-scanner-image');
+    const uses = avJob.steps.map((s) => s.uses ?? '');
+    expect(uses.some((u) => u.startsWith('docker/setup-qemu-action@'))).toBe(true);
+    expect(uses.some((u) => u.startsWith('docker/setup-buildx-action@'))).toBe(true);
+    const build = stepOf(avJob, (s) => Boolean(s.run?.includes('buildx build')));
+    expect(build.run).toContain('--platform linux/arm64');
+    expect(build.run).not.toContain('--push');
+  });
+
+  it('[PFR-022] the e2e job covers the four Playwright projects', () => {
+    expect(job(ci, 'e2e').strategy?.matrix.project).toEqual([
+      'chromium',
+      'firefox',
+      'webkit',
+      'mobile-320',
+    ]);
+  });
+});
+
+describe('both workflows: action pinning [PFR-022][PFR-023]', () => {
+  const uses = [...allSteps(ci), ...allSteps(deploy)]
+    .map((s) => s.uses)
+    .filter((u): u is string => Boolean(u));
+
+  it('[PFR-022] there are actions to check', () => {
+    expect(uses.length).toBeGreaterThan(10);
+  });
+
+  it('[PFR-023] third-party actions are pinned to a 40-character commit SHA', () => {
+    const thirdParty = uses.filter((u) => !/^(actions|aws-actions)\//.test(u));
+    expect(thirdParty.length).toBeGreaterThan(0);
+    for (const u of thirdParty) {
+      expect(u, u).toMatch(/^[\w.-]+\/[\w.-]+(\/[\w./-]+)?@[0-9a-f]{40}$/);
+    }
+  });
+
+  it('[PFR-023] GitHub-owned and AWS actions are pinned to a major version, never a branch', () => {
+    const owned = uses.filter((u) => /^(actions|aws-actions)\//.test(u));
+    expect(owned.length).toBeGreaterThan(0);
+    for (const u of owned) {
+      expect(u, u).toMatch(/@v\d+$/);
+    }
+  });
+});
+
+describe('both workflows: referenced npm scripts exist [PFR-022][PFR-023]', () => {
+  const scriptsOf = (dir: string): Record<string, string> =>
+    (
+      JSON.parse(read(dir === '.' ? 'package.json' : `${dir}/package.json`)) as {
+        scripts?: Record<string, string>;
+      }
+    ).scripts ?? {};
+
+  const refs = new Map<string, { wf: string; dir: string; script: string }>();
+  const addRef = (wf: string, dir: string, script: string): void => {
+    refs.set(`${dir}#${script}`, { wf, dir, script });
+  };
+  for (const [wf, doc] of [
+    ['ci.yml', ci],
+    ['deploy.yml', deploy],
+  ] as const) {
+    for (const step of allSteps(doc)) {
+      for (const line of (step.run ?? '').split('\n')) {
+        for (const m of line.matchAll(/\bnpm run ([\w:.-]+)([^\n|&;]*)/g)) {
+          const ws = /(?:-w|--workspace)[ =]([\w/.@-]+)/.exec(m[2] ?? '');
+          addRef(wf, ws?.[1] ?? '.', m[1]!);
+        }
+        if (/\bnpm (test|t)\b/.test(line)) addRef(wf, '.', 'test');
+      }
+    }
+  }
+
+  it('[PFR-022] finds script references in both workflows, including workspace ones', () => {
+    expect(refs.size).toBeGreaterThan(8);
+    expect([...refs.values()].some((r) => r.dir !== '.')).toBe(true);
+  });
+
+  it.each([...refs.values()])(
+    '[PFR-023] $wf: npm script "$script" exists in $dir/package.json',
+    ({ dir, script }) => {
+      expect(Object.keys(scriptsOf(dir)), `${dir}/package.json`).toContain(script);
+    },
+  );
+
+  it('[PFR-022] the root synth:all script chains scripts that exist in infra', () => {
+    const infra = Object.keys(scriptsOf('infra'));
+    const chain = scriptsOf('.')['synth:all'] ?? '';
+    const names = [...chain.matchAll(/npm run ([\w:.-]+) -w infra/g)].map((m) => m[1]!);
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) expect(infra, n).toContain(n);
+  });
+});
