@@ -106,7 +106,7 @@ The script is idempotent. It creates the GitHub OIDC provider, per-env permissio
      --hosted-zone-id <HOSTED_ZONE_ID>
    ```
 
-Re-run the script (same options) after **every** change to `iam/**/*.json`. The script prints the bootstrap and `gh variable set` commands for your account id at the end.
+Re-run the script (same options) after **every** change to `iam/**/*.json`. The script prints the bootstrap and `gh variable set` commands for your account id at the end. To limit a run to one environment, add `--envs "dev"` (or `--envs "prod"`); `bash iam/apply-iam.sh --help` shows the option as `--envs "dev prod"`.
 
 **Verify**
 
@@ -475,7 +475,7 @@ aws cloudwatch get-metric-statistics --namespace AWS/Events --metric-name Failed
   --region eu-west-1 --profile <admin-profile>
 ```
 
-The IAM-side open points (API Gateway child resources, CloudFront `CreateConnectionGroup`/`GetVpcOrigin`, legacy Budgets `aws-portal:*`) are in the table of `iam/README.md` "Still unverifiable without a deploy" and in section 18.
+The IAM-side open points (API Gateway child resources, CloudFront `CreateConnectionGroup`/`GetVpcOrigin`, legacy Budgets `aws-portal:*`) are in the bulleted item "Still unverifiable without a deploy" of `iam/README.md` and in section 18.
 
 ## 14. Prod deploy procedure
 
@@ -560,7 +560,7 @@ aws dynamodb restore-table-to-point-in-time --source-table-name truffe-pet-healt
   --region eu-west-1 --profile <admin-profile>
 ```
 
-Admin and operator maintainer policies cannot change PITR or delete prod tables or backups (`iam/README.md`, "What each level can not do"); use the break-glass flow deliberately.
+Admin and operator maintainer policies cannot change PITR or delete prod tables or backups (the Files table and the section "Maintainer access to the AWS Console" of `iam/README.md`, which list what each level can and cannot do); use the break-glass flow deliberately.
 
 **Verify**: the stack status is `UPDATE_COMPLETE`, the smoke tests of section 14 pass, and `describe-continuous-backups` shows `PointInTimeRecoveryStatus: ENABLED` with `RecoveryPeriodInDays: 35`.
 
@@ -623,7 +623,7 @@ aws sqs get-queue-attributes --region eu-west-1 --profile <admin-profile> --attr
 
 ## 18. First deploy fails with AccessDenied
 
-A CloudFormation stack fails with `AccessDenied` (`is not authorized to perform: <service>:<Action> on resource: <ARN>`). Fix it with the smallest change: one statement, one action, no bootstrap. Known risks and their exact relaxation are in the table "Still unverifiable without a deploy" in [`iam/README.md`](../../iam/README.md). Check that table first.
+A CloudFormation stack fails with `AccessDenied` (`is not authorized to perform: <service>:<Action> on resource: <ARN>`). Fix it with the smallest change: one statement, one action, no bootstrap. Known risks and their exact relaxation are in the bulleted item "Still unverifiable without a deploy" of the "Security notes and decisions" section of [`iam/README.md`](../../iam/README.md). Check that item first.
 
 ### 18.1 Find the failing action and resource
 
@@ -685,7 +685,7 @@ Edit the one Sid in the **dev** file (`iam/cdk/cfn-execution-policy-dev-<part>-*
 | `cognito-idp:CreateUserPool` denied by the tag condition | `CognitoCreateEnvPool` (part 3) | Remove only the failing `aws:RequestTag/*` key, keep `Resource` |
 | `acm:RequestCertificate` or `acm:AddTagsToCertificate` denied by the tag condition | `AcmRequestEnvCertificate` (part 3) | Remove only the failing `aws:RequestTag/*` key, keep `Resource` |
 | `kms:CreateKey` denied by the tag condition | `KmsCreateEnvKey` (part 1) | Remove only the failing `aws:RequestTag/*` key, keep `Resource` |
-| `logs:CreateLogStream` on the EventBridge delivery (`FailedInvocations` > 0) | Not IAM: `AWS::Logs::ResourcePolicy` in the Workflows stack (CDK) | Drop `aws:SourceArn` from that statement in the CDK code, through a pull request (`iam/README.md` item 13.6) |
+| `logs:CreateLogStream` on the EventBridge delivery (`FailedInvocations` > 0) | Not IAM: `AWS::Logs::ResourcePolicy` in the Workflows stack (CDK) | Drop `aws:SourceArn` from that statement in the CDK code, through a pull request (runbook section 13.6) |
 
 Then check the JSON and the size:
 

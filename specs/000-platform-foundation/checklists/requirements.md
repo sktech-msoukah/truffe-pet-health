@@ -87,7 +87,7 @@
 - [ ] CHK064 `iam/` JSON and `iam/README.md` changelog updated in the same PR for every new permission | not verifiable by T080 (no git history here); iam-reconciliation.md (T070) covers it. Left for spec-compliance-reviewer
 - [x] CHK065 No secret, AWS key or `.env.local` committed; no literal EICAR string in the repository | grep: no literal EICAR string, no AKIA key pattern, no .env.local in the project (excluding node_modules/cdk.out)
 - [x] CHK066 Test names carry their PLT/PFR/NFR IDs | spot check: workflows.test.ts, infra tests and e2e spec names carry PLT/PFR/NFR/SC IDs
-- [ ] CHK067 `docs/quality/traceability-matrix.md` 000 section complete (T081) | pending T081 (traceability matrix not written yet)
+- [x] CHK067 `docs/quality/traceability-matrix.md` 000 section complete (T081) | docs/quality/traceability-matrix.md written by T081: 11 NFR rows, 26 PFR rows, 10 PLT rows, 9 SC rows; every cited test name checked against the test files
 
 ## Notes
 
