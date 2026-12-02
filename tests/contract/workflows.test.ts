@@ -110,8 +110,8 @@ describe('deploy.yml prod guard [PLT-08][PFR-023]', () => {
   it('[PLT-08] the three owner/dispatch checks are built from expressions', () => {
     expect(guardStep?.env).toEqual({
       IS_DISPATCH: "${{ github.event_name == 'workflow_dispatch' }}",
-      ACTOR_IS_OWNER: "${{ github.actor == 'sktech-msoukah' }}",
-      TRIGGERING_ACTOR_IS_OWNER: "${{ github.triggering_actor == 'sktech-msoukah' }}",
+      ACTOR_IS_OWNER: '${{ github.actor == env.PROD_OWNER }}',
+      TRIGGERING_ACTOR_IS_OWNER: '${{ github.triggering_actor == env.PROD_OWNER }}',
       REF: '${{ github.ref }}',
     });
   });
@@ -127,8 +127,10 @@ describe('deploy.yml prod guard [PLT-08][PFR-023]', () => {
     expect(script).toContain('set -euo pipefail');
   });
 
-  it('[PLT-08] the owner literal matches the workflow PROD_OWNER', () => {
+  it('[PLT-08] the owner is defined once (PROD_OWNER) and not hard-coded in the guard', () => {
     expect(deploy.env?.PROD_OWNER).toBe('sktech-msoukah');
+    expect(guardStep?.env?.ACTOR_IS_OWNER).not.toContain('sktech-msoukah');
+    expect(guardStep?.env?.TRIGGERING_ACTOR_IS_OWNER).not.toContain('sktech-msoukah');
   });
 
   it('[PLT-08] test, oidc-claims and deploy all depend on guard-prod', () => {
@@ -220,6 +222,20 @@ describe('deploy.yml OIDC, permissions and secrets [PLT-02][PFR-023]', () => {
     expect(ungated.map((s) => s.name ?? s.uses)).toEqual([]);
   });
 
+  it('[PFR-023] missing variables fail a prod run and only skip a dev run', () => {
+    const guard = stepOf(job(deploy, 'deploy'), (s) => s.id === 'guard');
+    const script = guard.run ?? '';
+    const prodBranch = script.indexOf('[ "$DEPLOY_ENV" = "prod" ]');
+    const skip = script.indexOf('ready=false');
+    expect(prodBranch).toBeGreaterThanOrEqual(0);
+    expect(skip).toBeGreaterThan(prodBranch);
+    const prodBlock = script.slice(prodBranch, script.indexOf('elif', prodBranch));
+    expect(prodBlock).toContain('::error::');
+    expect(prodBlock).toContain('exit 1');
+    expect(prodBlock).not.toContain('ready=');
+    expect(prodBlock).not.toContain('::notice::');
+  });
+
   it('[PLT-02] the credential step comes after the guard step and is gated by it', () => {
     const steps = job(deploy, 'deploy').steps;
     const guardIdx = steps.findIndex((s) => s.id === 'guard');
@@ -282,6 +298,47 @@ describe('deploy.yml steps [PFR-023]', () => {
     expect(config).toBeGreaterThan(idx('cdk deploy'));
     expect(sync).toBeGreaterThan(config);
     expect(inval).toBeGreaterThan(sync);
+  });
+
+  const publish = (): string =>
+    stepOf(job(deploy, 'deploy'), (s) => s.name === 'Publish web app to S3').run ?? '';
+  const syncs = (): string[] =>
+    publish()
+      .replace(/\\\n/g, ' ')
+      .split('\n')
+      .filter((l) => l.includes('aws s3 sync'));
+
+  it('[PFR-023] hashed files get the immutable header and are never deleted by the same sync', () => {
+    const immutable = syncs().filter((l) => l.includes('immutable') || l.includes('31536000'));
+    expect(immutable).toHaveLength(1);
+    const cmd = immutable[0] ?? '';
+    expect(cmd).not.toContain('--delete');
+    expect(cmd).toContain('--exclude "*"');
+    expect(cmd).toContain('--include "assets/*"');
+    expect(cmd).toContain('--include "workbox-*.js"');
+  });
+
+  it('[PFR-023] the other files get a short cache, never immutable, and exclude the hashed ones', () => {
+    const rest = syncs().filter((l) => !l.includes('31536000'));
+    expect(rest).toHaveLength(1);
+    const cmd = rest[0] ?? '';
+    expect(cmd).toContain('max-age=3600');
+    expect(cmd).not.toContain('immutable');
+    expect(cmd).toContain('--exclude "assets/*"');
+    expect(cmd).toContain('--exclude "workbox-*.js"');
+    for (const f of ['index.html', 'config.json', 'sw.js', 'manifest.webmanifest']) {
+      expect(cmd).toContain(`--exclude ${f}`);
+    }
+  });
+
+  it('[PFR-023] old hashed assets are pruned by age and absence from the new build, not by sync --delete', () => {
+    const script = publish();
+    expect(script).toContain('list-objects-v2');
+    expect(script).toContain('7 days ago');
+    expect(script).toContain('[ -f "apps/web/dist/$key" ] || aws s3 rm');
+    for (const l of syncs()) {
+      if (l.includes('--delete')) expect(l).toContain('--exclude "assets/*"');
+    }
   });
 
   it('[PFR-023] the AV self-test runs in dev only and smoke tests use ApiUrl and WebUrl', () => {
@@ -427,19 +484,42 @@ describe('both workflows: action pinning [PFR-022][PFR-023]', () => {
     expect(uses.length).toBeGreaterThan(10);
   });
 
-  it('[PFR-023] third-party actions are pinned to a 40-character commit SHA', () => {
-    const thirdParty = uses.filter((u) => !/^(actions|aws-actions)\//.test(u));
-    expect(thirdParty.length).toBeGreaterThan(0);
-    for (const u of thirdParty) {
+  it('[PFR-023] every action (GitHub-owned, AWS and third-party) is pinned to a 40-character commit SHA', () => {
+    for (const u of uses) {
       expect(u, u).toMatch(/^[\w.-]+\/[\w.-]+(\/[\w./-]+)?@[0-9a-f]{40}$/);
     }
   });
 
-  it('[PFR-023] GitHub-owned and AWS actions are pinned to a major version, never a branch', () => {
-    const owned = uses.filter((u) => /^(actions|aws-actions)\//.test(u));
-    expect(owned.length).toBeGreaterThan(0);
-    for (const u of owned) {
-      expect(u, u).toMatch(/@v\d+$/);
+  it('[PFR-023] every pinned action carries its version in a trailing comment', () => {
+    for (const [name, raw] of [
+      ['ci.yml', ciRaw],
+      ['deploy.yml', deployRaw],
+    ] as const) {
+      const lines = raw.split('\n').filter((l) => /^\s*(-\s+)?uses:/.test(l));
+      expect(lines.length, name).toBeGreaterThan(0);
+      for (const l of lines) expect(l, l).toMatch(/@[0-9a-f]{40} # v\d+\.\d+\.\d+\s*$/);
+    }
+  });
+
+  it('[PFR-023] no uses: reference is a movable tag or branch', () => {
+    for (const [name, raw] of [
+      ['ci.yml', ciRaw],
+      ['deploy.yml', deployRaw],
+    ] as const) {
+      expect(raw, name).not.toMatch(/uses:\s*\S+@v\d/);
+      expect(raw, name).not.toMatch(/uses:\s*\S+@(main|master|latest)\b/);
+    }
+  });
+
+  it('[PFR-022][PFR-023] every checkout sets persist-credentials: false', () => {
+    for (const wf of [ci, deploy]) {
+      const checkouts = allSteps(wf).filter((s) => s.uses?.startsWith('actions/checkout@'));
+      expect(checkouts.length).toBeGreaterThan(0);
+      for (const s of checkouts) {
+        expect((s.with as Record<string, unknown> | undefined)?.['persist-credentials']).toBe(
+          false,
+        );
+      }
     }
   });
 });

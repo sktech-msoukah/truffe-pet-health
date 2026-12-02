@@ -5,9 +5,11 @@
 // A clamd `ERROR` or any other failure leaves the object untagged and reports the message as failed
 // (SQS retry, then DLQ). Object keys are never logged in clear (`keyHash` only).
 import { Readable } from 'node:stream';
+import { setTimeout as sleepFor } from 'node:timers/promises';
 import type { EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import type { Metrics } from '@aws-lambda-powertools/metrics';
+import { AV_MAX_OBJECT_BYTES, SELFTEST_PREFIX } from '@truffe-pet-health/shared/events/av-metrics';
 import {
   DOCUMENTS_BUCKET_PATTERN,
   SCANNED_KEY_PATTERN,
@@ -16,7 +18,12 @@ import {
 } from '@truffe-pet-health/shared/events/scan-completed';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { z } from 'zod';
-import { clamd as defaultClamd, verdictToScanStatus, type ClamdClient } from './clamd-client.ts';
+import {
+  clamd as defaultClamd,
+  verdictToScanStatus,
+  type ClamdClient,
+  type ClamdVerdict,
+} from './clamd-client.ts';
 import { eventBridge as defaultEventBridge, s3 as defaultS3 } from './clients.ts';
 import {
   dbVersionOf,
@@ -24,7 +31,7 @@ import {
   definitionsAgeHours,
   type DefinitionsStore,
 } from './definitions.ts';
-import { AvScannerError, InvalidScanEventError } from './errors.ts';
+import { AvErrorCode, AvScannerError, InvalidScanEventError } from './errors.ts';
 import { publishScanCompleted } from './events.ts';
 import { logger, objectLogRef } from './logger.ts';
 import {
@@ -69,7 +76,13 @@ export interface ScanHandlerDeps {
   /** `APP_ENV` (`dev` | `prod`), read per invocation. */
   readonly env: () => string | undefined;
   readonly now: () => number;
+  /** Delay between two `VERSION` polls after a reload (tests inject a no-op). */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
+
+/** After a RELOAD, `VERSION` is polled for at most 60 x 500 ms = 30 s (CR-18). */
+export const RELOAD_POLL_INTERVAL_MS = 500;
+export const RELOAD_POLL_ATTEMPTS = 60;
 
 export type ScanOutcome =
   | {
@@ -136,11 +149,22 @@ export function createScanHandler(deps: ScanHandlerDeps): ScanHandler {
     const wasStarted = clamdStarted;
     await deps.clamd.start();
     clamdStarted = true;
-    if (state.changed && wasStarted) await deps.clamd.reload();
+    const reloaded = state.changed && wasStarted;
+    if (reloaded) await deps.clamd.reload();
     recordDefinitionsAge(definitionsAgeHours(state.manifest, deps.now()), deps.metrics);
-    const version = await deps.clamd.version();
+    const expectedDb = dbVersionOf(state.manifest);
+    let version = await deps.clamd.version();
+    // RELOAD answers at once and reloads asynchronously: wait until VERSION names the new database.
+    for (
+      let attempt = 0;
+      reloaded && version.dbVersion !== expectedDb && attempt < RELOAD_POLL_ATTEMPTS;
+      attempt += 1
+    ) {
+      await (deps.sleep ?? sleepFor)(RELOAD_POLL_INTERVAL_MS);
+      version = await deps.clamd.version();
+    }
     const engine = version.engine;
-    const dbVersion = version.dbVersion ?? dbVersionOf(state.manifest);
+    const dbVersion = reloaded ? expectedDb : (version.dbVersion ?? expectedDb);
 
     const startedAt = deps.now();
     const object = await deps.s3.send(
@@ -150,9 +174,26 @@ export function createScanHandler(deps: ScanHandlerDeps): ScanHandler {
         ...(ref.versionId === undefined ? {} : { VersionId: ref.versionId }),
       }),
     );
-    if (!(object.Body instanceof Readable)) throw new Error('unexpected S3 body type');
-    // Throws ClamdError on `ERROR`, timeout or socket failure: no tag, the message is retried.
-    const verdict = await deps.clamd.scan(object.Body);
+    const body = object.Body;
+    if (!(body instanceof Readable)) throw new Error('unexpected S3 body type');
+    let verdict: ClamdVerdict;
+    try {
+      if ((object.ContentLength ?? 0) > AV_MAX_OBJECT_BYTES) {
+        // clamd would answer `size limit exceeded` on every retry: tag `error`, no redelivery (CR-03).
+        verdict = { result: 'FOUND', signature: 'Heuristics.Limits.ExceededObjectSize' };
+        logger.warn('AV scan skipped: object above the clamd size limit', {
+          ...logRef,
+          errorCode: AvErrorCode.OBJECT_TOO_LARGE,
+          contentLength: object.ContentLength,
+        });
+      } else {
+        // Throws ClamdError on `ERROR`, timeout or socket failure: no tag, the message is retried.
+        verdict = await deps.clamd.scan(body);
+      }
+    } finally {
+      // Releases the keep-alive HTTP socket when clamd stopped reading early (no-op once consumed).
+      body.destroy();
+    }
     const status = verdictToScanStatus(verdict);
 
     await writeScanTags(ref, { status, engine, dbVersion }, existing.tagSet, deps.s3);
@@ -169,7 +210,8 @@ export function createScanHandler(deps: ScanHandlerDeps): ScanHandler {
       scannedAt: new Date(deps.now()).toISOString(),
     };
     await publishScanCompleted(detail, deps.eventBridge);
-    recordScan(status, deps.now() - startedAt, deps.metrics);
+    // Self-test objects must not trip the infected alarm: separate metric, same log line (CR-04).
+    recordScan(status, deps.now() - startedAt, deps.metrics, ref.key.startsWith(SELFTEST_PREFIX));
 
     const summary = {
       ...logRef,

@@ -1,6 +1,11 @@
 // Observability stack assertions (T067): dashboard, API 5xx alarm, budgets. [PLT-07] [PFR-019]
 // [NFR-029] [NFR-031]
 import { Match, type Template } from 'aws-cdk-lib/assertions';
+import {
+  AV_METRICS_SERVICE,
+  AvMetric,
+  avNamespace,
+} from '@truffe-pet-health/shared/events/av-metrics';
 import { describe, expect, it } from 'vitest';
 import { synth } from '../helpers/synth.ts';
 
@@ -37,6 +42,20 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     ]) {
       expect(body, needle).toContain(needle);
     }
+  });
+
+  it('[PFR-019] CR-12: the dashboard AV widgets use the shared metric contract of the scanner', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      avNamespace(env),
+      AV_METRICS_SERVICE,
+      AvMetric.SCAN_RESULT,
+      AvMetric.DEFINITIONS_AGE_HOURS,
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
+    // The self-test metric must never feed the dashboard result widget.
+    expect(body).not.toContain(AvMetric.SELFTEST_SCAN_RESULT);
   });
 
   it('[PFR-019] [NFR-029] the 5xx alarm uses metric math with a 20 request guard, period 300, threshold 1', () => {

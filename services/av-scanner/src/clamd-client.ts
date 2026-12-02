@@ -213,7 +213,20 @@ export class ClamdClient {
 
 async function write(socket: Socket, data: Buffer): Promise<void> {
   if (socket.destroyed) throw new ClamdError(AvErrorCode.CLAMD_UNAVAILABLE, 'clamd socket closed');
-  if (!socket.write(data)) await once(socket, 'drain');
+  if (socket.write(data)) return;
+  // Wake up on `close` too: clamd may answer and close early (size limit, timeout), and `drain`
+  // would then never fire, leaving the source stream blocked forever (CR-02).
+  const ac = new AbortController();
+  try {
+    await Promise.race([
+      once(socket, 'drain', { signal: ac.signal }),
+      once(socket, 'close', { signal: ac.signal }).then(() => {
+        throw new ClamdError(AvErrorCode.CLAMD_UNAVAILABLE, 'clamd socket closed');
+      }),
+    ]);
+  } finally {
+    ac.abort();
+  }
 }
 
 /** Container-wide client (created once, outside the handlers). */

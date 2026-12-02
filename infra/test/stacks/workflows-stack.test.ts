@@ -80,7 +80,7 @@ for (const env of ['dev', 'prod'] as const) {
       expect((buckets[String(id)] as Resource).Properties.BucketName).toBe(documentsBucket);
     });
 
-    it('[PLT-05] [PFR-012] targets the log group only, without role or input transformation', () => {
+    it('[PLT-05] [PFR-012] targets the log group only, without a role, and logs no object key (CR-05)', () => {
       const targets = rule.Properties.Targets as Record<string, unknown>[];
       expect(targets).toHaveLength(1);
       const target = targets[0]!;
@@ -90,7 +90,27 @@ for (const env of ['dev', 'prod'] as const) {
       expect(target.RoleArn).toBeUndefined();
       expect(target.Input).toBeUndefined();
       expect(target.InputPath).toBeUndefined();
-      expect(target.InputTransformer).toBeUndefined();
+      const transformer = target.InputTransformer as {
+        InputPathsMap: Record<string, string>;
+        InputTemplate: string;
+      };
+      const paths = Object.values(transformer.InputPathsMap);
+      expect(paths).not.toContain('$.detail.key');
+      expect(paths).not.toContain('$.detail.versionId');
+      expect(transformer.InputTemplate).not.toMatch(/key|versionId/i);
+      expect(paths).toEqual(
+        expect.arrayContaining([
+          '$.id',
+          '$.time',
+          '$.detail.env',
+          '$.detail.bucket',
+          '$.detail.status',
+          '$.detail.signature',
+          '$.detail.engine',
+          '$.detail.dbVersion',
+          '$.detail.scannedAt',
+        ]),
+      );
     });
 
     it(`[PLT-05] [PFR-012] [NFR-020] has the log group ${logGroupName} with 30-day retention`, () => {

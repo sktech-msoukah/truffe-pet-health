@@ -27,13 +27,12 @@ RUN echo '{"name":"ric","private":true}' > package.json \
 # ---- Runtime: ClamAV (no bundled signatures: definitions come from S3) ---------------------
 FROM clamav/clamav-debian:1.5.5_base@sha256:523277ba4a20c7b854babe0dbe9ca92d771d3119fc96f71b0b31e34d37924b15 AS runtime
 USER root
-# The Node.js binary needs libstdc++ (usually already present; installed explicitly).
-RUN apt-get update \
- && apt-get install -y --no-install-recommends libstdc++6 \
- && rm -rf /var/lib/apt/lists/*
-
+# No apt step: the image depends only on digest-pinned bases (CR-17). The Node.js binary needs
+# libstdc++ and libgcc, which the ClamAV base ships; the build fails loudly below when it does not.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=ric-build /opt/ric/node_modules /opt/ric/node_modules
+RUN ! ldd /usr/local/bin/node | grep -q 'not found' \
+ && /usr/local/bin/node --version
 
 ENV LAMBDA_TASK_ROOT=/var/task \
     NODE_ENV=production \

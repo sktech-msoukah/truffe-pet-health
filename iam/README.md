@@ -214,6 +214,10 @@ The prod files are the dev files with the env tokens swapped, plus these prod-on
 
 Check after an edit: `diff <(sed -e 's/prod/dev/g; s/Prod/Dev/g' cdk/cfn-execution-policy-prod-1-compute-data.json) cdk/cfn-execution-policy-dev-1-compute-data.json` should show only the intentional differences.
 
+### One-time ECR lifecycle policy (runbook §16.1)
+
+The ECR lifecycle policy on the CDK bootstrap repositories `cdk-tph{dev,prod}-container-assets-<account>-eu-west-1` is applied once per environment with the account ADMIN profile (it needs `ecr:PutLifecyclePolicy` and `ecr:GetLifecyclePolicy`). The deploy role and the maintainer roles do not apply it. No policy JSON in this folder changes.
+
 ## Changelog of permission changes
 
 | Date | Feature | Change | Why |
@@ -234,3 +238,4 @@ Check after an edit: `diff <(sed -e 's/prod/dev/g; s/Prod/Dev/g' cdk/cfn-executi
 | 2026-12-02 | 000 (T070 reconciliation) | **Boundaries**: removed `CdkExports` (SSM `/cdk/exports/*`); budget now 325 (dev) / 356 (prod) characters | Unused under `defaultCrossStackReferences: weak`; every app-role statement of the 4 synthesised modes (scanner, updater, self-test, API platform, scheduler, trigger, bucket-notification and auto-delete providers) is inside the boundary unchanged |
 | 2026-12-02 | 000 (T070 reconciliation) | **Deploy policies**: dev adds `InvokeDevAvSelftest` (`lambda:InvokeFunction` on `function:truffe-pet-health-dev-av-selftest`, not in prod); both drop `s3:GetObject` on the web bucket objects | deploy.yml (T071) runs the AV self-test after each dev deploy; `s3 sync`/`s3 cp` uploads need only List/Put/Delete. Image publishing (`cdk-tph<env>-image-publishing-role`, eu-west-1) was already assumable |
 | 2026-12-02 | 000 (T070 reconciliation) | No change: trust policies, maintainer policies (names checked against the synthesised `av-scan-dlq`, `av-definitions-updater`, alarm and log-group names), `apply-iam.sh` (no new file) | Reviewed; KMS key-policy Deny (PFR-008) and scan-gate bucket policy (PFR-011) checked against ADR-0013/ADR-0009 |
+| 2026-12-02 | 000 (CR-10) | One-time ECR lifecycle policy on `cdk-tph{dev,prod}-container-assets-<account>-eu-west-1` (runbook §16.1), applied with the account ADMIN profile (`ecr:PutLifecyclePolicy`, `ecr:GetLifecyclePolicy`) | Not by the deploy role or the maintainer roles; no policy JSON change |

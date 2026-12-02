@@ -2,22 +2,14 @@
 // Cold start: `manifest.json` + `db/*.cvd|*.cld` of the definitions bucket are copied to `/tmp/clamav`.
 // Warm: `manifest.json` is re-checked (HEAD, ETag) at most every 30 minutes; only changed files are
 // downloaded. A failed refresh keeps the last good set (never fails a scan that could run).
-import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import {
-  GetObjectCommand,
-  HeadObjectCommand,
-  ListObjectsV2Command,
-  type ListObjectsV2CommandOutput,
-  type S3Client,
-} from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { z } from 'zod';
 import { s3 } from './clients.ts';
 import { DefinitionsMissingError } from './errors.ts';
 import { logger } from './logger.ts';
+import { downloadAtomic, isNotFound, listPrefix, safeJson } from './s3-files.ts';
 
 export const MANIFEST_KEY = 'manifest.json';
 export const DB_PREFIX = 'db/';
@@ -69,11 +61,6 @@ export function definitionsAgeHours(
   nowMs: number = Date.now(),
 ): number {
   return Math.max(0, (nowMs - Date.parse(manifest.builtAt)) / 3_600_000);
-}
-
-function isNotFound(error: unknown): boolean {
-  const e = error as { name?: string; $metadata?: { httpStatusCode?: number } } | undefined;
-  return e?.name === 'NoSuchKey' || e?.name === 'NotFound' || e?.$metadata?.httpStatusCode === 404;
 }
 
 export class DefinitionsStore {
@@ -177,48 +164,12 @@ export class DefinitionsStore {
     return { manifest: manifest.data, changed };
   }
 
-  private async listDatabases(): Promise<Map<string, string | undefined>> {
-    const files = new Map<string, string | undefined>();
-    let token: string | undefined;
-    do {
-      const page: ListObjectsV2CommandOutput = await this.options.s3.send(
-        new ListObjectsV2Command({
-          Bucket: this.options.bucket,
-          Prefix: DB_PREFIX,
-          ...(token === undefined ? {} : { ContinuationToken: token }),
-        }),
-      );
-      for (const object of page.Contents ?? []) {
-        const name = object.Key?.slice(DB_PREFIX.length) ?? '';
-        if (DB_FILE_PATTERN.test(name)) files.set(name, object.ETag);
-      }
-      token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
-    } while (token !== undefined);
-    return files;
+  private listDatabases(): Promise<Map<string, string | undefined>> {
+    return listPrefix(this.options.s3, this.options.bucket, DB_PREFIX, DB_FILE_PATTERN);
   }
 
-  /** Streams one database to `<file>.part`, then renames it (clamd never sees a partial file). */
-  private async download(key: string, file: string): Promise<void> {
-    const object = await this.options.s3.send(
-      new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
-    );
-    if (!(object.Body instanceof Readable)) throw new Error(`unexpected body type for ${key}`);
-    const partial = `${file}.part`;
-    try {
-      await pipeline(object.Body, createWriteStream(partial));
-      await rename(partial, file);
-    } catch (error) {
-      await rm(partial, { force: true });
-      throw error;
-    }
-  }
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
+  private download(key: string, file: string): Promise<void> {
+    return downloadAtomic(this.options.s3, this.options.bucket, key, file);
   }
 }
 

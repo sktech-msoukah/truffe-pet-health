@@ -34,6 +34,7 @@ import {
 } from 'aws-cdk-lib/aws-s3';
 import type { Construct } from 'constructs';
 import type { ResolvedConfig } from '../../config/index.ts';
+import { contentSecurityPolicy } from '../csp.ts';
 import { bucketName, resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { EdgeCertStack } from './edge-cert-stack.ts';
@@ -59,37 +60,7 @@ export const ASSETS_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 export const CONFIG_PATH = '/config.json';
 export const ASSETS_PATH = '/assets/*';
 
-/**
- * The CSP of plan D8, built only from literal strings (plan D7: Web depends on nothing but
- * EdgeCert, so no API or bucket token can appear here):
- * - API origin: `https://<apiHost>` in domain mode, any `execute-api` host of the region in
- *   fallback mode (the API id is only known after the Api stack is deployed);
- * - documents bucket host: deterministic `truffe-pet-health-<env>-documents-<acct>.s3.<region>...`.
- * No `unsafe-inline` / `unsafe-eval`, no localhost source (the CSP does not apply to `vite dev`).
- */
-export function contentSecurityPolicy(config: ResolvedConfig): string {
-  const apiOrigin =
-    config.domainMode && config.apiHost !== undefined
-      ? `https://${config.apiHost}`
-      : `https://*.execute-api.${config.region}.amazonaws.com`;
-  const documentsOrigin = `https://${bucketName(config, 'documents')}.s3.${config.region}.amazonaws.com`;
-  const cognitoOrigin = `https://cognito-idp.${config.region}.amazonaws.com`;
-  return [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-    `img-src 'self' data: blob: ${documentsOrigin}`,
-    "font-src 'self'",
-    `connect-src 'self' ${apiOrigin} ${cognitoOrigin} ${documentsOrigin}`,
-    "manifest-src 'self'",
-    "worker-src 'self'",
-    "frame-ancestors 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "object-src 'none'",
-    'upgrade-insecure-requests',
-  ].join('; ');
-}
+export { contentSecurityPolicy };
 
 export interface WebStackProps extends AppStackProps {
   /** Certificate stack, present only in domain mode (plan D7: Web needs only EdgeCert). */

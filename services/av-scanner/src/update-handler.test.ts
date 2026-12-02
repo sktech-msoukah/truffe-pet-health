@@ -205,6 +205,39 @@ describe('[PLT-05] [PFR-010] [NFR-012] definitions updater', () => {
     expect((await readdir(dbDir)).sort()).toEqual(['bytecode.cvd', 'daily.cld', 'main.cvd']);
   });
 
+  it('[PFR-010] CR-09: skips freshclam when the manifest is less than one hour old', async () => {
+    const recent = { ...MANIFEST_27480, updatedAt: new Date(NOW - 30 * 60_000).toISOString() };
+    serve(BASE, recent);
+    await fake.set({ exitCode: 1 });
+
+    const result = await updateDefinitions(options());
+
+    expect(result.skipped).toBe('recent');
+    expect(result.freshclamExitCode).toBeNull();
+    expect(result.manifestWritten).toBe(false);
+    expect(result.manifest).toEqual(recent);
+    expect(puts).toEqual([]);
+    expect(deletes).toEqual([]);
+    expect(await readdir(dbDir).catch(() => [])).toEqual([]); // nothing downloaded, nothing run
+    expect(metricCalls('DefinitionsAgeHours')).toHaveLength(1);
+  });
+
+  it('[PFR-010] CR-09: runs freshclam again once the manifest is older than the interval', async () => {
+    const stale = { ...MANIFEST_27480, updatedAt: new Date(NOW - 61 * 60_000).toISOString() };
+    serve(BASE, stale);
+    await fake.set({ exitCode: 1 });
+    const result = await updateDefinitions(options());
+    expect(result.skipped).toBeUndefined();
+    expect(result.freshclamExitCode).toBe(1);
+  });
+
+  it('[PFR-010] CR-09: never skips when a required database is missing from db/', async () => {
+    const recent = { ...MANIFEST_27480, updatedAt: new Date(NOW - 60_000).toISOString() };
+    serve({ 'daily.cld': DAILY_27480 }, recent);
+    await fake.set({ exitCode: 1 });
+    await expect(updateDefinitions(options())).rejects.toThrow();
+  });
+
   it('[PFR-010] runs freshclam with the config file, the db directory and no shell', async () => {
     serve(BASE, MANIFEST_27480);
     await fake.set({ exitCode: 1 });

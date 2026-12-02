@@ -51,6 +51,8 @@ export const EXPORT_PREFIXES = {
 /** Lifecycle durations in days (PFR-007, NFR-020, FR-021, FR-134, NFR-035). */
 export const BUCKET_LIFECYCLE_DAYS = {
   uploadsExpiration: 31,
+  /** Uploads are transient staging: the noncurrent copy goes 1 day after the delete marker (32 d total, NFR-020). */
+  uploadsNoncurrentVersionExpiration: 1,
   vaultToInfrequentAccess: 30,
   noncurrentVersionExpiration: 30,
   abortIncompleteMultipartUpload: 1,
@@ -83,6 +85,7 @@ export function documentsLifecycleRules(): LifecycleRule[] {
       id: 'uploads-expire',
       prefix: DOCUMENT_PREFIXES.uploads,
       expiration: Duration.days(days.uploadsExpiration),
+      noncurrentVersionExpiration: Duration.days(days.uploadsNoncurrentVersionExpiration),
     },
     {
       // A prefix filter cannot select only `vault/<sub>/<docId>/original`; renditions below the
@@ -100,6 +103,12 @@ export function documentsLifecycleRules(): LifecycleRule[] {
       // Accidental-delete safety net; deleted data disappears within 35 days (NFR-020).
       id: 'noncurrent-versions-expire',
       noncurrentVersionExpiration: Duration.days(days.noncurrentVersionExpiration),
+    },
+    {
+      // Removes the delete markers left once every version of an expired object is gone. A marker
+      // rule cannot carry another action, hence a rule of its own.
+      id: 'expired-delete-markers',
+      expiredObjectDeleteMarker: true,
     },
     {
       id: 'abort-incomplete-multipart',

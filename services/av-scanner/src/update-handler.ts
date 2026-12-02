@@ -16,17 +16,14 @@
 // full-file verification sigtool performs, and the code is testable on any OS without ClamAV.
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
-  ListObjectsV2Command,
   PutObjectCommand,
-  type ListObjectsV2CommandOutput,
   type S3Client,
 } from '@aws-sdk/client-s3';
 import type { Metrics } from '@aws-lambda-powertools/metrics';
@@ -46,6 +43,7 @@ import {
   FreshclamError,
 } from './errors.ts';
 import { logger } from './logger.ts';
+import { downloadAtomic, isNotFound, listPrefix, safeJson } from './s3-files.ts';
 import {
   flushMetrics,
   metrics as defaultMetrics,
@@ -63,6 +61,11 @@ export const UPLOAD_MARGIN_MS = 45_000;
 export const MIN_FRESHCLAM_TIMEOUT_MS = 10_000;
 /** freshclam exit codes that mean success: 0 updated, 1 already up to date. */
 export const FRESHCLAM_OK_EXIT_CODES: readonly number[] = [0, 1];
+/**
+ * A definitions set refreshed less than this long ago is not refreshed again: every deploy re-runs
+ * the updater from a new Lambda IP, and frequent freshclam calls risk ClamAV CDN rate limiting (CR-09).
+ */
+export const MIN_REFRESH_INTERVAL_MS = 3_600_000;
 const OUTPUT_TAIL_BYTES = 4096;
 
 export interface FreshclamCommand {
@@ -80,6 +83,8 @@ export interface UpdaterOptions {
   readonly freshclam: FreshclamCommand;
   readonly timeoutMs: number;
   readonly versionTimeoutMs?: number;
+  /** Skip freshclam when the manifest is younger than this (default one hour). */
+  readonly minRefreshIntervalMs?: number;
   readonly metrics?: Metrics;
   readonly now?: () => number;
 }
@@ -91,7 +96,9 @@ export interface UpdateResult {
   /** Superseded files removed from `db/` after the manifest was written. */
   readonly deleted: readonly string[];
   readonly manifestWritten: boolean;
-  readonly freshclamExitCode: number;
+  /** `null` when freshclam was skipped because the set is recent. */
+  readonly freshclamExitCode: number | null;
+  readonly skipped?: 'recent';
 }
 
 export interface CvdHeader {
@@ -250,19 +257,6 @@ async function localFiles(dbDir: string): Promise<Map<string, string>> {
   return hashes;
 }
 
-function isNotFound(error: unknown): boolean {
-  const e = error as { name?: string; $metadata?: { httpStatusCode?: number } } | undefined;
-  return e?.name === 'NoSuchKey' || e?.name === 'NotFound' || e?.$metadata?.httpStatusCode === 404;
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-}
-
 /** `daily.cld` or `daily.cvd` (the higher version when both exist). */
 async function readDailyHeader(dbDir: string, names: Iterable<string>): Promise<CvdHeader> {
   let best: CvdHeader | undefined;
@@ -295,6 +289,22 @@ class DefinitionsUpdater {
     const { dbDir } = this.options;
     const remote = await this.listRemote();
     const remoteManifest = await this.readManifest();
+    if (remoteManifest !== undefined && this.isRecent(remoteManifest, remote)) {
+      this.recordAge({ version: remoteManifest.daily, builtAt: new Date(remoteManifest.builtAt) });
+      logger.info('AV definitions update skipped: recent', {
+        skipped: 'recent',
+        daily: remoteManifest.daily,
+        updatedAt: remoteManifest.updatedAt,
+      });
+      return {
+        manifest: remoteManifest,
+        uploaded: [],
+        deleted: [],
+        manifestWritten: false,
+        freshclamExitCode: null,
+        skipped: 'recent',
+      };
+    }
     await this.syncDown(remote);
     const before = await localFiles(dbDir);
     const previousDaily = await readDailyHeader(dbDir, before.keys()).catch(() => undefined);
@@ -376,28 +386,28 @@ class DefinitionsUpdater {
     };
   }
 
+  private isRecent(manifest: DefinitionsManifest, remote: Map<string, string>): boolean {
+    const age = this.now() - Date.parse(manifest.updatedAt);
+    const complete = REQUIRED_DATABASES.every(
+      (name) => remote.has(`${name}.cvd`) || remote.has(`${name}.cld`),
+    );
+    return (
+      complete && age >= 0 && age < (this.options.minRefreshIntervalMs ?? MIN_REFRESH_INTERVAL_MS)
+    );
+  }
+
   private recordAge(daily: CvdHeader): void {
     recordDefinitionsAge((this.now() - daily.builtAt.getTime()) / 3_600_000, this.metrics);
   }
 
   private async listRemote(): Promise<Map<string, string>> {
-    const files = new Map<string, string>();
-    let token: string | undefined;
-    do {
-      const page: ListObjectsV2CommandOutput = await this.options.s3.send(
-        new ListObjectsV2Command({
-          Bucket: this.options.bucket,
-          Prefix: DB_PREFIX,
-          ...(token === undefined ? {} : { ContinuationToken: token }),
-        }),
-      );
-      for (const object of page.Contents ?? []) {
-        const name = object.Key?.slice(DB_PREFIX.length) ?? '';
-        if (UPDATER_FILE_PATTERN.test(name)) files.set(name, object.ETag ?? '');
-      }
-      token = page.IsTruncated === true ? page.NextContinuationToken : undefined;
-    } while (token !== undefined);
-    return files;
+    const files = await listPrefix(
+      this.options.s3,
+      this.options.bucket,
+      DB_PREFIX,
+      UPDATER_FILE_PATTERN,
+    );
+    return new Map([...files].map(([name, etag]) => [name, etag ?? '']));
   }
 
   /** The current manifest, or `undefined` when absent or invalid (it is then rewritten). */
@@ -435,19 +445,8 @@ class DefinitionsUpdater {
     }
   }
 
-  private async download(key: string, file: string): Promise<void> {
-    const object = await this.options.s3.send(
-      new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
-    );
-    if (!(object.Body instanceof Readable)) throw new Error(`unexpected body type for ${key}`);
-    const partial = `${file}.part`;
-    try {
-      await pipeline(object.Body, createWriteStream(partial));
-      await rename(partial, file);
-    } catch (error) {
-      await rm(partial, { force: true });
-      throw error;
-    }
+  private download(key: string, file: string): Promise<void> {
+    return downloadAtomic(this.options.s3, this.options.bucket, key, file);
   }
 
   private async freshclam(): Promise<number> {

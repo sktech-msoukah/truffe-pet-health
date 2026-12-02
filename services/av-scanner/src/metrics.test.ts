@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AV_METRICS_SERVICE,
   AvMetric,
-  avNamespace,
+  namespaceFromEnv,
   flushMetrics,
   metrics,
   recordDefinitionsAge,
@@ -19,9 +19,11 @@ function target(): { metrics: Metrics; single: { addDimension: unknown; addMetri
 
 describe('[PLT-05] [PFR-009] [PFR-010] AV metrics (Truffe/<env>/AV)', () => {
   it('[PFR-009] uses the Truffe/<env>/AV namespace', () => {
-    expect(avNamespace({ POWERTOOLS_METRICS_NAMESPACE: 'Truffe/prod/AV' })).toBe('Truffe/prod/AV');
-    expect(avNamespace({ APP_ENV: 'prod' })).toBe('Truffe/prod/AV');
-    expect(avNamespace({})).toBe('Truffe/dev/AV');
+    expect(namespaceFromEnv({ POWERTOOLS_METRICS_NAMESPACE: 'Truffe/prod/AV' })).toBe(
+      'Truffe/prod/AV',
+    );
+    expect(namespaceFromEnv({ APP_ENV: 'prod' })).toBe('Truffe/prod/AV');
+    expect(namespaceFromEnv({})).toBe('Truffe/dev/AV');
     expect(metrics).toBeInstanceOf(Metrics);
   });
 

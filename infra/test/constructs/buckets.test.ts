@@ -162,7 +162,7 @@ describe('Data stack buckets', () => {
     }
   });
 
-  it('[PFR-007] [NFR-020] documents lifecycle: uploads/ 31 d, vault/ Standard-IA 30 d, noncurrent 30 d, multipart 1 d', () => {
+  it('[PFR-007] [NFR-020] documents lifecycle: uploads/ 31 d + noncurrent 1 d, vault/ Standard-IA 30 d, noncurrent 30 d, delete-marker cleanup, multipart 1 d', () => {
     for (const [env, template] of envs()) {
       const rules = (
         bucket(template, names(env).documents).Properties.LifecycleConfiguration as {
@@ -170,7 +170,13 @@ describe('Data stack buckets', () => {
         }
       ).Rules;
       expect(rules).toEqual([
-        { Id: 'uploads-expire', Prefix: 'uploads/', ExpirationInDays: 31, Status: 'Enabled' },
+        {
+          Id: 'uploads-expire',
+          Prefix: 'uploads/',
+          ExpirationInDays: 31,
+          NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+          Status: 'Enabled',
+        },
         {
           Id: 'vault-to-standard-ia',
           Prefix: 'vault/',
@@ -182,6 +188,7 @@ describe('Data stack buckets', () => {
           NoncurrentVersionExpiration: { NoncurrentDays: 30 },
           Status: 'Enabled',
         },
+        { Id: 'expired-delete-markers', ExpiredObjectDeleteMarker: true, Status: 'Enabled' },
         {
           Id: 'abort-incomplete-multipart',
           AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
@@ -189,6 +196,11 @@ describe('Data stack buckets', () => {
         },
       ]);
     }
+    // Expired uploads vanish within 35 days (NFR-020): delete marker + noncurrent expiry.
+    expect(
+      BUCKET_LIFECYCLE_DAYS.uploadsExpiration +
+        BUCKET_LIFECYCLE_DAYS.uploadsNoncurrentVersionExpiration,
+    ).toBeLessThanOrEqual(35);
     // Deleted data disappears within 35 days (NFR-020).
     expect(BUCKET_LIFECYCLE_DAYS.noncurrentVersionExpiration).toBeLessThanOrEqual(35);
   });

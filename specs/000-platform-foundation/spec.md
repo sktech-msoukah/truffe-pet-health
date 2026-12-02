@@ -36,7 +36,7 @@ What 000 verifies of each NFR (the rest is verified by the slices named in archi
 | NFR-012 | ClamAV engine, S3 → SQS trigger, `scan-status` tags, `ScanCompleted` event, scan-gate bucket policy, EICAR self-test, AV alarms | 003, 006, 007 (consumers) |
 | NFR-013 | runtime config with public ids only, permissions boundary on every role, one role per function, `grant*`, no Scan, cdk-nag, per-env isolation | 002, 007 |
 | NFR-017 | every regional resource in eu-west-1, us-east-1 holds only the CloudFront certificate, Bedrock boundary statements unchanged | 007, 008 |
-| NFR-020 | every log group 30 days, bucket lifecycles (uploads 31 d, exports 7 d, summaries 1 d, noncurrent 30 d), PITR 35 d | every slice (registry) |
+| NFR-020 | every log group 30 days, bucket lifecycles (uploads 31 d; `uploads/` noncurrent versions 1 d, expired delete markers removed, so an upload is fully gone within about 32 d; exports 7 d, summaries 1 d, noncurrent 30 d), PITR 35 d | every slice (registry) |
 | NFR-024 | browserslist + Vite build target, Playwright projects Chromium/Firefox/WebKit and a 320 px viewport on the shell | 001, 011 |
 | NFR-029 | Powertools structured logs with correlation id, error-rate alarm, AV alarms, budget alerts, operator dashboard | 004, 007, 008 |
 | NFR-030 | SES domain identity with Easy DKIM, custom MAIL FROM (SPF), DMARC record, configuration set (domain mode) | 004, 011 |

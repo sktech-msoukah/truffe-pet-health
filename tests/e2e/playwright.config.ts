@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
+import { PREVIEW_CSP } from './support/preview-csp.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 4173;
@@ -49,6 +50,7 @@ export default defineConfig({
       `npm run preview -w apps/web -- --host 127.0.0.1 --port ${PORT} --strictPort`,
     ].join(' && '),
     cwd: repoRoot,
+    env: { PREVIEW_CSP },
     url: baseURL,
     reuseExistingServer: !isCI,
     timeout: 240_000,

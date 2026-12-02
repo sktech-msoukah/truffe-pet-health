@@ -179,6 +179,20 @@ describe('[PLT-05] [PFR-009] INSTREAM over the local socket', () => {
     expect(error.message).toContain('size limit');
   });
 
+  it('[PFR-009] releases the source stream when clamd closes early (CR-02)', async () => {
+    const { client } = await connected(
+      { reply: () => 'INSTREAM size limit exceeded. ERROR', replyAfterBytes: 1 },
+      { chunkSize: 16 * 1024 },
+    );
+    const parts = Array.from({ length: 512 }, () => Buffer.alloc(64 * 1024, 2));
+    const source = Readable.from(parts);
+    const error = await rejection(client.scan(source));
+    expect(error.code).toBe(AvErrorCode.CLAMD_ERROR);
+    await vi.waitFor(() => {
+      expect(source.destroyed).toBe(true);
+    });
+  });
+
   it('[PFR-009] times out when clamd never answers', async () => {
     const { client } = await connected({ reply: () => null }, { timeoutMs: 200 });
     const error = await rejection(client.scan(Readable.from(['x'])));

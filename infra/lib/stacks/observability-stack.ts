@@ -26,6 +26,13 @@ import {
   type IMetric,
 } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import {
+  AV_METRICS_SERVICE,
+  AvMetric,
+  SCAN_STATUS_DIMENSION,
+  avNamespace,
+} from '@truffe-pet-health/shared/events/av-metrics';
+import { ScanStatus } from '@truffe-pet-health/shared/events/scan-completed';
 import type { Construct } from 'constructs';
 import { resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
@@ -104,13 +111,13 @@ export class ObservabilityStack extends AppStack {
     this.api5xxAlarm.addAlarmAction(new SnsAction(topic));
 
     // --- Dashboard ---------------------------------------------------------------------------
-    const avNamespace = `Truffe/${config.envName}/AV`;
-    const avService = { service: 'av-scanner' };
+    const avMetricsNamespace = avNamespace(config.envName);
+    const avService = { service: AV_METRICS_SERVICE };
     const avScan = (status: string): Metric =>
       new Metric({
-        namespace: avNamespace,
-        metricName: 'ScanResult',
-        dimensionsMap: { ...avService, status },
+        namespace: avMetricsNamespace,
+        metricName: AvMetric.SCAN_RESULT,
+        dimensionsMap: { ...avService, [SCAN_STATUS_DIMENSION]: status },
         statistic: 'Sum',
         period: Duration.minutes(5),
         label: status,
@@ -162,15 +169,19 @@ export class ObservabilityStack extends AppStack {
       ),
     );
     this.dashboard.addWidgets(
-      widget('AV scans by result', [avScan('clean'), avScan('infected'), avScan('error')]),
+      widget('AV scans by result', [
+        avScan(ScanStatus.CLEAN),
+        avScan(ScanStatus.INFECTED),
+        avScan(ScanStatus.ERROR),
+      ]),
       widget('AV queue depth and age', [
         queue.metricApproximateNumberOfMessagesVisible({ period, statistic: 'Maximum' }),
         queue.metricApproximateAgeOfOldestMessage({ period, statistic: 'Maximum' }),
       ]),
       widget('AV definitions age (hours)', [
         new Metric({
-          namespace: avNamespace,
-          metricName: 'DefinitionsAgeHours',
+          namespace: avMetricsNamespace,
+          metricName: AvMetric.DEFINITIONS_AGE_HOURS,
           dimensionsMap: avService,
           statistic: 'Maximum',
           period: Duration.hours(1),

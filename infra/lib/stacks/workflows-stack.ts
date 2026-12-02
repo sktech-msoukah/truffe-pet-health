@@ -3,7 +3,13 @@
 // `ScanCompleted` events of the documents bucket to `/truffe-pet-health/<env>/events/scan-completed`
 // (30 days). [PLT-05] [PFR-012] [NFR-020]
 import { ArnFormat, Stack } from 'aws-cdk-lib';
-import type { IRule, IRuleTarget, RuleTargetConfig } from 'aws-cdk-lib/aws-events';
+import {
+  EventField,
+  RuleTargetInput,
+  type IRule,
+  type IRuleTarget,
+  type RuleTargetConfig,
+} from 'aws-cdk-lib/aws-events';
 import { Effect, PolicyStatement, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { LogGroup, ResourcePolicy, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import {
@@ -37,6 +43,9 @@ const LOG_RETENTION: Record<ResolvedConfig['logRetentionDays'], RetentionDays> =
  * `logs:PutResourcePolicy` on `*`, with a non-pinned runtime and a latest-SDK install at deploy
  * time). The resource policy is a native `AWS::Logs::ResourcePolicy` created by the stack instead.
  * The target ARN has the same form as CDK's (`arn:...:log-group:<name>`, no `:*`).
+ *
+ * An input transformer logs only non-identifying fields: `detail.key` (it holds the owner's Cognito
+ * `sub`, data-model �4) and `detail.versionId` are dropped (CR-05, plan D16).
  */
 class LogGroupTarget implements IRuleTarget {
   public constructor(private readonly logGroup: LogGroup) {}
@@ -50,6 +59,17 @@ class LogGroupTarget implements IRuleTarget {
         resourceName: this.logGroup.logGroupName,
       }),
       targetResource: this.logGroup,
+      input: RuleTargetInput.fromObject({
+        id: EventField.eventId,
+        time: EventField.time,
+        env: EventField.fromPath('$.detail.env'),
+        bucket: EventField.fromPath('$.detail.bucket'),
+        status: EventField.fromPath('$.detail.status'),
+        signature: EventField.fromPath('$.detail.signature'),
+        engine: EventField.fromPath('$.detail.engine'),
+        dbVersion: EventField.fromPath('$.detail.dbVersion'),
+        scannedAt: EventField.fromPath('$.detail.scannedAt'),
+      }),
     };
   }
 }

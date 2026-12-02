@@ -6,3 +6,4 @@ export * from './api/health.ts';
 export * from './api/whoami.ts';
 export * from './config/runtime-config.ts';
 export * from './events/scan-completed.ts';
+export * from './events/av-metrics.ts';

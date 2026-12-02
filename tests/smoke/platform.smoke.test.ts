@@ -40,7 +40,7 @@ describe('platform smoke (deployed env)', () => {
     expect(JSON.stringify(body)).not.toMatch(/stack|\.ts:\d+|\.js:\d+/i);
   });
 
-  it.each(['/', '/app/dashboard'])(
+  it.each(['/', '/app/dashboard', '/admin'])(
     '[PLT-03] [PFR-017] GET %s returns the shell as 200 HTML',
     async (path) => {
       const res = await fetchWithRetry(`${env.webUrl}${path}`, {}, { accept: is200 });
@@ -61,7 +61,7 @@ describe('platform smoke (deployed env)', () => {
     expect(config.apiBaseUrl).toBe(env.apiUrl);
   });
 
-  it.each(['/', '/app/dashboard', '/config.json'])(
+  it.each(['/', '/app/dashboard', '/admin', '/config.json'])(
     '[PLT-03] [NFR-009] %s carries the security headers of scenario 2',
     async (path) => {
       const res = await fetchWithRetry(`${env.webUrl}${path}`, {}, { accept: is200 });

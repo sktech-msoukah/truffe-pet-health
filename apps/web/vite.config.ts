@@ -73,8 +73,13 @@ function pwaHeadTagsPlugin(): Plugin {
   };
 }
 
+// Preview/e2e only: the CSP is served by the CloudFront response headers policy in production.
+// tests/e2e/playwright.config.ts passes the exact policy of the infra (infra/lib/csp.ts).
+const previewCsp = process.env.PREVIEW_CSP;
+
 export default defineConfig({
   root: rootDir,
+  preview: previewCsp ? { headers: { 'Content-Security-Policy': previewCsp } } : {},
   plugins: [
     react(),
     runtimeConfigPlugin(),

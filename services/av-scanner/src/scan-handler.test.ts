@@ -45,6 +45,7 @@ import { ClamdClient } from './clamd-client.ts';
 import { DefinitionsStore, type DefinitionsManifest } from './definitions.ts';
 import { hashKey, logger } from './logger.ts';
 import { AV_METRICS_SERVICE, AvMetric } from './metrics.ts';
+import { AV_MAX_OBJECT_BYTES, SELFTEST_PREFIX } from '@truffe-pet-health/shared/events/av-metrics';
 import {
   createScanHandler,
   decodeS3Key,
@@ -527,5 +528,133 @@ describe('[PLT-05] [PFR-009] [NFR-029] scan handler: logs and metrics', () => {
     await createScanHandler(deps)(sqsEvent('garbage'));
     expect(publish).toHaveBeenCalledOnce();
     expect(defaultHandler).toBeTypeOf('function');
+  });
+});
+
+describe('[PLT-05] [PFR-009] [PFR-019] scan handler: review fixes (CR-02, CR-03, CR-04, CR-18)', () => {
+  it('[PFR-009] CR-03: an object above the clamd size limit is tagged error without a scan or a retry', async () => {
+    serveDefinitions();
+    serveDocument('x');
+    const stream = body('x') as Readable;
+    const destroy = vi.spyOn(stream, 'destroy');
+    s3Mock
+      .on(GetObjectCommand, { Bucket: DOCS_BUCKET })
+      .callsFake(() => ({ Body: stream, ContentLength: AV_MAX_OBJECT_BYTES + 1, $metadata: {} }));
+    const { deps, fake } = await harness();
+    const result = await createScanHandler(deps)(sqsEvent(s3Notification()));
+
+    expect(result.batchItemFailures).toEqual([]);
+    expect(instreams(fake)).toBe(0);
+    expect(putTagSets()[0]).toContainEqual({ Key: 'scan-status', Value: 'error' });
+    expect(publishedDetails()[0]).toMatchObject({ status: 'error' });
+    expect(destroy).toHaveBeenCalled();
+  });
+
+  it('[PFR-009] CR-03: an object at the limit is still scanned', async () => {
+    serveDefinitions();
+    serveDocument('x');
+    s3Mock
+      .on(GetObjectCommand, { Bucket: DOCS_BUCKET })
+      .callsFake(() => ({ Body: body('x'), ContentLength: AV_MAX_OBJECT_BYTES, $metadata: {} }));
+    const { deps, fake } = await harness();
+    await createScanHandler(deps)(sqsEvent(s3Notification()));
+    expect(instreams(fake)).toBe(1);
+    expect(putTagSets()[0]).toContainEqual({ Key: 'scan-status', Value: 'clean' });
+  });
+
+  it('[PFR-009] CR-02: the S3 body is destroyed when clamd fails', async () => {
+    serveDefinitions();
+    serveDocument('x');
+    const stream = body('hello') as Readable;
+    const destroy = vi.spyOn(stream, 'destroy');
+    s3Mock
+      .on(GetObjectCommand, { Bucket: DOCS_BUCKET })
+      .callsFake(() => ({ Body: stream, $metadata: {} }));
+    const reply: FakeReply = (request) =>
+      request.command === 'INSTREAM'
+        ? 'INSTREAM size limit exceeded. ERROR'
+        : defaultReply(request);
+    const { deps } = await harness({ reply });
+    const result = await createScanHandler(deps)(sqsEvent(s3Notification()));
+    expect(result.batchItemFailures).toHaveLength(1);
+    expect(destroy).toHaveBeenCalled();
+  });
+
+  it('[PFR-019] CR-04: self-test objects are counted as SelftestScanResult, never as ScanResult', async () => {
+    serveDefinitions();
+    serveDocument('fake-EICAR-marker');
+    const { deps, single } = await harness();
+    const key = `${SELFTEST_PREFIX}run-1/infected.txt`;
+    await createScanHandler(deps)(sqsEvent(s3Notification({ key })));
+    expect(single.addDimension).toHaveBeenCalledWith('status', 'infected');
+    expect(single.addMetric).toHaveBeenCalledWith(AvMetric.SELFTEST_SCAN_RESULT, 'Count', 1);
+    expect(single.addMetric).not.toHaveBeenCalledWith(AvMetric.SCAN_RESULT, 'Count', 1);
+    // The self-test own checks still see the tag and the event.
+    expect(putTagSets()[0]).toContainEqual({ Key: 'scan-status', Value: 'infected' });
+    expect(publishedDetails()[0]).toMatchObject({ status: 'infected' });
+  });
+
+  it('[PFR-019] CR-04: real uploads keep the ScanResult metric', async () => {
+    serveDefinitions();
+    serveDocument('fake-EICAR-marker');
+    const { deps, single } = await harness();
+    await createScanHandler(deps)(sqsEvent(s3Notification()));
+    expect(single.addMetric).toHaveBeenCalledWith(AvMetric.SCAN_RESULT, 'Count', 1);
+    expect(single.addMetric).not.toHaveBeenCalledWith(AvMetric.SELFTEST_SCAN_RESULT, 'Count', 1);
+  });
+
+  it('[PFR-010] CR-18: after a RELOAD, VERSION is polled until it names the new database', async () => {
+    serveDocument('hello');
+    let versions = 0;
+    const reply: FakeReply = (request) => {
+      if (request.command !== 'VERSION') return defaultReply(request);
+      versions += 1;
+      // 2nd scan: the old database is still reported twice after RELOAD, then the new one.
+      return versions >= 2 && versions <= 3
+        ? 'ClamAV 1.5.5/27479/Thu Nov 27 09:00:00 2026'
+        : 'ClamAV 1.5.5/27480/Thu Nov 27 09:00:00 2026';
+    };
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const { deps } = await harness({
+      reply,
+      deps: {
+        sleep,
+        definitions: {
+          ensure: vi.fn().mockResolvedValue({ manifest: MANIFEST, changed: true }),
+        },
+      },
+    });
+    const scan = createScanHandler(deps);
+    await scan(sqsEvent(s3Notification()));
+    expect(sleep).not.toHaveBeenCalled();
+    s3Mock.on(GetObjectTaggingCommand, { Bucket: DOCS_BUCKET }).resolves({ TagSet: [] });
+    await scan(sqsEvent(s3Notification()));
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(putTagSets()[1]).toContainEqual({ Key: 'scan-db', Value: 'daily-27480' });
+  });
+
+  it('[PFR-010] CR-18: the poll is bounded and falls back to the manifest version', async () => {
+    serveDocument('hello');
+    const reply: FakeReply = (request) =>
+      request.command === 'VERSION'
+        ? 'ClamAV 1.5.5/27001/Thu Nov 27 09:00:00 2026'
+        : defaultReply(request);
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    const { deps } = await harness({
+      reply,
+      deps: {
+        sleep,
+        definitions: {
+          ensure: vi.fn().mockResolvedValue({ manifest: MANIFEST, changed: true }),
+        },
+      },
+    });
+    const scan = createScanHandler(deps);
+    await scan(sqsEvent(s3Notification()));
+    s3Mock.on(GetObjectTaggingCommand, { Bucket: DOCS_BUCKET }).resolves({ TagSet: [] });
+    await scan(sqsEvent(s3Notification()));
+    expect(sleep.mock.calls.length).toBeGreaterThan(0);
+    expect(sleep.mock.calls.length).toBeLessThanOrEqual(60);
+    expect(putTagSets()[1]).toContainEqual({ Key: 'scan-db', Value: 'daily-27480' });
   });
 });

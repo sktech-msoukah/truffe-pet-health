@@ -14,6 +14,7 @@ export const AvErrorCode = {
   FRESHCLAM_FAILED: 'FRESHCLAM_FAILED',
   FRESHCLAM_TIMEOUT: 'FRESHCLAM_TIMEOUT',
   DEFINITIONS_INVALID: 'DEFINITIONS_INVALID',
+  OBJECT_TOO_LARGE: 'AV_OBJECT_TOO_LARGE',
 } as const;
 
 export type AvErrorCode = (typeof AvErrorCode)[keyof typeof AvErrorCode];

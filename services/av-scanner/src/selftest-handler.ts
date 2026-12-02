@@ -21,13 +21,14 @@ import {
   PutObjectTaggingCommand,
   type S3Client,
 } from '@aws-sdk/client-s3';
+import { SELFTEST_PREFIX } from '@truffe-pet-health/shared/events/av-metrics';
 import { SCAN_TAG, type ScanStatus } from '@truffe-pet-health/shared/events/scan-completed';
 import type { Context } from 'aws-lambda';
 import { s3 as defaultS3 } from './clients.ts';
 import { logger } from './logger.ts';
 
 /** Prefix of the self-test objects (data-model §2.2): scanned, dev only, deleted after each run. */
-export const SELFTEST_PREFIX = 'uploads/selftest/';
+export { SELFTEST_PREFIX };
 /** Key of the definitions manifest written by the updater (data-model §2.3). */
 export const MANIFEST_KEY = 'manifest.json';
 /** Maximum time spent waiting for the scanner to tag both objects (plan D13). */

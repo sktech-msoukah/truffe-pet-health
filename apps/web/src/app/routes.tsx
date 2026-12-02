@@ -1,5 +1,6 @@
-// Route table [PLT-03] [PFR-020] (react-router v8, data mode). CloudFront serves
-// index.html for every deep link (403/404 → /index.html), so these paths work on reload.
+// Route table [PLT-03] [PFR-020] (react-router v8, data mode). The CloudFront
+// viewer-request function `spa-rewrite` serves index.html for every extension-less path, so
+// these deep links work on reload.
 import { type ComponentType } from 'react';
 import { type RouteObject } from 'react-router';
 import { AppPlaceholder } from '../pages/AppPlaceholder.tsx';

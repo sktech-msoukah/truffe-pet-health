@@ -3,6 +3,11 @@
 // engines) and 320 px; keyboard-only navigation; language switch; deep link served.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import {
+  PLAIN_HTTP_EXCLUDED_DIRECTIVE,
+  PREVIEW_CSP,
+  PRODUCTION_PREVIEW_CSP,
+} from './support/preview-csp.ts';
 
 const LANG_STORAGE_KEY = 'truffe.lang';
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -24,6 +29,32 @@ const ROUTES = [
   { name: 'auth callback', path: '/auth/callback' },
   { name: '404', path: '/does-not-exist' },
 ] as const;
+
+/** Collects CSP violations (DOM events and console errors) of the page, for every route. */
+interface CspWatch {
+  readonly violations: string[];
+}
+
+async function watchCsp(page: Page): Promise<CspWatch> {
+  const violations: string[] = [];
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => {
+      console.error(
+        `securitypolicyviolation: ${event.violatedDirective} blocked ${event.blockedURI} at ${event.sourceFile}:${event.lineNumber} ${event.sample}`,
+      );
+    });
+  });
+  page.on('console', (message) => {
+    const text = message.text();
+    if (
+      message.type() === 'error' &&
+      /content security policy|securitypolicyviolation/i.test(text)
+    ) {
+      violations.push(text);
+    }
+  });
+  return { violations };
+}
 
 /** Opens a path with the stored language choice applied before the app boots. */
 async function open(page: Page, path: string, lang: Lang): Promise<void> {
@@ -54,11 +85,33 @@ for (const lang of LANGS) {
     test(`PFR-020 NFR-024 SC-008 axe: ${route.name} has 0 WCAG 2.1 A/AA violations [${lang}]`, async ({
       page,
     }) => {
+      const csp = await watchCsp(page);
       await open(page, route.path, lang);
       await expectNoAxeViolations(page);
+      // NFR-009: the shell runs under the CSP it ships (no violation, no console CSP error).
+      expect(csp.violations).toEqual([]);
     });
   }
 }
+
+test('NFR-009 the e2e server sends the strict CSP of the CloudFront headers policy', async ({
+  page,
+}) => {
+  const response = await page.goto('/');
+  const header = response?.headers()['content-security-policy'] ?? '';
+  // The served header is exactly the preview CSP.
+  expect(header).toBe(PREVIEW_CSP);
+  // The preview CSP is the production CSP minus exactly one directive (plain-HTTP preview).
+  const productionDirectives = PRODUCTION_PREVIEW_CSP.split('; ');
+  expect(productionDirectives.filter((d) => d === PLAIN_HTTP_EXCLUDED_DIRECTIVE)).toHaveLength(1);
+  expect(PREVIEW_CSP.split('; ')).toEqual(
+    productionDirectives.filter((d) => d !== PLAIN_HTTP_EXCLUDED_DIRECTIVE),
+  );
+  // Production keeps upgrade-insecure-requests (HTTPS-only behind CloudFront).
+  expect(PRODUCTION_PREVIEW_CSP).toContain(PLAIN_HTTP_EXCLUDED_DIRECTIVE);
+  expect(header).toContain("script-src 'self'");
+  expect(header).not.toMatch(/unsafe-/);
+});
 
 test.describe('PLT-03 PFR-020 shell structure and routing', () => {
   test('PFR-020 deep link /app/dashboard is served with the shell landmarks', async ({ page }) => {

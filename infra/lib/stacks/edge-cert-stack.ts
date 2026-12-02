@@ -21,7 +21,8 @@ export type EdgeCertStackProps = AppStackProps;
  *
  * The Web stack consumes `certificate` directly (`props.edgeCert.certificate`): the app builder
  * sets `crossRegionReferences` on EdgeCert and Web in domain mode, so CDK turns the ARN token into
- * an SSM-backed cross-region export (`/cdk/exports/...`) instead of a CloudFormation export.
+ * a weak cross-region reference (`Fn::GetStackOutput` on a published output of this stack), not a
+ * CloudFormation export and not an SSM parameter.
  */
 export class EdgeCertStack extends AppStack {
   /** Certificate of the CloudFront alias, for the Web stack (cross-region reference). */

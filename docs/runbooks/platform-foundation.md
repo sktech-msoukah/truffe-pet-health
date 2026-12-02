@@ -579,6 +579,20 @@ npx cdk gc aws://<AWS_ACCOUNT_ID>/eu-west-1 --toolkit-stack-name CDKToolkit-tphd
 
 Repeat with `CDKToolkit-tphprod` and `-c env=prod` (add `-c allowNoDomain=true` only while there is no domain). `cdk gc` needs credentials with access to the bootstrap resources: use `<admin-profile>`.
 
+### 16.1 One-time ECR lifecycle policy (keep the last 5 images)
+
+The CDK bootstrap repositories belong to the bootstrap, not to the app stacks, and have no lifecycle policy. Add one once per env, right after the bootstrap, so that ClamAV images (about 1 GB each) cannot pile up between two `cdk gc` runs (CR-10, NFR-031). It needs `ecr:PutLifecyclePolicy` (admin profile only; the deploy roles do not have it). Re-apply it if the bootstrap stack is ever re-created.
+
+```bash
+cat > "$TMPDIR/ecr-lifecycle.json" <<'JSON'
+{"rules":[{"rulePriority":1,"description":"Keep the last 5 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}
+JSON
+aws ecr put-lifecycle-policy --repository-name cdk-tphdev-container-assets-<AWS_ACCOUNT_ID>-eu-west-1   --lifecycle-policy-text "file://$TMPDIR/ecr-lifecycle.json" --region eu-west-1 --profile <admin-profile>
+# repeat with cdk-tphprod-container-assets-<AWS_ACCOUNT_ID>-eu-west-1
+```
+
+Keep at least 5 so that a rollback to a recent commit still finds its image.
+
 **Verify**: the ECR repository shrinks.
 
 ```bash

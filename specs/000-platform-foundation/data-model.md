@@ -76,6 +76,8 @@ Constants: `SCAN_TAG.STATUS = 'scan-status'`, `SCAN_TAG.ENGINE = 'scan-engine'`,
 
 Mapping of `clamd` results: `OK` → `clean`; `FOUND` with a signature → `infected` (signature in the event, e.g. `Eicar-Signature`, `Heuristics.Encrypted.PDF`); `FOUND` with `Heuristics.Limits.Exceeded*` → `error`; `ERROR` or timeout after the retries of the message → no tag, message to DLQ (alarm). A missing definitions set → no tag, message retried.
 
+An object larger than 25 MiB (`AV_MAX_OBJECT_BYTES`, in `packages/shared/src/events/av-metrics.ts`) is not scanned. It is tagged `scan-status=error`, and `ScanCompleted` is published with status `error` and signature `Heuristics.Limits.ExceededObjectSize` (code review CR-03).
+
 ### 2.2 Scanned prefixes
 
 `uploads/` and `vault/` of `truffe-pet-health-<env>-documents-<acct>` (prefix filters on the S3 notification). The self-test writes under `uploads/selftest/<runId>/` (dev only), deleted after each run.
