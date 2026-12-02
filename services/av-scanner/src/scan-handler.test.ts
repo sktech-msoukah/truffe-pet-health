@@ -47,6 +47,7 @@ import { hashKey, logger } from './logger.ts';
 import { AV_METRICS_SERVICE, AvMetric } from './metrics.ts';
 import { AV_MAX_OBJECT_BYTES, SELFTEST_PREFIX } from '@truffe-pet-health/shared/events/av-metrics';
 import {
+  RELOAD_POLL_ATTEMPTS,
   createScanHandler,
   decodeS3Key,
   handler as defaultHandler,
@@ -546,7 +547,12 @@ describe('[PLT-05] [PFR-009] [PFR-019] scan handler: review fixes (CR-02, CR-03,
     expect(result.batchItemFailures).toEqual([]);
     expect(instreams(fake)).toBe(0);
     expect(putTagSets()[0]).toContainEqual({ Key: 'scan-status', Value: 'error' });
-    expect(publishedDetails()[0]).toMatchObject({ status: 'error' });
+    const raw = ebMock.commandCalls(PutEventsCommand)[0]?.args[0].input.Entries?.[0]?.Detail;
+    const detail = ScanCompletedDetailSchema.parse(JSON.parse(raw ?? '{}'));
+    expect(detail).toMatchObject({
+      status: 'error',
+      signature: 'Heuristics.Limits.ExceededObjectSize',
+    });
     expect(destroy).toHaveBeenCalled();
   });
 
@@ -633,12 +639,13 @@ describe('[PLT-05] [PFR-009] [PFR-019] scan handler: review fixes (CR-02, CR-03,
     expect(putTagSets()[1]).toContainEqual({ Key: 'scan-db', Value: 'daily-27480' });
   });
 
-  it('[PFR-010] CR-18: the poll is bounded and falls back to the manifest version', async () => {
+  it('[PFR-010] CR-18: the poll is bounded, logs a warning and tags the version clamd reports', async () => {
     serveDocument('hello');
     const reply: FakeReply = (request) =>
       request.command === 'VERSION'
         ? 'ClamAV 1.5.5/27001/Thu Nov 27 09:00:00 2026'
         : defaultReply(request);
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const sleep = vi.fn().mockResolvedValue(undefined);
     const { deps } = await harness({
       reply,
@@ -655,6 +662,18 @@ describe('[PLT-05] [PFR-009] [PFR-019] scan handler: review fixes (CR-02, CR-03,
     await scan(sqsEvent(s3Notification()));
     expect(sleep.mock.calls.length).toBeGreaterThan(0);
     expect(sleep.mock.calls.length).toBeLessThanOrEqual(60);
-    expect(putTagSets()[1]).toContainEqual({ Key: 'scan-db', Value: 'daily-27480' });
+    expect(sleep).toHaveBeenCalledTimes(RELOAD_POLL_ATTEMPTS);
+    // N-03: the tag names the database clamd really loaded, not the manifest one.
+    expect(putTagSets()[1]).toContainEqual({ Key: 'scan-db', Value: 'daily-27001' });
+    expect(putTagSets()[1]).not.toContainEqual({ Key: 'scan-db', Value: 'daily-27480' });
+    expect(warn).toHaveBeenCalledWith(
+      'AV scan: clamd still reports another database after RELOAD',
+      {
+        expectedDbVersion: 'daily-27480',
+        clamdDbVersion: 'daily-27001',
+        attempts: RELOAD_POLL_ATTEMPTS,
+      },
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(OWNER_SUB);
   });
 });

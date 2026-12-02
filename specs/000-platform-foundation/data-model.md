@@ -80,7 +80,7 @@ An object larger than 25 MiB (`AV_MAX_OBJECT_BYTES`, in `packages/shared/src/eve
 
 ### 2.2 Scanned prefixes
 
-`uploads/` and `vault/` of `truffe-pet-health-<env>-documents-<acct>` (prefix filters on the S3 notification). The self-test writes under `uploads/selftest/<runId>/` (dev only), deleted after each run.
+`uploads/` and `vault/` of `truffe-pet-health-<env>-documents-<acct>` (prefix filters on the S3 notification). The self-test writes under `uploads/selftest/<runId>/` (dev only), deleted after each run. Scans of these self-test objects (prefix `uploads/selftest/`, `SELFTEST_PREFIX`) emit `SelftestScanResult{status}` instead of `ScanResult`, which has no alarm and is not on the dashboard, so the dev self-test no longer fires `av-infected-detected` (code review CR-04; metric names from `packages/shared/src/events/av-metrics.ts`).
 
 ### 2.3 AV definitions bucket `truffe-pet-health-<env>-av-definitions-<acct>`
 

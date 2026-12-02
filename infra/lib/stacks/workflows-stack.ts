@@ -59,16 +59,19 @@ class LogGroupTarget implements IRuleTarget {
         resourceName: this.logGroup.logGroupName,
       }),
       targetResource: this.logGroup,
+      // A CloudWatch Logs target accepts exactly `{"timestamp", "message"}` (message is a string).
       input: RuleTargetInput.fromObject({
-        id: EventField.eventId,
-        time: EventField.time,
-        env: EventField.fromPath('$.detail.env'),
-        bucket: EventField.fromPath('$.detail.bucket'),
-        status: EventField.fromPath('$.detail.status'),
-        signature: EventField.fromPath('$.detail.signature'),
-        engine: EventField.fromPath('$.detail.engine'),
-        dbVersion: EventField.fromPath('$.detail.dbVersion'),
-        scannedAt: EventField.fromPath('$.detail.scannedAt'),
+        timestamp: EventField.time,
+        message: [
+          `id=${EventField.eventId}`,
+          `env=${EventField.fromPath('$.detail.env')}`,
+          `bucket=${EventField.fromPath('$.detail.bucket')}`,
+          `status=${EventField.fromPath('$.detail.status')}`,
+          `signature=${EventField.fromPath('$.detail.signature')}`,
+          `engine=${EventField.fromPath('$.detail.engine')}`,
+          `dbVersion=${EventField.fromPath('$.detail.dbVersion')}`,
+          `scannedAt=${EventField.fromPath('$.detail.scannedAt')}`,
+        ].join(' '),
       }),
     };
   }

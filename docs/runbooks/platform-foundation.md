@@ -587,7 +587,11 @@ The CDK bootstrap repositories belong to the bootstrap, not to the app stacks, a
 cat > "$TMPDIR/ecr-lifecycle.json" <<'JSON'
 {"rules":[{"rulePriority":1,"description":"Keep the last 5 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}
 JSON
-aws ecr put-lifecycle-policy --repository-name cdk-tphdev-container-assets-<AWS_ACCOUNT_ID>-eu-west-1   --lifecycle-policy-text "file://$TMPDIR/ecr-lifecycle.json" --region eu-west-1 --profile <admin-profile>
+aws ecr put-lifecycle-policy \
+  --repository-name cdk-tphdev-container-assets-<AWS_ACCOUNT_ID>-eu-west-1 \
+  --lifecycle-policy-text "file://$TMPDIR/ecr-lifecycle.json" \
+  --region eu-west-1 \
+  --profile <admin-profile>
 # repeat with cdk-tphprod-container-assets-<AWS_ACCOUNT_ID>-eu-west-1
 ```
 

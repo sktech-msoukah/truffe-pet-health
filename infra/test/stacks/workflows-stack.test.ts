@@ -98,6 +98,25 @@ for (const env of ['dev', 'prod'] as const) {
       expect(paths).not.toContain('$.detail.key');
       expect(paths).not.toContain('$.detail.versionId');
       expect(transformer.InputTemplate).not.toMatch(/key|versionId/i);
+      expect(Object.keys(transformer.InputPathsMap).join()).not.toMatch(/key|versionId/i);
+      // CloudWatch Logs target format: exactly { timestamp, message }, message being a string.
+      const rendered = JSON.parse(
+        transformer.InputTemplate.replace(/(:\s*)<[^>]+>/g, '$1"x"').replace(/<[^>]+>/g, 'x'),
+      ) as Record<string, unknown>;
+      expect(Object.keys(rendered).sort()).toStrictEqual(['message', 'timestamp']);
+      expect(typeof rendered.message).toBe('string');
+      for (const field of [
+        'id',
+        'env',
+        'bucket',
+        'status',
+        'signature',
+        'engine',
+        'dbVersion',
+        'scannedAt',
+      ]) {
+        expect(transformer.InputTemplate).toMatch(new RegExp(`${field}=<[^>]+>`));
+      }
       expect(paths).toEqual(
         expect.arrayContaining([
           '$.id',

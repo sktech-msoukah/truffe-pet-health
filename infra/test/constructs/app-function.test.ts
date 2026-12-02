@@ -8,8 +8,10 @@ import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { Repository } from 'aws-cdk-lib/aws-ecr';
 import { DockerImageCode, DockerImageFunction } from 'aws-cdk-lib/aws-lambda';
 import { describe, expect, it } from 'vitest';
+import { avNamespace } from '@truffe-pet-health/shared/events/av-metrics';
 import {
   AppFunction,
+  appFunctionEnvironment,
   appImageFunctionDefaults,
   ESM_REQUIRE_BANNER,
   REPO_ROOT,
@@ -211,5 +213,17 @@ describe('appImageFunctionDefaults (PFR-014, image functions)', () => {
       LogGroupName: '/aws/lambda/truffe-pet-health-dev-probe-image',
       RetentionInDays: 30,
     });
+  });
+
+  it('[PFR-014] [NFR-020] the AV context namespace equals avNamespace(env) of the shared module', () => {
+    const result = synth({ env: 'dev' });
+    for (const env of ['dev', 'prod'] as const) {
+      const environment = appFunctionEnvironment({
+        config: { ...result.config, envName: env },
+        name: 'probe',
+        metricsContext: 'AV',
+      });
+      expect(environment.POWERTOOLS_METRICS_NAMESPACE).toBe(avNamespace(env));
+    }
   });
 });

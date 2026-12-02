@@ -305,15 +305,21 @@ jobs:
           [ -n "$BUCKET" ] || { echo "::error::WebBucketName output is empty."; exit 1; }
           # 1. Content-hashed files only (assets/*, workbox-*.js): immutable. Never deleted here, so a
           #    tab still running the previous build can lazy-load its chunks.
-          aws s3 sync apps/web/dist "s3://$BUCKET"             --cache-control "public,max-age=31536000,immutable"             --exclude "*" --include "assets/*" --include "workbox-*.js"
+          aws s3 sync apps/web/dist "s3://$BUCKET" \
+            --cache-control "public,max-age=31536000,immutable" \
+            --exclude "*" --include "assets/*" --include "workbox-*.js"
           # 2. Everything else that is not hashed (icons, public/ files): short cache. Stale files are
           #    deleted; the hashed files and the four mutable files below are excluded, so untouched.
-          aws s3 sync apps/web/dist "s3://$BUCKET" --delete             --cache-control "public,max-age=3600"             --exclude "assets/*" --exclude "workbox-*.js"             --exclude index.html --exclude config.json --exclude sw.js --exclude manifest.webmanifest
+          aws s3 sync apps/web/dist "s3://$BUCKET" --delete \
+            --cache-control "public,max-age=3600" \
+            --exclude "assets/*" --exclude "workbox-*.js" \
+            --exclude index.html --exclude config.json --exclude sw.js --exclude manifest.webmanifest
           # 3. Prune hashed files that are not in the new build and are older than 7 days (previous
           #    builds stay available for open tabs and service workers).
           cutoff="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
           for prefix in assets/ workbox-; do
-            aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$prefix"               --query "Contents[?LastModified<'$cutoff'].Key" --output json | jq -r '.[]?' |
+            aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$prefix" \
+              --query "Contents[?LastModified<'$cutoff'].Key" --output json | jq -r '.[]?' |
             while IFS= read -r key; do
               [ -f "apps/web/dist/$key" ] || aws s3 rm "s3://$BUCKET/$key"
             done

@@ -155,16 +155,22 @@ export function createScanHandler(deps: ScanHandlerDeps): ScanHandler {
     const expectedDb = dbVersionOf(state.manifest);
     let version = await deps.clamd.version();
     // RELOAD answers at once and reloads asynchronously: wait until VERSION names the new database.
-    for (
-      let attempt = 0;
-      reloaded && version.dbVersion !== expectedDb && attempt < RELOAD_POLL_ATTEMPTS;
-      attempt += 1
-    ) {
+    let attempts = 0;
+    while (reloaded && version.dbVersion !== expectedDb && attempts < RELOAD_POLL_ATTEMPTS) {
+      attempts += 1;
       await (deps.sleep ?? sleepFor)(RELOAD_POLL_INTERVAL_MS);
       version = await deps.clamd.version();
     }
+    if (reloaded && version.dbVersion !== expectedDb) {
+      // Tag what clamd actually loaded, not what the manifest announces (N-03).
+      logger.warn('AV scan: clamd still reports another database after RELOAD', {
+        expectedDbVersion: expectedDb,
+        clamdDbVersion: version.dbVersion ?? 'unknown',
+        attempts,
+      });
+    }
     const engine = version.engine;
-    const dbVersion = reloaded ? expectedDb : (version.dbVersion ?? expectedDb);
+    const dbVersion = version.dbVersion ?? expectedDb;
 
     const startedAt = deps.now();
     const object = await deps.s3.send(
