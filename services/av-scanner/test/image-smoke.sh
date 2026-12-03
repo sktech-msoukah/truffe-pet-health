@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Image smoke test (T028, PLT-05, PFR-009, PFR-010). Needs Docker (+ QEMU/binfmt on x86 hosts).
 # Runs the arm64 image the way Lambda does (non-root, read-only rootfs, writable /tmp only) and checks:
-#   clamd and freshclam present, node major = 22, Lambda RIC present with its native addon,
+#   clamd and freshclam present, node major = 22, Lambda RIC files present (addon resolved, not loaded: needs Lambda runtime API),
 #   both handlers importable and exporting `handler`, the default command is the scan handler.
 # Usage: npm run test:image -w services/av-scanner
 #   AV_SCANNER_IMAGE=<tag>   image to test (default truffe-pet-health-av-scanner:local)
@@ -27,9 +27,28 @@ if [[ "${AV_SCANNER_BUILD:-0}" == "1" ]] || ! docker image inspect "$IMAGE" >/de
   docker buildx build --platform "$PLATFORM" --load -t "$IMAGE" .
 fi
 
+# Every container run is hard-limited so a crash or hang (QEMU) fails fast instead of eating the CI budget.
+RUN_TIMEOUT="${AV_SCANNER_RUN_TIMEOUT:-300}"
+if command -v timeout >/dev/null 2>&1; then
+  with_timeout() { timeout --kill-after=10 "$RUN_TIMEOUT" "$@"; }
+else
+  with_timeout() { "$@"; }
+fi
+
+# Named containers so a timed-out client can force-remove the container too.
+# Dummy region/credentials: handler imports build AWS SDK clients but make no calls.
 run() {
-  docker run --rm --platform "$PLATFORM" --read-only --tmpfs /tmp:rw,exec,size=64m \
-    --user 993:993 --entrypoint "$1" "$IMAGE" "${@:2}"
+  local name="smoke-$$-$RANDOM" rc=0
+  with_timeout docker run --rm --name "$name" --platform "$PLATFORM" --read-only \
+    --tmpfs /tmp:rw,exec,size=64m --user 993:993 \
+    -e AWS_REGION=eu-west-1 -e AWS_DEFAULT_REGION=eu-west-1 \
+    -e AWS_ACCESS_KEY_ID=smoke -e AWS_SECRET_ACCESS_KEY=smoke \
+    --entrypoint "$1" "$IMAGE" "${@:2}" || rc=$?
+  if [[ "$rc" == 124 || "$rc" == 137 ]]; then
+    echo "image-smoke: container timed out after ${RUN_TIMEOUT}s: $*" >&2
+    docker rm -f "$name" >/dev/null 2>&1 || true
+  fi
+  return "$rc"
 }
 
 failures=0
@@ -48,12 +67,16 @@ check_clamd() { run clamd --version | tee /dev/stderr | grep -q '^ClamAV 1\.'; }
 check_freshclam() { run freshclam --version | grep -q '^ClamAV 1\.'; }
 check_node() { [[ "$(run /usr/local/bin/node --version)" == v22.* ]]; }
 check_arch() { [[ "$(run /usr/local/bin/node -p process.arch)" == "${PLATFORM##*/}" ]]; }
+# Does NOT load rapid-client.node: its static initialiser reads AWS_LAMBDA_RUNTIME_API (set only by Lambda)
+# and aborts with std::logic_error outside Lambda. Presence + resolvability is what we can assert here.
 check_ric() {
   run /usr/local/bin/node -e "
     const fs = require('node:fs');
     const dir = '/opt/ric/node_modules/aws-lambda-ric';
-    if (!fs.existsSync(dir + '/index.mjs')) throw new Error('index.mjs missing');
-    require(dir + '/rapid-client.node');
+    for (const f of ['index.mjs', 'rapid-client.node']) {
+      if (!fs.existsSync(dir + '/' + f)) throw new Error(f + ' missing');
+    }
+    require.resolve(dir + '/rapid-client.node');
   "
 }
 check_handlers() {
