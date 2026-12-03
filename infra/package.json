@@ -7,7 +7,7 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node scripts/run-tests.mjs",
     "cdk": "cdk",
     "synth": "cdk synth -c env=dev --quiet",
     "synth:prod": "cdk synth -c env=prod -c allowNoDomain=true --quiet",
