@@ -25,6 +25,7 @@
         "sns:TagResource",
         "sns:UntagResource",
         "sns:ListTagsForResource",
+        "sns:GetDataProtectionPolicy",
         "states:CreateStateMachine",
         "states:UpdateStateMachine",
         "states:DeleteStateMachine",
@@ -90,8 +91,7 @@
         "logs:ListTagsForResource",
         "logs:PutMetricFilter",
         "logs:DeleteMetricFilter",
-        "logs:PutDataProtectionPolicy",
-        "logs:DeleteDataProtectionPolicy"
+        "logs:*DataProtectionPolicy"
       ],
       "Resource": [
         "arn:aws:logs:*:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-dev-*",
@@ -136,7 +136,6 @@
       ],
       "Resource": [
         "arn:aws:ssm:eu-west-1:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/dev/*",
-        "arn:aws:ssm:*:<AWS_ACCOUNT_ID>:parameter/cdk/exports/TruffePetHealth-Dev-*",
         "arn:aws:ssm:*:<AWS_ACCOUNT_ID>:parameter/cdk-bootstrap/tphdev/version"
       ]
     },
@@ -164,7 +163,9 @@
         "logs:DeleteLogDelivery",
         "logs:ListLogDeliveries",
         "logs:PutResourcePolicy",
-        "logs:DescribeResourcePolicies"
+        "logs:DeleteResourcePolicy",
+        "logs:DescribeResourcePolicies",
+        "logs:DescribeIndexPolicies"
       ],
       "Resource": "*"
     }

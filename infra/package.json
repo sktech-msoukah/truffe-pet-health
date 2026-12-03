@@ -1,0 +1,31 @@
+{
+  "name": "@truffe-pet-health/infra",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AWS CDK v2 app (one env per synth: -c env=dev|prod). Synth and tests run without AWS credentials, lookups or Docker.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
+    "cdk": "cdk",
+    "synth": "cdk synth -c env=dev --quiet",
+    "synth:prod": "cdk synth -c env=prod -c allowNoDomain=true --quiet",
+    "synth:domain": "cdk synth -c env=dev -c domainName=example.org -c hostedZoneId=Z0000000000000000TEST --quiet"
+  },
+  "dependencies": {
+    "@truffe-pet-health/av-scanner": "*",
+    "@truffe-pet-health/shared": "*",
+    "aws-cdk-lib": "^2.278.0",
+    "cdk-nag": "^3.1.0",
+    "constructs": "^10.8.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "aws-cdk": "^2.1149.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

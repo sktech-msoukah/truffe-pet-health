@@ -24,14 +24,14 @@
     {
       "Sid": "HttpApiCreateTagged",
       "Effect": "Allow",
-      "Action": ["apigateway:POST", "apigateway:TagResource"],
+      "Action": "apigateway:POST",
       "Resource": ["arn:aws:apigateway:eu-west-1::/apis", "arn:aws:apigateway:eu-west-1::/tags/*"],
       "Condition": { "StringEquals": { "aws:RequestTag/Environment": "dev" } }
     },
     {
       "Sid": "HttpApiManageEnvApi",
       "Effect": "Allow",
-      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE", "apigateway:TagResource", "apigateway:UntagResource"],
+      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],
       "Resource": ["arn:aws:apigateway:eu-west-1::/apis/*", "arn:aws:apigateway:eu-west-1::/tags/*"],
       "Condition": { "StringEquals": { "aws:ResourceTag/Environment": "dev" } }
     },
@@ -92,8 +92,8 @@
     {
       "Sid": "CloudFrontCreateTaggedDistribution",
       "Effect": "Allow",
-      "Action": ["cloudfront:CreateDistribution", "cloudfront:CreateDistributionWithTags", "cloudfront:TagResource"],
-      "Resource": "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:distribution/*",
+      "Action": ["cloudfront:CreateDistribution", "cloudfront:TagResource"],
+      "Resource": "*",
       "Condition": { "StringEquals": { "aws:RequestTag/Environment": "dev" } }
     },
     {
@@ -119,12 +119,12 @@
         "cloudfront:*ResponseHeadersPolicy*",
         "cloudfront:*CachePolicy*",
         "cloudfront:*OriginRequestPolicy*",
-        "cloudfront:CreateFunction",
         "cloudfront:UpdateFunction",
         "cloudfront:DeleteFunction",
         "cloudfront:DescribeFunction",
         "cloudfront:GetFunction",
-        "cloudfront:PublishFunction"
+        "cloudfront:PublishFunction",
+        "cloudfront:ListTagsForResource"
       ],
       "Resource": [
         "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:origin-access-control/*",
@@ -133,6 +133,12 @@
         "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:origin-request-policy/*",
         "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:function/*"
       ]
+    },
+    {
+      "Sid": "CloudFrontCreateUntaggableConfig",
+      "Effect": "Allow",
+      "Action": ["cloudfront:CreateOriginAccessControl", "cloudfront:CreateResponseHeadersPolicy", "cloudfront:CreateFunction"],
+      "Resource": "*"
     },
     {
       "Sid": "SesEnvIdentityAndConfigSet",

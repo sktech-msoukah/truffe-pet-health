@@ -1,0 +1,22 @@
+node_modules/
+package-lock.json
+dist/
+build/
+coverage/
+cdk.out/
+cdk-outputs.json
+playwright-report/
+test-results/
+.tmp/
+services/av-scanner/dist/
+
+# Authored prose, specs and hand-maintained policy documents (not code; owned by
+# the architect, product and IAM agents). Prettier formats source, configs and workflows.
+docs/
+specs/
+iam/
+.specify/
+.claude/
+.factory/
+CLAUDE.md
+README.md

@@ -1,0 +1,11 @@
+{
+  "env": "dev",
+  "region": "eu-west-1",
+  "apiBaseUrl": "https://api.e2e.invalid",
+  "webUrl": "https://web.e2e.invalid",
+  "cognito": {
+    "userPoolId": "eu-west-1_E2Etest01",
+    "userPoolClientId": "e2etestclientid0000001"
+  },
+  "appVersion": "e2e"
+}

@@ -1,6 +1,6 @@
 # Architecture: Truffe
 
-> Version 1.1 · 2026-11-28 · Author: se-architect · Status: baseline for the SDD features, updated after the owner decisions of 2026-11-28 (Bedrock only, ClamAV scanner, 30-day logs, no WAF, one shared AWS account, Route 53 domain, owner-only prod deploys)
+> Version 1.2 · 2026-11-28 · Author: se-architect (1.2: dev fixed capacity, Web stack order, scanner concurrency via SQS maxConcurrency, per spec 000 plan) · Status: baseline for the SDD features, updated after the owner decisions of 2026-11-28 (Bedrock only, ClamAV scanner, 30-day logs, no WAF, one shared AWS account, Route 53 domain, owner-only prod deploys)
 > Inputs: `docs/product/01-idea-assessment.md`, `docs/product/02-product-definition.md` (v1.0, 46 F, 213 FR, 72 US, 35 NFR), `.specify/memory/constitution.md` (v3.1.0), `aws-stack-standards`.
 > Region `eu-west-1` (Ireland), **one AWS account shared by `dev` and `prod`** (ADR-0016). Resource prefix `truffe-pet-health-<env>-`. CDK stacks `TruffePetHealth-<Env>-<Stack>`. Repository `sktech-msoukah/truffe-pet-health`.
 > Prices are estimates from public list prices as of late 2026. Check current AWS and Bedrock pricing before quoting them to anyone.
@@ -285,7 +285,7 @@ Indicative route families (detailed per feature): `/v1/me`, `/v1/me/preferences`
 
 | Table | Purpose | Keys (high level, detailed by dynamodb-data-modeler) | Capacity |
 |---|---|---|---|
-| `truffe-pet-health-<env>-main` | every application entity (single-table, access-pattern driven) | `PK`, `SK`, GSI1 to GSI4 (indicative), TTL attribute `expiresAt`, Streams `NEW_AND_OLD_IMAGES` | dev: provisioned with auto scaling capped so the account total stays at or below 25 RCU/WCU; prod: **on-demand** (spiky import and sweep traffic, about $1-4/month at month-12 volume) |
+| `truffe-pet-health-<env>-main` | every application entity (single-table, access-pattern driven) | `PK`, `SK`, GSI1 to GSI4 (indicative), TTL attribute `expiresAt`, Streams `NEW_AND_OLD_IMAGES` | dev: **fixed** provisioned capacity (no auto scaling, classic `Table` construct), account total at or below 25 RCU/WCU (ADR-0002 note); prod: **on-demand** (spiky import and sweep traffic, about $1-4/month at month-12 volume) |
 | `truffe-pet-health-<env>-audit` | immutable audit log (FR-194, NFR-014) | `PK = AUDIT#<yyyy-mm-dd>#<shard>`, `SK = <ts>#<id>`, GSIs by actor and by target, TTL 1 year | dev: provisioned 1/1; prod: on-demand |
 
 Why a separate audit table: IAM can grant the app roles only `PutItem` (with `attribute_not_exists`) and `Query` on it, never `UpdateItem` or `DeleteItem`, which proves immutability (FR-194). Its retention and TTL also differ from the main table. Everything else goes in the main table, with **pet-scoped partitions** (`PK = PET#<petId>`) for pet data. Read-only sharing in v1.1 then needs no re-keying: grants are items in the pet partition, and the authorisation check stays at one pet-item read.
@@ -506,7 +506,7 @@ Backups: PITR (35 days) and S3 noncurrent versions (30 days) age out on their ow
 
 ## 14. Cost estimate (monthly, USD, eu-west-1 list prices, to verify)
 
-Assumptions: **one AWS account for dev and prod** (ADR-0016), so there is **one set of free tiers for both envs**. DynamoDB: dev runs on **provisioned capacity inside the always-free 25 RCU / 25 WCU** (auto scaling capped, total of all dev tables and GSIs ≤ 25/25), prod runs **on-demand** (not covered by the free tier, billed per request). The Lambda free tier (1M requests, 400,000 GB-s) is shared; the ClamAV scanner is the largest GB-s consumer. Volumes per NFR-008. AI is estimated per page at about 2,500-4,000 input tokens (image + prompt + schema) and about 800 output tokens.
+Assumptions: **one AWS account for dev and prod** (ADR-0016), so there is **one set of free tiers for both envs**. DynamoDB: dev runs on **fixed provisioned capacity inside the always-free 25 RCU / 25 WCU** (no auto scaling, total of all dev tables and GSIs ≤ 25/25), prod runs **on-demand** (not covered by the free tier, billed per request). The Lambda free tier (1M requests, 400,000 GB-s) is shared; the ClamAV scanner is the largest GB-s consumer. Volumes per NFR-008. AI is estimated per page at about 2,500-4,000 input tokens (image + prompt + schema) and about 800 output tokens.
 
 | Item | dev | prod month 1 | prod month 12 | Notes |
 |---|---|---|---|---|
@@ -557,7 +557,7 @@ Stacks are named `TruffePetHealth-<Env>-<Stack>` (`TruffePetHealth-Dev-*`, `Truf
 | `Auth` | eu-west-1 | Cognito User Pool, groups, app client(s), trigger Lambdas, `UserPoolEmail.withSES` bound to the Messaging identity (or Cognito default email without a domain) | Data, Messaging |
 | `Workflows` | eu-west-1 | Step Functions `import-pipeline`, `account-purge`, worker Lambdas, EventBridge Scheduler schedules, stream consumers, `ScanCompleted` rules | Data, Auth, Messaging |
 | `Api` | eu-west-1 | HTTP API, JWT authorizer, context Lambdas, routes, throttling, access logs; when `domain` is set: regional ACM certificate, API custom domain `api.<domain>` / `api.dev.<domain>`, API mapping, Route 53 alias | Data, Auth, Messaging, Workflows |
-| `Web` | eu-west-1 | S3 web bucket, CloudFront (OAC), response headers policy (HSTS, CSP, X-Content-Type-Options, frame-ancestors 'none', Referrer-Policy, Permissions-Policy), SPA fallback, runtime config (`config.json` with the API URL, Cognito ids); when `domain` is set: the alias, the certificate from `EdgeCert` (`crossRegionReferences: true`) and the Route 53 A/AAAA alias records | Api, EdgeCert |
+| `Web` | eu-west-1 | S3 web bucket, CloudFront (OAC), response headers policy (HSTS, CSP, X-Content-Type-Options, frame-ancestors 'none', Referrer-Policy, Permissions-Policy), SPA fallback; the runtime `config.json` (API URL, Cognito ids) is written by `deploy.yml` from the stack outputs; when `domain` is set: the alias, the certificate from `EdgeCert` (`crossRegionReferences: true`) and the Route 53 A/AAAA alias records | EdgeCert (Foundation). Deployed **before** Data, Auth and Api, which read its CloudFront domain for CORS and callback URLs in fallback mode (spec 000 plan D7) |
 | `Observability` | eu-west-1 | CloudWatch dashboards, alarms (NFR-029), AWS Budgets: per-env budget filtered on the `Environment` cost-allocation tag ($20 dev, $60 prod) and, in prod only, the **account** budget ($80); alerts at 50/80/100% | all |
 
 The 000 slice creates every stack (with the malware-scan construct complete, see the feature map). Later slices add resources inside their context's construct (`infra/lib/constructs/<context>.ts`), so ownership stays clear and parallel PRs merge cleanly.

@@ -1,0 +1,8 @@
+/*
+ * Stylesheet entry [PLT-03] [PFR-020]: imported once by src/main.tsx and emitted by Vite
+ * as an external .css file (strict CSP `style-src 'self'`: no inline style anywhere).
+ */
+@import './tokens.css';
+@import './base.css';
+@import './layout.css';
+@import './components.css';

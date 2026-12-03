@@ -1,3 +1,9 @@
-// Single source of truth for types and Zod schemas shared by apps/web and services/api.
-// Populated by the 000-platform-foundation feature.
-export {};
+// Single source of truth for types and Zod schemas shared by apps/web, services/* and infra
+// [PFR-021]. Consumed as TypeScript source (plan D1).
+export * from './model/keys.ts';
+export * from './errors.ts';
+export * from './api/health.ts';
+export * from './api/whoami.ts';
+export * from './config/runtime-config.ts';
+export * from './events/scan-completed.ts';
+export * from './events/av-metrics.ts';

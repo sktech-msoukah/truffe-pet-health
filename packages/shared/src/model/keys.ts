@@ -141,15 +141,10 @@ export type EntityType = (typeof ENTITY_TYPES)[number];
 // ---------------------------------------------------------------------------
 
 export type PetStatus = 'active' | 'deceased' | 'rehomed' | 'deleting';
-export type HealthRecordCategory = 'vaccination' | 'antiparasitic' | 'medication' | 'visit' | 'condition';
+export type HealthRecordCategory =
+  'vaccination' | 'antiparasitic' | 'medication' | 'visit' | 'condition';
 export type ReminderCategory =
-  | 'vaccination'
-  | 'antiparasitic'
-  | 'medication'
-  | 'appointment'
-  | 'travel'
-  | 'weight'
-  | 'other';
+  'vaccination' | 'antiparasitic' | 'medication' | 'appointment' | 'travel' | 'weight' | 'other';
 export type OccurrenceState = 'pending' | 'done' | 'skipped' | 'cancelled';
 export type NotificationChannel = 'inapp' | 'email' | 'webpush' | 'native';
 /** Lead time in days (FR-090) or an overdue follow-up (FR-098: +1 and +7 days). */
@@ -158,7 +153,8 @@ export type ConsentDocType = 'terms' | 'privacy' | 'disc1' | 'disc2';
 export type LegalDocType = 'terms' | 'privacy' | 'ai-disclaimer' | 'legal-notice' | 'accessibility';
 export type Lang = 'fr' | 'en';
 export type FeedbackStatus = 'open' | 'resolved';
-export type AuditTargetType = 'user' | 'pet' | 'import' | 'config' | 'rules' | 'feedback' | 'role' | 'export' | 'system';
+export type AuditTargetType =
+  'user' | 'pet' | 'import' | 'config' | 'rules' | 'feedback' | 'role' | 'export' | 'system';
 
 // ---------------------------------------------------------------------------
 // Key shapes
@@ -234,7 +230,8 @@ export function slotSeg(value: string): string {
 
 /** Zero-pads a non-negative integer (sequence numbers inside sort keys). */
 export function padSeq(n: number, width = 6): string {
-  if (!Number.isInteger(n) || n < 0) throw new KeyFormatError('sequence must be a non-negative integer');
+  if (!Number.isInteger(n) || n < 0)
+    throw new KeyFormatError('sequence must be a non-negative integer');
   const s = String(n);
   if (s.length > width) throw new KeyFormatError(`sequence exceeds ${width} digits`);
   return s.padStart(width, '0');
@@ -269,7 +266,7 @@ export function normaliseName(value: string): string {
 
 /** Normalises an identification number (AP-09): upper case, spaces, dots and dashes removed. */
 export function normaliseIdNumber(value: string): string {
-  return seg(value.toUpperCase().replace(/[\s.\-]/g, ''), 'identificationNumber');
+  return seg(value.toUpperCase().replace(/[\s.-]/g, ''), 'identificationNumber');
 }
 
 /**
@@ -278,7 +275,7 @@ export function normaliseIdNumber(value: string): string {
  */
 export function rulesVersionSortKey(version: string): string {
   const m = /^(\d{4})\.(\d{1,4})$/.exec(version);
-  if (m === null || m[1] === undefined || m[2] === undefined) {
+  if (m?.[1] === undefined || m[2] === undefined) {
     throw new KeyFormatError("rules version must look like '2026.1'");
   }
   return `${m[1]}.${m[2].padStart(4, '0')}`;
@@ -365,7 +362,13 @@ export function encodeOccurrenceRef(ref: OccurrenceRef): string {
 export function decodeOccurrenceRef(value: string): OccurrenceRef {
   const parts = value.split('.');
   const [petId, seriesId, seqText] = parts;
-  if (parts.length !== 3 || petId === undefined || seriesId === undefined || seqText === undefined || !/^\d{6}$/.test(seqText)) {
+  if (
+    parts.length !== 3 ||
+    petId === undefined ||
+    seriesId === undefined ||
+    seqText === undefined ||
+    !/^\d{6}$/.test(seqText)
+  ) {
     throw new KeyFormatError('invalid occurrence id');
   }
   return { petId: seg(petId, 'petId'), seriesId: seg(seriesId, 'seriesId'), seq: Number(seqText) };
@@ -385,7 +388,8 @@ export const pk = {
   aiSpend: (month: string): string => `AISPEND#${monthSeg(month)}`,
   metrics: (month: string): string => `METRICS#${monthSeg(month)}`,
   system: (): string => 'SYS#JOBS',
-  rate: (scope: string, subjectHash: string): string => `RATE#${seg(scope, 'scope')}#${seg(subjectHash, 'subjectHash')}`,
+  rate: (scope: string, subjectHash: string): string =>
+    `RATE#${seg(scope, 'scope')}#${seg(subjectHash, 'subjectHash')}`,
   deletionEvidence: (pseudoId: string): string => `DELETION#${seg(pseudoId, 'pseudoId')}`,
   calendarFeedLookup: (tokenHash: string): string => `ICS#${seg(tokenHash, 'tokenHash')}`,
   shareInvite: (tokenHash: string): string => `INVITE#${seg(tokenHash, 'tokenHash')}`,
@@ -446,12 +450,18 @@ export const keys = {
     PK: pk.user(sub),
     SK: `CONSENT#${docType}#${seg(acceptedAtIso, 'acceptedAt')}`,
   }),
-  document: (sub: string, docId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `DOC#${seg(docId, 'docId')}` }),
+  document: (sub: string, docId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `DOC#${seg(docId, 'docId')}`,
+  }),
   vetContact: (sub: string, contactId: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `CONTACT#${seg(contactId, 'contactId')}`,
   }),
-  travelPlan: (sub: string, tripId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `TRIP#${seg(tripId, 'tripId')}` }),
+  travelPlan: (sub: string, tripId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `TRIP#${seg(tripId, 'tripId')}`,
+  }),
   checkResult: (sub: string, tripId: string, evaluatedAtIso: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `TRIP#${seg(tripId, 'tripId')}#RES#${seg(evaluatedAtIso, 'evaluatedAt')}`,
@@ -477,19 +487,31 @@ export const keys = {
     PK: pk.user(sub),
     SK: `NOTIF#${seg(notificationUlid, 'notificationId')}`,
   }),
-  aiQuotaUsage: (sub: string, month: string): PrimaryKey => ({ PK: pk.user(sub), SK: `QUOTA#${monthSeg(month)}` }),
-  monthlyActive: (sub: string, month: string): PrimaryKey => ({ PK: pk.user(sub), SK: `ACTIVE#${monthSeg(month)}` }),
+  aiQuotaUsage: (sub: string, month: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `QUOTA#${monthSeg(month)}`,
+  }),
+  monthlyActive: (sub: string, month: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `ACTIVE#${monthSeg(month)}`,
+  }),
   dataExport: (sub: string, exportId: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `EXPORT#${seg(exportId, 'exportId')}`,
   }),
   exportGate: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'EXPORTGATE' }),
-  summaryJob: (sub: string, jobId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `SUMMARY#${seg(jobId, 'jobId')}` }),
+  summaryJob: (sub: string, jobId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `SUMMARY#${seg(jobId, 'jobId')}`,
+  }),
   feedback: (sub: string, feedbackId: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `FEEDBACK#${seg(feedbackId, 'feedbackId')}`,
   }),
-  calendarFeed: (sub: string, feedId: string): PrimaryKey => ({ PK: pk.user(sub), SK: `ICS#${seg(feedId, 'feedId')}` }),
+  calendarFeed: (sub: string, feedId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `ICS#${seg(feedId, 'feedId')}`,
+  }),
   pushDevice: (sub: string, deviceId: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `DEVICE#${seg(deviceId, 'deviceId')}`,
@@ -523,7 +545,11 @@ export const keys = {
     SK: `PDOC#${seg(docId, 'docId')}`,
   }),
   /** Both directions of a record-document link (AP-26). Write both in one TransactWrite. */
-  recordDocumentLinks: (petId: string, recordId: string, docId: string): readonly [PrimaryKey, PrimaryKey] => [
+  recordDocumentLinks: (
+    petId: string,
+    recordId: string,
+    docId: string,
+  ): readonly [PrimaryKey, PrimaryKey] => [
     { PK: pk.pet(petId), SK: `LINK#REC#${seg(recordId, 'recordId')}#DOC#${seg(docId, 'docId')}` },
     { PK: pk.pet(petId), SK: `LINK#DOC#${seg(docId, 'docId')}#REC#${seg(recordId, 'recordId')}` },
   ],
@@ -546,13 +572,21 @@ export const keys = {
     PK: pk.import(importId),
     SK: `PAGE#${seg(fileId, 'fileId')}#${padSeq(page, 3)}`,
   }),
-  extractionProposal: (importId: string, petGroup: string, recordType: string, proposalId: string): PrimaryKey => ({
+  extractionProposal: (
+    importId: string,
+    petGroup: string,
+    recordType: string,
+    proposalId: string,
+  ): PrimaryKey => ({
     PK: pk.import(importId),
     SK: `PROP#${seg(petGroup, 'petGroup')}#${seg(recordType, 'recordType')}#${seg(proposalId, 'proposalId')}`,
   }),
 
   // ----- lookups -----
-  calendarFeedLookup: (tokenHash: string): PrimaryKey => ({ PK: pk.calendarFeedLookup(tokenHash), SK: 'FEED' }),
+  calendarFeedLookup: (tokenHash: string): PrimaryKey => ({
+    PK: pk.calendarFeedLookup(tokenHash),
+    SK: 'FEED',
+  }),
   shareInvite: (tokenHash: string): PrimaryKey => ({ PK: pk.shareInvite(tokenHash), SK: 'INVITE' }),
 
   // ----- global -----
@@ -568,7 +602,12 @@ export const keys = {
     PK: pk.rules(packId),
     SK: `VERIFYSTATE#${rulesVersionSortKey(version)}`,
   }),
-  rulesVerification: (packId: string, version: string, ruleCode: string, verifiedAtIso: string): PrimaryKey => ({
+  rulesVerification: (
+    packId: string,
+    version: string,
+    ruleCode: string,
+    verifiedAtIso: string,
+  ): PrimaryKey => ({
     PK: pk.rules(packId),
     SK: `VERIFY#${rulesVersionSortKey(version)}#${seg(ruleCode, 'ruleCode')}#${seg(verifiedAtIso, 'verifiedAt')}`,
   }),
@@ -593,11 +632,18 @@ export const keys = {
   }),
   sweepWatermark: (): PrimaryKey => ({ PK: pk.system(), SK: 'notification-sweep' }),
   jobWatermark: (jobName: string): PrimaryKey => ({ PK: pk.system(), SK: seg(jobName, 'jobName') }),
-  rateLimitWindow: (scope: string, subjectHash: string, windowStartEpochSec: number): PrimaryKey => ({
+  rateLimitWindow: (
+    scope: string,
+    subjectHash: string,
+    windowStartEpochSec: number,
+  ): PrimaryKey => ({
     PK: pk.rate(scope, subjectHash),
     SK: `W#${padSeq(windowStartEpochSec, 10)}`,
   }),
-  deletionEvidence: (pseudoId: string): PrimaryKey => ({ PK: pk.deletionEvidence(pseudoId), SK: 'EVIDENCE' }),
+  deletionEvidence: (pseudoId: string): PrimaryKey => ({
+    PK: pk.deletionEvidence(pseudoId),
+    SK: 'EVIDENCE',
+  }),
 
   // ----- audit table -----
   auditEntry: (day: string, shard: number, tsIso: string, auditId: string): PrimaryKey => ({
@@ -632,7 +678,8 @@ export const gsi1 = {
     dueTime: string | undefined,
     occ: OccurrenceRef,
   ): Gsi1Key => {
-    if (dueTime !== undefined && !TIME_RE.test(dueTime)) throw new KeyFormatError('dueTime must be HH:MM');
+    if (dueTime !== undefined && !TIME_RE.test(dueTime))
+      throw new KeyFormatError('dueTime must be HH:MM');
     const bucket = state === 'pending' ? 'P' : 'H';
     return {
       GSI1PK: pk.user(ownerSub),
@@ -673,7 +720,10 @@ export const gsi2 = {
   }),
   slotPartition: (slot: string, shard: number): string => `SLOT#${slotSeg(slot)}#${shard}`,
   /** Exact email lookup (AP-02). emailHmac = HMAC-SHA256(normalised email) hex, key in SSM. */
-  email: (emailHmac: string): Gsi2Key => ({ GSI2PK: `EMAIL#${seg(emailHmac, 'emailHmac')}`, GSI2SK: 'PROFILE' }),
+  email: (emailHmac: string): Gsi2Key => ({
+    GSI2PK: `EMAIL#${seg(emailHmac, 'emailHmac')}`,
+    GSI2SK: 'PROFILE',
+  }),
   /** Last sign-in month bucket (AP-06), on the UserActivity item. */
   inactive: (lastSignInMonth: string, sub: string): Gsi2Key => ({
     GSI2PK: `INACTIVE#${monthSeg(lastSignInMonth)}`,
@@ -689,7 +739,12 @@ export const gsi2 = {
     GSI2PK: `TRIPMONTH#${monthOf(dateSeg(lastDay, 'lastDay'))}`,
     GSI2SK: `${seg(entryAtIso, 'entryAt')}#${seg(ownerSub, 'sub')}#${seg(tripId, 'tripId')}`,
   }),
-  feedback: (status: FeedbackStatus, createdAtIso: string, ownerSub: string, feedbackId: string): Gsi2Key => ({
+  feedback: (
+    status: FeedbackStatus,
+    createdAtIso: string,
+    ownerSub: string,
+    feedbackId: string,
+  ): Gsi2Key => ({
     GSI2PK: `FEEDBACK#${status}`,
     GSI2SK: `${seg(createdAtIso, 'createdAt')}#${seg(ownerSub, 'sub')}#${seg(feedbackId, 'feedbackId')}`,
   }),
@@ -737,7 +792,11 @@ export const lsi1 = {
 } as const;
 
 export const lsi2 = {
-  recordByCategory: (category: HealthRecordCategory, recordDate: string, recordId: string): Lsi2Key => ({
+  recordByCategory: (
+    category: HealthRecordCategory,
+    recordDate: string,
+    recordId: string,
+  ): Lsi2Key => ({
     LSI2SK: `REC#${category}#${dateSeg(recordDate, 'recordDate')}#${seg(recordId, 'recordId')}`,
   }),
 } as const;
@@ -751,7 +810,12 @@ export const auditIndexKeys = {
     GSI1PK: `ACTOR#${seg(actorId, 'actorId')}`,
     GSI1SK: `${seg(tsIso, 'ts')}#${seg(auditId, 'auditId')}`,
   }),
-  byTarget: (targetType: AuditTargetType, targetId: string, tsIso: string, auditId: string): Gsi2Key => ({
+  byTarget: (
+    targetType: AuditTargetType,
+    targetId: string,
+    tsIso: string,
+    auditId: string,
+  ): Gsi2Key => ({
     GSI2PK: `TARGET#${targetType}#${seg(targetId, 'targetId')}`,
     GSI2SK: `${seg(tsIso, 'ts')}#${seg(auditId, 'auditId')}`,
   }),
@@ -815,27 +879,55 @@ export interface RegistryEntry {
 }
 
 export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
-  UserProfile: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>, delete last' },
+  UserProfile: {
+    location: 'user-partition',
+    exported: true,
+    purge: 'Query USER#<sub>, delete last',
+  },
   UserCounters: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   UserActivity: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   SignInLockout: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   ConsentRecord: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
-  Document: { location: 'user-partition', exported: true, purge: 'Query USER#<sub> + S3 vault/<sub>/' },
+  Document: {
+    location: 'user-partition',
+    exported: true,
+    purge: 'Query USER#<sub> + S3 vault/<sub>/',
+  },
   VetContact: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
   TravelPlan: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
   CheckResult: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
-  NotificationEntry: { location: 'user-partition', exported: false, purge: 'Query USER#<sub> (cancelled first at deletion)' },
+  NotificationEntry: {
+    location: 'user-partition',
+    exported: false,
+    purge: 'Query USER#<sub> (cancelled first at deletion)',
+  },
   SentMarker: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   Notification: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
   AiQuotaUsage: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   MonthlyActive: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
-  DataExport: { location: 'user-partition', exported: false, purge: 'Query USER#<sub> + S3 exports/<sub>/' },
+  DataExport: {
+    location: 'user-partition',
+    exported: false,
+    purge: 'Query USER#<sub> + S3 exports/<sub>/',
+  },
   ExportGate: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
-  SummaryJob: { location: 'user-partition', exported: false, purge: 'Query USER#<sub> + S3 summaries/<sub>/' },
+  SummaryJob: {
+    location: 'user-partition',
+    exported: false,
+    purge: 'Query USER#<sub> + S3 summaries/<sub>/',
+  },
   Feedback: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
-  CalendarFeed: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>; delete ICS#<tokenHash> first' },
+  CalendarFeed: {
+    location: 'user-partition',
+    exported: false,
+    purge: 'Query USER#<sub>; delete ICS#<tokenHash> first',
+  },
   PushDevice: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
-  Pet: { location: 'pet-partition', exported: true, purge: 'GSI1 PET# -> Query PET#<id>, delete META last' },
+  Pet: {
+    location: 'pet-partition',
+    exported: true,
+    purge: 'GSI1 PET# -> Query PET#<id>, delete META last',
+  },
   PetIdentification: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   Passport: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   WeightEntry: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
@@ -845,17 +937,37 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
   PetDocumentLink: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   RecordDocumentLink: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   PetTripLink: { location: 'pet-partition', exported: false, purge: 'Query PET#<id>' },
-  ShareGrant: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>; notify viewers (FR-026)' },
-  Import: { location: 'import-partition', exported: true, purge: 'GSI1 IMPORT# -> Query IMPORT#<id>, META last + S3 uploads/<sub>/' },
+  ShareGrant: {
+    location: 'pet-partition',
+    exported: true,
+    purge: 'Query PET#<id>; notify viewers (FR-026)',
+  },
+  Import: {
+    location: 'import-partition',
+    exported: true,
+    purge: 'GSI1 IMPORT# -> Query IMPORT#<id>, META last + S3 uploads/<sub>/',
+  },
   ImportFile: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
   ImportPageResult: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
   ExtractionProposal: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
-  CalendarFeedLookup: { location: 'user-lookup', exported: false, purge: 'DeleteItem from CalendarFeed.tokenHash' },
-  ShareInvite: { location: 'user-lookup', exported: false, purge: 'DeleteItem from ShareGrant.inviteTokenHash (TTL as backstop)' },
+  CalendarFeedLookup: {
+    location: 'user-lookup',
+    exported: false,
+    purge: 'DeleteItem from CalendarFeed.tokenHash',
+  },
+  ShareInvite: {
+    location: 'user-lookup',
+    exported: false,
+    purge: 'DeleteItem from ShareGrant.inviteTokenHash (TTL as backstop)',
+  },
   LegalDocumentVersion: { location: 'global', exported: false, purge: 'none' },
   RulesVersion: { location: 'global', exported: false, purge: 'none' },
   RulesVerificationState: { location: 'global', exported: false, purge: 'none' },
-  RulesVerification: { location: 'global', exported: false, purge: 'none (staff identifier, audit-grade)' },
+  RulesVerification: {
+    location: 'global',
+    exported: false,
+    purge: 'none (staff identifier, audit-grade)',
+  },
   ReferenceCase: { location: 'global', exported: false, purge: 'none' },
   ReferenceCaseRun: { location: 'global', exported: false, purge: 'none' },
   AiConfig: { location: 'global', exported: false, purge: 'none' },
@@ -865,8 +977,20 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
   MetricAggregate: { location: 'global', exported: false, purge: 'none (no personal data)' },
   SweepWatermark: { location: 'global', exported: false, purge: 'none' },
   JobWatermark: { location: 'global', exported: false, purge: 'none' },
-  RateLimitWindow: { location: 'ttl-only', exported: false, purge: 'TTL (window + 1 h), hashed subject' },
-  DeletionEvidence: { location: 'retained', exported: false, purge: 'kept 3 years by design (FR-027), TTL' },
+  RateLimitWindow: {
+    location: 'ttl-only',
+    exported: false,
+    purge: 'TTL (window + 1 h), hashed subject',
+  },
+  DeletionEvidence: {
+    location: 'retained',
+    exported: false,
+    purge: 'kept 3 years by design (FR-027), TTL',
+  },
   IdempotencyRecord: { location: 'ttl-only', exported: false, purge: 'TTL 24 h' },
-  AuditEntry: { location: 'retained', exported: false, purge: 'kept 1 year by design (FR-194, NFR-014), TTL' },
+  AuditEntry: {
+    location: 'retained',
+    exported: false,
+    purge: 'kept 1 year by design (FR-194, NFR-014), TTL',
+  },
 };

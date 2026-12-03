@@ -1,0 +1,28 @@
+{
+  "name": "@truffe-pet-health/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "HTTP API Lambda handlers (one per bounded context) with the shared platform middleware.",
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@aws-lambda-powertools/logger": "^2.37.0",
+    "@aws-lambda-powertools/metrics": "^2.37.0",
+    "@aws-lambda-powertools/tracer": "^2.37.0",
+    "@middy/core": "^7.9.2",
+    "@middy/http-router": "^7.9.2",
+    "@truffe-pet-health/shared": "*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.164",
+    "@types/node": "^22.20.7",
+    "vitest": "^5.1.2"
+  }
+}

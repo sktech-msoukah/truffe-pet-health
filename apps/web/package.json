@@ -1,0 +1,48 @@
+{
+  "name": "@truffe-pet-health/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Truffe web app: React + Vite SPA and PWA shell (PFR-020).",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "write-config": "tsx scripts/write-runtime-config.ts"
+  },
+  "dependencies": {
+    "@truffe-pet-health/shared": "*",
+    "aws-amplify": "^6.22.2",
+    "i18next": "^27.2.10",
+    "i18next-icu": "^2.7.1",
+    "intl-messageformat": "^12.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3",
+    "react-router": "^8.5.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.13",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "axe-core": "^4.14.1",
+    "browserslist": "^4.29.6",
+    "browserslist-to-esbuild": "^2.1.1",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.0",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "vitest-axe": "^0.1.0",
+    "workbox-window": "^7.4.1"
+  }
+}

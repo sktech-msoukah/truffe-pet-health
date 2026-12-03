@@ -1,3 +1,7 @@
+# CI (T069, PLT-01, PLT-02, PFR-022). No AWS credentials anywhere: synth is offline
+# (CDK_DOCKER=false, no context lookups), the scanner image is built and tested locally.
+# Every action (GitHub-owned, AWS and third-party) is pinned to a full commit SHA, with the
+# version in the trailing comment. Dependabot (github-actions) bumps the SHA and the comment.
 name: CI
 
 on:
@@ -5,40 +9,173 @@ on:
   push:
     branches-ignore: [main]
 
+# Least privilege: every job only reads the repository. No job needs id-token or write scopes.
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+env:
+  CI: 'true'
+  NODE_VERSION: '22'
 
 jobs:
   quality:
+    name: quality
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - run: npm ci
+      - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test -- --coverage
+      - run: npm run i18n:check -w packages/shared
 
-      - name: CDK synth + cdk-nag (no AWS credentials needed)
-        if: hashFiles('infra/package.json') != ''
-        working-directory: infra
-        run: npx cdk synth -c env=dev --quiet
+      # The three synths (dev, prod without domain, dev with domain) run offline.
+      # CDK_DOCKER=false: the ClamAV image is only built at deploy time.
+      - name: CDK synth (dev, prod, domain) with cdk-nag
+        env:
+          CDK_DOCKER: 'false'
+        run: npm run synth:all
 
-      - name: npm audit (high+)
+      # Production dependencies only: dev tooling advisories do not ship to users.
+      - name: npm audit (high and above, production dependencies)
         run: npm audit --audit-level=high --omit=dev
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage
-          path: "**/coverage/**"
+          path: '**/coverage/**'
           if-no-files-found: ignore
+          retention-days: 7
+
+  e2e:
+    name: e2e (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # One job per Playwright project. WebKit SC-008 is verified here (plan: not verifiable locally).
+      matrix:
+        project: [chromium, firefox, webkit, mobile-320]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Resolve Playwright version
+        id: pw
+        run: echo "version=$(npx --no-install -w tests playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.project == 'mobile-320' && 'chromium' || matrix.project }}
+
+      - name: Install Playwright browser and system dependencies
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx -w tests playwright install --with-deps ${{ matrix.project == 'mobile-320' && 'chromium' || matrix.project }}
+
+      - name: Install Playwright system dependencies (browser cached)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx -w tests playwright install-deps ${{ matrix.project == 'mobile-320' && 'chromium' || matrix.project }}
+
+      # The Playwright config builds apps/web and serves it with vite preview (webServer).
+      - name: Playwright e2e + axe (${{ matrix.project }})
+        run: npm run test:e2e -w tests -- --project=${{ matrix.project }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: playwright-report-${{ matrix.project }}
+          path: |
+            tests/playwright-report/
+            playwright-report/
+            tests/test-results/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  av-scanner-image:
+    name: av-scanner-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Read-only, and only what dorny/paths-filter needs: pull-requests: read lists the PR files
+    # through the API on pull_request events. No write scope exists in this job.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # Exception to persist-credentials: false (CR-16). On push events, paths-filter falls back to
+      # `git fetch` of the base branch, which needs the checkout credentials. The persisted token is
+      # the job's GITHUB_TOKEN limited to contents: read, so it cannot push or write anything.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      # Only build the ~1 GB ClamAV image when it can have changed.
+      - name: Detect scanner changes
+        id: changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            scanner:
+              - 'services/av-scanner/**'
+              - 'packages/shared/src/events/**'
+              - '.github/workflows/ci.yml'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.scanner == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      # arm64 image on an x86 runner: QEMU emulation + buildx.
+      - name: Set up QEMU
+        if: steps.changes.outputs.scanner == 'true'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        if: steps.changes.outputs.scanner == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install dependencies
+        if: steps.changes.outputs.scanner == 'true'
+        run: npm ci
+
+      - name: Bundle the scanner handlers
+        if: steps.changes.outputs.scanner == 'true'
+        run: npm run build -w services/av-scanner
+
+      - name: Build the ClamAV image (linux/arm64)
+        if: steps.changes.outputs.scanner == 'true'
+        working-directory: services/av-scanner
+        run: docker buildx build --platform linux/arm64 --load -t truffe-pet-health-av-scanner:local .
+
+      - name: Smoke test the image
+        if: steps.changes.outputs.scanner == 'true'
+        run: npm run test:image -w services/av-scanner

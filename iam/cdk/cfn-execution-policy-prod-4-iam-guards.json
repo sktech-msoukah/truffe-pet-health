@@ -81,6 +81,12 @@
       }
     },
     {
+      "Sid": "ResolveEnvStackOutputs",
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStacks",
+      "Resource": "arn:aws:cloudformation:*:<AWS_ACCOUNT_ID>:stack/TruffePetHealth-Prod-*/*"
+    },
+    {
       "Sid": "ServiceLinkedRolesForManagedServices",
       "Effect": "Allow",
       "Action": "iam:CreateServiceLinkedRole",

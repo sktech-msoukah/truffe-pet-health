@@ -1,0 +1,25 @@
+{
+  "name": "@truffe-pet-health/tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config vitest.contract.config.ts",
+    "test:smoke": "vitest run --config vitest.smoke.config.ts",
+    "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-lambda": "^3.1179.0",
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^22.10.0",
+    "yaml": "^2.9.1"
+  },
+  "dependencies": {
+    "@truffe-pet-health/shared": "*",
+    "zod": "^4.6.7"
+  }
+}

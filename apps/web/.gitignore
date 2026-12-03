@@ -1,0 +1,4 @@
+# Runtime config is written by deploy.yml (D15); the local copy holds env-specific ids.
+public/config.json
+public/config.local.json
+dev-dist/

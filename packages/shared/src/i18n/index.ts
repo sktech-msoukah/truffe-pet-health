@@ -1,0 +1,81 @@
+/**
+ * FR/EN message catalogues shared by the web app, emails and generated documents
+ * (PFR-020, PFR-021, NFR-023, F-008).
+ *
+ * Message syntax: ICU MessageFormat (`{name}`, `{count, plural, one {…} other {…}}`),
+ * formatted at runtime by i18next with the `i18next-icu` plugin. Plurals stay inside
+ * one key, so every language has exactly the same key set. Apostrophes are written
+ * as the typographic `’` (a straight `'` is an ICU escape character).
+ *
+ * The completeness check lives in `./check.ts` (run by `npm run i18n:check`).
+ */
+import enCommon from './en/common.json';
+import frCommon from './fr/common.json';
+
+/** Supported languages, default first. */
+export const SUPPORTED_LANGS = ['fr', 'en'] as const;
+export type SupportedLang = (typeof SUPPORTED_LANGS)[number];
+
+/** French is the default and fallback language (FR-033). */
+export const DEFAULT_LANG: SupportedLang = 'fr';
+
+/** Namespaces (one JSON file per namespace and language). */
+export const NAMESPACES = ['common'] as const;
+export type Namespace = (typeof NAMESPACES)[number];
+export const DEFAULT_NAMESPACE: Namespace = 'common';
+
+/** Shape of the `common` namespace; the French catalogue is the reference. */
+export type CommonMessages = typeof frCommon;
+
+/** Message shape per namespace (add an entry with each new namespace). */
+export interface NamespaceMessages {
+  common: CommonMessages;
+}
+
+/** Messages of every namespace for one language. */
+export type LanguageResources = { [N in Namespace]: NamespaceMessages[N] };
+
+/** Typed resources, ready for `i18next.init({ resources })`. */
+export const resources: Readonly<Record<SupportedLang, LanguageResources>> = {
+  fr: { common: frCommon },
+  en: { common: enCommon },
+};
+
+/** True when `value` is one of the supported language codes. */
+export function isSupportedLang(value: unknown): value is SupportedLang {
+  return typeof value === 'string' && (SUPPORTED_LANGS as readonly string[]).includes(value);
+}
+
+/** localStorage key of the visitor's explicit language choice (FR-033). */
+export const LANG_STORAGE_KEY = 'truffe.lang';
+
+/** Language of a browser that exposes languages, none of them supported (FR-033). */
+export const NON_SUPPORTED_BROWSER_LANG: SupportedLang = 'en';
+
+/**
+ * Picks the language from BCP 47 browser tags (for example `navigator.languages`),
+ * following FR-033 (single source of truth for every client):
+ * - the first `fr*`/`en*` tag wins (`fr-BE` gives `fr`, `en-GB` gives `en`);
+ * - tags exposed but none supported (for example only `de-DE`) give `en`;
+ * - no tag at all (empty list or blank tags) gives the default `fr`.
+ */
+export function matchSupportedLang(tags: readonly string[]): SupportedLang {
+  const usable = tags.map((tag) => tag.trim()).filter((tag) => tag.length > 0);
+  if (usable.length === 0) return DEFAULT_LANG;
+  for (const tag of usable) {
+    const base = tag.toLowerCase().split(/[-_]/)[0];
+    if (isSupportedLang(base)) return base;
+  }
+  return NON_SUPPORTED_BROWSER_LANG;
+}
+
+/**
+ * Detection order for visitors (FR-033): a valid stored choice wins, then the
+ * browser tags (`matchSupportedLang`). Pure: callers read storage and navigator.
+ */
+export function resolveVisitorLang(
+  stored: string | null | undefined,
+  browserTags: readonly string[],
+): SupportedLang {
+  return isSupportedLang(stored) ? stored : matchSupportedLang(browserTags);
+}

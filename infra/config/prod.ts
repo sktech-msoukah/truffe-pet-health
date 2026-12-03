@@ -1,0 +1,41 @@
+// prod environment (plan "Configuration" table, data-model §13). [PFR-002] [PFR-004] [NFR-031]
+import { RemovalPolicy } from 'aws-cdk-lib';
+import type { EnvConfig } from './types.ts';
+
+const MAIN_MAX = { maxRead: 2000, maxWrite: 1000 } as const;
+const AUDIT_MAX = { maxRead: 500, maxWrite: 500 } as const;
+
+export const prodConfig: EnvConfig = {
+  envName: 'prod',
+  cdkQualifier: 'tphprod',
+  stackPrefix: 'TruffePetHealth-Prod',
+  // ADR-0014: prod always has its own hostnames and DKIM-signed mail. `-c allowNoDomain=true`
+  // overrides it for an early, non-public smoke synth/deploy.
+  requireDomain: true,
+  subdomains: { web: 'app', api: 'api', mail: '' },
+  // alarmEmail: unknown yet (`-c alarmEmail=` or set it here).
+  budgetUsd: 60,
+  accountBudgetUsd: 80,
+  removalPolicy: RemovalPolicy.RETAIN,
+  pitr: { enabled: true, recoveryPeriodInDays: 35 },
+  deletionProtection: true,
+  autoDeleteObjects: false,
+  dynamo: {
+    billing: 'onDemand',
+    // Runaway-cost guards, about 10x the expected peak (data-model §13).
+    main: { base: MAIN_MAX, gsi1: MAIN_MAX, gsi2: MAIN_MAX },
+    audit: { base: AUDIT_MAX, gsi1: AUDIT_MAX, gsi2: AUDIT_MAX },
+  },
+  logRetentionDays: 30,
+  apiThrottle: { rateLimit: 50, burstLimit: 100 },
+  malwareScan: {
+    architecture: 'arm64',
+    memoryMb: 3008,
+    ephemeralStorageMb: 2048,
+    maxConcurrency: 5,
+    updateSchedule: 'rate(6 hours)',
+    selftest: false,
+  },
+  extraCorsOrigins: [],
+  hstsPreload: true,
+};

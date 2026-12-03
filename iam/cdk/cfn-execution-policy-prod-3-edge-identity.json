@@ -39,10 +39,7 @@
     {
       "Sid": "HttpApiCreateTagged",
       "Effect": "Allow",
-      "Action": [
-        "apigateway:POST",
-        "apigateway:TagResource"
-      ],
+      "Action": "apigateway:POST",
       "Resource": [
         "arn:aws:apigateway:eu-west-1::/apis",
         "arn:aws:apigateway:eu-west-1::/tags/*"
@@ -61,9 +58,7 @@
         "apigateway:POST",
         "apigateway:PUT",
         "apigateway:PATCH",
-        "apigateway:DELETE",
-        "apigateway:TagResource",
-        "apigateway:UntagResource"
+        "apigateway:DELETE"
       ],
       "Resource": [
         "arn:aws:apigateway:eu-west-1::/apis/*",
@@ -180,10 +175,9 @@
       "Effect": "Allow",
       "Action": [
         "cloudfront:CreateDistribution",
-        "cloudfront:CreateDistributionWithTags",
         "cloudfront:TagResource"
       ],
-      "Resource": "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:distribution/*",
+      "Resource": "*",
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Environment": "prod"
@@ -217,12 +211,12 @@
         "cloudfront:*ResponseHeadersPolicy*",
         "cloudfront:*CachePolicy*",
         "cloudfront:*OriginRequestPolicy*",
-        "cloudfront:CreateFunction",
         "cloudfront:UpdateFunction",
         "cloudfront:DeleteFunction",
         "cloudfront:DescribeFunction",
         "cloudfront:GetFunction",
-        "cloudfront:PublishFunction"
+        "cloudfront:PublishFunction",
+        "cloudfront:ListTagsForResource"
       ],
       "Resource": [
         "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:origin-access-control/*",
@@ -231,6 +225,16 @@
         "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:origin-request-policy/*",
         "arn:aws:cloudfront::<AWS_ACCOUNT_ID>:function/*"
       ]
+    },
+    {
+      "Sid": "CloudFrontCreateUntaggableConfig",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateOriginAccessControl",
+        "cloudfront:CreateResponseHeadersPolicy",
+        "cloudfront:CreateFunction"
+      ],
+      "Resource": "*"
     },
     {
       "Sid": "SesEnvIdentityAndConfigSet",

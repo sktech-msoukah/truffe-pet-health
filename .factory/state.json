@@ -30,10 +30,24 @@
     {
       "id": "000-platform-foundation",
       "release": "MVP",
-      "status": "spec",
-      "reviewIteration": 0,
-      "pr": null,
-      "reports": []
+      "status": "integrating",
+      "reviewIteration": 3,
+      "pr": "https://github.com/sktech-msoukah/truffe-pet-health/pull/1",
+      "reports": [
+        "docs/quality/000-platform-foundation/spec-analysis.md",
+        "docs/quality/000-platform-foundation/acceptance-local.md",
+        "docs/quality/000-platform-foundation/iam-reconciliation.md",
+        "docs/quality/000-platform-foundation/data-model-review.md",
+        "docs/quality/traceability-matrix.md",
+        "docs/quality/000-platform-foundation/code-review-iter-1.md",
+        "docs/quality/000-platform-foundation/spec-review-iter-1.md",
+        "docs/quality/000-platform-foundation/code-review-iter-2.md",
+        "docs/quality/000-platform-foundation/spec-review-iter-2.md",
+        "docs/quality/000-platform-foundation/code-review-iter-3.md",
+        "docs/quality/000-platform-foundation/spec-review-iter-3.md"
+      ],
+      "progress": "81/83 tasks done (T082/T083 blocked on owner AWS bootstrap); entering review loop",
+      "reviewOutcome": "iter 3: code APPROVED; spec CHANGES_REQUESTED (test-harness race only) -> owner chose fix-then-PR (2026-12-03); fix verified (full suite green)"
     },
     {
       "id": "001-identity-access-i18n-pwa",
@@ -172,7 +186,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-11-28T12:12:58.291714+00:00",
+  "updatedAt": "2026-12-03T08:33:42.557959+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
@@ -208,5 +222,28 @@
     "Unconfirmed tag conditions in CFN policies (HTTP API child resources, CloudFront CreateDistributionWithTags, Cognito CreateUserPool, ACM RequestCertificate): relax only the failing statement if the first dev deploy hits AccessDenied",
     "SecureStrings for the sign-up HMAC key and the unsubscribe signing key must be named in a spec and added to SECRET_PARAMS in apply-iam.sh",
     "Permissions boundaries are at about 5,950/6,144 characters: little room left"
+  ],
+  "followUps": [
+    {
+      "id": "N-05",
+      "from": "code-review-iter-3",
+      "what": "Restrict ScanCompleted signature charset in the shared schema (or strip quote/backslash) so the CloudWatch Logs message stays valid JSON; optional DLQ on the scan-completed-log rule target",
+      "owner": "backend-developer / aws-infrastructure-engineer",
+      "when": "feature 001"
+    },
+    {
+      "id": "COV-01",
+      "from": "T fix docker-free race",
+      "what": "infra coverage: the two vitest passes overwrite infra/coverage; merge reports or run coverage in one invocation",
+      "owner": "test-writer",
+      "when": "feature 001"
+    },
+    {
+      "id": "T082/T083",
+      "from": "000",
+      "what": "First dev deploy + post-deploy acceptance (SC-006, SC-007, SC-009, PLT-02/05 runtime)",
+      "owner": "owner AWS bootstrap, then orchestrator",
+      "when": "after apply-iam.sh + cdk bootstrap + GitHub variables"
+    }
   ]
 }

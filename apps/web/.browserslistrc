@@ -1,0 +1,10 @@
+# Supported clients (NFR-024): last 2 majors of Chrome, Edge, Firefox, Safari and
+# Samsung Internet, Safari on iOS/iPadOS 16.4+, Android 10+ (Chrome for Android).
+# Read by vite.config.ts (build target) through browserslist-to-esbuild.
+last 2 Chrome versions
+last 2 Edge versions
+last 2 Firefox versions
+last 2 Safari versions
+iOS >= 16.4
+last 2 Samsung versions
+last 2 ChromeAndroid versions

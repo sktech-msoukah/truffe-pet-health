@@ -1,0 +1,144 @@
+import middy from '@middy/core';
+import { z } from 'zod';
+import { describe, expect, it } from 'vitest';
+import { ValidationError } from '../errors.ts';
+import { jwtEvent, lambdaContext } from './fixtures.test-helpers.ts';
+import type { HttpEvent, HttpResult, PlatformContext } from './types.ts';
+import {
+  MAX_VALIDATION_ISSUES,
+  parseJsonBody,
+  parseRequest,
+  toValidationIssues,
+  validate,
+} from './validate.ts';
+
+const PathSchema = z.strictObject({ petId: z.uuid() });
+const QuerySchema = z.strictObject({ limit: z.coerce.number().int().min(1).max(50).optional() });
+const BodySchema = z.strictObject({
+  name: z.string().min(1).max(40),
+  weightKg: z.number().positive(),
+});
+const schemas = { path: PathSchema, query: QuerySchema, body: BodySchema };
+
+const PET_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+const catchError = (fn: () => unknown): ValidationError => {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof ValidationError) return err;
+    throw err;
+  }
+  throw new Error('expected a ValidationError');
+};
+
+describe('request validation', () => {
+  it('[PFR-015] [NFR-009] returns the parsed path, query and body', () => {
+    const input = parseRequest(
+      jwtEvent({
+        pathParameters: { petId: PET_ID },
+        queryStringParameters: { limit: '10' },
+        body: JSON.stringify({ name: 'Truffe', weightKg: 4.2 }),
+      }),
+      schemas,
+    );
+    expect(input).toEqual({
+      path: { petId: PET_ID },
+      query: { limit: 10 },
+      body: { name: 'Truffe', weightKg: 4.2 },
+    });
+  });
+
+  it('[PFR-015] decodes a base64 body', () => {
+    const body = Buffer.from(JSON.stringify({ name: 'Truffe', weightKg: 1 })).toString('base64');
+    expect(parseJsonBody({ body, isBase64Encoded: true })).toEqual({ name: 'Truffe', weightKg: 1 });
+    expect(parseJsonBody({ isBase64Encoded: false })).toBeUndefined();
+    expect(parseJsonBody({ body: '  ', isBase64Encoded: false })).toBeUndefined();
+  });
+
+  it('[PFR-015] [NFR-029] reports every issue as { path, code } prefixed with its location, without input values', () => {
+    const secret = 'Jane Doe <jane.doe@example.org>, diabetic';
+    const error = catchError(() =>
+      parseRequest(
+        jwtEvent({
+          pathParameters: { petId: 'not-a-uuid' },
+          queryStringParameters: { limit: '500' },
+          body: JSON.stringify({ name: secret, weightKg: -1, extra: secret }),
+        }),
+        schemas,
+      ),
+    );
+    const apiError = error.toApiError();
+    expect(apiError.code).toBe('VALIDATION_FAILED');
+    expect(apiError.message).toBe('errors.validation');
+    expect(apiError.details).toEqual({
+      issues: [
+        { path: ['path', 'petId'], code: 'invalid_format' },
+        { path: ['query', 'limit'], code: 'too_big' },
+        { path: ['body', 'name'], code: 'too_big' },
+        { path: ['body', 'weightKg'], code: 'too_small' },
+        { path: ['body'], code: 'unrecognized_keys' },
+      ],
+    });
+    expect(JSON.stringify(apiError)).not.toContain('jane');
+    expect(JSON.stringify(apiError)).not.toContain('500');
+  });
+
+  it('[PFR-015] [NFR-009] rejects a body that is not JSON with invalid_json', () => {
+    const error = catchError(() =>
+      parseRequest(jwtEvent({ body: '{"name": "Truffe"' }), { body: BodySchema }),
+    );
+    expect(error.details).toEqual({ issues: [{ path: ['body'], code: 'invalid_json' }] });
+  });
+
+  it('[PFR-015] rejects a missing body when a body schema is set', () => {
+    const error = catchError(() => parseRequest(jwtEvent(), { body: BodySchema }));
+    expect(error.details).toEqual({ issues: [{ path: ['body'], code: 'invalid_type' }] });
+  });
+
+  it('[PFR-015] leaves parts without a schema undefined', () => {
+    expect(parseRequest(jwtEvent({ body: '{"a":1}' }), {})).toEqual({
+      path: undefined,
+      query: undefined,
+      body: undefined,
+    });
+  });
+
+  it('[PFR-015] keeps numeric path segments and caps the number of issues', () => {
+    const issues = toValidationIssues('body', [
+      { code: 'custom', path: ['items', 3, Symbol.for('s')], message: 'x', input: 'secret' },
+    ]);
+    expect(issues).toEqual([{ path: ['body', 'items', 3, 'Symbol(s)'], code: 'custom' }]);
+    const many = z.strictObject(
+      Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`f${i}`, z.string()])),
+    );
+    const error = catchError(() => parseRequest(jwtEvent({ body: '{}' }), { body: many }));
+    expect((error.details?.issues as unknown[]).length).toBe(MAX_VALIDATION_ISSUES);
+  });
+});
+
+describe('validate middleware', () => {
+  it('[PFR-015] stores the validated input on the context before the handler', async () => {
+    let seen: PlatformContext | undefined;
+    const handler = middy<HttpEvent, HttpResult, Error, PlatformContext>(
+      (_: HttpEvent, context: PlatformContext) => {
+        seen = context;
+        return Promise.resolve({ statusCode: 204 });
+      },
+    ).use(validate({ path: PathSchema }));
+    await handler(jwtEvent({ pathParameters: { petId: PET_ID } }), lambdaContext());
+    expect(seen?.input).toEqual({ path: { petId: PET_ID }, query: undefined, body: undefined });
+  });
+
+  it('[PFR-015] [NFR-009] does not call the handler when validation fails', async () => {
+    let called = false;
+    const handler = middy<HttpEvent, HttpResult, Error, PlatformContext>(() => {
+      called = true;
+      return Promise.resolve({ statusCode: 204 });
+    }).use(validate({ path: PathSchema }));
+    await expect(
+      handler(jwtEvent({ pathParameters: { petId: 'x' } }), lambdaContext()),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(called).toBe(false);
+  });
+});

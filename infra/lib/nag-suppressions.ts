@@ -1,0 +1,561 @@
+// cdk-nag acknowledgement registry (plan D19, T019). The ONLY place where cdk-nag findings are
+// acknowledged. [PLT-01] [PFR-022] [NFR-013]
+//
+// cdk-nag 3.x API (plan "Orchestrator amendments", wave 4): `Validations.of(construct)
+// .acknowledge({ id: 'AwsSolutions-<rule>[<finding>]', reason })`. cdk-nag checks the resource and
+// every ancestor for the acknowledgement, so acknowledging a construct also covers the
+// CloudFormation resources below it. Granular rules (IAM4, IAM5) accept `AwsSolutions-IAM4` (every
+// finding) or `AwsSolutions-IAM4[Policy::...]` (one finding).
+//
+// How targets are found (the stacks are built by several tasks in parallel, so most targets do not
+// exist yet):
+// - each entry names a stack and a construct-path glob RELATIVE to that stack, matched against
+//   every construct of the stack (`stack.node.findAll()`), so an entry whose target does not exist
+//   yet does nothing;
+// - glob syntax: segments separated by `/`; `*` inside a segment matches any characters except `/`
+//   (`*Dlq` matches `JobsDlq`); a `**` segment matches zero or more segments;
+// - `cfnType` optionally restricts the targets to L1 resources of that CloudFormation type;
+// - `when` restricts an entry to some envs and/or to domain or fallback mode.
+// Entries without any target are reported as `missing` by `nagSuppressionReport(app)`, so stale
+// entries can be found (see infra/test/nag-suppressions.test.ts).
+// Timing: `buildApp` calls `registerNagSuppressions`, an Aspect that applies the registry at
+// synthesis on the final tree, so constructs added after `buildApp` (tests, probes) are covered.
+//
+// Rules enforced on the registry (`validateNagRegistry`, run before anything is acknowledged):
+// - a reason of at least 20 characters and at least one ADR/NFR/PFR/FR/CF reference;
+// - never stack-wide: the path must contain a segment with a literal character, unless `cfnType`
+//   restricts it to one resource type;
+// - IAM5 always: a literal segment AND a `cfnType` of `AWS::IAM::Policy` or `AWS::IAM::Role`.
+//
+// Later tasks only add entries to NAG_SUPPRESSIONS (and narrow IAM5 to findings once known).
+import { Aspects, CfnResource, Stack, Validations, type App, type IAspect } from 'aws-cdk-lib';
+import type { IConstruct } from 'constructs';
+import type { EnvName, ResolvedConfig } from '../config/index.ts';
+import type { AppStacks } from './app-builder.ts';
+import type { StackId } from './naming.ts';
+
+/** A cdk-nag AwsSolutions rule id, optionally with one granular finding in brackets. */
+export type NagRuleId = `AwsSolutions-${string}`;
+
+export interface NagSuppressionEntry {
+  /** Unique, stable key of the entry (kebab-case), used in reports and tests. */
+  readonly key: string;
+  readonly stack: StackId;
+  /** Construct-path glob relative to the stack (see the header). Never empty. */
+  readonly path: string;
+  /** Restricts the targets to L1 resources of this CloudFormation type. */
+  readonly cfnType?: string;
+  readonly rules: readonly NagRuleId[];
+  /** Why the finding is accepted (at least 20 characters). */
+  readonly reason: string;
+  /** ADR / NFR / PFR / FR / CF ids (at least one) and optionally `plan D19`. */
+  readonly references: readonly string[];
+  /** Applies only in these envs / in this mode (omitted: always). */
+  readonly when?: { readonly envs?: readonly EnvName[]; readonly domainMode?: boolean };
+}
+
+export interface AppliedSuppression {
+  readonly entry: NagSuppressionEntry;
+  /** Construct paths (absolute) the rules were acknowledged on. */
+  readonly paths: readonly string[];
+}
+
+export interface NagSuppressionReport {
+  readonly applied: readonly AppliedSuppression[];
+  /** Entries that apply to this env/mode but matched no construct (stale or not built yet). */
+  readonly missing: readonly NagSuppressionEntry[];
+  /** Entries excluded by `when` or whose stack does not exist in this mode (EdgeCert). */
+  readonly skipped: readonly NagSuppressionEntry[];
+}
+
+export class NagRegistryError extends Error {
+  public override readonly name = 'NagRegistryError';
+}
+
+/** Stacks hosting functions: zip `AppFunction`s (T013) and the ClamAV image function (Data). */
+const LAMBDA_STACKS = ['Data', 'Messaging', 'Auth', 'Workflows', 'Api', 'Observability'] as const;
+/**
+ * Stacks whose permanent functions are image functions (L1 does not apply to them). The Data stack's
+ * dev-only zip self-test has its own `data-av-selftest-runtime` entry.
+ */
+const IMAGE_ONLY_STACKS: readonly StackId[] = ['Data'];
+
+const BASIC_EXECUTION_ROLE: NagRuleId =
+  'AwsSolutions-IAM4[Policy::arn:<AWS::Partition>:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]';
+
+/** Lambda entries shared by every stack that hosts `AppFunction`s (T013). */
+function lambdaEntries(stack: (typeof LAMBDA_STACKS)[number]): NagSuppressionEntry[] {
+  const prefix = stack.toLowerCase();
+  const entries: NagSuppressionEntry[] = [
+    {
+      key: `${prefix}-lambda-basic-execution-role`,
+      stack,
+      path: '**/ServiceRole/Resource',
+      cfnType: 'AWS::IAM::Role',
+      rules: [BASIC_EXECUTION_ROLE],
+      reason:
+        'Lambda service roles use the AWS managed AWSLambdaBasicExecutionRole (CloudWatch Logs ' +
+        'only); every role is capped by the env permissions boundary and has no other managed policy.',
+      references: ['plan D19', 'NFR-013', 'PFR-014'],
+    },
+    {
+      key: `${prefix}-lambda-grant-wildcards`,
+      stack,
+      path: '**/ServiceRole/DefaultPolicy/Resource',
+      cfnType: 'AWS::IAM::Policy',
+      rules: ['AwsSolutions-IAM5'],
+      reason:
+        'Function policies come only from CDK grant* calls: wildcards are prefix-scoped (table ' +
+        '/index/*, bucket key prefixes, kms GenerateDataKey*/ReEncrypt*) or required by the service ' +
+        '(xray:PutTraceSegments/PutTelemetryRecords only accept Resource *, active tracing NFR-029); ' +
+        'Scan/PartiQL/* are denied by the invariant tests (T026).',
+      references: ['plan D19', 'NFR-013', 'PFR-014'],
+    },
+  ];
+  if (!IMAGE_ONLY_STACKS.includes(stack)) {
+    entries.push({
+      key: `${prefix}-lambda-runtime`,
+      stack,
+      path: '**',
+      cfnType: 'AWS::Lambda::Function',
+      rules: ['AwsSolutions-L1'],
+      reason:
+        'Functions use the Node.js 22 runtime mandated by the stack standards (aws-stack-standards ' +
+        '§4); it is a supported, current LTS runtime, upgraded with the standards.',
+      references: ['plan D19', 'PFR-014'],
+    });
+  }
+  return entries;
+}
+
+/** The registry (plan D19). Add entries here; never call `acknowledge` elsewhere. */
+export const NAG_SUPPRESSIONS: readonly NagSuppressionEntry[] = [
+  // --- Foundation (T020) ---------------------------------------------------------------------
+  {
+    key: 'foundation-alarm-topic-sse',
+    stack: 'Foundation',
+    path: 'AlarmTopic',
+    rules: ['AwsSolutions-SNS2'],
+    reason:
+      'The alarm topic carries only alarm and budget notifications (no user data); a CMK would ' +
+      'need CloudWatch and Budgets key grants.',
+    references: ['plan D19', 'PFR-019', 'NFR-009'],
+  },
+
+  // --- Data (T021, T022) ---------------------------------------------------------------------
+  {
+    key: 'data-tables-dev-pitr-off',
+    stack: 'Data',
+    path: 'Tables/*/Resource',
+    cfnType: 'AWS::DynamoDB::Table',
+    rules: ['AwsSolutions-DDB3'],
+    reason:
+      'Dev only: PITR is off to keep the dev footprint free (data-model §13, NFR-031); dev holds no ' +
+      'production data. Prod has PITR with a 35-day recovery period (NFR-007). Moved from tables.ts.',
+    references: ['plan D19', 'PFR-006', 'NFR-031', 'NFR-007'],
+    when: { envs: ['dev'] },
+  },
+  {
+    key: 'data-buckets-no-access-logs',
+    stack: 'Data',
+    path: 'Buckets/**',
+    cfnType: 'AWS::S3::Bucket',
+    rules: ['AwsSolutions-S1'],
+    reason:
+      'No S3 server access-log bucket in the MVP (cost, NFR-031); object access is audited through ' +
+      'the application audit table and CloudTrail management events.',
+    references: ['plan D19', 'PFR-007', 'NFR-031'],
+  },
+
+  // --- Data: malware scan (T036, ADR-0009) ----------------------------------------------------
+  {
+    key: 'data-av-scanner-role-basic-execution',
+    stack: 'Data',
+    path: 'MalwareScan/ScannerRole/Resource',
+    cfnType: 'AWS::IAM::Role',
+    rules: [BASIC_EXECUTION_ROLE],
+    reason:
+      'The explicitly named scanner role (plan D11) uses the AWS managed AWSLambdaBasicExecutionRole ' +
+      '(CloudWatch Logs only), like every other Lambda role; it is capped by the env boundary.',
+    references: ['plan D19', 'ADR-0009', 'PFR-009', 'NFR-013'],
+  },
+  {
+    key: 'data-av-scanner-role-grant-wildcards',
+    stack: 'Data',
+    path: 'MalwareScan/ScannerRole/DefaultPolicy/Resource',
+    cfnType: 'AWS::IAM::Policy',
+    rules: ['AwsSolutions-IAM5'],
+    reason:
+      'Exact actions only; wildcards are object-key prefixes (documents uploads/* and vault/*, ' +
+      'definitions db/*) and xray:PutTraceSegments/PutTelemetryRecords, which only ' +
+      'accept Resource * (active tracing, NFR-029).',
+    references: ['plan D19', 'ADR-0009', 'PFR-009', 'NFR-013'],
+  },
+  {
+    key: 'data-bucket-notifications-handler-role',
+    stack: 'Data',
+    path: 'BucketNotificationsHandler*/Role/Resource',
+    cfnType: 'AWS::IAM::Role',
+    rules: [BASIC_EXECUTION_ROLE],
+    reason:
+      'CDK-managed singleton handler of the S3 event notifications (uploads/ and vault/ to the scan ' +
+      'queue): its AWSLambdaBasicExecutionRole is set by aws-cdk-lib; capped by the env boundary.',
+    references: ['plan D19', 'PFR-009', 'NFR-013'],
+  },
+  {
+    key: 'data-scheduler-target-role-invoke',
+    stack: 'Data',
+    path: 'SchedulerRoleForTarget-*/DefaultPolicy/Resource',
+    cfnType: 'AWS::IAM::Policy',
+    rules: ['AwsSolutions-IAM5'],
+    reason:
+      'The Scheduler target role of the definitions updater gets lambda:InvokeFunction on the ' +
+      'function ARN and its versions/aliases (<arn>:*), generated by grantInvoke; nothing else.',
+    references: ['plan D19', 'PFR-010', 'NFR-013'],
+  },
+  {
+    key: 'data-av-selftest-runtime',
+    stack: 'Data',
+    path: 'MalwareScan/Selftest/**',
+    cfnType: 'AWS::Lambda::Function',
+    rules: ['AwsSolutions-L1'],
+    reason:
+      'The dev self-test zip function uses the Node.js 22 runtime mandated by the stack standards ' +
+      '(aws-stack-standards §4); a supported, current LTS runtime.',
+    references: ['plan D19', 'PFR-011', 'PFR-014'],
+    when: { envs: ['dev'] },
+  },
+
+  // --- Data / Messaging / Workflows: dead-letter queues --------------------------------------
+  ...(['Data', 'Messaging', 'Workflows'] as const).map((stack): NagSuppressionEntry => ({
+    key: `${stack.toLowerCase()}-dlq-no-dlq`,
+    stack,
+    path: '**/*Dlq/Resource',
+    cfnType: 'AWS::SQS::Queue',
+    rules: ['AwsSolutions-SQS3'],
+    reason:
+      'This queue IS the dead-letter queue (name ends with -dlq); a DLQ of a DLQ adds nothing.',
+    references: ['plan D19', 'NFR-029'],
+  })),
+
+  // --- Auth (T036...) ------------------------------------------------------------------------
+  {
+    key: 'auth-user-pool-mfa-optional',
+    stack: 'Auth',
+    path: 'UserPool',
+    rules: ['AwsSolutions-COG2'],
+    reason:
+      'MFA is optional for pet owners by product decision (FR-013); staff MFA is enforced ' +
+      'separately (NFR-013).',
+    references: ['plan D19', 'FR-013', 'ADR-0010'],
+  },
+  {
+    // cdk-nag 3.x has no COG3; the Plus-tier finding is COG8.
+    key: 'auth-user-pool-no-advanced-security',
+    stack: 'Auth',
+    path: 'UserPool',
+    rules: ['AwsSolutions-COG8'],
+    reason:
+      'Cognito Essentials plan, not Plus (threat protection, about $0.02/MAU): cost outside the ' +
+      'budget; lockout is done by the 001 triggers instead, see ADR-0010.',
+    references: ['plan D19', 'ADR-0010', 'NFR-031'],
+  },
+  {
+    key: 'auth-user-pool-password-policy',
+    stack: 'Auth',
+    path: 'UserPool',
+    rules: ['AwsSolutions-COG1'],
+    reason:
+      'Password policy is the product rule of FR-002 (min 12 characters, one digit, one letter): ' +
+      'Cognito cannot require "any letter", so upper/lower/symbols are not required and the letter ' +
+      'rule is enforced by the sign-up endpoint and the client (architecture §6.1).',
+    references: ['plan D19', 'FR-002', 'PFR-016', 'ADR-0010'],
+  },
+
+  // --- Api (T050...) -------------------------------------------------------------------------
+  {
+    key: 'api-health-route-public',
+    stack: 'Api',
+    path: '**/GetV1Health',
+    rules: ['AwsSolutions-APIG4', 'AwsSolutions-COG4'],
+    reason:
+      'GET /v1/health is public by spec (PUBLIC_ROUTES); every other route gets the JWT authorizer ' +
+      'by construction.',
+    references: ['plan D19', 'PFR-013', 'NFR-009'],
+  },
+
+  // --- Web (T054) ----------------------------------------------------------------------------
+  {
+    key: 'web-distribution-no-geo-restriction',
+    stack: 'Web',
+    path: '**',
+    cfnType: 'AWS::CloudFront::Distribution',
+    rules: ['AwsSolutions-CFR1'],
+    reason: 'The PWA serves users in every country; no geo restriction is required.',
+    references: ['plan D19', 'PFR-017'],
+  },
+  {
+    key: 'web-distribution-no-waf',
+    stack: 'Web',
+    path: '**',
+    cfnType: 'AWS::CloudFront::Distribution',
+    rules: ['AwsSolutions-CFR2'],
+    reason:
+      'No AWS WAF (fixed monthly cost); rate limiting uses API Gateway throttling per ADR-0012.',
+    references: ['plan D19', 'ADR-0012', 'NFR-031'],
+  },
+  {
+    key: 'web-distribution-no-access-logs',
+    stack: 'Web',
+    path: '**',
+    cfnType: 'AWS::CloudFront::Distribution',
+    rules: ['AwsSolutions-CFR3'],
+    reason: 'No CloudFront access-log bucket in the MVP (cost); static assets only.',
+    references: ['plan D19', 'NFR-031'],
+  },
+  {
+    key: 'web-distribution-default-certificate',
+    stack: 'Web',
+    path: '**',
+    cfnType: 'AWS::CloudFront::Distribution',
+    rules: ['AwsSolutions-CFR4'],
+    reason:
+      'Fallback mode has no domain, so CloudFront uses its default certificate (TLSv1 policy ' +
+      'cannot be raised); domain mode uses the ACM certificate with TLSv1.2_2021 (ADR-0014).',
+    references: ['plan D19', 'ADR-0014', 'PFR-005'],
+    when: { domainMode: false },
+  },
+  {
+    key: 'web-bucket-no-access-logs',
+    stack: 'Web',
+    path: '**',
+    cfnType: 'AWS::S3::Bucket',
+    rules: ['AwsSolutions-S1'],
+    reason:
+      'No S3 server access-log bucket in the MVP (cost); the web bucket is private and only read ' +
+      'by CloudFront through OAC.',
+    references: ['plan D19', 'PFR-017', 'NFR-031'],
+  },
+
+  // --- Lambda-hosting stacks (T013 AppFunction) ----------------------------------------------
+  ...LAMBDA_STACKS.flatMap(lambdaEntries),
+];
+
+const REFERENCE = /^(ADR-\d{4}|NFR-\d{3}|PFR-\d{3}|FR-\d{3}|CF-\d+)$/;
+const ALLOWED_REFERENCE = /^(ADR-\d{4}|NFR-\d{3}|PFR-\d{3}|FR-\d{3}|CF-\d+|plan D\d+)$/;
+const RULE_ID = /^AwsSolutions-[A-Z0-9]+(\[.+\])?$/;
+const IAM5_TYPES = new Set(['AWS::IAM::Policy', 'AWS::IAM::Role']);
+export const MIN_REASON_LENGTH = 20;
+
+function hasLiteralSegment(path: string): boolean {
+  return path.split('/').some((segment) => /[^*]/.test(segment));
+}
+
+/** Problems of one entry (empty when valid). */
+export function nagEntryProblems(entry: NagSuppressionEntry): string[] {
+  const problems: string[] = [];
+  if (entry.reason.trim().length < MIN_REASON_LENGTH) {
+    problems.push(`reason shorter than ${MIN_REASON_LENGTH} characters`);
+  }
+  if (!entry.references.some((ref) => REFERENCE.test(ref))) {
+    problems.push('no ADR/NFR/PFR/FR/CF reference');
+  }
+  for (const ref of entry.references) {
+    if (!ALLOWED_REFERENCE.test(ref)) problems.push(`malformed reference "${ref}"`);
+  }
+  if (entry.rules.length === 0) problems.push('no rule');
+  for (const rule of entry.rules) {
+    if (!RULE_ID.test(rule)) problems.push(`malformed rule id "${rule}"`);
+  }
+  if (entry.path.trim() === '' || entry.path.startsWith('/') || entry.path.endsWith('/')) {
+    problems.push('path must be a non-empty relative construct path');
+  }
+  if (!hasLiteralSegment(entry.path) && entry.cfnType === undefined) {
+    problems.push('stack-wide path: add a literal segment or a cfnType');
+  }
+  if (entry.rules.some((rule) => rule.startsWith('AwsSolutions-IAM5'))) {
+    if (!hasLiteralSegment(entry.path) || !IAM5_TYPES.has(entry.cfnType ?? '')) {
+      problems.push(
+        'IAM5 needs a literal path segment and cfnType AWS::IAM::Policy or AWS::IAM::Role',
+      );
+    }
+  }
+  return problems;
+}
+
+/** Throws a NagRegistryError listing every invalid entry and duplicate key. */
+export function validateNagRegistry(entries: readonly NagSuppressionEntry[]): void {
+  const errors: string[] = [];
+  const keys = new Set<string>();
+  for (const entry of entries) {
+    if (keys.has(entry.key)) errors.push(`${entry.key}: duplicate key`);
+    keys.add(entry.key);
+    for (const problem of nagEntryProblems(entry)) errors.push(`${entry.key}: ${problem}`);
+  }
+  if (errors.length > 0) {
+    throw new NagRegistryError(`Invalid cdk-nag suppression registry:\n- ${errors.join('\n- ')}`);
+  }
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Compiles a relative construct-path glob (see the header) to an anchored RegExp. */
+export function compilePathGlob(glob: string): RegExp {
+  const parts = glob.split('/');
+  let source = '';
+  parts.forEach((segment, index) => {
+    const last = index === parts.length - 1;
+    if (segment === '**') {
+      source += last ? '.*' : '(?:[^/]+/)*';
+    } else {
+      source += segment.split('*').map(escapeRegExp).join('[^/]*') + (last ? '' : '/');
+    }
+  });
+  return new RegExp(`^${source}$`);
+}
+
+/** Constructs of `stack` matching the entry (the stack itself never matches). */
+export function findNagTargets(stack: Stack, entry: NagSuppressionEntry): IConstruct[] {
+  const matcher = compilePathGlob(entry.path);
+  const base = `${stack.node.path}/`;
+  return stack.node.findAll().filter((construct) => {
+    if (construct === stack || Stack.of(construct) !== stack) return false;
+    const relative = construct.node.path.slice(base.length);
+    if (!matcher.test(relative)) return false;
+    if (entry.cfnType === undefined) return true;
+    return CfnResource.isCfnResource(construct) && construct.cfnResourceType === entry.cfnType;
+  });
+}
+
+function appliesTo(entry: NagSuppressionEntry, config: ResolvedConfig): boolean {
+  const { envs, domainMode } = entry.when ?? {};
+  if (envs !== undefined && !envs.includes(config.envName)) return false;
+  if (domainMode !== undefined && domainMode !== config.domainMode) return false;
+  return true;
+}
+
+interface StackReport {
+  applied: AppliedSuppression[];
+  missing: NagSuppressionEntry[];
+  skipped: NagSuppressionEntry[];
+}
+
+/**
+ * Acknowledges the registry entries of `stackId` on `stack`. Every stack function below is this
+ * call with its own id; `entries` defaults to the registry (tests pass their own).
+ */
+export function applyStackSuppressions(
+  stackId: StackId,
+  stack: Stack | undefined,
+  config: ResolvedConfig,
+  entries: readonly NagSuppressionEntry[] = NAG_SUPPRESSIONS,
+): NagSuppressionReport {
+  const own = entries.filter((entry) => entry.stack === stackId);
+  validateNagRegistry(own);
+  const report: StackReport = { applied: [], missing: [], skipped: [] };
+  for (const entry of own) {
+    if (stack === undefined || !appliesTo(entry, config)) {
+      report.skipped.push(entry);
+      continue;
+    }
+    const targets = findNagTargets(stack, entry);
+    if (targets.length === 0) {
+      report.missing.push(entry);
+      continue;
+    }
+    const reason = `${entry.reason} [${entry.references.join(', ')}]`;
+    for (const target of targets) {
+      Validations.of(target).acknowledge(...entry.rules.map((id) => ({ id, reason })));
+    }
+    report.applied.push({ entry, paths: targets.map((target) => target.node.path) });
+  }
+  return report;
+}
+
+export const applyEdgeCertSuppressions = (
+  s: Stack | undefined,
+  c: ResolvedConfig,
+): NagSuppressionReport => applyStackSuppressions('EdgeCert', s, c);
+export const applyFoundationSuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Foundation', s, c);
+export const applyWebSuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Web', s, c);
+export const applyDataSuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Data', s, c);
+export const applyMessagingSuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Messaging', s, c);
+export const applyAuthSuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Auth', s, c);
+export const applyWorkflowsSuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Workflows', s, c);
+export const applyApiSuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Api', s, c);
+export const applyObservabilitySuppressions = (s: Stack, c: ResolvedConfig): NagSuppressionReport =>
+  applyStackSuppressions('Observability', s, c);
+
+const REPORTS = new WeakMap<IConstruct, NagSuppressionReport>();
+
+function merge(reports: readonly NagSuppressionReport[]): NagSuppressionReport {
+  return {
+    applied: reports.flatMap((r) => r.applied),
+    missing: reports.flatMap((r) => r.missing),
+    skipped: reports.flatMap((r) => r.skipped),
+  };
+}
+
+/**
+ * Applies every stack function now and keeps the report for `nagSuppressionReport(app)`.
+ * Prefer `registerNagSuppressions` (lazy); this eager form only covers constructs that exist.
+ */
+export function applyNagSuppressions(
+  stacks: AppStacks,
+  config: ResolvedConfig,
+): NagSuppressionReport {
+  const report = merge([
+    applyEdgeCertSuppressions(stacks.edgeCert, config),
+    applyFoundationSuppressions(stacks.foundation, config),
+    applyWebSuppressions(stacks.web, config),
+    applyDataSuppressions(stacks.data, config),
+    applyMessagingSuppressions(stacks.messaging, config),
+    applyAuthSuppressions(stacks.auth, config),
+    applyWorkflowsSuppressions(stacks.workflows, config),
+    applyApiSuppressions(stacks.api, config),
+    applyObservabilitySuppressions(stacks.observability, config),
+  ]);
+  REPORTS.set(stacks.foundation.node.root, report);
+  return report;
+}
+
+/**
+ * Applies the registry lazily, at synthesis, so it covers the FINAL construct tree (including
+ * constructs added after `buildApp`, such as test probes). CDK invokes aspects top-down before
+ * `prepare` and before the validation plugins (cdk-nag) run; the aspect acts once, when it visits
+ * the app root, which is visited before any of its descendants. Constructs created by other
+ * aspects later in the same pass are not covered (none exist in this app).
+ */
+export class NagSuppressionsAspect implements IAspect {
+  private done = false;
+
+  public constructor(
+    private readonly stacks: AppStacks,
+    private readonly config: ResolvedConfig,
+  ) {}
+
+  public visit(node: IConstruct): void {
+    if (this.done || node !== node.node.root) return;
+    this.done = true;
+    applyNagSuppressions(this.stacks, this.config);
+  }
+}
+
+/** Registers `NagSuppressionsAspect` on the app (called once by `buildApp`). */
+export function registerNagSuppressions(stacks: AppStacks, config: ResolvedConfig): void {
+  Aspects.of(stacks.foundation.node.root).add(new NagSuppressionsAspect(stacks, config));
+}
+
+/** Report of the registry on this app; defined once the app has been synthesised. */
+export function nagSuppressionReport(app: App | IConstruct): NagSuppressionReport | undefined {
+  return REPORTS.get(app.node.root);
+}

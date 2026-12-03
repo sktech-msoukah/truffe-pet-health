@@ -1,0 +1,9 @@
+# Docker build context = services/av-scanner (plan D6). Allow-list: the image only needs the
+# esbuild bundles and the ClamAV configuration. Everything else (node_modules, src, test,
+# scripts, coverage) stays out of the context and out of the CDK asset hash.
+*
+!Dockerfile
+!dist/
+!dist/**
+!config/
+!config/**

@@ -24,7 +24,7 @@ Everything else is concrete: `eu-west-1`, `us-east-1`, `truffe-pet-health-<env>-
 |---|---|---|---|
 | `github-actions/trust-policy-dev.json` | trust of role `truffe-pet-health-github-deploy-dev` | role | Only jobs of this repo running in the GitHub environment `dev` (immutable OIDC subject) |
 | `github-actions/trust-policy-prod.json` | trust of role `truffe-pet-health-github-deploy-prod` | role | Same for `prod`, **plus** `actor = sktech-msoukah`, `actor_id = 188326385` and `ref` in `refs/heads/main` or `refs/tags/v*` (ADR-0015) |
-| `github-actions/deploy-policy-<env>.json` | `truffe-pet-health-<env>-github-deploy` | deploy role of the env | Assume the env's `cdk-tph<env>-*` roles (eu-west-1: deploy, file/image publishing, lookup; us-east-1: deploy, file publishing), read `/cdk-bootstrap/tph<env>/version`, `DescribeStacks` on `TruffePetHealth-<Env>-*`, sync the env's web bucket, invalidate the env's distribution |
+| `github-actions/deploy-policy-<env>.json` | `truffe-pet-health-<env>-github-deploy` | deploy role of the env | Assume the env's `cdk-tph<env>-*` roles (eu-west-1: deploy, file/image publishing, lookup; us-east-1: deploy, file publishing), read `/cdk-bootstrap/tph<env>/version`, `DescribeStacks` on `TruffePetHealth-<Env>-*`, sync the env's web bucket (`s3 sync --delete` + `s3 cp`: List, Put, Delete), invalidate the env's distribution and wait for it; **dev only**: invoke `truffe-pet-health-dev-av-selftest` after each deploy |
 | `cdk/cfn-execution-policy-<env>-{1..4}-*.json` | `truffe-pet-health-<env>-cdk-cfn-execution-<part>` (4 parts, size limit) | CDK CloudFormation execution role of the env (via `cdk bootstrap --cloudformation-execution-policies`) | What CloudFormation may create in that env. Replaces `AdministratorAccess` |
 | `cdk/app-permissions-boundary-<env>.json` | `truffe-pet-health-<env>-app-permissions-boundary` | **every** role CDK creates in the env (`PermissionsBoundary.of(app)`) | The most any Lambda, state machine, scheduler or custom-resource role can ever do |
 | `maintainers/maintainer-readonly-policy.json` | `truffe-pet-health-maintainer-readonly` | all maintainers | Console read access to both envs (metadata, logs, metrics, alarms, DLQ depth, Step Functions executions, costs), dev main-table items, audit tables (Query only). No KMS decrypt of user content |
@@ -36,7 +36,33 @@ Everything else is concrete: `eu-west-1`, `us-east-1`, `truffe-pet-health-<env>-
 
 ### Size limits
 
-A customer managed policy holds at most **6,144 characters, whitespace excluded**. A permissions boundary must be **one** managed policy, so the boundaries are compacted (about 5,950 characters each, rendered) instead of split. Add statements with care. The CFN execution policy is split into 4 parts (all attached by `cdk bootstrap`). `apply-iam.sh` refuses to apply a rendered file over the limit. An IAM Identity Center inline policy may hold 10,240 characters, so "readonly + operator" or "readonly + admin" fit in one merged inline policy.
+A customer managed policy holds at most **6,144 characters, whitespace excluded**; a role trust policy at most **2,048** (default quota). A permissions boundary must be **one** managed policy, so the boundaries are compacted (about 5,800 characters each, rendered) instead of split. Add statements with care. The CFN execution policy is split into 4 parts (all attached by `cdk bootstrap`). `apply-iam.sh` refuses to apply a rendered file over the limit. An IAM Identity Center inline policy may hold 10,240 characters, so "readonly + operator" or "readonly + admin" fit in one merged inline policy.
+
+Remaining budget (CF-3), rendered with a 12-digit account id and the 22-character fallback zone id `NO-ZONE-CONFIGURED-YET` (a real zone id is 21 characters or less, and part 3 holds 2 zone references), measured on 2026-12-02 (T070):
+
+| Policy | Rendered | Limit | Left |
+|---|---:|---:|---:|
+| `cdk/app-permissions-boundary-dev.json` | 5,819 | 6,144 | **325** |
+| `cdk/app-permissions-boundary-prod.json` | 5,788 | 6,144 | **356** |
+| `cdk/cfn-execution-policy-dev-1-compute-data.json` | 3,027 | 6,144 | 3,117 |
+| `cdk/cfn-execution-policy-dev-2-async-observability.json` | 4,287 | 6,144 | 1,857 |
+| `cdk/cfn-execution-policy-dev-3-edge-identity.json` | 5,141 | 6,144 | 1,003 |
+| `cdk/cfn-execution-policy-dev-4-iam-guards.json` | 3,717 | 6,144 | 2,427 |
+| `cdk/cfn-execution-policy-prod-1-compute-data.json` | 3,039 | 6,144 | 3,105 |
+| `cdk/cfn-execution-policy-prod-2-async-observability.json` | 4,304 | 6,144 | 1,840 |
+| `cdk/cfn-execution-policy-prod-3-edge-identity.json` | 5,631 | 6,144 | **513** |
+| `cdk/cfn-execution-policy-prod-4-iam-guards.json` | 3,933 | 6,144 | 2,211 |
+| `github-actions/deploy-policy-dev.json` | 1,972 | 6,144 | 4,172 |
+| `github-actions/deploy-policy-prod.json` | 1,811 | 6,144 | 4,333 |
+| `github-actions/trust-policy-dev.json` | 443 | 2,048 | 1,605 |
+| `github-actions/trust-policy-prod.json` | 666 | 2,048 | 1,382 |
+| `maintainers/maintainer-readonly-policy.json` | 4,237 | 6,144 | 1,907 |
+| `maintainers/maintainer-operator-policy.json` | 4,198 | 6,144 | 1,946 |
+| `maintainers/maintainer-admin-policy.json` | 4,035 | 6,144 | 2,109 |
+| `maintainers/mfa-enforcement-policy.json` | 898 | 6,144 | 5,246 |
+| `maintainers/maintainer-role-trust-policy.json` | 371 | 2,048 | 1,677 |
+
+New prod edge/identity permissions (part 3 is the tightest CFN part) go to part 2 or 4 when they are not CloudFront, Cognito, ACM, Route 53 or SES specific. Recompute with the one-liner in "Validation".
 
 ## What the infra code must respect (the policies rely on it)
 
@@ -50,6 +76,7 @@ The policies scope by name and tag, so the CDK code (feature 000 and later) must
 6. Not use DynamoDB `Scan` or PartiQL (denied by the boundary), and write the audit table with `PutItem` only (Update/Delete/BatchWrite are denied).
 7. Call Bedrock only with `eu.` inference-profile ids, from eu-west-1, with `Converse` (non-streaming, authorised as `bedrock:InvokeModel`). Add `bedrock:InvokeModelWithResponseStream` to the two Allow statements of the boundary only if a spec adopts `ConverseStream`.
 8. Prod has no `autoDeleteObjects` (the prod boundary has no bucket-policy write actions, which also protects the scan-gate bucket policy).
+9. Keep `@aws-cdk/core:defaultCrossStackReferences: weak` in `infra/cdk.json`: cross-stack and cross-region references render as `Fn::GetStackOutput`, which the CFN execution role resolves with `cloudformation:DescribeStacks` on `TruffePetHealth-<Env>-*` (part 4, `ResolveEnvStackOutputs`). The SSM `/cdk/exports/*` permissions of CDK's strong cross-region references were **removed** on 2026-12-02: switching back to strong references needs them re-added to the boundary and to CFN part 2 first.
 
 ## Apply order (once for the shared account, then after every JSON change)
 
@@ -136,13 +163,29 @@ What each level can **not** do:
 - **Malware scan** (ADR-0009): the boundary allows `s3:GetObjectTagging`/`s3:PutObjectTagging`; the documents **bucket policy** (CDK) restricts tag writes to the scanner and `doc-processor` roles and gates reads on `scan-status=clean`. The CFN policy allows the container-image Lambda: `ecr:BatchGetImage`, `GetDownloadUrlForLayer`, `GetRepositoryPolicy`, `SetRepositoryPolicy` on `cdk-tph<env>-container-assets-<acct>-eu-west-1` only.
 - **Cross-env guards**: each boundary and each CFN policy denies every action on the other env's ARN patterns (`*truffe-pet-health-<other>-*`, `*truffe-pet-health/<other>*`, `*TruffePetHealth-<Other>-*`, `*cdk-tph<other>-*`) and on resources tagged `Environment=<other>`. The CFN policies also deny any change to the project's IAM policies, deploy roles and maintainer roles, IAM users/keys, OIDC/SAML providers, and the hosted zone itself.
 - **Route 53**: record changes only in `<HOSTED_ZONE_ID>`, with `route53:ChangeResourceRecordSetsNormalizedRecordNames`. dev: `dev.<domain>` and `*.dev.<domain>`. prod: `app.`, `api.`, `bounce.`, `_dmarc.`, `*._domainkey.` and the ACM validation names `_*.app.` / `_*.api.`, with an explicit Deny on any dev name. The apex is never writable. Tighten the patterns to the exact domain once it is known.
-- **Unverified ABAC points** (they fail closed with `AccessDenied` at deploy time, never open): HTTP API child resources (routes, integrations, stages) are scoped with `aws:ResourceTag/Environment` (the API's tag), API creation with `aws:RequestTag`; CloudFront `CreateDistributionWithTags` with `aws:RequestTag`; Cognito `CreateUserPool` and ACM `RequestCertificate` with `aws:RequestTag`. If the first dev deploy fails on one of them, note the exact action from the CloudFormation event and relax only that statement (for example remove the condition for `apigateway:*` on `/apis/*`), with a changelog entry.
-- **Accepted trade-offs**: CloudFront OAC, cache and response-headers policies and functions cannot be tagged, so both envs' CFN roles may manage any of them. SES `SendEmail` is allowed on any identity of the account (the domain is not known yet); the configuration set is env-scoped. The operator's DLQ redrive needs `sqs:SendMessage` on the destination queues of both envs. Account-wide items (OIDC provider, Bedrock/SES/Lambda quotas, SES reputation, the hosted zone, CloudTrail) are shared (ADR-0016).
+- **Conditions checked against the Service Authorization Reference** (programmatic SAR JSON, 2026-12-02): `cognito-idp:CreateUserPool` supports `aws:RequestTag/*` (no resource type, so `Resource: "*"`); `acm:RequestCertificate` supports `aws:RequestTag/*` and `acm:AddTagsToCertificate` both request and resource tags; `cloudfront:CreateDistributionWithTags` is **not** an IAM action (the API authorises `cloudfront:CreateDistribution` + `cloudfront:TagResource`), and `CreateDistribution`, `CreateFunction`, `CreateOriginAccessControl` and `CreateResponseHeadersPolicy` have **no resource type**, so they must be allowed on `"*"` (the former ARN-scoped grants could never match); `logs:PutResourcePolicy`, `DeleteResourcePolicy` and `DescribeResourcePolicies` have no resource type (account-level, max 10 resource policies per region, shared by dev and prod); Budgets actions are `budgets:ModifyBudget`/`ViewBudget`/`TagResource`/`UntagResource`/`ListTagsForResource` on `budget/<name>`; `apigateway:TagResource`/`UntagResource` do not exist (HTTP API tags are `apigateway:POST`/`DELETE` on `/tags/*`).
+- **Still unverifiable without a deploy** (they fail closed with `AccessDenied`, never open). If the first deploy fails on one of them, copy the exact action and resource from the CloudFormation event and relax **only** the statement named here, with a changelog entry (the full procedure is the AccessDenied section of `docs/runbooks/platform-foundation.md`, T077):
+
+  | Point | Statement (file) | Relaxation if denied |
+  |---|---|---|
+  | HTTP API child resources (routes, integrations, authorizer, stage, tag removal) evaluated with the API's `aws:ResourceTag/Environment` | `HttpApiManageEnvApi` (CFN part 3) | drop its `Condition` for the denied verb only, or split `/apis/*/routes*`, `/apis/*/integrations*`, `/tags/*` into an unconditioned statement |
+  | `CreateDistribution` also listing `cloudfront:CreateConnectionGroup` / `GetVpcOrigin` in the SAR operation map (only used by connection groups and VPC origins) | `CloudFrontCreateTaggedDistribution` (CFN part 3) | add the denied action to that statement (`Resource: "*"`, keep the `aws:RequestTag` condition) |
+  | Budgets also mapping to the legacy `aws-portal:ModifyBilling`/`ViewBilling` (retired for accounts on fine-grained billing actions) | `BudgetsOfEnv` (CFN part 3) | add the denied `aws-portal:*Billing` action with `Resource: "*"` in a new statement, only if the account still uses the legacy billing actions |
+  | `Fn::GetStackOutput` from Web (eu-west-1) to EdgeCert (us-east-1) with the stack's execution role | `ResolveEnvStackOutputs` (CFN part 4) | none expected: the statement already covers both regions; if CloudFormation still fails, check that `CDKToolkit-tph<env>` exists in us-east-1 and that the EdgeCert stack deployed first |
+  | EventBridge to CloudWatch Logs delivery with `aws:SourceArn` | `AWS::Logs::ResourcePolicy` in the Workflows stack (CDK, not IAM JSON) | if `FailedInvocations` > 0 on `truffe-pet-health-<env>-scan-completed-log`, drop `aws:SourceArn` from `logs:CreateLogStream` first |
+- **Accepted trade-offs**: CloudFront OAC, cache and response-headers policies and functions cannot be tagged, so both envs' CFN roles may manage any of them; their `Create*` actions and `CreateDistribution` have no resource type, so they are allowed on `"*"` (distribution creation and `TagResource` still require `aws:RequestTag/Environment=<env>`, and the other env's tagged distributions stay denied by `DenyOtherEnvTaggedResources`). `POST /domainnames` (API Gateway custom domain creation) cannot be scoped by name, so a dev template could create the prod API host name (deploy-time conflict, not an escalation). SES `SendEmail` is allowed on any identity of the account (the domain is not known yet); the configuration set is env-scoped. The operator's DLQ redrive needs `sqs:SendMessage` on the destination queues of both envs. Account-wide items (OIDC provider, Bedrock/SES/Lambda quotas, SES reputation, the hosted zone, CloudTrail) are shared (ADR-0016).
 - **No Secrets Manager**: app secrets are SSM SecureStrings under `/truffe-pet-health/<env>/` (NFR-013); the boundary denies `secretsmanager:*`.
 
 ## Validation
 
-Local checks (done for every change): all JSON parses, `"Version": "2012-10-17"`, unique `Sid`s per file, no Allow of `"Action": "*"` (Allow statements on `"Resource": "*"` only for actions that have no resource-level permissions, or with a condition), rendered size ≤ 6,144 characters.
+Local checks (done for every change): all JSON parses, `"Version": "2012-10-17"`, unique `Sid`s per file, no Allow of `"Action": "*"` (Allow statements on `"Resource": "*"` only for actions that have no resource-level permissions, or with a condition), rendered size ≤ 6,144 characters (2,048 for trust policies). Since T070 the actions are also checked against the programmatic Service Authorization Reference (`https://servicereference.us-east-1.amazonaws.com/v1/<service>/<service>.json`): every action pattern must match a real action, and an action without a resource type must sit in a statement on `"*"`.
+
+```bash
+# rendered size per file (12-digit account, fallback zone id)
+for f in $(find iam -name '*.json'); do
+  printf '%6d %s\n' "$(sed -e 's/<AWS_ACCOUNT_ID>/123456789012/g' -e 's/<HOSTED_ZONE_ID>/NO-ZONE-CONFIGURED-YET/g' "$f" | tr -d '[:space:]' | wc -c)" "$f"
+done
+```
 
 With credentials, run Access Analyzer on the rendered files (identity policies) and on the trust policies:
 
@@ -166,9 +209,14 @@ Expected informational findings: wildcard service segments in the cross-env Deny
 The prod files are the dev files with the env tokens swapped, plus these prod-only differences:
 - boundary: no `s3:PutBucketPolicy` / `s3:DeleteBucketPolicy`;
 - CFN part 3: prod DNS names + `Route53DenyDevNames`, API domain `api.*`, SES identity `identity/*` + `DenyDevDomainAndIdentities`;
-- CFN part 4: `NeverDestroyProdData` (no table, backup, user pool or bucket deletion, no key disable or deletion).
+- CFN part 4: `NeverDestroyProdData` (no table, backup, user pool or bucket deletion, no key disable or deletion);
+- deploy policy: dev only has `InvokeDevAvSelftest` (the AV self-test exists only in dev).
 
 Check after an edit: `diff <(sed -e 's/prod/dev/g; s/Prod/Dev/g' cdk/cfn-execution-policy-prod-1-compute-data.json) cdk/cfn-execution-policy-dev-1-compute-data.json` should show only the intentional differences.
+
+### One-time ECR lifecycle policy (runbook §16.1)
+
+The ECR lifecycle policy on the CDK bootstrap repositories `cdk-tph{dev,prod}-container-assets-<account>-eu-west-1` is applied once per environment with the account ADMIN profile (it needs `ecr:PutLifecyclePolicy` and `ecr:GetLifecyclePolicy`). The deploy role and the maintainer roles do not apply it. No policy JSON in this folder changes.
 
 ## Changelog of permission changes
 
@@ -183,3 +231,11 @@ Check after an edit: `diff <(sed -e 's/prod/dev/g; s/Prod/Dev/g' cdk/cfn-executi
 | 2026-11-28 | architecture (phase 4) | CFN execution: ECR pull on the env's CDK container-assets repo; KMS CMK create/manage by tag; Scheduler schedules; Step Functions; SES v2 identities and configuration sets; Route 53 on `<HOSTED_ZONE_ID>` with per-env record names; ACM in eu-west-1 and us-east-1; API Gateway HTTP API + custom domain; CloudFront distributions by tag; Budgets; service-linked roles for API Gateway, Cognito email, SES; roles only with the env's boundary; attach only `AWSLambdaBasicExecutionRole`. Removed GuardDuty, WAF, application auto scaling, Secrets Manager | ADR-0009, ADR-0012, ADR-0013, ADR-0014, data-model §13 |
 | 2026-11-28 | architecture (phase 4) | Maintainers made env-aware: read-only on both envs (+ Step Functions executions, DLQ attributes, scanner alarms, audit tables Query only, Bedrock model metadata), operator full on dev and support-level on prod (purge redrive, DLQ redrive, SES suppression, AV updater run), admin break-glass with Denies on prod tables, all audit items, prod keys and buckets, hosted zone; KMS decrypt of project keys denied to all maintainer levels | ADR-0013, ADR-0016 |
 | 2026-11-28 | architecture (phase 4) | `apply-iam.sh`: per-env policies and roles, size check, `--hosted-zone-id`, `--with-secrets` (SecureStrings `api/cursor-hmac-key`, `api/email-hmac-key` per env), `--dry-run`, prints per-env bootstrap commands for eu-west-1 and us-east-1 and the `gh variable set` commands | ADR-0016, data-model §15 |
+| 2026-12-02 | 000 (T070 reconciliation) | **CFN part 3**: `cloudfront:CreateDistribution` (+ `TagResource`) moved to `Resource: "*"` (still `aws:RequestTag/Environment`); new `CloudFrontCreateUntaggableConfig` (`CreateOriginAccessControl`, `CreateResponseHeadersPolicy`, `CreateFunction` on `"*"`); `cloudfront:ListTagsForResource` added to `CloudFrontUntaggableConfig`; removed the non-existent actions `cloudfront:CreateDistributionWithTags`, `apigateway:TagResource`, `apigateway:UntagResource` | SAR: these `Create*` actions have no resource type, so the ARN-scoped grants never matched (the Web stack could not have been created); invalid actions fail Access Analyzer; the Function read handler lists tags |
+| 2026-12-02 | 000 (T070 reconciliation) | **CFN part 4**: `ResolveEnvStackOutputs` = `cloudformation:DescribeStacks` on `stack/TruffePetHealth-<Env>-*/*` (both regions) | Weak cross-stack references (`Fn::GetStackOutput`, including Web eu-west-1 → EdgeCert us-east-1) are resolved with the consuming stack's execution role |
+| 2026-12-02 | 000 (T070 reconciliation) | **CFN part 2**: `logs:DeleteResourcePolicy` and `logs:DescribeIndexPolicies` (account-level), `logs:*DataProtectionPolicy` (adds `Get`) on env log groups, `sns:GetDataProtectionPolicy` on env topics; removed `parameter/cdk/exports/TruffePetHealth-<Env>-*` | `AWS::Logs::ResourcePolicy` update/delete (Workflows events-to-logs policy) and the LogGroup/Topic read handlers; no strong cross-region references any more |
+| 2026-12-02 | 000 (T070 reconciliation) | **CFN part 1**: `s3:DeleteBucket*` (was `DeleteBucket` + `DeleteBucketPolicy`), `s3:TagResource`, `s3:UntagResource` on env buckets (prod `NeverDestroyProdData` still denies `s3:DeleteBucket`) | `AWS::S3::Bucket` create/update handlers (tags via `TagResource`, removal of lifecycle/CORS/encryption/website config on update) |
+| 2026-12-02 | 000 (T070 reconciliation) | **Boundaries**: removed `CdkExports` (SSM `/cdk/exports/*`); budget now 325 (dev) / 356 (prod) characters | Unused under `defaultCrossStackReferences: weak`; every app-role statement of the 4 synthesised modes (scanner, updater, self-test, API platform, scheduler, trigger, bucket-notification and auto-delete providers) is inside the boundary unchanged |
+| 2026-12-02 | 000 (T070 reconciliation) | **Deploy policies**: dev adds `InvokeDevAvSelftest` (`lambda:InvokeFunction` on `function:truffe-pet-health-dev-av-selftest`, not in prod); both drop `s3:GetObject` on the web bucket objects | deploy.yml (T071) runs the AV self-test after each dev deploy; `s3 sync`/`s3 cp` uploads need only List/Put/Delete. Image publishing (`cdk-tph<env>-image-publishing-role`, eu-west-1) was already assumable |
+| 2026-12-02 | 000 (T070 reconciliation) | No change: trust policies, maintainer policies (names checked against the synthesised `av-scan-dlq`, `av-definitions-updater`, alarm and log-group names), `apply-iam.sh` (no new file) | Reviewed; KMS key-policy Deny (PFR-008) and scan-gate bucket policy (PFR-011) checked against ADR-0013/ADR-0009 |
+| 2026-12-02 | 000 (CR-10) | One-time ECR lifecycle policy on `cdk-tph{dev,prod}-container-assets-<account>-eu-west-1` (runbook §16.1), applied with the account ADMIN profile (`ecr:PutLifecyclePolicy`, `ecr:GetLifecyclePolicy`) | Not by the deploy role or the maintainer roles; no policy JSON change |
