@@ -455,6 +455,10 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
     }
   });
 
+  it('[PFR-022] the av-scanner-image job has pull-requests: read so paths-filter can list PR files', () => {
+    expect(job(ci, 'av-scanner-image').permissions?.['pull-requests']).toBe('read');
+  });
+
   it('[PFR-022] the av-scanner image job builds arm64 with QEMU and buildx, and never pushes', () => {
     const avJob = job(ci, 'av-scanner-image');
     const uses = avJob.steps.map((s) => s.uses ?? '');
@@ -511,16 +515,30 @@ describe('both workflows: action pinning [PFR-022][PFR-023]', () => {
     }
   });
 
-  it('[PFR-022][PFR-023] every checkout sets persist-credentials: false', () => {
+  // Named exception (CR-16): paths-filter runs `git fetch` of the base branch on push events and
+  // needs the checkout credentials. The only job allowed to persist them is av-scanner-image, and
+  // only with a read-only token (contents: read, no write scope).
+  const PERSIST_CREDENTIALS_EXCEPTION_JOB = 'av-scanner-image';
+
+  it('[PFR-022][PFR-023] every checkout sets persist-credentials: false, except the named av-scanner-image exception', () => {
     for (const wf of [ci, deploy]) {
-      const checkouts = allSteps(wf).filter((s) => s.uses?.startsWith('actions/checkout@'));
-      expect(checkouts.length).toBeGreaterThan(0);
-      for (const s of checkouts) {
-        expect((s.with as Record<string, unknown> | undefined)?.['persist-credentials']).toBe(
-          false,
-        );
+      const isCi = wf === ci;
+      for (const [jobName, j] of Object.entries(wf.jobs)) {
+        const checkouts = j.steps.filter((s) => s.uses?.startsWith('actions/checkout@'));
+        const excepted = isCi && jobName === PERSIST_CREDENTIALS_EXCEPTION_JOB;
+        for (const s of checkouts) {
+          const value = (s.with as Record<string, unknown> | undefined)?.['persist-credentials'];
+          expect(value, `${jobName}`).toBe(excepted ? true : false);
+        }
       }
     }
+    expect(allSteps(ci).some((s) => s.uses?.startsWith('actions/checkout@'))).toBe(true);
+  });
+
+  it('[PFR-022][PFR-023] the av-scanner-image exception has contents: read and no write permissions', () => {
+    const avJob = job(ci, PERSIST_CREDENTIALS_EXCEPTION_JOB);
+    expect(avJob.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
+    expect(Object.values(avJob.permissions ?? {}).filter((v) => v === 'write')).toEqual([]);
   });
 });
 

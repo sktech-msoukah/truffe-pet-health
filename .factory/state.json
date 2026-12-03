@@ -32,7 +32,7 @@
       "release": "MVP",
       "status": "integrating",
       "reviewIteration": 3,
-      "pr": null,
+      "pr": "https://github.com/sktech-msoukah/truffe-pet-health/pull/1",
       "reports": [
         "docs/quality/000-platform-foundation/spec-analysis.md",
         "docs/quality/000-platform-foundation/acceptance-local.md",
@@ -186,7 +186,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-03T08:33:07.446761+00:00",
+  "updatedAt": "2026-12-03T08:33:42.557959+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",

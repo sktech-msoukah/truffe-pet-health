@@ -122,10 +122,18 @@ jobs:
     name: av-scanner-image
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Read-only, and only what dorny/paths-filter needs: pull-requests: read lists the PR files
+    # through the API on pull_request events. No write scope exists in this job.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      # Exception to persist-credentials: false (CR-16). On push events, paths-filter falls back to
+      # `git fetch` of the base branch, which needs the checkout credentials. The persisted token is
+      # the job's GITHUB_TOKEN limited to contents: read, so it cannot push or write anything.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
+          persist-credentials: true
 
       # Only build the ~1 GB ClamAV image when it can have changed.
       - name: Detect scanner changes
