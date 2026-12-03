@@ -30,7 +30,7 @@
     {
       "id": "000-platform-foundation",
       "release": "MVP",
-      "status": "integrating",
+      "status": "done-pending-deploy",
       "reviewIteration": 3,
       "pr": "https://github.com/sktech-msoukah/truffe-pet-health/pull/1",
       "reports": [
@@ -46,8 +46,9 @@
         "docs/quality/000-platform-foundation/code-review-iter-3.md",
         "docs/quality/000-platform-foundation/spec-review-iter-3.md"
       ],
-      "progress": "81/83 tasks done (T082/T083 blocked on owner AWS bootstrap); entering review loop",
-      "reviewOutcome": "iter 3: code APPROVED; spec CHANGES_REQUESTED (test-harness race only) -> owner chose fix-then-PR (2026-12-03); fix verified (full suite green)"
+      "progress": "81/83 tasks merged to main (PR #1, squash 525d847, 2026-12-03). T082/T083 blocked on owner AWS bootstrap.",
+      "reviewOutcome": "iter 3: code APPROVED; spec CHANGES_REQUESTED (test-harness race only) -> owner chose fix-then-PR (2026-12-03); fix verified (full suite green)",
+      "ci": "PR #1 all green: quality, e2e chromium/firefox/webkit/mobile-320, av-scanner-image (arm64 build + smoke)"
     },
     {
       "id": "001-identity-access-i18n-pwa",
@@ -186,7 +187,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-03T08:33:42.557959+00:00",
+  "updatedAt": "2026-12-03T09:52:45.946779+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
