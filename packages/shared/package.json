@@ -27,6 +27,6 @@
   },
   "devDependencies": {
     "@formatjs/icu-messageformat-parser": "^3.5.23",
-    "@types/node": "^22.20.7"
+    "@types/node": "^22.20.8"
   }
 }

@@ -12,10 +12,10 @@
     "test:e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "devDependencies": {
-    "@aws-sdk/client-lambda": "^3.1179.0",
+    "@aws-sdk/client-lambda": "^3.1185.0",
     "@axe-core/playwright": "^4.14.1",
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^22.10.0",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.8",
     "yaml": "^2.9.1"
   },
   "dependencies": {

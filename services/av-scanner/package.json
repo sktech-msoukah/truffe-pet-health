@@ -27,8 +27,8 @@
   },
   "devDependencies": {
     "@smithy/util-stream": "^4.8.2",
-    "@types/aws-lambda": "^8.10.164",
-    "@types/node": "^22.20.7",
+    "@types/aws-lambda": "^8.10.165",
+    "@types/node": "^22.20.8",
     "aws-sdk-client-mock": "^4.1.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
