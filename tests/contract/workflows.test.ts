@@ -412,9 +412,10 @@ describe('deploy.yml oidc-claims job [PLT-02]', () => {
 });
 
 describe('ci.yml [PFR-022][PLT-01]', () => {
-  it('[PFR-022] runs on pull requests and on pushes except main', () => {
-    expect(Object.keys(ci.on).sort()).toEqual(['pull_request', 'push']);
-    expect(ci.on.push?.['branches-ignore']).toEqual(['main']);
+  // TEMPORARY (owner decision 2026-12-16): pull_request only, to save Actions minutes while
+  // several PRs are open. Restore the push trigger (branches-ignore: [main]) and this assertion later.
+  it('[PFR-022] runs on pull requests only (temporary; main is tested by deploy.yml)', () => {
+    expect(Object.keys(ci.on).sort()).toEqual(['pull_request']);
   });
 
   it('[PFR-022] has no AWS credentials, no id-token and read-only permissions', () => {

@@ -4,10 +4,13 @@
 # version in the trailing comment. Dependabot (github-actions) bumps the SHA and the comment.
 name: CI
 
+# TEMPORARY (owner decision 2026-12-16): CI runs on pull requests only, to halve Actions minutes
+# while several PRs are open (each push to a PR branch used to run CI twice: push + pull_request).
+# main is still tested by deploy.yml (job `test`). To restore, re-add:
+#   push:
+#     branches-ignore: [main]
 on:
   pull_request:
-  push:
-    branches-ignore: [main]
 
 # Least privilege: every job only reads the repository. No job needs id-token or write scopes.
 permissions:

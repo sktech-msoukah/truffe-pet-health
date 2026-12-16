@@ -50,6 +50,12 @@ while [[ $# -gt 0 ]]; do
 done
 for E in $ENVS; do [[ "$E" == dev || "$E" == prod ]] || { echo "Unknown env: $E (dev|prod)" >&2; exit 1; }; done
 
+# Git Bash/MSYS rewrites arguments that start with "/" (e.g. SSM names /slug/env/x) into Windows paths. Disable it;
+# file paths are converted explicitly by file_uri below.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+# file:// URI for the AWS CLI. On Windows (Git Bash/MSYS) aws.exe cannot read /d/... paths: convert to D:/...
+file_uri() { if command -v cygpath >/dev/null 2>&1; then printf 'file://%s' "$(cygpath -m "$1")"; else printf 'file://%s' "$1"; fi; }
+
 aws_() { if $DRY_RUN; then echo "  [dry-run] aws $*" >&2; else aws "${PROFILE_ARGS[@]}" --region "$REGION" "$@"; fi; }
 
 if $DRY_RUN; then ACCOUNT="${AWS_ACCOUNT_ID:-123456789012}"; else
@@ -95,10 +101,10 @@ upsert_policy() { # name file [env]
     old="$(aws_ iam list-policy-versions --policy-arn "$arn" \
       --query 'Versions[?IsDefaultVersion==`false`].VersionId' --output text | awk '{print $NF}')"
     if [[ "$count" -ge 5 && -n "$old" ]]; then aws_ iam delete-policy-version --policy-arn "$arn" --version-id "$old"; fi
-    aws_ iam create-policy-version --policy-arn "$arn" --policy-document "file://$file" --set-as-default >/dev/null
+    aws_ iam create-policy-version --policy-arn "$arn" --policy-document "$(file_uri "$file")" --set-as-default >/dev/null
     echo "  updated policy $name"
   else
-    aws_ iam create-policy --policy-name "$name" --policy-document "file://$file" \
+    aws_ iam create-policy --policy-name "$name" --policy-document "$(file_uri "$file")" \
       --tags "${TAGS[@]}" Key=Environment,Value="$env" >/dev/null
     echo "  created policy $name"
   fi
@@ -108,10 +114,10 @@ upsert_role() { # name trustfile env
   local name="$1" trust="$2" env="$3"
   if $DRY_RUN; then echo "  [dry-run] role $name <- ${trust#"$OUT"/}"; return; fi
   if aws_ iam get-role --role-name "$name" >/dev/null 2>&1; then
-    aws_ iam update-assume-role-policy --role-name "$name" --policy-document "file://$trust"
+    aws_ iam update-assume-role-policy --role-name "$name" --policy-document "$(file_uri "$trust")"
     echo "  updated role $name"
   else
-    aws_ iam create-role --role-name "$name" --assume-role-policy-document "file://$trust" \
+    aws_ iam create-role --role-name "$name" --assume-role-policy-document "$(file_uri "$trust")" \
       --max-session-duration 3600 --tags "${TAGS[@]}" Key=Environment,Value="$env" >/dev/null
     echo "  created role $name"
   fi
@@ -188,7 +194,8 @@ fi
 # 7. Next steps
 echo
 echo "[7] Next steps"
-echo "  a) CDK bootstrap, one per env and per region (qualifier tph<env>, ADR-0016):"
+echo "  a) CDK bootstrap, one per env and per region (qualifier tph<env>, ADR-0016)."
+echo "     Run from the REPO ROOT, not infra/ (infra/cdk.json would synth the app and need -c env):"
 for E in $ENVS; do
   POLS=""
   for P in "${CFN_PARTS[@]}"; do POLS="${POLS:+$POLS,}arn:aws:iam::$ACCOUNT:policy/$SLUG-$E-cdk-cfn-execution-$P"; done
