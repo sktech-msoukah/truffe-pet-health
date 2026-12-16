@@ -21,7 +21,7 @@
         "dynamodb:Scan",
         "dynamodb:PartiQL*"
       ],
-      "Resource": "arn:aws:dynamodb:*:<AWS_ACCOUNT_ID>:table/truffe-pet-health-*"
+      "Resource": "arn:aws:dynamodb:*:*:table/truffe-pet-health-*"
     },
     {
       "Sid": "AuditAppendOnly",
@@ -31,7 +31,7 @@
         "dynamodb:DeleteItem",
         "dynamodb:BatchWriteItem"
       ],
-      "Resource": "arn:aws:dynamodb:*:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-audit*"
+      "Resource": "arn:aws:dynamodb:*:*:table/truffe-pet-health-dev-audit*"
     },
     {
       "Sid": "Logs",
@@ -151,8 +151,11 @@
         "arn:aws:events:eu-west-1:<AWS_ACCOUNT_ID>:event-bus/truffe-pet-health-dev-*"
       ],
       "Condition": {
-        "StringLike": {
+        "ForAllValues:StringLike": {
           "events:source": "truffe.*"
+        },
+        "Null": {
+          "events:source": "false"
         }
       }
     },
@@ -195,8 +198,7 @@
         "cognito-idp:AdminUpdateUserAttributes",
         "cognito-idp:Admin*ableUser",
         "cognito-idp:AdminDeleteUser",
-        "cognito-idp:Admin*Group*",
-        "cognito-idp:ListUsers*"
+        "cognito-idp:Admin*Group*"
       ],
       "Resource": "arn:aws:cognito-idp:eu-west-1:<AWS_ACCOUNT_ID>:userpool/*",
       "Condition": {
@@ -231,7 +233,7 @@
       "Action": "bedrock:InvokeModel",
       "Resource": "arn:aws:bedrock:eu-*::foundation-model/*",
       "Condition": {
-        "StringLike": {
+        "ArnLike": {
           "bedrock:InferenceProfileArn": "arn:aws:bedrock:eu-west-1:<AWS_ACCOUNT_ID>:inference-profile/eu.*"
         }
       }
@@ -251,7 +253,7 @@
       "Action": "bedrock:InvokeModel*",
       "Resource": "arn:aws:bedrock:*::foundation-model/*",
       "Condition": {
-        "StringNotLike": {
+        "ArnNotLike": {
           "bedrock:InferenceProfileArn": "arn:aws:bedrock:eu-west-1:<AWS_ACCOUNT_ID>:inference-profile/eu.*"
         }
       }
@@ -278,10 +280,14 @@
       "Effect": "Deny",
       "Action": "*",
       "Resource": [
-        "arn:aws:*:*:*:*truffe-pet-health-prod-*",
-        "arn:aws:*:*:*:*truffe-pet-health/prod*",
-        "arn:aws:*:*:*:*TruffePetHealth-Prod-*",
-        "arn:aws:*:*:*:*cdk-tphprod-*"
+        "arn:aws:s3:::truffe-pet-health-prod-*",
+        "arn:aws:s3:::cdk-tphprod-*",
+        "arn:aws:dynamodb:*:*:table/truffe-pet-health-prod-*",
+        "arn:aws:sqs:*:*:truffe-pet-health-prod-*",
+        "arn:aws:sns:*:*:truffe-pet-health-prod-*",
+        "arn:aws:lambda:*:*:function:truffe-pet-health-prod-*",
+        "arn:aws:lambda:*:*:function:TruffePetHealth-Prod-*",
+        "arn:aws:ssm:*:*:parameter/truffe-pet-health/prod*"
       ]
     },
     {

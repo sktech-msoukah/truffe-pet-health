@@ -11,7 +11,7 @@ Date: 2026-12-02 · Requirements: PFR-024, NFR-013, CF-3 (also PFR-008, PFR-011)
 4. Checked every action in every `iam/**/*.json` against the programmatic Service Authorization Reference: the action must exist, and an action without a resource type must be allowed on `"*"`. Condition keys were checked the same way.
 5. Read `.github/workflows/deploy.yml` (T071) for the deploy-role needs.
 
-Access Analyzer could not run (no AWS credentials on this machine). The commands are in `iam/README.md` "Validation".
+Access Analyzer could not run on 2026-12-02 (no AWS credentials on this machine). The commands are in `iam/README.md` "Validation". See the 2026-12-16 addendum below for the first run.
 
 ## Inventory (union of the four modes)
 
@@ -57,8 +57,24 @@ See the `iam/README.md` changelog, dated 2026-12-02. In short:
 
 ## Remaining budget (CF-3)
 
-See the table in `iam/README.md` "Size limits". The tightest are the boundaries (325 dev / 356 prod) and prod CFN part 3 (513).
+See the table in `iam/README.md` "Size limits". The tightest are the boundaries (117 dev / 152 prod since 2026-12-16) and prod CFN part 3 (513).
 
 ## Open risks (each fails closed with AccessDenied or a delivery failure on the first deploy)
 
 See `iam/README.md` "Still unverifiable without a deploy", which gives the exact statement to relax for each one: API Gateway child-resource `aws:ResourceTag`, the CloudFront `CreateConnectionGroup`/`GetVpcOrigin` mapping, the legacy Budgets `aws-portal:*`, the cross-region `Fn::GetStackOutput`, and EventBridge to Logs `aws:SourceArn`.
+
+## Addendum 2026-12-16: first apply, Access Analyzer
+
+`apply-iam.sh` failed at `iam create-policy` on the dev boundary: `MalformedPolicyDocument: Resource vendor must be fully qualified and cannot contain regexes`. The cause was the cross-env Deny ARNs `arn:aws:*:*:*:*truffe-pet-health-<other>-*` (wildcard service segment). CFN part 4 (`DenyOtherEnvResources`) had the same pattern. Access Analyzer `validate-policy` does not report this rule, but it reported two other boundary findings.
+
+| Finding | Statement (both boundaries) | Fix |
+|---|---|---|
+| IAM: wildcard resource vendor | `DenyOtherEnv` | Explicit per-service ARNs for the other env: S3 (`truffe-pet-health-<other>-*`, `cdk-tph<other>-*`), DynamoDB tables, SQS, SNS, Lambda (both name forms), SSM `/truffe-pet-health/<other>*` |
+| IAM: wildcard resource vendor | CFN part 4 `DenyOtherEnvResources` | 25 explicit per-service ARNs (the boundary list plus Step Functions, Logs, EventBridge, Scheduler, CloudWatch, CloudFormation, IAM roles, KMS aliases, ECR, Budgets, SES configuration sets) |
+| ERROR `MISSING_QUALIFIER` | `Events` | `ForAllValues:StringLike events:source = truffe.*` plus `Null events:source = false` (so an empty source set cannot match vacuously) |
+| SECURITY_WARNING `STRING_LIKE_OPERATOR_WITH_ARN_CONDITION_KEYS` | `BedrockEuModels`, `DenyBedrockDirect` | `ArnLike` / `ArnNotLike` (the Deny still applies when the key is absent) |
+| SUGGESTION `ALLOW_WITH_UNSUPPORTED_TAG_CONDITION_KEY_FOR_SERVICE` | `CognitoAdmin` | Removed `cognito-idp:ListUsers*` (never effective under `aws:ResourceTag`, not called by app code) |
+
+**Why the boundary Deny is smaller than CFN part 4**: the boundary is at 6,027 / 5,992 rendered characters (limit 6,144). Every boundary Allow is scoped to the env's names or tag, or to resources that are not per env (default event bus with source `truffe.*`, SES identities, Bedrock, account-level actions, the `Truffe/<env>/*` namespace), so the boundary grants nothing on the other env: the Deny is defense in depth. It is kept for the services with resource policies that could name a role session directly (S3, SQS, SNS, Lambda, DynamoDB) and for SSM (SecureStrings). Logs, Step Functions, EventBridge and SES configuration sets rely on the Allow scoping and `DenyOtherEnvTags`. Two Denies were widened at no cost (`DenyScan`, `AuditAppendOnly`: account `*`).
+
+**Result**: every rendered policy (boundaries, 8 CFN parts, 2 deploy policies, 4 maintainer policies, 3 trust policies) validates with 0 ERROR and 0 SECURITY_WARNING; no rendered ARN has a wildcard service segment; `apply-iam.sh --dry-run --with-maintainer-roles --with-secrets` passes its size check. Remaining non-blocking findings are listed in `iam/README.md` "Validation".
