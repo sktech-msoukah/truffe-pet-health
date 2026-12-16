@@ -102,6 +102,16 @@ function commonSuite(template: Template, env: Env): void {
     expect(HEALTH_THROTTLE).toEqual({ rateLimit: 5, burstLimit: 10 });
   });
 
+  it('[PFR-013] the stage depends on the health route named in its RouteSettings', () => {
+    const routes = template.findResources('AWS::ApiGatewayV2::Route', {
+      Properties: { RouteKey: HEALTH_ROUTE_KEY },
+    });
+    const routeIds = Object.keys(routes);
+    expect(routeIds).toHaveLength(1);
+    const stage = only(template, 'AWS::ApiGatewayV2::Stage');
+    expect(stage.DependsOn as string[]).toEqual(expect.arrayContaining(routeIds));
+  });
+
   it('[PFR-013] [NFR-009] writes JSON access logs to a 30-day log group, without IP or user agent', () => {
     template.hasResourceProperties('AWS::Logs::LogGroup', {
       LogGroupName: `/truffe-pet-health/${env}/api-access`,

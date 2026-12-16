@@ -186,7 +186,15 @@ export class ApiStack extends AppStack {
       description: 'Platform routes: GET /v1/health (public) and GET /v1/platform/whoami (JWT).',
     });
     const integration = new HttpLambdaIntegration('PlatformIntegration', this.platformFunction.fn);
-    this.routes.addRoute({ method: HttpMethod.GET, path: '/v1/health', integration });
+    const healthRoute = this.routes.addRoute({
+      method: HttpMethod.GET,
+      path: '/v1/health',
+      integration,
+    });
+    // The stage's RouteSettings name the health route by key only (a plain string), which creates no
+    // CloudFormation dependency: the stage could be created first and fail with "Unable to find
+    // Route by key GET /v1/health" (first dev deploy). Make the ordering explicit.
+    this.httpApi.defaultStage?.node.addDependency(healthRoute);
     this.routes.addRoute({ method: HttpMethod.GET, path: '/v1/platform/whoami', integration });
 
     // --- Alias record (domain mode) ----------------------------------------------------------
