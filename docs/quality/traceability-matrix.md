@@ -98,7 +98,7 @@ Product FR/US rows start with slice 001. Slice 000 does not own any: every row b
 | SC-006 | MET | dev deploy run 49784734517 (2026-12-16): "AV self-test PASS" (EICAR detected, clean file passed) |
 | SC-007 | MET | dev deploy run 49784734517 (2026-12-16): `tests/smoke/platform.smoke.test.ts` 11/11 against ApiUrl and WebUrl |
 | SC-008 | IMPLEMENTED+TESTED (met locally) | `tests/e2e/shell.a11y.spec.ts`: 0 axe violations, chromium/firefox/mobile-320 60 passed, webkit 15 passed (CHK056); CI re-runs 4 projects |
-| SC-009 | PENDING DEPLOY | needs 7 days of a deployed dev and Cost Explorer data (T083, CHK057) | First dev deploy 2026-12-16; check on 2026-12-23. |
+| SC-009 | PENDING DEPLOY | needs 7 days of a deployed dev and Cost Explorer data (T083, CHK057); first dev deploy 2026-12-16, check on 2026-12-23 |
 
 ### 5. Gaps and caveats
 
