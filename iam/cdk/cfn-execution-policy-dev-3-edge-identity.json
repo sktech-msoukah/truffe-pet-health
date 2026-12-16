@@ -36,6 +36,13 @@
       "Condition": { "StringEquals": { "aws:ResourceTag/Environment": "dev" } }
     },
     {
+      "Sid": "ApiTagOnCreate",
+      "Effect": "Allow",
+      "Action": "apigateway:TagResource",
+      "Resource": ["arn:aws:apigateway:eu-west-1::/apis*", "arn:aws:apigateway:eu-west-1::/domainnames*"],
+      "Condition": { "StringEquals": { "aws:RequestTag/Environment": "dev" } }
+    },
+    {
       "Sid": "ApiCustomDomainOfEnv",
       "Effect": "Allow",
       "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"],

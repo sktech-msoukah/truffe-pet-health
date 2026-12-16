@@ -71,6 +71,13 @@
       }
     },
     {
+      "Sid": "ApiTagOnCreate",
+      "Effect": "Allow",
+      "Action": "apigateway:TagResource",
+      "Resource": ["arn:aws:apigateway:eu-west-1::/apis*", "arn:aws:apigateway:eu-west-1::/domainnames*"],
+      "Condition": { "StringEquals": { "aws:RequestTag/Environment": "prod" } }
+    },
+    {
       "Sid": "ApiCustomDomainOfEnv",
       "Effect": "Allow",
       "Action": [
