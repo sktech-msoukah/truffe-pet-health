@@ -194,7 +194,8 @@ fi
 # 7. Next steps
 echo
 echo "[7] Next steps"
-echo "  a) CDK bootstrap, one per env and per region (qualifier tph<env>, ADR-0016):"
+echo "  a) CDK bootstrap, one per env and per region (qualifier tph<env>, ADR-0016)."
+echo "     Run from the REPO ROOT, not infra/ (infra/cdk.json would synth the app and need -c env):"
 for E in $ENVS; do
   POLS=""
   for P in "${CFN_PARTS[@]}"; do POLS="${POLS:+$POLS,}arn:aws:iam::$ACCOUNT:policy/$SLUG-$E-cdk-cfn-execution-$P"; done
