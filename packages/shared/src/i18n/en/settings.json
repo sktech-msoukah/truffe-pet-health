@@ -52,6 +52,8 @@
     "enableStep1": "1. Scan this QR code with your authenticator app.",
     "qrAlt": "QR code to scan with your authenticator app",
     "manualKey": "Cannot scan? Enter this key: {secret}",
+    "copy": "Copy the key",
+    "copied": "Key copied.",
     "enableStep2": "2. Enter the 6-digit code shown by the app.",
     "verify": "Verify and enable",
     "verifying": "Verifying…",

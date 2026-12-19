@@ -1,0 +1,114 @@
+/*
+ * Settings pages [FR-010] [FR-012] [FR-013] [FR-038] [NFR-022] [NFR-024]: page shell, section
+ * cards and the confirm dialog. Tokens only (light/dark come from tokens.css), works from 320 px.
+ */
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.settings-page > h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-h1);
+  color: var(--color-accent);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.settings-section > h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--color-text);
+}
+
+.settings-section > p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* Buttons and forms inside a card keep their 44 px targets and stack on narrow screens. */
+.settings-section .ui-button {
+  max-width: 100%;
+}
+
+/*
+ * Confirm dialog (role="dialog", a plain element, not a native <dialog>): centred card over the
+ * page. The dim layer is a huge spread shadow, so no extra element and no ::backdrop is needed.
+ */
+.ui-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: min(28rem, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
+  padding: var(--space-6);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow:
+    0 0 0 100vmax rgb(0 0 0 / 0.5),
+    var(--shadow-card);
+}
+
+.ui-dialog > h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  color: var(--color-text);
+}
+
+.ui-dialog > p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.ui-dialog > .ui-button {
+  width: 100%;
+}
+
+/* Gentle entrance, only when the user has not asked for reduced motion (NFR-022). */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog {
+    animation: ui-dialog-in var(--transition-fast) both;
+  }
+}
+
+@keyframes ui-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog {
+    animation: none;
+  }
+}

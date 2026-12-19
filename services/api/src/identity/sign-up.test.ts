@@ -1,0 +1,199 @@
+// Tests of sign-up.ts [US-001] [US-002] [FR-001] [FR-002] [FR-003] [FR-005] [FR-006] [NFR-011] (CL-01, CL-03, CL-04).
+import {
+  AdminDeleteUserCommand,
+  AdminGetUserCommand,
+  CognitoIdentityProviderClient,
+  SignUpCommand,
+} from '@aws-sdk/client-cognito-identity-provider';
+import { DeleteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
+import { mockClient } from 'aws-sdk-client-mock';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EmailDeliveryUnavailableError } from '../platform/errors.ts';
+import type { HttpRequest } from '../platform/middleware/index.ts';
+import { clearLegalVersionCache } from './legal-versions.ts';
+
+const sendMail = vi.fn();
+vi.mock('./mail/mailer.ts', () => ({ getMailer: () => ({ send: sendMail }) }));
+vi.mock('../platform/secrets.ts', () => ({
+  normaliseEmail: (e: string) => e.trim().toLowerCase(),
+  emailHmac: () => Promise.resolve('ab12cd34ef56ab12'),
+  subjectHash: () => Promise.resolve('cafe0123cafe0123'),
+  ipPrefix: (ip: string) => ip,
+}));
+
+const { signUpHandler, signUpRouteOptions } = await import('./sign-up.ts');
+
+const ddb = mockClient(DynamoDBDocumentClient);
+const cognito = mockClient(CognitoIdentityProviderClient);
+
+const body = SignUpRequestSchema.parse({
+  email: ' Jane@Example.org ',
+  password: 'Truffe2026abc',
+  acceptTerms: true,
+  acceptPrivacy: true,
+  ageConfirmed: true,
+  locale: 'fr',
+  timeZone: 'Europe/Paris',
+});
+
+const request = (): HttpRequest<undefined, undefined, typeof body, true> =>
+  ({
+    event: { requestContext: { http: { sourceIp: '203.0.113.7' } } },
+    context: { awsRequestId: 'req-1' },
+    correlationId: 'corr-1',
+    auth: undefined,
+    path: undefined,
+    query: undefined,
+    body,
+  }) as never;
+
+const run = async (): Promise<{ statusCode?: number; body?: string; ms: number }> => {
+  const t0 = Date.now();
+  const p = signUpHandler(request());
+  await vi.advanceTimersByTimeAsync(2000);
+  const res = await p;
+  return { ...(res as { statusCode?: number; body?: string }), ms: Date.now() - t0 };
+};
+
+const exists = () => Object.assign(new Error('x'), { name: 'UsernameExistsException' });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubEnv('MAIN_TABLE_NAME', 'main');
+  vi.stubEnv('AUDIT_TABLE_NAME', 'audit');
+  vi.stubEnv('USER_POOL_ID', 'pool');
+  vi.stubEnv('WEB_CLIENT_ID', 'client');
+  ddb.reset();
+  cognito.reset();
+  sendMail.mockReset().mockResolvedValue('sent');
+  clearLegalVersionCache();
+  ddb.on(QueryCommand).resolves({ Items: [{ seq: 2, versionLabel: '2026-01' }] });
+  ddb.on(PutCommand).resolves({});
+  ddb.on(DeleteCommand).resolves({});
+  cognito.on(SignUpCommand).resolves({ UserSub: 'sub' });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+const pendingPut = () =>
+  ddb.commandCalls(PutCommand).find((c) => c.args[0].input.TableName === 'main')?.args[0].input.Item;
+const auditActions = (): unknown[] =>
+  ddb
+    .commandCalls(PutCommand)
+    .filter((c) => c.args[0].input.TableName === 'audit')
+    .map((c): unknown => c.args[0].input.Item?.action);
+
+describe('sign-up', () => {
+  it('[US-001] [FR-001] [FR-003] [FR-006] [CL-01] records the pending consents then calls Cognito with the nonce', async () => {
+    const res = await run();
+    expect(res.statusCode).toBe(202);
+    expect(JSON.parse(res.body ?? '')).toEqual({ status: 'verification_pending' });
+    const item = pendingPut();
+    expect(item).toMatchObject({
+      PK: 'SIGNUP#ab12cd34ef56ab12',
+      SK: 'SIGNUP',
+      entityType: 'PendingSignUp',
+      language: 'fr',
+      timeZone: 'Europe/Paris',
+      consents: {
+        terms: { seq: 2, versionLabel: '2026-01', lang: 'fr' },
+        privacy: { seq: 2, versionLabel: '2026-01', lang: 'fr' },
+        age15: { seq: 1 },
+      },
+    });
+    expect(item).not.toHaveProperty('email');
+    expect(JSON.stringify(item)).not.toContain('Truffe2026abc');
+    const input = cognito.commandCalls(SignUpCommand)[0]?.args[0].input;
+    expect(input).toMatchObject({
+      ClientId: 'client',
+      Username: 'jane@example.org',
+      ClientMetadata: { nonce: (item as { nonce: string }).nonce },
+      UserAttributes: [
+        { Name: 'email', Value: 'jane@example.org' },
+        { Name: 'locale', Value: 'fr' },
+      ],
+    });
+    expect(auditActions()).toEqual(['auth.signup.requested']);
+  });
+
+  it('[NFR-011] [FR-001] declares the signup-ip and signup-email limits on a public route', () => {
+    expect(signUpRouteOptions.public).toBe(true);
+    expect(signUpRouteOptions.rateLimit?.map((l) => [l.scope, l.key, l.limit, l.windowSec])).toEqual([
+      ['signup-ip', 'ip', 10, 3600],
+      ['signup-email', 'email', 3, 3600],
+    ]);
+  });
+
+  it('[FR-005] [FR-003] existing CONFIRMED account: informational email in the holder language, pending deleted, same body', async () => {
+    cognito.on(SignUpCommand).rejects(exists());
+    cognito.on(AdminGetUserCommand).resolves({
+      UserStatus: 'CONFIRMED',
+      UserAttributes: [{ Name: 'locale', Value: 'en' }],
+    });
+    const fresh = await run();
+    const body1 = fresh.body;
+    expect(sendMail).toHaveBeenCalledWith({ to: 'jane@example.org', template: 'signUpAttempt', lang: 'en' });
+    expect(ddb.commandCalls(DeleteCommand)[0]?.args[0].input.Key).toEqual({
+      PK: 'SIGNUP#ab12cd34ef56ab12',
+      SK: 'SIGNUP',
+    });
+    expect(auditActions()).toEqual(['auth.signup.existing']);
+    expect(fresh.statusCode).toBe(202);
+    expect(JSON.parse(body1 ?? '')).toEqual({ status: 'verification_pending' });
+  });
+
+  it('[FR-005] [CL-03] existing UNCONFIRMED account: AdminDeleteUser then exactly one replay', async () => {
+    cognito.on(SignUpCommand).rejectsOnce(exists()).resolves({ UserSub: 's' });
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
+    cognito.on(AdminDeleteUserCommand).resolves({});
+    const res = await run();
+    expect(res.statusCode).toBe(202);
+    expect(cognito.commandCalls(AdminDeleteUserCommand)).toHaveLength(1);
+    expect(cognito.commandCalls(SignUpCommand)).toHaveLength(2);
+    expect(sendMail).not.toHaveBeenCalled();
+    expect(auditActions()).toEqual(['auth.signup.requested']);
+  });
+
+  it('[FR-005] [CL-04] answers no earlier than 1,000 ms with an identical body on new, existing and unconfirmed paths', async () => {
+    const results: { body?: string; ms: number }[] = [];
+    results.push(await run());
+    cognito.on(SignUpCommand).rejects(exists());
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'CONFIRMED' });
+    results.push(await run());
+    cognito.on(SignUpCommand).rejectsOnce(exists()).resolves({ UserSub: 's' });
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
+    cognito.on(AdminDeleteUserCommand).resolves({});
+    results.push(await run());
+    for (const r of results) expect(r.ms).toBeGreaterThanOrEqual(1000);
+    expect(new Set(results.map((r) => r.body)).size).toBe(1);
+  });
+
+  it('[FR-004] [NFR-011] Cognito email cap (LimitExceededException) gives 503 EMAIL_DELIVERY_UNAVAILABLE and drops the pending item', async () => {
+    cognito
+      .on(SignUpCommand)
+      .rejects(Object.assign(new Error('cap'), { name: 'LimitExceededException' }));
+    const p = signUpHandler(request());
+    const assertion = expect(p).rejects.toBeInstanceOf(EmailDeliveryUnavailableError);
+    await vi.advanceTimersByTimeAsync(2000);
+    await assertion;
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
+  it('[FR-003] rolls the pending item back and rethrows on an unexpected Cognito failure', async () => {
+    cognito.on(SignUpCommand).rejects(new Error('boom'));
+    const p = signUpHandler(request());
+    const assertion = expect(p).rejects.toThrow('boom');
+    await vi.advanceTimersByTimeAsync(2000);
+    await assertion;
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
+  it('[FR-002] [FR-003] schema rejects a weak password and missing consents', () => {
+    expect(SignUpRequestSchema.safeParse({ ...body, password: 'short' }).success).toBe(false);
+    expect(SignUpRequestSchema.safeParse({ ...body, acceptTerms: false }).success).toBe(false);
+  });
+});

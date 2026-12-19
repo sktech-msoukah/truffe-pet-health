@@ -1,0 +1,89 @@
+// Cognito post-authentication trigger [FR-007] [FR-008] [NFR-014].
+// Runs after a successful sign-in. Every step is best effort: a failure is logged (error name only) and never
+// blocks a valid sign-in. Steps: delete the known-user lockout (`USER#<sub>/LOCKOUT`), update the activity item
+// (`USER#<sub>/ACTIVITY`, data-model.md 2.5), write the `auth.signin.success` audit entry.
+// No email, token, code or IP address is logged or written.
+import { DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import type { PostAuthenticationTriggerEvent, Context } from 'aws-lambda';
+import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
+import { ATTR, gsi2, keys } from '@truffe-pet-health/shared/model/keys';
+import { writeAudit } from '../../platform/audit.ts';
+import { getDocClient, mainTableName } from '../../platform/ddb.ts';
+import { logger } from '../../platform/logger.ts';
+
+const errorName = (error: unknown): string =>
+  error instanceof Error ? error.name : 'UnknownError';
+
+/** Deletes the known-user lockout counter after a successful sign-in [FR-008]. */
+const clearLockout = async (sub: string): Promise<void> => {
+  const key = keys.signInLockout(sub);
+  await getDocClient().send(
+    new DeleteCommand({ TableName: mainTableName(), Key: { PK: key.PK, SK: key.SK } }),
+  );
+};
+
+/** Records the last sign-in and moves the activity item to its month bucket (data-model.md 2.5) [FR-007]. */
+const touchActivity = async (sub: string, now: Date): Promise<void> => {
+  const key = keys.userActivity(sub);
+  const lastSignInAt = now.toISOString();
+  const index = gsi2.inactive(lastSignInAt.slice(0, 7), sub);
+  await getDocClient().send(
+    new UpdateCommand({
+      TableName: mainTableName(),
+      Key: { PK: key.PK, SK: key.SK },
+      UpdateExpression: 'SET lastSignInAt = :now, #gsi2pk = :gsi2pk, #gsi2sk = :gsi2sk, #updatedAt = :now',
+      ExpressionAttributeNames: {
+        '#gsi2pk': ATTR.GSI2PK,
+        '#gsi2sk': ATTR.GSI2SK,
+        '#updatedAt': ATTR.UPDATED_AT,
+      },
+      ExpressionAttributeValues: {
+        ':now': lastSignInAt,
+        ':gsi2pk': index.GSI2PK,
+        ':gsi2sk': index.GSI2SK,
+      },
+    }),
+  );
+};
+
+/** Writes the `auth.signin.success` audit entry (best effort) [NFR-014]. */
+const auditSignIn = async (sub: string, correlationId: string): Promise<void> => {
+  await writeAudit(
+    {
+      action: AuditAction.SIGNIN_SUCCESS,
+      actorId: sub,
+      targetType: 'user',
+      targetId: sub,
+      correlationId,
+    },
+    { bestEffort: true },
+  );
+};
+
+/** Runs one best-effort step; a failure is logged with the step name and error name only. */
+const bestEffort = async (step: string, run: () => Promise<void>): Promise<void> => {
+  try {
+    await run();
+  } catch (error) {
+    logger.error('post-auth step failed (best effort)', { step, errorName: errorName(error) });
+  }
+};
+
+export const handler = async (
+  event: PostAuthenticationTriggerEvent,
+  context: Context,
+): Promise<PostAuthenticationTriggerEvent> => {
+  const sub = event.request?.userAttributes?.sub;
+  if (!sub) {
+    logger.warn('post-auth without sub (skipped)');
+    return event;
+  }
+  const correlationId = context?.awsRequestId || 'post-auth';
+  const now = new Date();
+
+  await bestEffort('clear-lockout', () => clearLockout(sub));
+  await bestEffort('touch-activity', () => touchActivity(sub, now));
+  await bestEffort('audit', () => auditSignIn(sub, correlationId));
+
+  return event;
+};

@@ -1,0 +1,198 @@
+// Public sign-up [US-001] [US-002] [FR-001] [FR-002] [FR-003] [FR-004] [FR-005] [FR-006] [NFR-011]
+// (CL-01, CL-03, CL-04). `POST /v1/auth/sign-up`: consents are recorded in a pending item BEFORE Cognito `SignUp`
+// (the nonce in `ClientMetadata` is the proof for the pre-sign-up trigger). Every accepted path answers the same
+// 202 body, no earlier than the latency floor (CL-04), so an existing account cannot be told from a new one.
+import { randomBytes } from 'node:crypto';
+import {
+  AdminDeleteUserCommand,
+  AdminGetUserCommand,
+} from '@aws-sdk/client-cognito-identity-provider';
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  SIGN_UP_PENDING_STATUS,
+  SignUpRequestSchema,
+  type SignUpRequest,
+} from '@truffe-pet-health/shared/api/auth';
+import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
+import {
+  IDENTITY_LIMITS,
+  NEUTRAL_RESPONSE_FLOOR_MS,
+} from '@truffe-pet-health/shared/identity/limits';
+import { ATTR, keys, TTL_SECONDS, type Lang } from '@truffe-pet-health/shared/model/keys';
+import { writeAudit } from '../platform/audit.ts';
+import { getDocClient, mainTableName } from '../platform/ddb.ts';
+import { EmailDeliveryUnavailableError, RateLimitedError } from '../platform/errors.ts';
+import { json, type HttpResponse } from '../platform/http.ts';
+import { logger } from '../platform/logger.ts';
+import type { HttpRequest, RouteOptions } from '../platform/middleware/index.ts';
+import { rateLimitSubjectHash } from '../platform/rate-limit-deps.ts';
+import { emailHmac, normaliseEmail } from '../platform/secrets.ts';
+import {
+  cognitoClient,
+  signUp,
+  UsernameExistsError,
+} from './cognito.ts';
+import { getCurrentLegalVersions } from './legal-versions.ts';
+import { getMailer } from './mail/mailer.ts';
+import { deletePendingSignUp } from './profile.ts';
+
+const AGE_DECLARATION_SEQ = 1;
+
+export const requireEnv = (name: string): string => {
+  const value = process.env[name];
+  if (value === undefined || value === '') throw new Error(`Missing environment variable ${name}`);
+  return value;
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Holds the response until `floorMs` after `startedAt` (CL-04). */
+export const waitForFloor = async (
+  startedAt: number,
+  floorMs: number = NEUTRAL_RESPONSE_FLOOR_MS,
+): Promise<void> => {
+  const remaining = floorMs - (Date.now() - startedAt);
+  if (remaining > 0) await sleep(remaining);
+};
+
+export const isCognitoError = (err: unknown, name: string): boolean => {
+  const own = (err as { name?: unknown } | null)?.name;
+  const cause = (err as { cause?: { name?: unknown } } | null)?.cause?.name;
+  return own === name || cause === name;
+};
+
+/** Cognito email cap (`LimitExceededException`, Lite plan) becomes 503; other rate errors stay 429. */
+export const mapEmailCap = (err: unknown): unknown =>
+  err instanceof RateLimitedError && isCognitoError(err, 'LimitExceededException')
+    ? new EmailDeliveryUnavailableError({ cause: err })
+    : err;
+
+export const acceptedResponse = (body: unknown, correlationId?: string): HttpResponse =>
+  json(202, body, correlationId === undefined ? {} : { correlationId });
+
+const correlationOf = (request: { correlationId: string | undefined; context: { awsRequestId: string } }): string =>
+  request.correlationId ?? request.context.awsRequestId;
+
+const sourceIp = (request: HttpRequest<undefined, undefined, unknown, true>): string | undefined =>
+  (request.event.requestContext as { http?: { sourceIp?: string } }).http?.sourceIp;
+
+export const signUpRouteOptions: RouteOptions<undefined, undefined, SignUpRequest, true> = {
+  public: true,
+  schemas: { body: SignUpRequestSchema },
+  rateLimit: [
+    { scope: 'signup-ip', key: 'ip', ...IDENTITY_LIMITS.signUpPerIp },
+    { scope: 'signup-email', key: 'email', ...IDENTITY_LIMITS.signUpPerEmail },
+  ],
+};
+
+type SignUpHttpRequest = HttpRequest<undefined, undefined, SignUpRequest, true>;
+
+const signUpOnce = async (
+  clientId: string,
+  email: string,
+  body: SignUpRequest,
+  nonce: string,
+): Promise<void> => {
+  await signUp({
+    clientId,
+    email,
+    password: body.password,
+    language: body.locale,
+    clientMetadata: { nonce },
+  });
+};
+
+interface ExistingUser {
+  confirmed: boolean;
+  language: Lang;
+}
+
+const readExistingUser = async (email: string, fallback: Lang): Promise<ExistingUser> => {
+  const out = await cognitoClient.send(
+    new AdminGetUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: email }),
+  );
+  const locale = out.UserAttributes?.find((a) => a.Name === 'locale')?.Value;
+  return {
+    confirmed: out.UserStatus !== 'UNCONFIRMED',
+    language: locale === 'fr' || locale === 'en' ? locale : fallback,
+  };
+};
+
+/** `POST /v1/auth/sign-up`. */
+export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpResponse> => {
+  const startedAt = Date.now();
+  const body = request.body;
+  const email = normaliseEmail(body.email);
+  const correlationId = correlationOf(request);
+  const clientId = requireEnv('WEB_CLIENT_ID');
+  const hmac = await emailHmac(email);
+  const ip = sourceIp(request);
+  const sourceIpHash = ip === undefined ? undefined : await rateLimitSubjectHash('ip', ip);
+
+  const legal = await getCurrentLegalVersions(body.locale);
+  const nonce = randomBytes(16).toString('base64url');
+  const now = new Date();
+  await getDocClient().send(
+    new PutCommand({
+      TableName: mainTableName(),
+      Item: {
+        ...keys.pendingSignUp(hmac),
+        [ATTR.ENTITY_TYPE]: 'PendingSignUp',
+        nonce,
+        nonceIssuedAt: now.toISOString(),
+        language: body.locale,
+        ...(body.timeZone === undefined ? {} : { timeZone: body.timeZone }),
+        consents: {
+          terms: legal.terms,
+          privacy: legal.privacy,
+          age15: { seq: AGE_DECLARATION_SEQ },
+        },
+        acceptedAt: now.toISOString(),
+        ...(sourceIpHash === undefined ? {} : { sourceIpHash }),
+        [ATTR.TTL]: Math.floor(now.getTime() / 1000) + TTL_SECONDS.pendingSignUp,
+      },
+    }),
+  );
+
+  let existing = false;
+  try {
+    try {
+      await signUpOnce(clientId, email, body, nonce);
+    } catch (err) {
+      if (!(err instanceof UsernameExistsError)) throw err;
+      const user = await readExistingUser(email, body.locale);
+      if (user.confirmed) {
+        existing = true;
+        await deletePendingSignUp(hmac);
+        await getMailer().send({ to: email, template: 'signUpAttempt', lang: user.language });
+      } else {
+        await cognitoClient.send(
+          new AdminDeleteUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: email }),
+        );
+        await signUpOnce(clientId, email, body, nonce);
+      }
+    }
+  } catch (err) {
+    if (!existing) {
+      await deletePendingSignUp(hmac).catch(() => undefined);
+    }
+    throw mapEmailCap(err);
+  }
+
+  await writeAudit(
+    {
+      action: existing ? AuditAction.SIGNUP_EXISTING : AuditAction.SIGNUP_REQUESTED,
+      actorId: 'anon',
+      targetType: 'email',
+      targetId: hmac,
+      ...(sourceIpHash === undefined ? {} : { sourceIpHash }),
+      correlationId,
+    },
+    { bestEffort: true },
+  );
+  logger.info('Sign-up accepted');
+
+  await waitForFloor(startedAt);
+  return acceptedResponse({ status: SIGN_UP_PENDING_STATUS }, request.correlationId);
+};
+

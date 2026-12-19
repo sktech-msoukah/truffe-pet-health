@@ -52,6 +52,8 @@
     "enableStep1": "1. Scannez ce QR code avec votre application d’authentification.",
     "qrAlt": "QR code à scanner avec votre application d’authentification",
     "manualKey": "Vous ne pouvez pas scanner ? Saisissez cette clé : {secret}",
+    "copy": "Copier la clé",
+    "copied": "Clé copiée.",
     "enableStep2": "2. Saisissez le code à 6 chiffres affiché par l’application.",
     "verify": "Vérifier et activer",
     "verifying": "Vérification…",

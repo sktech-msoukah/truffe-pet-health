@@ -39,6 +39,8 @@ const pending: PendingSignUpItem = {
     privacy: { seq: 2, versionLabel: '2', lang: 'fr' },
     age15: { seq: 1 },
   },
+  nonce: 'n0nce',
+  nonceIssuedAt: ACCEPTED,
   acceptedAt: ACCEPTED,
 };
 

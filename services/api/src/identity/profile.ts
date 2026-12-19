@@ -27,6 +27,10 @@ export interface PendingConsentRef {
 
 /** `SIGNUP#<emailHmac>` item (data-model.md 2.1), as read by the post-confirmation trigger. */
 export interface PendingSignUpItem {
+  /** 128-bit base64url nonce checked by the pre-sign-up trigger (data-model.md 2.1). */
+  nonce: string;
+  /** ISO instant of the nonce issue; the trigger accepts <= 5 min. */
+  nonceIssuedAt: string;
   language: Lang;
   timeZone?: string;
   consents: {
