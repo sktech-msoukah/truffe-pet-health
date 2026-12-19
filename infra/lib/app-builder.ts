@@ -162,7 +162,12 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
     ...stackProps(config, 'Messaging'),
     foundation,
   });
-  const auth = new AuthStack(app, id('Auth'), { ...stackProps(config, 'Auth'), messaging, web });
+  const auth = new AuthStack(app, id('Auth'), {
+    ...stackProps(config, 'Auth'),
+    data,
+    messaging,
+    web,
+  });
   const workflows = new WorkflowsStack(app, id('Workflows'), {
     ...stackProps(config, 'Workflows'),
     data,
@@ -173,6 +178,7 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
     foundation,
     data,
     api,
+    auth,
   });
 
   // Explicit dependencies (plan D7), so the deploy order holds even before any cross-stack token.
@@ -181,6 +187,7 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
   data.addStackDependency(web, 'fallback CORS origin');
   messaging.addStackDependency(foundation, 'alarm topic');
   auth.addStackDependency(messaging, 'SES identity and configuration set');
+  auth.addStackDependency(data, 'tables of the identity triggers (001 D8)');
   auth.addStackDependency(web, 'callback and logout URLs');
   workflows.addStackDependency(data, 'tables, buckets, scan events');
   api.addStackDependency(auth, 'JWT authorizer');

@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type ReactElement,
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
+import { type SupportedLang } from '../i18n/index.ts';
 import { pageTitleKey } from './page-title.ts';
 
 export const MAIN_ID = 'main';
@@ -21,9 +22,11 @@ export interface LayoutProps {
   banners?: ReactNode;
   /** Extra nav items (`<li>`), for example Sign in / Sign out (T044). */
   navExtra?: ReactNode;
+  /** Signed-in only: persists the language choice on the account (T044, FR-033). */
+  persistLanguage?: (lang: SupportedLang) => Promise<void>;
 }
 
-export function Layout({ banners, navExtra }: LayoutProps = {}): ReactElement {
+export function Layout({ banners, navExtra, persistLanguage }: LayoutProps = {}): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
   const { t, i18n } = useTranslation();
@@ -34,7 +37,8 @@ export function Layout({ banners, navExtra }: LayoutProps = {}): ReactElement {
   const titleKey = pageTitleKey(matches);
 
   useEffect(() => {
-    document.title = t('app.documentTitle', { page: t(titleKey) });
+    // Title keys may carry a namespace prefix (`auth:signIn.title`), outside the typed default namespace.
+    document.title = t('app.documentTitle', { page: (t as (key: string) => string)(titleKey) });
   }, [t, titleKey, i18n.language]);
 
   useEffect(() => {
@@ -97,7 +101,7 @@ export function Layout({ banners, navExtra }: LayoutProps = {}): ReactElement {
               {navExtra}
             </ul>
           </nav>
-          <LanguageSwitcher />
+          <LanguageSwitcher {...(persistLanguage ? { persist: persistLanguage } : {})} />
         </div>
       </header>
       <main id={MAIN_ID} ref={mainRef} tabIndex={-1} className="shell-main">

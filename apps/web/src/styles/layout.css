@@ -185,3 +185,17 @@
     padding: var(--space-8) var(--space-6);
   }
 }
+
+/* Sign out is a button styled as a nav link. */
+button.shell-nav__link {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.language-switcher__error {
+  margin: 0;
+  color: var(--color-danger, #b00020);
+  font-size: 0.875rem;
+}

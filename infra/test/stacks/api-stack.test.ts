@@ -5,6 +5,10 @@ import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import {
   ACCESS_LOG_FORMAT,
+  AUTH_PUBLIC_THROTTLE,
+  IDENTITY_COGNITO_ACTIONS,
+  RESEND_CODE_ROUTE_KEY,
+  SIGN_UP_ROUTE_KEY,
   HEALTH_ROUTE_KEY,
   HEALTH_THROTTLE,
 } from '../../lib/stacks/api-stack.ts';
@@ -69,12 +73,24 @@ function commonSuite(template: Template, env: Env): void {
   it('[PFR-013] [NFR-009] GET /v1/health is public, whoami and every other route use the JWT authorizer', () => {
     const routes = template.findResources('AWS::ApiGatewayV2::Route');
     const entries = Object.values(routes).map((r) => r.Properties as Json);
-    expect(entries.map((r) => r.RouteKey).sort()).toEqual([
-      'GET /v1/health',
-      'GET /v1/platform/whoami',
-    ]);
+    expect(entries.map((r) => r.RouteKey).sort()).toEqual(
+      [
+        'GET /v1/health',
+        'GET /v1/platform/whoami',
+        'POST /v1/auth/sign-up',
+        'POST /v1/auth/resend-code',
+        'GET /v1/me/session',
+        'PUT /v1/me/language',
+        'POST /v1/me/password',
+        'POST /v1/me/sign-out-all',
+        'POST /v1/me/mfa/sync',
+        'POST /v1/me/mfa/disable',
+      ].sort(),
+    );
+    const publicKeys = [HEALTH_ROUTE_KEY, SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY];
+    expect(entries.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(3);
     for (const route of entries) {
-      if (route.RouteKey === HEALTH_ROUTE_KEY) {
+      if (publicKeys.includes(route.RouteKey as string)) {
         expect(route.AuthorizationType).toBe('NONE');
         expect(route.AuthorizerId).toBeUndefined();
       } else {
@@ -97,8 +113,17 @@ function commonSuite(template: Template, env: Env): void {
           ThrottlingRateLimit: HEALTH_THROTTLE.rateLimit,
           ThrottlingBurstLimit: HEALTH_THROTTLE.burstLimit,
         },
+        [SIGN_UP_ROUTE_KEY]: {
+          ThrottlingRateLimit: 2,
+          ThrottlingBurstLimit: 5,
+        },
+        [RESEND_CODE_ROUTE_KEY]: {
+          ThrottlingRateLimit: 2,
+          ThrottlingBurstLimit: 5,
+        },
       },
     });
+    expect(AUTH_PUBLIC_THROTTLE).toEqual({ rateLimit: 2, burstLimit: 5 });
     expect(HEALTH_THROTTLE).toEqual({ rateLimit: 5, burstLimit: 10 });
   });
 
@@ -110,6 +135,84 @@ function commonSuite(template: Template, env: Env): void {
     expect(routeIds).toHaveLength(1);
     const stage = only(template, 'AWS::ApiGatewayV2::Stage');
     expect(stage.DependsOn as string[]).toEqual(expect.arrayContaining(routeIds));
+  });
+
+  it('[PFR-013] the stage depends on the two public auth routes named in its RouteSettings', () => {
+    const stage = only(template, 'AWS::ApiGatewayV2::Stage');
+    for (const key of [SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY]) {
+      const ids = Object.keys(
+        template.findResources('AWS::ApiGatewayV2::Route', { Properties: { RouteKey: key } }),
+      );
+      expect(ids).toHaveLength(1);
+      expect(stage.DependsOn as string[]).toEqual(expect.arrayContaining(ids));
+    }
+  });
+
+  it('[FR-001] [NFR-015] api-identity: arm64, 512 MB / 10 s, env and 30-day log group', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: `truffe-pet-health-${env}-api-identity`,
+      Runtime: 'nodejs22.x',
+      Architectures: ['arm64'],
+      MemorySize: 512,
+      Timeout: 10,
+      TracingConfig: { Mode: 'Active' },
+      Environment: {
+        Variables: Match.objectLike({
+          APP_ENV: env,
+          MAIN_TABLE_NAME: Match.anyValue(),
+          AUDIT_TABLE_NAME: Match.anyValue(),
+          USER_POOL_ID: Match.anyValue(),
+          WEB_CLIENT_ID: Match.anyValue(),
+          SERVER_CLIENT_ID: Match.anyValue(),
+          MESSAGING_FROM_EMAIL_PARAM: `/truffe-pet-health/${env}/messaging/from-email`,
+          MESSAGING_CONFIGURATION_SET_PARAM: `/truffe-pet-health/${env}/messaging/configuration-set-name`,
+        }),
+      },
+    });
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: `/aws/lambda/truffe-pet-health-${env}-api-identity`,
+      RetentionInDays: 30,
+    });
+  });
+
+  it('[NFR-015] api-identity grants: Cognito admin actions on the pool ARN only, no wildcard resource', () => {
+    const policies = Object.values(template.findResources('AWS::IAM::Policy')).filter((p) =>
+      JSON.stringify(p).includes('api-identity') || JSON.stringify(p).includes('IdentityFunction'),
+    );
+    expect(policies.length).toBeGreaterThan(0);
+    const statements = policies.flatMap(
+      (p) =>
+        ((p.Properties as Json).PolicyDocument as { Statement: Json[] }).Statement as {
+          Action: string | string[];
+          Resource: unknown;
+        }[],
+    );
+    const cognito = statements.filter((s) =>
+      [s.Action].flat().some((a) => a.startsWith('cognito-idp:')),
+    );
+    expect(cognito).toHaveLength(1);
+    expect([cognito[0]!.Action].flat().sort()).toEqual([...IDENTITY_COGNITO_ACTIONS].sort());
+    expect(JSON.stringify(cognito[0]!.Resource)).not.toBe('"*"');
+    expect(JSON.stringify(cognito[0]!.Resource)).toContain('UserPool');
+    const actions = statements.flatMap((s) => [s.Action].flat());
+    expect(actions).toEqual(expect.arrayContaining(['dynamodb:Query', 'dynamodb:PutItem']));
+    expect(actions).toContain('ssm:GetParameter');
+    expect(actions).toContain('ssm:GetParameters');
+    for (const s of statements) {
+      if ([s.Action].flat().some((a) => a.startsWith('xray:'))) continue;
+      expect(s.Resource).not.toBe('*');
+    }
+  });
+
+  it('[FR-001] api-platform gets MAIN_TABLE_NAME and dynamodb:GetItem (session guard)', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: `truffe-pet-health-${env}-api-platform`,
+      Environment: { Variables: Match.objectLike({ MAIN_TABLE_NAME: Match.anyValue() }) },
+    });
+    const found = Object.values(template.findResources('AWS::IAM::Policy')).filter((p) =>
+      JSON.stringify(p).includes('PlatformFunction'),
+    );
+    expect(JSON.stringify(found)).toContain('dynamodb:GetItem');
   });
 
   it('[PFR-013] [NFR-009] writes JSON access logs to a 30-day log group, without IP or user agent', () => {
@@ -184,7 +287,8 @@ function commonSuite(template: Template, env: Env): void {
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as Json,
     );
-    const secured = routes.filter((r) => r.RouteKey !== HEALTH_ROUTE_KEY);
+    const publicKeys = [HEALTH_ROUTE_KEY, SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY];
+    const secured = routes.filter((r) => !publicKeys.includes(r.RouteKey as string));
     expect(secured.length).toBeGreaterThan(0);
     for (const route of secured) {
       expect(route.AuthorizerId).toEqual({ Ref: authorizerId });

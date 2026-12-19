@@ -31,10 +31,10 @@ const EXPECTED_DEPS: Record<string, string[]> = {
   Web: [],
   Data: ['Foundation', 'Web'],
   Messaging: ['Foundation'],
-  Auth: ['Messaging', 'Web'],
+  Auth: ['Data', 'Messaging', 'Web'],
   Workflows: ['Data'],
   Api: ['Auth', 'Data', 'Web'],
-  Observability: ['Foundation', 'Data', 'Api'],
+  Observability: ['Foundation', 'Data', 'Api', 'Auth'], // Auth: identity-errors alarm on the 5 Cognito triggers (001 T043)
 };
 
 function suffix(name: string, prefix: string): string {
@@ -67,6 +67,8 @@ describe('buildApp: stacks, names, order and dependencies (plan D7)', () => {
         const id = suffix(stack.stackName, prefix);
         const expected = [...(EXPECTED_DEPS[id] ?? [])];
         if (id === 'Web' && domainMode) expected.push('EdgeCert');
+        // Domain mode: api-identity's ses:SendEmail grant references the SES identity of Messaging (001 T042).
+        if (id === 'Api' && domainMode) expected.push('Messaging');
         expect(stack.dependencies.map((d) => suffix(d.stackName, prefix)).sort()).toEqual(
           expected.sort(),
         );

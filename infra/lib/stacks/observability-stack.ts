@@ -18,6 +18,8 @@ import {
   ComparisonOperator,
   Dashboard,
   GraphWidget,
+  LogQueryVisualizationType,
+  LogQueryWidget,
   MathExpression,
   Metric,
   PeriodOverride,
@@ -37,6 +39,8 @@ import type { Construct } from 'constructs';
 import { resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { ApiStack } from './api-stack.ts';
+import type { AuthStack } from './auth-stack.ts';
+import { TRIGGER_NAMES } from '../constructs/identity-triggers.ts';
 import type { DataStack } from './data-stack.ts';
 import type { FoundationStack } from './foundation-stack.ts';
 
@@ -44,12 +48,15 @@ export interface ObservabilityStackProps extends AppStackProps {
   readonly foundation: FoundationStack;
   readonly data: DataStack;
   readonly api: ApiStack;
+  /** Identity trigger functions (001 T043). */
+  readonly auth: AuthStack;
 }
 
 /** Short names (`truffe-pet-health-<env>-<name>`). */
 export const OBSERVABILITY_NAMES = {
   dashboard: 'platform',
   api5xxAlarm: 'api-5xx-rate',
+  identityErrorsAlarm: 'identity-errors',
   envBudget: 'monthly',
   accountBudget: 'account',
 } as const;
@@ -74,8 +81,11 @@ export class ObservabilityStack extends AppStack {
   public readonly foundation: FoundationStack;
   public readonly data: DataStack;
   public readonly api: ApiStack;
+  public readonly auth: AuthStack;
   public readonly dashboard: Dashboard;
   public readonly api5xxAlarm: Alarm;
+  /** Sum of Lambda Errors of the 6 identity functions > 0 over 15 minutes (001, NFR-014). */
+  public readonly identityErrorsAlarm: Alarm;
   public readonly envBudget: CfnBudget;
   /** Prod only. */
   public readonly accountBudget: CfnBudget | undefined;
@@ -85,6 +95,7 @@ export class ObservabilityStack extends AppStack {
     this.foundation = props.foundation;
     this.data = props.data;
     this.api = props.api;
+    this.auth = props.auth;
     const { config } = this;
     const topic = this.foundation.alarmTopic;
     const httpApi = this.api.httpApi;
@@ -109,6 +120,36 @@ export class ObservabilityStack extends AppStack {
       treatMissingData: TreatMissingData.NOT_BREACHING,
     });
     this.api5xxAlarm.addAlarmAction(new SnsAction(topic));
+
+    // --- Identity errors alarm (001 T043, NFR-014, plan D12: free AWS/Lambda metrics) ---------
+    const identityFns = [
+      this.api.identityFunction,
+      ...TRIGGER_NAMES.map((n) => this.auth.triggers.functions[n]),
+    ];
+    const idPeriod = Duration.minutes(15);
+    const idMetrics: Record<string, IMetric> = {};
+    identityFns.forEach((f, i) => {
+      idMetrics[`e${i}`] = f.fn.metricErrors({ period: idPeriod, statistic: 'Sum' });
+    });
+    const identityErrors = new MathExpression({
+      expression: Object.keys(idMetrics)
+        .map((k) => `FILL(${k}, 0)`)
+        .join(' + '),
+      label: 'identity errors',
+      period: idPeriod,
+      usingMetrics: idMetrics,
+    });
+    this.identityErrorsAlarm = new Alarm(this, 'IdentityErrorsAlarm', {
+      alarmName: resourceName(config, OBSERVABILITY_NAMES.identityErrorsAlarm),
+      alarmDescription:
+        'Any error in the 6 identity functions (api-identity and 5 Cognito triggers) over 15 minutes (NFR-014).',
+      metric: identityErrors,
+      threshold: 0,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    this.identityErrorsAlarm.addAlarmAction(new SnsAction(topic));
 
     // --- Dashboard ---------------------------------------------------------------------------
     const avMetricsNamespace = avNamespace(config.envName);
@@ -152,7 +193,11 @@ export class ObservabilityStack extends AppStack {
       widget('API 5xx rate (%)', [errorRate]),
       new AlarmStatusWidget({
         title: 'Alarms',
-        alarms: [this.api5xxAlarm, ...this.data.malwareScan.alarms.alarms],
+        alarms: [
+          this.api5xxAlarm,
+          this.identityErrorsAlarm,
+          ...this.data.malwareScan.alarms.alarms,
+        ],
         width: 8,
         height: 6,
       }),
@@ -188,6 +233,60 @@ export class ObservabilityStack extends AppStack {
           label: 'definitions age',
         }),
       ]),
+    );
+
+    // Identity (001): errors/duration per function and Logs Insights counts (plan D12: no new
+    // custom metric in dev; sign-ups and locks are structured log lines).
+    const triggers = this.auth.triggers.functions;
+    this.dashboard.addWidgets(
+      widget(
+        'identity function errors',
+        identityFns.map((f) =>
+          f.fn.metricErrors({
+            period,
+            statistic: 'Sum',
+            label: f.functionName.replace(/^truffe-pet-health-[a-z]+-/, ''),
+          }),
+        ),
+        12,
+      ),
+      widget(
+        'identity function duration p95 (ms)',
+        identityFns.map((f) =>
+          f.fn.metricDuration({
+            period,
+            statistic: 'p95',
+            label: f.functionName.replace(/^truffe-pet-health-[a-z]+-/, ''),
+          }),
+        ),
+        12,
+      ),
+    );
+    this.dashboard.addWidgets(
+      new LogQueryWidget({
+        title: 'identity sign-ups (profiles created)',
+        logGroupNames: [triggers['post-confirmation'].logGroup.logGroupName],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "PROFILE_CREATION_DONE"',
+          'stats count(*) as signUps by bin(1h)',
+        ],
+        view: LogQueryVisualizationType.BAR,
+        width: 12,
+        height: 6,
+      }),
+      new LogQueryWidget({
+        title: 'identity sign-in locks',
+        logGroupNames: [triggers['pre-auth'].logGroup.logGroupName],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message like /sign-in denied/',
+          'stats count(*) as locks by bin(1h)',
+        ],
+        view: LogQueryVisualizationType.BAR,
+        width: 12,
+        height: 6,
+      }),
     );
 
     // --- Budgets (NFR-031) -------------------------------------------------------------------

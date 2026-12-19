@@ -1,32 +1,74 @@
-// Route table [PLT-03] [PFR-020] (react-router v8, data mode). The CloudFront
-// viewer-request function `spa-rewrite` serves index.html for every extension-less path, so
-// these deep links work on reload.
+// Route table [PLT-03] [PFR-020] [US-001] [US-003] [US-015] (plan D14, react-router v8, data
+// mode). The CloudFront viewer-request function `spa-rewrite` serves index.html for every
+// extension-less path, so these deep links work on reload.
+// Chunks: `auth` (public auth screens), `settings` (security settings), `admin`.
 import { type ComponentType } from 'react';
-import { type RouteObject } from 'react-router';
+import { Outlet, type RouteObject } from 'react-router';
+import { RequireAuth } from '../auth/RequireAuth.tsx';
+import type * as AuthPagesModule from '../pages/auth/index.ts';
 import { AppPlaceholder } from '../pages/AppPlaceholder.tsx';
 import { AuthCallback } from '../pages/AuthCallback.tsx';
 import { Home } from '../pages/Home.tsx';
-import { Layout, ShellLoading } from './Layout.tsx';
+import { LegalPlaceholder } from '../pages/legal/LegalPlaceholder.tsx';
+import { ShellLoading } from './Layout.tsx';
 import { NotFound } from './NotFound.tsx';
 import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
+import { ShellRoute } from './ShellRoute.tsx';
+
 
 /** Loads the admin placeholder chunk on demand (separate bundle, PFR-020). */
 export async function loadAdminComponent(): Promise<ComponentType> {
   return (await import('../admin/AdminPlaceholder.tsx')).AdminPlaceholder;
 }
 
+type AuthPages = typeof AuthPagesModule;
+
+/** Lazy loader for one auth screen; all of them share the `auth` chunk. */
+export function loadAuthPage(name: keyof AuthPages): () => Promise<ComponentType> {
+  return async () => (await import('../pages/auth/index.ts'))[name];
+}
+
+/** Lazy loader of the security settings (chunk `settings`), bound to the deployment env. */
+export function loadSecuritySettings(env?: 'dev' | 'prod'): () => Promise<ComponentType> {
+  return async () => {
+    const { SecuritySettings } = await import('../pages/settings/SecuritySettings.tsx');
+    return function SecuritySettingsRoute() {
+      return <SecuritySettings {...(env ? { env } : {})} />;
+    };
+  };
+}
+
 const handle = (titleKey: RouteHandle['titleKey']): RouteHandle => ({ titleKey });
+
+/** Signed-out visitors are redirected to the sign-in page (plan D14, FR-011). */
+function ProtectedArea() {
+  return (
+    <RequireAuth>
+      <Outlet />
+    </RequireAuth>
+  );
+}
+
+export interface RoutesOptions {
+  /** Deployment environment from the runtime config (TOTP issuer `Truffe` / `Truffe dev`). */
+  env?: 'dev' | 'prod';
+}
 
 /**
  * Builds a fresh route table. A factory, not a shared constant: the router mutates the
  * `lazy` definitions once resolved, so each router (app, tests) needs its own objects.
  */
-export function createRoutes(): RouteObject[] {
+export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
+  const authRoute = (path: string, name: keyof AuthPages, titleKey: RouteHandle['titleKey']): RouteObject => ({
+    path,
+    handle: handle(titleKey),
+    lazy: { Component: loadAuthPage(name) },
+  });
   return [
     {
       id: 'shell',
-      Component: Layout,
+      Component: ShellRoute,
       HydrateFallback: ShellLoading,
       children: [
         {
@@ -36,12 +78,42 @@ export function createRoutes(): RouteObject[] {
           handle: handle('routeError.title'),
           children: [
             { index: true, Component: Home, handle: handle('nav.home') },
-            { path: 'app/*', Component: AppPlaceholder, handle: handle('nav.app') },
+            authRoute('sign-up', 'SignUp', 'auth:signUp.title'),
+            authRoute('verify-email', 'VerifyEmail', 'auth:verify.title'),
+            authRoute('sign-in', 'SignIn', 'auth:signIn.title'),
+            authRoute('sign-in/mfa', 'SignInMfa', 'auth:mfaChallenge.title'),
+            authRoute('forgot-password', 'ForgotPassword', 'auth:forgot.title'),
+            authRoute('reset-password', 'ResetPassword', 'auth:reset.title'),
+            {
+              id: 'app',
+              path: 'app',
+              Component: ProtectedArea,
+              children: [
+                { index: true, Component: AppPlaceholder, handle: handle('nav.app') },
+                {
+                  id: 'settings',
+                  path: 'settings/security',
+                  handle: handle('settings:security.title'),
+                  lazy: { Component: loadSecuritySettings(options.env) },
+                },
+                { path: '*', Component: NotFound, handle: handle('notFound.title') },
+              ],
+            },
             {
               id: 'admin',
               path: 'admin/*',
               handle: handle('nav.admin'),
               lazy: { Component: loadAdminComponent },
+            },
+            {
+              path: 'legal/terms',
+              element: <LegalPlaceholder kind="terms" />,
+              handle: handle('placeholders.legal.terms.title'),
+            },
+            {
+              path: 'legal/privacy',
+              element: <LegalPlaceholder kind="privacy" />,
+              handle: handle('placeholders.legal.privacy.title'),
             },
             {
               path: 'auth/callback',

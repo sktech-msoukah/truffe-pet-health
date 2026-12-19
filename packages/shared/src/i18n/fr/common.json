@@ -11,13 +11,18 @@
     "menuClose": "Fermer le menu",
     "home": "Accueil",
     "app": "Mon espace",
-    "admin": "Administration"
+    "admin": "Administration",
+    "signIn": "Connexion",
+    "signUp": "Créer un compte",
+    "security": "Sécurité",
+    "signOut": "Se déconnecter"
   },
   "language": {
     "switcherLabel": "Choisir la langue",
     "fr": "Français",
     "en": "English",
-    "changed": "Langue modifiée\u00a0: {language}"
+    "changed": "Langue modifiée\u00a0: {language}",
+    "saveFailed": "Impossible d’enregistrer la langue de votre compte. Le choix précédent est rétabli."
   },
   "status": {
     "loading": "Chargement…"
@@ -35,11 +40,14 @@
   "placeholders": {
     "home": {
       "title": "Bienvenue sur Truffe",
-      "body": "Vaccins, traitements, rendez-vous vétérinaires et voyages\u00a0: bientôt tout au même endroit."
+      "body": "Vaccins, traitements, rendez-vous vétérinaires et voyages\u00a0: bientôt tout au même endroit.",
+      "signIn": "Se connecter",
+      "signUp": "Créer un compte"
     },
     "app": {
       "title": "Mon espace",
-      "body": "Votre espace personnel arrive bientôt."
+      "body": "Bienvenue dans votre espace.",
+      "securityLink": "Gérer la sécurité du compte"
     },
     "admin": {
       "title": "Administration",
@@ -48,6 +56,16 @@
     "authCallback": {
       "title": "Connexion en cours…",
       "body": "Merci de patienter, la redirection va se faire automatiquement."
+    },
+    "legal": {
+      "terms": {
+        "title": "Conditions d’utilisation",
+        "body": "Les conditions d’utilisation seront publiées prochainement."
+      },
+      "privacy": {
+        "title": "Politique de confidentialité",
+        "body": "La politique de confidentialité sera publiée prochainement."
+      }
     }
   },
   "routeError": {

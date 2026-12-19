@@ -9,6 +9,7 @@ import { App } from './app/App.tsx';
 import { configureAmplify } from './auth/amplify.ts';
 import { ConfigErrorScreen, detectBootLang } from './config/ConfigErrorScreen.tsx';
 import { loadRuntimeConfig, type RuntimeConfigResult } from './config/runtime-config.ts';
+import { captureInstallPrompt } from './pwa/install.ts';
 import { registerServiceWorker } from './pwa/register-sw.ts';
 
 /** A startup step run after Amplify is configured and before the first render. */
@@ -34,12 +35,13 @@ export async function bootstrap(
   options: BootstrapOptions = {},
 ): Promise<BootstrapOutcome> {
   const root = createRoot(container);
+  captureInstallPrompt(); // before the first render so `beforeinstallprompt` is not missed (FR-038)
   registerServiceWorker(); // PWA shell (T060); no-op without the Service Worker API
   return start(root, options);
 }
 
 async function start(root: Root, options: BootstrapOptions): Promise<BootstrapOutcome> {
-  const { init = [], loadConfig = () => loadRuntimeConfig(), renderApp = () => <App /> } = options;
+  const { init = [], loadConfig = () => loadRuntimeConfig(), renderApp = (config) => <App env={config.env} /> } = options;
 
   try {
     const result = await loadConfig();

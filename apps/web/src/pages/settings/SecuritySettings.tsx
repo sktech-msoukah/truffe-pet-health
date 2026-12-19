@@ -24,7 +24,7 @@ export function SecuritySettings({ env }: SecuritySettingsProps): ReactElement {
   };
 
   return (
-    <main className="settings-page" aria-labelledby="security-title">
+    <section className="settings-page" aria-labelledby="security-title">
       <h1 id="security-title">{t('settings:security.title')}</h1>
       <ChangePasswordForm />
       <section aria-labelledby="mfa-title" className="settings-section">
@@ -55,6 +55,6 @@ export function SecuritySettings({ env }: SecuritySettingsProps): ReactElement {
       </section>
       <SignOutAll />
       <InstallApp />
-    </main>
+    </section>
   );
 }

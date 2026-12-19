@@ -8,15 +8,35 @@ import { SUPPORTED_LANGS, currentLang, setLanguage, type SupportedLang } from '.
  * attribute, and a polite live region announcing the change in the new language.
  * Native buttons: Tab to reach, Enter/Space to activate.
  */
-export function LanguageSwitcher(): ReactElement {
+export interface LanguageSwitcherProps {
+  /**
+   * Signed-in users: saves the choice on the account. The UI switches first (optimistic);
+   * when saving fails the previous language is restored and an error is announced.
+   */
+  persist?: (lang: SupportedLang) => Promise<void>;
+}
+
+export function LanguageSwitcher({ persist }: LanguageSwitcherProps = {}): ReactElement {
   const { t, i18n } = useTranslation();
   const labelId = useId();
   const [announcement, setAnnouncement] = useState('');
+  const [failed, setFailed] = useState(false);
   const active = currentLang(i18n);
 
   const choose = async (lang: SupportedLang): Promise<void> => {
     if (lang === active) return;
+    setFailed(false);
     await setLanguage(lang, i18n);
+    if (persist) {
+      try {
+        await persist(lang);
+      } catch {
+        await setLanguage(active, i18n);
+        setFailed(true);
+        setAnnouncement('');
+        return;
+      }
+    }
     setAnnouncement(
       i18n.t('language.changed', {
         lng: lang,
@@ -49,6 +69,11 @@ export function LanguageSwitcher(): ReactElement {
       <p role="status" aria-live="polite" aria-atomic="true" className="visually-hidden">
         {announcement}
       </p>
+      {failed ? (
+        <p role="alert" className="language-switcher__error">
+          {t('language.saveFailed')}
+        </p>
+      ) : null}
     </div>
   );
 }

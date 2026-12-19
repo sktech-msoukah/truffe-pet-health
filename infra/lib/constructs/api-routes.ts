@@ -13,8 +13,13 @@ import {
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { Construct } from 'constructs';
 
-/** Route keys (`<METHOD> <path>`) allowed to have no authorizer. 000: the shallow health check. */
-export const PUBLIC_ROUTES = ['GET /v1/health'] as const;
+/** Route keys (`<METHOD> <path>`) allowed to have no authorizer. 000: the shallow health check;
+ * 001: sign-up and resend-code (the caller has no token yet). */
+export const PUBLIC_ROUTES = [
+  'GET /v1/health',
+  'POST /v1/auth/sign-up',
+  'POST /v1/auth/resend-code',
+] as const;
 export type PublicRouteKey = (typeof PUBLIC_ROUTES)[number];
 
 /** `true` when the route key is listed in PUBLIC_ROUTES. */

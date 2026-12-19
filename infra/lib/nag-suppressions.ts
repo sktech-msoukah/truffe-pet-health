@@ -284,6 +284,27 @@ export const NAG_SUPPRESSIONS: readonly NagSuppressionEntry[] = [
     references: ['plan D19', 'PFR-013', 'NFR-009'],
   },
 
+  {
+    key: 'api-auth-sign-up-route-public',
+    stack: 'Api',
+    path: '**/PostV1AuthSignUp',
+    rules: ['AwsSolutions-APIG4', 'AwsSolutions-COG4'],
+    reason:
+      'POST /v1/auth/sign-up is public by spec (the caller has no token yet); throttled 2/5 per ' +
+      'second and rate-limited per IP/email in the handler.',
+    references: ['plan D19', 'FR-001', 'NFR-011'],
+  },
+  {
+    key: 'api-auth-resend-code-route-public',
+    stack: 'Api',
+    path: '**/PostV1AuthResendCode',
+    rules: ['AwsSolutions-APIG4', 'AwsSolutions-COG4'],
+    reason:
+      'POST /v1/auth/resend-code is public by spec (the caller has no token yet); throttled 2/5 ' +
+      'per second and rate-limited in the handler.',
+    references: ['plan D19', 'FR-001', 'NFR-011'],
+  },
+
   // --- Web (T054) ----------------------------------------------------------------------------
   {
     key: 'web-distribution-no-geo-restriction',

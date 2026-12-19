@@ -59,7 +59,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
   });
 
   it('[PFR-019] [NFR-029] the 5xx alarm uses metric math with a 20 request guard, period 300, threshold 1', () => {
-    template.resourceCountIs('AWS::CloudWatch::Alarm', 1);
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 2);
     template.hasResourceProperties('AWS::CloudWatch::Alarm', {
       AlarmName: `${prefix}-api-5xx-rate`,
       Threshold: 1,
@@ -90,9 +90,55 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
 
   it('[PFR-019] the 5xx alarm notifies the Foundation alarm topic', () => {
     const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
-    const actions = (alarms[0]?.Properties as { AlarmActions?: unknown[] }).AlarmActions ?? [];
-    expect(actions).toHaveLength(1);
-    expect(JSON.stringify(actions)).toContain('AlarmTopic');
+    expect(alarms).toHaveLength(2);
+    for (const alarm of alarms) {
+      const actions = (alarm.Properties as { AlarmActions?: unknown[] }).AlarmActions ?? [];
+      expect(actions).toHaveLength(1);
+      expect(JSON.stringify(actions)).toContain('AlarmTopic');
+    }
+  });
+
+  it('[NFR-014] identity-errors alarm sums AWS/Lambda Errors of the 6 identity functions over 15 min', () => {
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: `${prefix}-identity-errors`,
+      Threshold: 0,
+      ComparisonOperator: 'GreaterThanThreshold',
+      EvaluationPeriods: 1,
+      TreatMissingData: 'notBreaching',
+    });
+    const alarm = Object.values(template.findResources('AWS::CloudWatch::Alarm')).find(
+      (r) => (r.Properties as { AlarmName?: string }).AlarmName === `${prefix}-identity-errors`,
+    );
+    const metrics = (alarm?.Properties as { Metrics: Record<string, unknown>[] }).Metrics;
+    const stats = metrics.filter((m) => m.MetricStat !== undefined) as {
+      MetricStat: { Period: number; Metric: { MetricName: string; Namespace: string } };
+    }[];
+    expect(stats).toHaveLength(6);
+    for (const m of stats) {
+      expect(m.MetricStat.Period).toBe(900);
+      expect(m.MetricStat.Metric).toMatchObject({ MetricName: 'Errors', Namespace: 'AWS/Lambda' });
+    }
+    const body = JSON.stringify(metrics);
+    expect(body.match(/StackName":"TruffePetHealth-\w+-Api/g)).toHaveLength(1);
+    expect(body.match(/StackName":"TruffePetHealth-\w+-Auth/g)).toHaveLength(5);
+    expect(body).toContain('IdentityFunction');
+    for (const n of ['presignup', 'preauth', 'postauth', 'postconfirmation', 'custommessage']) {
+      expect(body, n).toContain(`Fn${n}Function`);
+    }
+  });
+
+  it('[NFR-014] the dashboard has the identity widgets (Logs Insights sign-ups and locks, errors, duration)', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'identity function errors',
+      'identity function duration',
+      'identity sign-ups',
+      'identity sign-in locks',
+      'PROFILE_CREATION_DONE',
+      'sign-in denied',
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
   });
 
   it('[PFR-019] does not duplicate the AV alarms (they live in the Data stack)', () => {
@@ -196,7 +242,7 @@ describe('ObservabilityStack prod [PLT-07] [PFR-019]', () => {
 
 describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
   for (const env of ['dev', 'prod'] as const) {
-    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 1 API 5xx alarm in Observability, total reported`, () => {
+    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 2 alarms in Observability (API 5xx, identity-errors), total reported`, () => {
       const result = synth({ env, allowNoDomain: env === 'prod' });
       const alarmCount = (template: Template): number =>
         Object.keys(template.findResources('AWS::CloudWatch::Alarm')).length;
@@ -211,8 +257,8 @@ describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
       console.log(`[T068] ${env} CloudWatch alarms total=${total} (${breakdown})`);
 
       expect(alarmCount(result.template('Data'))).toBe(6);
-      expect(alarmCount(result.template('Observability'))).toBe(1);
-      expect(total).toBe(7);
+      expect(alarmCount(result.template('Observability'))).toBe(2);
+      expect(total).toBe(8);
     });
   }
 });
