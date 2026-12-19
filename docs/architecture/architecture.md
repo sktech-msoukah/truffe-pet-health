@@ -223,7 +223,7 @@ Default Lambda settings: Node.js 22.x, arm64, 512 MB for API handlers (1,024 MB 
 | Setting | Value | Requirement |
 |---|---|---|
 | Sign-in | email as username, case-insensitive | FR-001, FR-007 |
-| Feature plan | Essentials (access-token customisation; 10,000 MAU free) | cost, NFR-015 |
+| Feature plan | **Lite** (amended 2026-12-19, ADR-0010 amendment §1: every MVP FR is met on Lite; 10,000 MAU always free per account, USD 0.0055/MAU above) | cost, NFR-031 |
 | Password policy | min length 12, require digits. The "at least one letter" part is enforced by the sign-up Lambda and the client, because Cognito can only require lowercase or uppercase separately | FR-002 |
 | Self sign-up | enabled, but the pre sign-up trigger rejects any `SignUp` call that lacks an HMAC token minted by `POST /v1/auth/sign-up`, which records consents and age first | FR-003, FR-005 |
 | Email verification | code, valid 24 h (Cognito default) | FR-004 |
@@ -243,9 +243,9 @@ Default Lambda settings: Node.js 22.x, arm64, 512 MB for API handlers (1,024 MB 
 - `post-confirmation` (`ConfirmSignUp`): creates the USER item, the preferences with defaults (language, time zone) and the consent records passed through client metadata (FR-003, FR-006). (`ConfirmForgotPassword`): `AdminUserGlobalSignOut`, bumps `tokensValidAfter`, sends the security email, writes the audit record (FR-009).
 - `custom-message`: FR/EN verification, reset and email-change messages, no tracking pixels.
 
-Known nuance (resolved in spec 001): Cognito does not invoke triggers for unknown usernames, so the "too many attempts" message can only appear for existing accounts. The spec keeps the message generic ("Sign-in temporarily unavailable, try again later") and adds per-IP limits on the public sign-up and resend endpoints. Residual risk: low.
+Resolved in spec 001 (ADR-0010 amendment §3): with `PreventUserExistenceErrors = ENABLED`, Cognito invokes the pre-auth trigger for unknown usernames with `userNotFound = true`; the trigger keeps a counter keyed by the email HMAC (`LOCKOUT#<emailHmac>`), so the "too many attempts" message appears for unknown emails too. The sign-up gate is a one-time nonce stored with the pending consents (amendment §2) rather than an HMAC token.
 
-Password change (FR-012), MFA enable/disable (FR-013, FR-015) and global sign-out (FR-010) use the Cognito user APIs straight from the client with the access token. The client then calls `POST /v1/me/security-events` so the server sends the security email and writes the audit record. The server checks the claim against Cognito: it calls `AdminGetUser` to confirm the MFA state. The email change (FR-018) goes through `UpdateUserAttributes` with the "keep original attribute value until verified" setting on, plus a server-side notification to the old address.
+Security actions are server-authoritative (spec 001, ADR-0010 amendment §4): `POST /v1/me/password` (server calls `ChangePassword` with the caller's token), `POST /v1/me/sign-out-all` (`AdminUserGlobalSignOut` + session epoch), MFA enable through Amplify then `POST /v1/me/mfa/sync` (server reads `AdminGetUser`), and `POST /v1/me/mfa/disable` (password + code re-verified through the `server` app client with `ADMIN_USER_PASSWORD_AUTH`). The server sends every security email and writes every audit record. The email change (FR-018) goes through `UpdateUserAttributes` with the "keep original attribute value until verified" setting on, plus a server-side notification to the old address.
 
 ### 6.2 Role mapping
 
@@ -510,7 +510,7 @@ Assumptions: **one AWS account for dev and prod** (ADR-0016), so there is **one 
 
 | Item | dev | prod month 1 | prod month 12 | Notes |
 |---|---|---|---|---|
-| Cognito Essentials | 0 | 0 | 0 | 2,000 MAU < 10,000 free (one free allowance per account; dev users are a handful) |
+| Cognito Lite (ADR-0010 amendment) | 0 | 0 | 0 | 2,000 MAU < 10,000 always-free MAU (one allowance per account; dev users are a handful) |
 | API Gateway HTTP API | 0.05 | 0.10 | 1.00 | about $1.1/M requests. Month 12 ≈ 0.8-1M requests |
 | Lambda (all functions, incl. ClamAV) | 0 | 0 | 0-2 | shared free tier. Month 12: scanner ≈ 13,000 scans × ~4 s × 3 GB ≈ 160k GB-s, other functions ≈ 100-200k GB-s, updaters ≈ 30k GB-s for both envs. Beyond 400k GB-s: arm64 ≈ $0.0000133/GB-s |
 | DynamoDB | 0 (provisioned within the free tier) | 0.30 | 2-4 | prod on-demand + PITR (about $0.24/GB-month). Storage: 25 GB free for the account |

@@ -1,0 +1,486 @@
+openapi: 3.1.0
+info:
+  title: Truffe API (identity, access, i18n, PWA)
+  version: 0.2.0
+  description: |
+    Slice 001-identity-access-i18n-pwa. Only the routes and schemas that 001 adds or changes; the platform routes
+    (GET /v1/health, GET /v1/platform/whoami) and the base components are in
+    specs/000-platform-foundation/contracts/openapi.yaml and are unchanged, except:
+      - ErrorCode gains INVALID_CREDENTIALS, MFA_NOT_ENABLED, EMAIL_DELIVERY_UNAVAILABLE (full enum repeated below);
+      - every JWT route (000 whoami included) now passes the session-epoch guard: a token issued before the account's
+        tokensValidAfter, or an account that is not active, gets 401 UNAUTHORIZED (application error model).
+    PUBLIC_ROUTES after 001: GET /v1/health, POST /v1/auth/sign-up, POST /v1/auth/resend-code.
+    Base path /v1, JSON only, bearer access tokens of the web client. Responses carry x-correlation-id.
+    Passwords, codes and tokens are never logged or echoed.
+    Zod mirrors (packages/shared): api/auth.ts (PasswordSchema, SignUpRequestSchema, SignUpAcceptedSchema,
+    ResendCodeRequestSchema), api/me.ts (SessionResponseSchema, LanguageRequestSchema, ChangePasswordRequestSchema,
+    MfaStateResponseSchema, MfaDisableRequestSchema), errors.ts (ErrorCode).
+    Requirements: FR-001 to FR-013, FR-015, FR-033, FR-034, NFR-009, NFR-011, NFR-014, NFR-015.
+servers:
+  - url: https://api.dev.{domain}
+    description: dev with a domain (ADR-0014)
+    variables:
+      domain: { default: example.org }
+  - url: https://api.{domain}
+    description: prod
+    variables:
+      domain: { default: example.org }
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com
+    description: fallback without a domain (current dev)
+    variables:
+      apiId: { default: abc123 }
+security:
+  - cognitoJwt: []
+tags:
+  - name: auth
+    description: Public sign-up routes (no token)
+  - name: me
+    description: The caller's own account (JWT, acts only on the token sub)
+paths:
+  /v1/auth/sign-up:
+    post:
+      tags: [auth]
+      operationId: signUp
+      summary: Create an account after recording consents (neutral response)
+      description: |
+        Public. Route throttle rate 2 / burst 5; app limits per IP prefix (10/h) and per email (3/h).
+        Records the pending sign-up (consents, age declaration, language, time zone) before calling Cognito SignUp
+        with a one-time nonce (CL-01). Same 202 body for a new and an existing email (FR-005); the informational email
+        goes to the existing holder. Answered no earlier than 1,000 ms after the request started (CL-04).
+        [US-001] [FR-001] [FR-002] [FR-003] [FR-005] [FR-006] [NFR-011]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignUpRequest' }
+            example:
+              email: claire@example.com
+              password: Truffe2026abc
+              acceptTerms: true
+              acceptPrivacy: true
+              ageConfirmed: true
+              locale: fr
+              timeZone: Europe/Paris
+      responses:
+        '202':
+          description: Accepted. A verification code was sent if the address can receive one.
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+            cache-control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignUpAccepted' }
+              example: { status: verification_pending }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/EmailDeliveryUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/auth/resend-code:
+    post:
+      tags: [auth]
+      operationId: resendCode
+      summary: Send a new verification code (neutral response)
+      description: |
+        Public. Route throttle rate 2 / burst 5; per IP prefix 20/h, per email 5/h (FR-004). Calls Cognito
+        ResendConfirmationCode only when a pending sign-up exists (its TTL is refreshed). Same 202 body in every case,
+        answered no earlier than 1,000 ms after the request started.
+        [US-002] [FR-004] [NFR-011]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResendCodeRequest' }
+            example: { email: claire@example.com, locale: fr }
+      responses:
+        '202':
+          description: Accepted
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+            cache-control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResendAccepted' }
+              example: { status: code_sent_if_pending }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/EmailDeliveryUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/session:
+    get:
+      tags: [me]
+      operationId: getSession
+      summary: Account snapshot used by the client after sign-in (language, MFA state, status)
+      description: |
+        JWT. Reads USER#<sub>/PROFILE (AP-01). The account language overrides the UI language (FR-033).
+        [US-003] [US-015] [FR-007] [FR-033] [NFR-015]
+      responses:
+        '200':
+          description: The caller's account snapshot
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+            cache-control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+              example:
+                sub: 5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60
+                status: active
+                language: en
+                timeZone: Europe/Paris
+                mfaEnabled: false
+                createdAt: '2026-12-20T09:05:00.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/language:
+    put:
+      tags: [me]
+      operationId: setLanguage
+      summary: Set the account language (UI, emails, documents)
+      description: |
+        JWT. Updates PROFILE.language and the Cognito locale attribute (used by the custom-message trigger). Idempotent.
+        Audited (account.language.changed). [US-015] [FR-033] [FR-034]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LanguageRequest' }
+            example: { language: en }
+      responses:
+        '200':
+          description: The updated account snapshot
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/password:
+    post:
+      tags: [me]
+      operationId: changePassword
+      summary: Change the password (current password required) and send a security email
+      description: |
+        JWT. Per-account limit 5 per 15 min. Validates the new password with PasswordSchema (FR-002), calls Cognito
+        ChangePassword with the caller's access token, then sends the security email in the account language and
+        audits (auth.password.changed). A wrong current password returns 400 INVALID_CREDENTIALS.
+        [US-005] [FR-012] [FR-002] [NFR-014]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+            example: { currentPassword: Truffe2026abc, newPassword: Truffe2027xyzw }
+      responses:
+        '204':
+          description: Password changed
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+        '400':
+          description: Invalid body (VALIDATION_FAILED) or wrong current password (INVALID_CREDENTIALS)
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              examples:
+                wrongCurrent: { value: { code: INVALID_CREDENTIALS, message: errors.invalidCredentials } }
+                weakNew:
+                  value:
+                    code: VALIDATION_FAILED
+                    message: errors.validation
+                    details: { issues: [{ path: newPassword, code: password_rule }] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/sign-out-all:
+    post:
+      tags: [me]
+      operationId: signOutAll
+      summary: End every session of the account on every device
+      description: |
+        JWT. Per-account limit 10/h. AdminUserGlobalSignOut (refresh tokens revoked) and PROFILE.tokensValidAfter = now
+        (the session guard then rejects every older access token within 30 s). Audited (auth.signout.all). The client
+        then clears its local session. [US-005] [FR-010] [NFR-015]
+      responses:
+        '204':
+          description: All sessions ended
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/mfa/sync:
+    post:
+      tags: [me]
+      operationId: syncMfa
+      summary: Record the MFA state after the client changed it with Cognito (enable flow)
+      description: |
+        JWT. Reads the real state with AdminGetUser (UserMFASettingList contains SOFTWARE_TOKEN_MFA). When it differs
+        from PROFILE.mfaEnabled: updates the profile, audits (auth.mfa.enabled / auth.mfa.disabled) and sends the
+        security email (FR-015 "every MFA change"). Idempotent: no email when nothing changed.
+        [US-006] [FR-013] [FR-015] [NFR-014]
+      responses:
+        '200':
+          description: The server-verified MFA state
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaStateResponse' }
+              example: { mfaEnabled: true, changed: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/mfa/disable:
+    post:
+      tags: [me]
+      operationId: disableMfa
+      summary: Disable TOTP MFA after re-entering the password and a current code
+      description: |
+        JWT. Per-account limit 5 per 15 min. Re-authenticates the caller through the server app client
+        (AdminInitiateAuth ADMIN_USER_PASSWORD_AUTH, then AdminRespondToAuthChallenge SOFTWARE_TOKEN_MFA with the
+        code), revokes the tokens obtained, then AdminSetUserMFAPreference (TOTP disabled), updates the profile,
+        audits and sends the security email. Wrong password or code → 400 INVALID_CREDENTIALS and MFA stays enabled
+        (the attempt counts for the sign-in lockout); account locked → 429 RATE_LIMITED; MFA not enabled → 409
+        MFA_NOT_ENABLED. [US-006] [FR-015] [NFR-009] [NFR-014]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MfaDisableRequest' }
+            example: { password: Truffe2026abc, code: '123456' }
+      responses:
+        '200':
+          description: MFA disabled
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaStateResponse' }
+              example: { mfaEnabled: false, changed: true }
+        '400':
+          description: Invalid body (VALIDATION_FAILED) or wrong password/code (INVALID_CREDENTIALS)
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: INVALID_CREDENTIALS, message: errors.invalidCredentials }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: MFA is not enabled on the account
+          headers:
+            x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: MFA_NOT_ENABLED, message: errors.mfaNotEnabled }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Cognito access token of the user pool truffe-pet-health-<env>-users, client truffe-pet-health-<env>-web
+        (the server client truffe-pet-health-<env>-server is not an accepted audience). Then the session-epoch guard
+        (iat >= PROFILE.tokensValidAfter, status active).
+  headers:
+    CorrelationId:
+      description: Request correlation id (see 000 contract)
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{8,64}$' }
+    RetryAfter:
+      description: Seconds until the rate-limit window ends
+      schema: { type: integer, minimum: 1 }
+  responses:
+    Unauthorized:
+      description: |
+        Missing/expired/invalid token (API Gateway, body GatewayError) or token issued before tokensValidAfter /
+        account not active (application, body ApiError with code UNAUTHORIZED)
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: '#/components/schemas/GatewayError' }
+              - { $ref: '#/components/schemas/ApiError' }
+          examples:
+            gateway: { value: { message: Unauthorized } }
+            sessionRevoked: { value: { code: UNAUTHORIZED, message: errors.sessionExpired } }
+    ValidationFailed:
+      description: Body does not match the schema (Zod issues as { path, code }, never the input values)
+      headers:
+        x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example:
+            code: VALIDATION_FAILED
+            message: errors.validation
+            details: { issues: [{ path: password, code: password_rule }, { path: acceptTerms, code: required }] }
+    RateLimited:
+      description: Application rate limit exceeded (ADR-0012) or sign-in lockout
+      headers:
+        x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+        retry-after: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: RATE_LIMITED, message: errors.rateLimited, details: { retryAfter: 900 } }
+    EmailDeliveryUnavailable:
+      description: |
+        The email provider refused to send now (Cognito default email daily cap of 50 per account without a domain, or
+        an SES throttle). Global condition, not tied to the address.
+      headers:
+        x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: EMAIL_DELIVERY_UNAVAILABLE, message: errors.emailDeliveryUnavailable }
+    Throttled:
+      description: Stage or route throttle exceeded (generated by API Gateway)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+          example: { message: Too Many Requests }
+    InternalError:
+      description: Unexpected error (application error model, no stack trace)
+      headers:
+        x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: INTERNAL_ERROR, message: errors.internal }
+  schemas:
+    Lang:
+      type: string
+      enum: [fr, en]
+    Email:
+      type: string
+      format: email
+      minLength: 3
+      maxLength: 254
+      description: Trimmed and lower-cased by the server before use
+    Password:
+      type: string
+      minLength: 12
+      maxLength: 256
+      pattern: '^(?=.*\p{L})(?=.*\p{Nd}).{12,256}$'
+      description: FR-002 rule. At least 12 characters, at least one letter and one digit (Unicode classes). Never logged.
+    TotpCode:
+      type: string
+      pattern: '^[0-9]{6}$'
+    SignUpRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, acceptTerms, acceptPrivacy, ageConfirmed, locale]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: { $ref: '#/components/schemas/Password' }
+        acceptTerms: { type: boolean, const: true, description: 'FR-003: current Terms of Use accepted' }
+        acceptPrivacy: { type: boolean, const: true, description: 'FR-003: Privacy Policy acknowledged' }
+        ageConfirmed: { type: boolean, const: true, description: 'FR-003: declares being 15 or older' }
+        locale: { $ref: '#/components/schemas/Lang' }
+        timeZone:
+          type: string
+          maxLength: 64
+          description: IANA time zone of the device (validated with Intl); default Europe/Paris
+    SignUpAccepted:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: verification_pending }
+    ResendCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        locale: { $ref: '#/components/schemas/Lang' }
+    ResendAccepted:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: code_sent_if_pending }
+    SessionResponse:
+      type: object
+      additionalProperties: false
+      required: [sub, status, language, timeZone, mfaEnabled, createdAt]
+      properties:
+        sub: { type: string, format: uuid }
+        status: { type: string, enum: [active] }
+        language: { $ref: '#/components/schemas/Lang' }
+        timeZone: { type: string, maxLength: 64 }
+        mfaEnabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    LanguageRequest:
+      type: object
+      additionalProperties: false
+      required: [language]
+      properties:
+        language: { $ref: '#/components/schemas/Lang' }
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 256 }
+        newPassword: { $ref: '#/components/schemas/Password' }
+    MfaStateResponse:
+      type: object
+      additionalProperties: false
+      required: [mfaEnabled, changed]
+      properties:
+        mfaEnabled: { type: boolean }
+        changed: { type: boolean, description: true when this call changed the recorded state (an email was sent) }
+    MfaDisableRequest:
+      type: object
+      additionalProperties: false
+      required: [password, code]
+      properties:
+        password: { type: string, minLength: 1, maxLength: 256 }
+        code: { $ref: '#/components/schemas/TotpCode' }
+    ErrorCode:
+      type: string
+      description: Full enum after 001 (000 codes + INVALID_CREDENTIALS, MFA_NOT_ENABLED, EMAIL_DELIVERY_UNAVAILABLE)
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string, maxLength: 200, description: i18n key resolved by the client }
+        details: { type: object, additionalProperties: true }
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

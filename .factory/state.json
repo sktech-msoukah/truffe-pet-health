@@ -57,10 +57,12 @@
     {
       "id": "001-identity-access-i18n-pwa",
       "release": "MVP",
-      "status": "pending",
+      "status": "spec",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [],
+      "branch": "001-identity-access-i18n-pwa",
+      "startedAt": "2026-12-19"
     },
     {
       "id": "002-account-privacy-backoffice",
