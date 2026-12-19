@@ -66,11 +66,11 @@ The attempt that reaches 5 is itself allowed to proceed to Cognito (it is the 5t
 
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "LOCKOUT", "entityType": "SignInLockout",
-  "failedAttempts": 5, "lastAttemptAt": "2026-12-20T09:10:00Z", "lockedUntil": "2026-12-20T09:25:00Z", "expiresAt": 1798453800 }
+  "failedAttempts": 5, "lastAttemptAt": "2026-12-20T09:10:00Z", "lockedUntil": "2026-12-20T09:25:00Z", "expiresAt": 1797844200 }
 ```
 ```json
 { "PK": "LOCKOUT#77ab...", "SK": "LOCKOUT", "entityType": "SignInLockout",
-  "failedAttempts": 2, "lastAttemptAt": "2026-12-20T09:11:00Z", "expiresAt": 1798453860 }
+  "failedAttempts": 2, "lastAttemptAt": "2026-12-20T09:11:00Z", "expiresAt": 1797844260 }
 ```
 
 ### 2.3 UserProfile (first written by 001)

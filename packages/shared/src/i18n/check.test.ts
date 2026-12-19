@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ERROR_CODES } from '../errors.ts';
 import {
   checkCatalogues,
   extractPlaceholders,
@@ -33,7 +34,15 @@ describe('i18n catalogues', () => {
   it('[PFR-020] [PLT-03] exposes fr (default) and en with the common namespace', () => {
     expect(SUPPORTED_LANGS).toEqual(['fr', 'en']);
     expect(DEFAULT_LANG).toBe('fr');
-    expect(NAMESPACES).toEqual(['common']);
+    expect(NAMESPACES).toEqual([
+      'common',
+      'auth',
+      'settings',
+      'pwa',
+      'errors',
+      'reference',
+      'email',
+    ]);
     expect(resources.fr.common.skipLink).toBe('Aller au contenu principal');
     expect(resources.en.common.skipLink).toBe('Skip to main content');
   });
@@ -208,5 +217,125 @@ describe('checkCatalogues', () => {
     expect(
       checkCatalogues({ en: { common: { a: 'A' } } }, { reference: 'fr' }).map((i) => i.kind),
     ).toEqual(['missing-language']);
+  });
+});
+
+/** Message key (`errors.<key>`) of each error code, as used by the contracts. */
+const ERROR_KEYS: Record<(typeof ERROR_CODES)[number], string> = {
+  VALIDATION_FAILED: 'validation',
+  UNAUTHORIZED: 'unauthorized',
+  FORBIDDEN: 'forbidden',
+  NOT_FOUND: 'notFound',
+  METHOD_NOT_ALLOWED: 'methodNotAllowed',
+  VERSION_CONFLICT: 'versionConflict',
+  TERMS_ACCEPTANCE_REQUIRED: 'termsAcceptanceRequired',
+  RATE_LIMITED: 'rateLimited',
+  INVALID_CURSOR: 'invalidCursor',
+  PAYLOAD_TOO_LARGE: 'payloadTooLarge',
+  SERVICE_UNAVAILABLE: 'serviceUnavailable',
+  INTERNAL_ERROR: 'internal',
+  INVALID_CREDENTIALS: 'invalidCredentials',
+  MFA_NOT_ENABLED: 'mfaNotEnabled',
+  EMAIL_DELIVERY_UNAVAILABLE: 'emailDeliveryUnavailable',
+};
+
+describe('001 catalogues', () => {
+  const langs = ['fr', 'en'] as const;
+  const emailTemplates = [
+    'verification',
+    'resend',
+    'resetCode',
+    'attributeVerification',
+    'signUpAttempt',
+    'passwordResetDone',
+    'passwordChanged',
+    'mfaEnabled',
+    'mfaDisabled',
+  ] as const;
+  const codeTemplates = ['verification', 'resend', 'resetCode', 'attributeVerification'] as const;
+
+  it('[FR-032] [NFR-023] every namespace exists in both languages and is checked', () => {
+    for (const lang of langs) {
+      expect(Object.keys(resources[lang]).sort()).toEqual([...NAMESPACES].sort());
+    }
+    expect(
+      checkCatalogues(resources, { reference: DEFAULT_LANG, expectedLangs: SUPPORTED_LANGS }),
+    ).toEqual([]);
+  });
+
+  it('[FR-032] [NFR-023] fails on an ICU argument mismatch between FR and EN in the new namespaces', () => {
+    const fr = structuredClone(resources.fr);
+    const en = structuredClone(resources.en);
+    en.email.verification.body = 'Your code is {otp}';
+    en.errors.field.tooLong = 'Too long';
+    const issues = checkCatalogues({ fr, en }, OPTIONS);
+    expect(issues.map((i) => `${i.kind}:${i.namespace}:${i.key}`).sort()).toEqual([
+      'placeholder-mismatch:email:verification.body',
+      'placeholder-mismatch:errors:field.tooLong',
+    ]);
+  });
+
+  it('[FR-032] every error code of contracts 000 and 001 has a message in both languages', () => {
+    for (const lang of langs) {
+      const flat = flattenCatalogue(resources[lang].errors);
+      for (const code of ERROR_CODES) {
+        const key = ERROR_KEYS[code];
+        expect(key, `ERROR_KEYS has ${code}`).toBeDefined();
+        expect(flat.has(key), `${lang} errors.${key}`).toBe(true);
+      }
+      for (const key of ['sessionExpired', 'tooManyAttempts', 'petVersionConflict']) {
+        expect(flat.has(key), `${lang} errors.${key}`).toBe(true);
+      }
+    }
+  });
+
+  it('[FR-034] [FR-004] [FR-009] email templates exist with subjects of at most 140 characters', () => {
+    for (const lang of langs) {
+      for (const name of emailTemplates) {
+        const template = resources[lang].email[name];
+        expect(template.subject.length, `${lang} ${name}`).toBeGreaterThan(0);
+        expect(template.subject.length, `${lang} ${name}`).toBeLessThanOrEqual(140);
+        expect(template.body.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('[FR-004] [FR-009] Cognito code templates carry {code} exactly once in both languages', () => {
+    for (const lang of langs) {
+      for (const name of codeTemplates) {
+        const { body } = resources[lang].email[name];
+        expect(extractPlaceholders(body), `${lang} ${name}`).toEqual(['{code}']);
+        expect(body.split('{code}').length - 1, `${lang} ${name}`).toBe(1);
+      }
+    }
+  });
+
+  it('[FR-036] reference keys follow reference.<domain>.<code> and cover languages and statuses', () => {
+    for (const lang of langs) {
+      const flat = flattenCatalogue(resources[lang].reference);
+      for (const key of flat.keys()) expect(key, key).toMatch(/^[a-z][A-Za-z0-9]*\.[A-Za-z0-9]+$/);
+      expect(flat.get('language.fr')).toBe('Français');
+      expect(flat.get('language.en')).toBe('English');
+      expect(flat.has('accountStatus.active')).toBe(true);
+    }
+  });
+
+  it('[FR-032] French copy of every namespace uses non-breaking spaces before : ; ! ?', () => {
+    for (const [namespace, tree] of Object.entries(resources.fr)) {
+      for (const [key, value] of flattenCatalogue(tree)) {
+        expect(String(value), `${namespace}.${key}`).not.toMatch(/ [:;!?]/);
+      }
+    }
+  });
+
+  it('[US-001] [US-017] key sentences match the user stories', () => {
+    expect(resources.fr.auth.verify.title).toBe('Vérifiez votre e-mail');
+    expect(resources.en.errors.field.emailInvalid).toBe('Enter a valid email address');
+    expect(resources.en.errors.invalidCredentials).toBe('Email or password incorrect.');
+    expect(resources.en.pwa.offline.submit).toBe('You are offline, try again when connected');
+    expect(resources.en.pwa.update.available).toBe('A new version is available, reload');
+    expect(resources.en.errors.emailDeliveryUnavailable).toBe(
+      'We cannot send the email right now, try again later.',
+    );
   });
 });

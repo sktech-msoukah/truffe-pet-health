@@ -1,0 +1,22 @@
+{
+  "language": {
+    "fr": "Français",
+    "en": "English"
+  },
+  "accountStatus": {
+    "active": "Active",
+    "pendingVerification": "Pending verification",
+    "suspended": "Suspended",
+    "deleted": "Deleted"
+  },
+  "legalDocument": {
+    "terms": "Terms of Use",
+    "privacy": "Privacy Policy",
+    "age15": "Age declaration (15 or older)"
+  },
+  "species": {
+    "dog": "Dog",
+    "cat": "Cat",
+    "ferret": "Ferret"
+  }
+}

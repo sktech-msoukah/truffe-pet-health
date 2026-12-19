@@ -140,10 +140,12 @@ describe('openapi.yaml examples vs Zod [PLT-04] [PFR-021] [PFR-013]', () => {
 });
 
 describe('ErrorCode vs OpenAPI enum [PFR-015] [PFR-021]', () => {
-  it('[PFR-015] [PFR-021] ErrorCode equals components.schemas.ErrorCode.enum (same set)', () => {
+  // Later slices only add codes (001 adds INVALID_CREDENTIALS, MFA_NOT_ENABLED, EMAIL_DELIVERY_UNAVAILABLE); the
+  // full-set equality with the latest contract is asserted by that slice's contract test (openapi-001.test.ts, T050).
+  it('[PFR-015] [PFR-021] every components.schemas.ErrorCode.enum value of 000 is still an ErrorCode', () => {
     const openapiCodes = asObj(schemas.ErrorCode, 'ErrorCode').enum as string[];
     expect(new Set(openapiCodes).size).toBe(openapiCodes.length);
-    expect([...openapiCodes].sort()).toEqual(Object.values(ErrorCode).sort());
+    expect(Object.values(ErrorCode)).toEqual(expect.arrayContaining(openapiCodes));
   });
 
   it('[PFR-015] [PFR-021] ApiError.code in OpenAPI references the ErrorCode schema', () => {

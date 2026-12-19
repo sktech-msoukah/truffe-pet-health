@@ -1,0 +1,34 @@
+{
+  "offline": {
+    "banner": "You are offline. Some actions are unavailable.",
+    "actionDisabled": "This action needs a connection.",
+    "submit": "You are offline, try again when connected",
+    "inputKept": "Your input has been kept.",
+    "backOnline": "Connection restored."
+  },
+  "update": {
+    "available": "A new version is available, reload",
+    "reload": "Reload",
+    "later": "Later",
+    "draftRestored": "Your unsaved input will be restored after reloading.",
+    "confirmExcluded": "Sensitive fields (password, code) are not kept and will be cleared. Reload anyway?",
+    "confirm": "Reload anyway",
+    "cancel": "Cancel"
+  },
+  "install": {
+    "title": "Install the app",
+    "body": "Add Truffe to your home screen to open it like an app.",
+    "button": "Install",
+    "ios": "Tap Share, then Add to Home Screen.",
+    "installed": "The app is already installed.",
+    "unavailable": "Installation is not available in this browser."
+  },
+  "draft": {
+    "leaveConfirm": "You have unsaved changes. Leave this page?"
+  },
+  "files": {
+    "takePhoto": "Take photo",
+    "chooseFiles": "Choose files",
+    "addFiles": "Add files"
+  }
+}

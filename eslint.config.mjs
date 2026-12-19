@@ -3,6 +3,7 @@
 // the nearest tsconfig.json through the typescript-eslint project service.
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
+import i18next from 'eslint-plugin-i18next';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
@@ -81,6 +82,43 @@ export default tseslint.config(
       globals: { ...globals.browser },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+  },
+
+  // User-facing strings must go through i18n (FR-032, NFR-023): no literal JSX
+  // text or text attributes in the web app (tests excluded). File inputs are
+  // only allowed inside the shared FilePicker (FR-040, CL-16).
+  {
+    files: ['apps/web/src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    plugins: { i18next },
+    rules: {
+      'i18next/no-literal-string': [
+        'error',
+        {
+          framework: 'react',
+          mode: 'jsx-only',
+          'jsx-attributes': {
+            // Only these attributes carry user-facing text.
+            include: ['aria-label', 'title', 'alt', 'placeholder'],
+            exclude: [
+              '^(?!(aria-label|title|alt|placeholder)$).*$',
+            ],
+          },
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'][value.value='file']",
+          message: 'Use components/ui/FilePicker (CL-16): raw <input type="file"> is forbidden.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['apps/web/src/components/ui/FilePicker.tsx'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
 
   // Tests: allow console output and non-null assertions on fixtures.

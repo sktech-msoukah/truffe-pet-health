@@ -1,0 +1,72 @@
+{
+  "title": "Settings",
+  "nav": {
+    "label": "Settings sections",
+    "account": "Account",
+    "security": "Security",
+    "language": "Language",
+    "install": "App"
+  },
+  "account": {
+    "title": "Account",
+    "email": "Email address",
+    "language": "Account language",
+    "signOut": "Sign out of this device"
+  },
+  "language": {
+    "title": "Language",
+    "body": "The language you choose applies to the app and to the emails you receive.",
+    "label": "Account language",
+    "saved": "Language saved.",
+    "saveFailed": "The language could not be saved. Try again."
+  },
+  "security": {
+    "title": "Security"
+  },
+  "signOutAll": {
+    "title": "Signed-in devices",
+    "body": "Sign out of all your devices, including this one. You will need to sign in again everywhere.",
+    "button": "Sign out of all devices",
+    "confirmTitle": "Sign out of all devices?",
+    "confirmBody": "All your sessions will be closed within 30 seconds.",
+    "confirm": "Sign out everywhere",
+    "cancel": "Cancel",
+    "failed": "Signing out of all devices failed. Try again."
+  },
+  "password": {
+    "title": "Change password",
+    "current": "Current password",
+    "new": "New password",
+    "confirm": "Confirm new password",
+    "submit": "Change password",
+    "submitting": "Changing…",
+    "success": "Password changed. A security email has been sent to you.",
+    "wrongCurrent": "The current password is incorrect."
+  },
+  "mfa": {
+    "title": "Two-factor authentication",
+    "body": "Protect your account with an authenticator app (one-time code).",
+    "statusOn": "Enabled",
+    "statusOff": "Disabled",
+    "enable": "Enable",
+    "enableStep1": "1. Scan this QR code with your authenticator app.",
+    "qrAlt": "QR code to scan with your authenticator app",
+    "manualKey": "Cannot scan? Enter this key: {secret}",
+    "enableStep2": "2. Enter the 6-digit code shown by the app.",
+    "verify": "Verify and enable",
+    "verifying": "Verifying…",
+    "enabled": "Two-factor authentication enabled. Your next sign-in will ask for a code.",
+    "invalidCode": "Incorrect code. Try again with the current code.",
+    "disable": "Disable",
+    "disableTitle": "Disable two-factor authentication",
+    "disableBody": "Enter your password and a current code to confirm.",
+    "disableConfirm": "Disable authentication",
+    "disabled": "Two-factor authentication disabled. A security email has been sent to you.",
+    "cancel": "Cancel",
+    "lost": "Lost your authenticator? Recovery goes through support after we verify your email address: {supportEmail}",
+    "supportEmail": "support@truffe.example"
+  },
+  "install": {
+    "title": "Install the app"
+  }
+}

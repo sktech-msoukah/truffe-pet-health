@@ -9,8 +9,20 @@
  *
  * The completeness check lives in `./check.ts` (run by `npm run i18n:check`).
  */
+import enAuth from './en/auth.json';
 import enCommon from './en/common.json';
+import enEmail from './en/email.json';
+import enErrors from './en/errors.json';
+import enPwa from './en/pwa.json';
+import enReference from './en/reference.json';
+import enSettings from './en/settings.json';
+import frAuth from './fr/auth.json';
 import frCommon from './fr/common.json';
+import frEmail from './fr/email.json';
+import frErrors from './fr/errors.json';
+import frPwa from './fr/pwa.json';
+import frReference from './fr/reference.json';
+import frSettings from './fr/settings.json';
 
 /** Supported languages, default first. */
 export const SUPPORTED_LANGS = ['fr', 'en'] as const;
@@ -20,7 +32,15 @@ export type SupportedLang = (typeof SUPPORTED_LANGS)[number];
 export const DEFAULT_LANG: SupportedLang = 'fr';
 
 /** Namespaces (one JSON file per namespace and language). */
-export const NAMESPACES = ['common'] as const;
+export const NAMESPACES = [
+  'common',
+  'auth',
+  'settings',
+  'pwa',
+  'errors',
+  'reference',
+  'email',
+] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
 
@@ -30,6 +50,12 @@ export type CommonMessages = typeof frCommon;
 /** Message shape per namespace (add an entry with each new namespace). */
 export interface NamespaceMessages {
   common: CommonMessages;
+  auth: typeof frAuth;
+  settings: typeof frSettings;
+  pwa: typeof frPwa;
+  errors: typeof frErrors;
+  reference: typeof frReference;
+  email: typeof frEmail;
 }
 
 /** Messages of every namespace for one language. */
@@ -37,8 +63,24 @@ export type LanguageResources = { [N in Namespace]: NamespaceMessages[N] };
 
 /** Typed resources, ready for `i18next.init({ resources })`. */
 export const resources: Readonly<Record<SupportedLang, LanguageResources>> = {
-  fr: { common: frCommon },
-  en: { common: enCommon },
+  fr: {
+    common: frCommon,
+    auth: frAuth,
+    settings: frSettings,
+    pwa: frPwa,
+    errors: frErrors,
+    reference: frReference,
+    email: frEmail,
+  },
+  en: {
+    common: enCommon,
+    auth: enAuth,
+    settings: enSettings,
+    pwa: enPwa,
+    errors: enErrors,
+    reference: enReference,
+    email: enEmail,
+  },
 };
 
 /** True when `value` is one of the supported language codes. */

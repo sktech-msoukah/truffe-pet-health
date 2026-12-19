@@ -1,0 +1,72 @@
+{
+  "title": "Paramètres",
+  "nav": {
+    "label": "Sections des paramètres",
+    "account": "Compte",
+    "security": "Sécurité",
+    "language": "Langue",
+    "install": "Application"
+  },
+  "account": {
+    "title": "Compte",
+    "email": "Adresse e-mail",
+    "language": "Langue du compte",
+    "signOut": "Se déconnecter de cet appareil"
+  },
+  "language": {
+    "title": "Langue",
+    "body": "La langue choisie s’applique à l’application et aux e-mails que vous recevez.",
+    "label": "Langue du compte",
+    "saved": "Langue enregistrée.",
+    "saveFailed": "La langue n’a pas pu être enregistrée. Réessayez."
+  },
+  "security": {
+    "title": "Sécurité"
+  },
+  "signOutAll": {
+    "title": "Appareils connectés",
+    "body": "Déconnectez-vous de tous vos appareils, y compris celui-ci. Vous devrez vous reconnecter partout.",
+    "button": "Se déconnecter de tous les appareils",
+    "confirmTitle": "Se déconnecter de tous les appareils ?",
+    "confirmBody": "Toutes vos sessions seront fermées dans les 30 secondes qui suivent.",
+    "confirm": "Tout déconnecter",
+    "cancel": "Annuler",
+    "failed": "La déconnexion de tous les appareils a échoué. Réessayez."
+  },
+  "password": {
+    "title": "Changer le mot de passe",
+    "current": "Mot de passe actuel",
+    "new": "Nouveau mot de passe",
+    "confirm": "Confirmer le nouveau mot de passe",
+    "submit": "Changer le mot de passe",
+    "submitting": "Modification…",
+    "success": "Mot de passe modifié. Un e-mail de sécurité vous a été envoyé.",
+    "wrongCurrent": "Le mot de passe actuel est incorrect."
+  },
+  "mfa": {
+    "title": "Authentification à deux facteurs",
+    "body": "Protégez votre compte avec une application d’authentification (code à usage unique).",
+    "statusOn": "Activée",
+    "statusOff": "Désactivée",
+    "enable": "Activer",
+    "enableStep1": "1. Scannez ce QR code avec votre application d’authentification.",
+    "qrAlt": "QR code à scanner avec votre application d’authentification",
+    "manualKey": "Vous ne pouvez pas scanner ? Saisissez cette clé : {secret}",
+    "enableStep2": "2. Saisissez le code à 6 chiffres affiché par l’application.",
+    "verify": "Vérifier et activer",
+    "verifying": "Vérification…",
+    "enabled": "Authentification à deux facteurs activée. Votre prochaine connexion demandera un code.",
+    "invalidCode": "Code incorrect. Réessayez avec le code actuel.",
+    "disable": "Désactiver",
+    "disableTitle": "Désactiver l’authentification à deux facteurs",
+    "disableBody": "Saisissez votre mot de passe et un code actuel pour confirmer.",
+    "disableConfirm": "Désactiver l’authentification",
+    "disabled": "Authentification à deux facteurs désactivée. Un e-mail de sécurité vous a été envoyé.",
+    "cancel": "Annuler",
+    "lost": "Appareil perdu ? La récupération passe par le support après vérification de votre adresse e-mail : {supportEmail}",
+    "supportEmail": "support@truffe.example"
+  },
+  "install": {
+    "title": "Installer l’application"
+  }
+}

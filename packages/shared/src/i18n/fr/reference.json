@@ -1,0 +1,22 @@
+{
+  "language": {
+    "fr": "Français",
+    "en": "English"
+  },
+  "accountStatus": {
+    "active": "Actif",
+    "pendingVerification": "En attente de vérification",
+    "suspended": "Suspendu",
+    "deleted": "Supprimé"
+  },
+  "legalDocument": {
+    "terms": "Conditions d’utilisation",
+    "privacy": "Politique de confidentialité",
+    "age15": "Déclaration d’âge (15 ans ou plus)"
+  },
+  "species": {
+    "dog": "Chien",
+    "cat": "Chat",
+    "ferret": "Furet"
+  }
+}
