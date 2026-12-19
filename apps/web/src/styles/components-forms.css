@@ -410,3 +410,21 @@
     animation: ui-rise 320ms ease-out both;
   }
 }
+
+/* FilePicker [T018] [FR-040]: two >= 44 px actions, stacked at 320 px. */
+.ui-filepicker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ui-filepicker__actions .ui-button {
+  flex: 1 1 10rem;
+  min-height: var(--target-min);
+}
+
+.ui-filepicker__hint {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}

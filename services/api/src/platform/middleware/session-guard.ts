@@ -1,0 +1,124 @@
+// Session guard middleware [FR-010] [FR-011] [NFR-015] (plan D6, spec CL-08).
+// Runs after `authContext` on every protected route. It reads `USER#<sub> / PROFILE` (AP-01, eventually
+// consistent, 30-s in-memory cache keyed by `sub`) and answers 401 `UNAUTHORIZED` (`errors.sessionExpired`)
+// when the profile is missing, `status !== 'active'`, or the token was issued before
+// `tokensValidAfter` (`iat < floor(Date.parse(tokensValidAfter) / 1000)`, second precision because the JWT `iat` is in whole seconds). Sign-out-all, password reset and the
+// deletion flow of 002 bump `tokensValidAfter`; handlers of the same Lambda call `invalidateSession(sub)` so
+// the change is seen at once (other Lambda instances see it within the 30-s TTL).
+// A DynamoDB failure is fail-closed (503); nothing about the profile or the token reaches logs or responses.
+import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { keys } from '@truffe-pet-health/shared/model/keys';
+import { getDocClient, mainTableName } from '../ddb.ts';
+import { ServiceUnavailableError, UnauthorizedError } from '../errors.ts';
+import type { PlatformMiddleware } from './types.ts';
+
+/** i18n key of the 401 returned by the guard (the client signs the user out and shows it). */
+export const SESSION_EXPIRED_KEY = 'errors.sessionExpired';
+
+/** Lifetime of a cached profile summary. */
+export const SESSION_CACHE_TTL_MS = 30_000;
+
+/** The fields of the PROFILE item the guard needs. */
+export interface SessionProfile {
+  readonly status: string;
+  readonly tokensValidAfter: string;
+}
+
+export type ProfileReader = (sub: string) => Promise<SessionProfile | undefined>;
+
+export interface SessionGuardOptions {
+  /** Public route: the guard does nothing. */
+  public?: boolean;
+  /** Profile reader (default: DynamoDB `GetItem` on `MAIN_TABLE_NAME`). */
+  readProfile?: ProfileReader;
+  /** Clock in epoch ms (tests). */
+  now?: () => number;
+}
+
+interface CacheEntry {
+  readonly profile: SessionProfile;
+  readonly expiresAt: number;
+}
+
+const cache = new Map<string, CacheEntry>();
+
+/** Drops the cached profile of `sub` (same-Lambda writes: sign-out-all, language, password reset). */
+export const invalidateSession = (sub: string): void => {
+  cache.delete(sub);
+};
+
+/** Empties the whole cache (tests). */
+export const clearSessionCache = (): void => {
+  cache.clear();
+};
+
+/** Default reader: `GetItem` of the PROFILE item with a projection of the two fields. */
+export const dynamoProfileReader =
+  (client?: DynamoDBDocumentClient, tableName?: string): ProfileReader =>
+  async (sub) => {
+    const table = tableName ?? mainTableName();
+    const result = await (client ?? getDocClient()).send(
+      new GetCommand({
+        TableName: table,
+        Key: keys.userProfile(sub),
+        ProjectionExpression: '#s, tokensValidAfter',
+        ExpressionAttributeNames: { '#s': 'status' },
+      }),
+    );
+    const item = result.Item;
+    if (item === undefined) return undefined;
+    const status: unknown = item.status;
+    const tokensValidAfter: unknown = item.tokensValidAfter;
+    return {
+      status: typeof status === 'string' ? status : '',
+      tokensValidAfter: typeof tokensValidAfter === 'string' ? tokensValidAfter : '',
+    };
+  };
+
+let defaultReader: ProfileReader | undefined;
+
+/** Replaces the default reader (test setup only: `src/test-setup.ts`). `undefined` restores DynamoDB. */
+export const setDefaultProfileReader = (readProfile: ProfileReader | undefined): void => {
+  defaultReader = readProfile;
+};
+
+const sessionExpired = (reason: string): UnauthorizedError =>
+  // The reason stays in `cause` (logs only) and holds no claim or profile value.
+  new UnauthorizedError({ messageKey: SESSION_EXPIRED_KEY, cause: new Error(reason) });
+
+export const sessionGuard = (options: SessionGuardOptions = {}): PlatformMiddleware => {
+  const now = options.now ?? Date.now;
+  return {
+    name: 'platform-session-guard',
+    before: async (request) => {
+      if (options.public === true) return;
+      const auth = request.context.auth;
+      if (auth === undefined) throw new UnauthorizedError();
+
+      const nowMs = now();
+      let entry = cache.get(auth.sub);
+      if (entry !== undefined && entry.expiresAt <= nowMs) {
+        cache.delete(auth.sub);
+        entry = undefined;
+      }
+      if (entry === undefined) {
+        let profile: SessionProfile | undefined;
+        try {
+          profile = await (options.readProfile ?? defaultReader ?? dynamoProfileReader())(auth.sub);
+        } catch (cause) {
+          throw new ServiceUnavailableError({ cause });
+        }
+        if (profile === undefined) throw sessionExpired('profile not found');
+        entry = { profile, expiresAt: nowMs + SESSION_CACHE_TTL_MS };
+        cache.set(auth.sub, entry);
+      }
+
+      const { status, tokensValidAfter } = entry.profile;
+      if (status !== 'active') throw sessionExpired('profile is not active');
+      const validAfter = Date.parse(tokensValidAfter);
+      if (Number.isNaN(validAfter)) throw sessionExpired('tokensValidAfter is not a date');
+      if (auth.issuedAt === undefined) throw sessionExpired('missing iat claim');
+      if (auth.issuedAt < Math.floor(validAfter / 1000)) throw sessionExpired('token issued before tokensValidAfter');
+    },
+  };
+};

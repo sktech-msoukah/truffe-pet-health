@@ -1,0 +1,78 @@
+// Transactional email templates (plan D9, CL-10): subject, plain text and minimal HTML rendered from the
+// shared `email` catalogue (ICU MessageFormat) in the recipient language. No images, no tracking, no links.
+import { DEFAULT_LANG, isSupportedLang, resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import { IntlMessageFormat } from 'intl-messageformat';
+
+const catalogue = resources.fr.email;
+
+/** Template names of the `email` namespace (everything but the shared `common` block). */
+export type EmailTemplateName = Exclude<keyof typeof catalogue, 'common'>;
+
+export const EMAIL_TEMPLATE_NAMES = Object.keys(catalogue).filter(
+  (name): name is EmailTemplateName => name !== 'common',
+);
+
+/** ICU values: `{code}`, `{date}`, `{time}`. */
+export type EmailParams = Readonly<Record<string, string | number>>;
+
+export interface RenderedEmail {
+  readonly subject: string;
+  readonly text: string;
+  readonly html: string;
+}
+
+interface TemplateMessages {
+  subject: string;
+  title: string;
+  body: string;
+  action?: string;
+  ignore: string;
+}
+
+const HTML_ESCAPES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/** Escapes the five HTML-significant characters. */
+export const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
+
+const format = (message: string, lang: SupportedLang, params: EmailParams): string =>
+  String(new IntlMessageFormat(message, lang).format({ ...params }));
+
+/** Renders one template in `lang` (unknown languages fall back to French, FR-033). */
+export function renderEmail(
+  template: EmailTemplateName,
+  lang: string,
+  params: EmailParams = {},
+): RenderedEmail {
+  const language: SupportedLang = isSupportedLang(lang) ? lang : DEFAULT_LANG;
+  const messages = resources[language].email;
+  const t = messages[template] as TemplateMessages;
+  const common = messages.common;
+  const f = (message: string): string => format(message, language, params);
+
+  const subject = f(t.subject);
+  const title = f(t.title);
+  const paragraphs = [f(t.body), ...(t.action === undefined ? [] : [f(t.action)]), f(t.ignore)];
+  const footer = [common.signature, common.automatic];
+
+  const text = [common.greeting, '', title, '', ...paragraphs.flatMap((p) => [p, '']), ...footer].join('\n');
+
+  const html = [
+    '<!DOCTYPE html>',
+    `<html lang="${language}"><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>`,
+    '<body style="font-family:Arial,Helvetica,sans-serif;color:#222;line-height:1.5">',
+    `<p>${escapeHtml(common.greeting)}</p>`,
+    `<h1 style="font-size:18px">${escapeHtml(title)}</h1>`,
+    ...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
+    `<p>${escapeHtml(common.signature)}</p>`,
+    `<p style="color:#666;font-size:12px">${escapeHtml(common.automatic)}</p>`,
+    '</body></html>',
+  ].join('\n');
+
+  return { subject, text, html };
+}

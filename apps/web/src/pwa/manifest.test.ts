@@ -18,13 +18,15 @@ function pngSize(src: string): { width: number; height: number } {
 }
 
 describe('[PLT-03] [PFR-020] [NFR-024] web app manifest', () => {
-  it('[PLT-03] [PFR-020] has the installability fields (name, FR lang, standalone, /app/ start)', () => {
+  it('[PLT-03] [PFR-020] has the installability fields (name, FR lang, standalone, /app start)', () => {
     expect(webManifest).toMatchObject({
       name: 'Truffe',
       short_name: 'Truffe',
       lang: 'fr',
       display: 'standalone',
-      start_url: '/app/',
+      id: '/app',
+      start_url: '/app',
+      display_override: ['standalone'],
       scope: '/',
       theme_color: THEME_COLOR,
       background_color: BACKGROUND_COLOR,

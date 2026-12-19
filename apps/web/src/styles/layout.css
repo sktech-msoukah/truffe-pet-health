@@ -116,7 +116,66 @@
   color: var(--color-text-muted);
 }
 
+.shell-banners {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Collapsed menu below 48rem: the toggle sits next to the brand, the nav drops below. */
+.shell-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  margin-inline-start: auto;
+  padding: var(--space-2) var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shell-nav {
+  display: none;
+  flex-basis: 100%;
+  order: 3;
+}
+
+.shell-nav--open {
+  display: block;
+}
+
+.shell-nav__list {
+  flex-direction: column;
+}
+
+.shell-header__inner > .language-switcher {
+  order: 2;
+}
+
 @media (min-width: 48rem) {
+  .shell-menu-toggle {
+    display: none;
+  }
+
+  .shell-nav,
+  .shell-nav--open {
+    display: block;
+    flex-basis: auto;
+    order: 0;
+  }
+
+  .shell-nav__list {
+    flex-direction: row;
+  }
+
+  .shell-header__inner > .language-switcher {
+    order: 0;
+  }
+
   .shell-header__inner {
     flex-wrap: nowrap;
     padding: var(--space-2) var(--space-6);

@@ -7,6 +7,8 @@
   "skipLink": "Aller au contenu principal",
   "nav": {
     "label": "Navigation principale",
+    "menuOpen": "Menu",
+    "menuClose": "Fermer le menu",
     "home": "Accueil",
     "app": "Mon espace",
     "admin": "Administration"

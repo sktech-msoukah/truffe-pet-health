@@ -1,0 +1,148 @@
+// API client [D13] [FR-007] [FR-011]: bearer from Amplify, `x-correlation-id`, application
+// error model `{ code, message }` (message is an i18n key), 401 → refresh once, then sign-in.
+import { ApiErrorSchema, type ErrorCode } from '@truffe-pet-health/shared/errors';
+import { type ZodType } from 'zod';
+import { getAccessToken } from '../auth/session.ts';
+
+export const CORRELATION_HEADER = 'x-correlation-id';
+
+/** Error raised for any failed API call. `messageKey` is an i18n key (`errors` namespace). */
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode | 'NETWORK' | 'UNKNOWN';
+  readonly messageKey: string;
+  readonly details?: Record<string, unknown>;
+  readonly correlationId?: string;
+
+  constructor(init: {
+    status: number;
+    code: ApiClientError['code'];
+    messageKey: string;
+    details?: Record<string, unknown>;
+    correlationId?: string;
+  }) {
+    super(init.code);
+    this.name = 'ApiClientError';
+    this.status = init.status;
+    this.code = init.code;
+    this.messageKey = init.messageKey;
+    if (init.details !== undefined) this.details = init.details;
+    if (init.correlationId !== undefined) this.correlationId = init.correlationId;
+  }
+}
+
+let baseUrl = '';
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Sets the API origin from the runtime config (no trailing slash). */
+export function setApiBaseUrl(url: string): void {
+  baseUrl = url.replace(/\/+$/, '');
+}
+
+/** Registered by `AuthProvider`: called when a 401 survives a token refresh. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export interface ApiRequestOptions<T> {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  /** Validates the success body (shared Zod schema). */
+  schema?: ZodType<T>;
+  /** Public routes: no bearer, no 401 handling. */
+  anonymous?: boolean;
+  signal?: AbortSignal;
+}
+
+function newCorrelationId(): string {
+  return globalThis.crypto.randomUUID();
+}
+
+async function send(
+  path: string,
+  options: ApiRequestOptions<unknown>,
+  correlationId: string,
+  forceRefresh: boolean,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    [CORRELATION_HEADER]: correlationId,
+  };
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (options.anonymous !== true) {
+    const token = await getAccessToken(forceRefresh);
+    if (token) headers.authorization = `Bearer ${token}`;
+  }
+  const init: RequestInit = { method: options.method ?? 'GET', headers };
+  if (options.body !== undefined) init.body = JSON.stringify(options.body);
+  if (options.signal) init.signal = options.signal;
+  try {
+    return await fetch(`${baseUrl}${path}`, init);
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+    throw new ApiClientError({
+      status: 0,
+      code: 'NETWORK',
+      messageKey: 'network',
+      correlationId,
+    });
+  }
+}
+
+/** Maps the `errors.<key>` message of the server to a key of the `errors` namespace. */
+function toMessageKey(message: string): string {
+  return message.startsWith('errors.') ? message.slice('errors.'.length) : message;
+}
+
+async function toError(response: Response, correlationId: string): Promise<ApiClientError> {
+  const id = response.headers.get(CORRELATION_HEADER) ?? correlationId;
+  let parsed: ReturnType<typeof ApiErrorSchema.safeParse> | undefined;
+  try {
+    parsed = ApiErrorSchema.safeParse(await response.json());
+  } catch {
+    parsed = undefined;
+  }
+  if (parsed?.success) {
+    const { code, message, details } = parsed.data;
+    return new ApiClientError({
+      status: response.status,
+      code,
+      messageKey: toMessageKey(message),
+      ...(details ? { details } : {}),
+      correlationId: id,
+    });
+  }
+  // Gateway-generated errors (authorizer 401, throttling 429) have no application body.
+  const fallback =
+    response.status === 401
+      ? { code: 'UNAUTHORIZED' as const, key: 'unauthorized' }
+      : response.status === 429
+        ? { code: 'RATE_LIMITED' as const, key: 'rateLimited' }
+        : { code: 'UNKNOWN' as const, key: 'unknown' };
+  return new ApiClientError({
+    status: response.status,
+    code: fallback.code,
+    messageKey: fallback.key,
+    correlationId: id,
+  });
+}
+
+/** Typed request. Throws `ApiClientError` on any failure. */
+export async function apiRequest<T = unknown>(
+  path: string,
+  options: ApiRequestOptions<T> = {},
+): Promise<T> {
+  const correlationId = newCorrelationId();
+  let response = await send(path, options, correlationId, false);
+  if (response.status === 401 && options.anonymous !== true) {
+    // One retry with a forced token refresh; still 401 → back to sign-in (FR-011).
+    response = await send(path, options, correlationId, true);
+    if (response.status === 401) {
+      unauthorizedHandler?.();
+    }
+  }
+  if (!response.ok) throw await toError(response, correlationId);
+  if (response.status === 204) return undefined as T;
+  const json: unknown = await response.json();
+  return options.schema ? options.schema.parse(json) : (json as T);
+}

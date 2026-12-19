@@ -1,7 +1,8 @@
 import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, type RouteObject } from 'react-router';
+import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
+import { Layout } from './Layout.tsx';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import { initI18n } from '../i18n/index.ts';
@@ -221,5 +222,60 @@ describe('language switch', () => {
       expect(document.title).toBe(title('en', msg('en').nav.app));
     });
     expect(window.localStorage.getItem('truffe.lang')).toBe('en');
+  });
+});
+
+describe('responsive shell (320 px) and banner slots', () => {
+  it('[FR-037] [US-016] [NFR-022] the menu toggle collapses/expands the nav and closes on navigation', async () => {
+    const user = userEvent.setup();
+    await renderAt('/', 'en');
+    await screen.findByRole('heading', { level: 1 });
+
+    const toggle = screen.getByRole('button', { name: 'Menu' });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', nav.id);
+    expect(nav).not.toHaveClass('shell-nav--open');
+
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
+    expect(nav).toHaveClass('shell-nav--open');
+
+    await user.click(screen.getByRole('link', { name: 'My space' }));
+    await screen.findByRole('heading', { level: 1, name: msg('en').placeholders.app.title });
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('[FR-037] the stylesheet collapses the menu below 48rem and avoids horizontal scroll', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/styles/layout.css', 'utf8');
+    expect(css).toMatch(/\.shell-nav\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(/@media \(min-width: 48rem\)[\s\S]*\.shell-menu-toggle\s*\{\s*display:\s*none/);
+    expect(css).toMatch(/\.shell-header__inner\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
+  it('[FR-039] [FR-041] [NFR-022] banners and extra nav items render in their slots without axe violations', async () => {
+    await initI18n({ lng: 'fr' });
+    const router = createMemoryRouter(
+      [
+        {
+          element: (
+            <Layout
+              banners={<div role="status" aria-label="Hors ligne">Vous êtes hors ligne</div>}
+              navExtra={<li><a href="/x">Connexion</a></li>}
+            />
+          ),
+          children: [{ path: '/', element: <h1>Accueil</h1> }],
+        },
+      ],
+      { initialEntries: ['/'] },
+    );
+    const { container } = render(<RouterProvider router={router} />);
+    const banner = await screen.findByRole('status', { name: 'Hors ligne' });
+    expect(banner.compareDocumentPosition(screen.getByRole('banner'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(within(screen.getByRole('navigation')).getByRole('link', { name: 'Connexion' })).toBeVisible();
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

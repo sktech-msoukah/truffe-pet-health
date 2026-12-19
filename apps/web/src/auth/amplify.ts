@@ -4,6 +4,7 @@
 // so the runtime config region is checked against it instead.
 import { type RuntimeConfig } from '@truffe-pet-health/shared/config/runtime-config';
 import { Amplify, type ResourcesConfig } from 'aws-amplify';
+import { setApiBaseUrl } from '../api/client.ts';
 
 /** Builds the Amplify resources config. Throws when the pool id is not in `config.region`. */
 export function buildAmplifyConfig(config: RuntimeConfig): ResourcesConfig {
@@ -21,4 +22,5 @@ export function buildAmplifyConfig(config: RuntimeConfig): ResourcesConfig {
 /** Configures Amplify (Auth only) from the validated runtime config. */
 export function configureAmplify(config: RuntimeConfig): void {
   Amplify.configure(buildAmplifyConfig(config));
+  setApiBaseUrl(config.apiBaseUrl);
 }

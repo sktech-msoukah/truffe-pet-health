@@ -1,0 +1,108 @@
+// Auth state machine [US-003] [FR-011] [FR-033]: unknown → signedOut | signedIn.
+// Hub `tokenRefresh_failure` (refresh token expired or revoked) → signedOut + "session expired".
+// After sign-in, `GET /v1/me/session` gives the account language, which overrides the UI one.
+import { useQueryClient } from '@tanstack/react-query';
+import { Hub } from 'aws-amplify/utils';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+import { setUnauthorizedHandler } from '../api/client.ts';
+import { queryKeys, useSession } from '../api/queries.ts';
+import { applyAccountLanguage } from '../i18n/index.ts';
+import { hasSession, signOutThisDevice } from './session.ts';
+
+export type AuthStatus = 'unknown' | 'signedIn' | 'signedOut';
+
+export interface AuthContextValue {
+  status: AuthStatus;
+  /** True when the last transition to signedOut was an expired or revoked session. */
+  sessionExpired: boolean;
+  /** Re-reads the Amplify session (call after a successful sign-in step). */
+  refresh: () => Promise<void>;
+  /** Signs out this device (CL-17). */
+  signOut: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }): ReactElement {
+  const [status, setStatus] = useState<AuthStatus>('unknown');
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const queryClient = useQueryClient();
+  const { i18n } = useTranslation();
+
+  const expire = useCallback(() => {
+    setSessionExpired(true);
+    setStatus('signedOut');
+    queryClient.removeQueries({ queryKey: queryKeys.session });
+  }, [queryClient]);
+
+  const refresh = useCallback(async () => {
+    const signedIn = await hasSession();
+    if (signedIn) setSessionExpired(false);
+    setStatus(signedIn ? 'signedIn' : 'signedOut');
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void hasSession().then((signedIn) => {
+      if (active) setStatus((current) => (current === 'unknown' ? (signedIn ? 'signedIn' : 'signedOut') : current));
+    });
+    const stop = Hub.listen('auth', ({ payload }) => {
+      switch (payload.event) {
+        case 'signedIn':
+          setSessionExpired(false);
+          setStatus('signedIn');
+          break;
+        case 'signedOut':
+          setStatus('signedOut');
+          queryClient.removeQueries({ queryKey: queryKeys.session });
+          break;
+        case 'tokenRefresh_failure':
+          expire();
+          break;
+        default:
+          break;
+      }
+    });
+    setUnauthorizedHandler(expire);
+    return () => {
+      active = false;
+      stop();
+      setUnauthorizedHandler(null);
+    };
+  }, [expire, queryClient]);
+
+  const account = useSession(status === 'signedIn');
+  const accountLanguage = account.data?.language;
+  useEffect(() => {
+    if (accountLanguage) void applyAccountLanguage(accountLanguage, i18n);
+  }, [accountLanguage, i18n]);
+
+  const signOut = useCallback(async () => {
+    await signOutThisDevice();
+    setSessionExpired(false);
+    setStatus('signedOut');
+    queryClient.clear();
+  }, [queryClient]);
+
+  const value = useMemo(
+    () => ({ status, sessionExpired, refresh, signOut }),
+    [status, sessionExpired, refresh, signOut],
+  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error('useAuth must be used inside <AuthProvider>');
+  return value;
+}

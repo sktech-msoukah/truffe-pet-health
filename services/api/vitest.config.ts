@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
+    // Installs a permissive session-guard profile reader (unit tests never reach DynamoDB through the guard).
+    setupFiles: ['src/test-setup.ts'],
     include: ['src/**/*.test.ts'],
     env: {
       APP_ENV: 'dev',

@@ -15,6 +15,7 @@
     "write-config": "tsx scripts/write-runtime-config.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.9",
     "@truffe-pet-health/shared": "*",
     "aws-amplify": "^6.22.2",
     "i18next": "^27.2.10",

@@ -14,15 +14,24 @@
   "dependencies": {
     "@aws-lambda-powertools/logger": "^2.37.0",
     "@aws-lambda-powertools/metrics": "^2.37.0",
+    "@aws-lambda-powertools/parameters": "^2.37.0",
     "@aws-lambda-powertools/tracer": "^2.37.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1194.0",
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
+    "@aws-sdk/client-sesv2": "^3.1194.0",
+    "@aws-sdk/client-ssm": "^3.1194.0",
+    "@aws-sdk/lib-dynamodb": "^3.1194.0",
     "@middy/core": "^7.9.2",
     "@middy/http-router": "^7.9.2",
     "@truffe-pet-health/shared": "*",
+    "intl-messageformat": "^12.2.2",
+    "ulid": "^2.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^22.20.7",
+    "aws-sdk-client-mock": "^4.1.0",
     "vitest": "^5.1.2"
   }
 }

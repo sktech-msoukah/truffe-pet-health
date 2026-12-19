@@ -57,12 +57,21 @@
     {
       "id": "001-identity-access-i18n-pwa",
       "release": "MVP",
-      "status": "spec",
+      "status": "implementing",
       "reviewIteration": 0,
       "pr": null,
       "reports": [],
       "branch": "001-identity-access-i18n-pwa",
-      "startedAt": "2026-12-19"
+      "startedAt": "2026-12-19",
+      "progress": "spec committed (52 tasks, 7 waves); wave 1 done (T001-T009, commit 365b2da); wave 2 running (T010-T018)",
+      "openQuestions": [
+        "OQ-1 dev app-email sender (fallbackFromEmail)",
+        "OQ-2 QA mailbox / ACCEPTANCE_EMAIL_BASE",
+        "OQ-3 support contact before domain"
+      ],
+      "preDeploy": [
+        "aws sso login, Access Analyzer on the 2 boundaries, re-apply iam (boundary Admin*Auth*) before merging 001"
+      ]
     },
     {
       "id": "002-account-privacy-backoffice",
