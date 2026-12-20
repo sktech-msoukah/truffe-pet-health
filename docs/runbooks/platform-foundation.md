@@ -26,6 +26,7 @@ IAM policy details (what each file allows, size budget, maintainer access, Acces
 16. [Monthly `cdk gc`](#16-monthly-cdk-gc)
 17. [AV definitions troubleshooting](#17-av-definitions-troubleshooting)
 18. [First deploy fails with AccessDenied](#18-first-deploy-fails-with-accessdenied)
+19. [Identity (feature 001)](#19-identity-feature-001)
 
 ## 1. Conventions
 
@@ -748,3 +749,216 @@ gh run watch --repo sktech-msoukah/truffe-pet-health
 3. Commit the IAM and README change through a pull request, with the requirement IDs (for example `fix(iam): relax <Sid> for <action> [PFR-025]`).
 
 **Verify**: the changelog row exists, and the PR that carries the change passed `ci.yml`.
+
+## 19. Identity (feature 001)
+
+Requirements: FR-003, FR-004, FR-008, FR-009, FR-012, FR-013, FR-015, NFR-014 (spec 001, ADR-0010 amendment 2, architecture section 6.1). Last updated 2026-12-20.
+
+Names used below: pool `truffe-pet-health-<env>-users`, main table `truffe-pet-health-<env>-main`, Lambda log groups `/aws/lambda/truffe-pet-health-<env>-<function>`. Functions: `api-identity` and `cognito-{pre-signup,pre-auth,post-auth,post-confirmation,custom-message,pre-token}`.
+
+### 19.1 Before the first deploy of feature 001
+
+Do these in order. The boundary change must be live before CloudFormation creates the new roles.
+
+1. Preview, then apply the IAM baseline. The permissions boundary now allows `cognito-idp:AdminSetUserPassword` (password change), and the CFN execution policy covers the SSM parameter `/truffe-pet-health/<env>/auth/*`, the Essentials tier and the pre-token trigger (T081).
+
+   ```bash
+   AWS_ACCOUNT_ID=<AWS_ACCOUNT_ID> bash iam/apply-iam.sh --dry-run --with-maintainer-roles --with-secrets
+   bash iam/apply-iam.sh --profile <admin-profile> --with-maintainer-roles --with-secrets
+   ```
+
+2. Validate the policies with Access Analyzer. Use the commands in `iam/README.md`, section "Validation". Expected: no ERROR and no SECURITY_WARNING findings.
+3. Check the size headroom printed by the script. The boundaries are close to the 6,144 character limit (`iam/README.md`).
+4. Deploy dev through `main` (section 8). Do not deploy by hand unless the pipeline is down.
+
+**Verify** (after the deploy)
+
+```bash
+POOL=$(aws cloudformation describe-stacks --stack-name TruffePetHealth-Dev-Auth --region eu-west-1 --profile <admin-profile> \
+  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)
+aws cognito-idp describe-user-pool --user-pool-id "$POOL" --region eu-west-1 --profile <admin-profile> \
+  --query 'UserPool.[UserPoolTier,EmailConfiguration.EmailSendingAccount,LambdaConfig.PreTokenGenerationConfig.LambdaVersion]' --output text
+# expected: ESSENTIALS  COGNITO_DEFAULT  V2_0   (COGNITO_DEFAULT while there is no domain)
+aws ssm get-parameter --name /truffe-pet-health/dev/auth/server-client-id --region eu-west-1 --profile <admin-profile> \
+  --query 'Parameter.Value' --output text    # the id of the server app client
+```
+
+### 19.2 Cognito plan: Essentials
+
+The pool uses the **Essentials** plan. Reason: the pre-token-generation **V2** trigger removes the scope `aws.cognito.signin.user.admin` from access tokens of the web and mobile clients. Without it, a stolen token could change MFA or the password directly in Cognito (ASVS finding F-2). Lite cannot run that trigger.
+
+- Cost: 10,000 monthly active users are free per account (dev and prod together). Above that, USD 0.015 per user per month. That is USD 0.0095 more than Lite. At 20,000 users the difference is about USD 95 per month.
+- Revisit the plan if the user count nears 10,000 (NFR-031) or if Cognito adds the V2 trigger to Lite.
+- The pre-token trigger reads the server client id from SSM `/truffe-pet-health/<env>/auth/server-client-id`. It is **fail-closed**: if the read fails, the scope is still removed. Only the `server` client keeps it.
+- Symptom of a broken trigger: the web app shows no error, but the acceptance test `scope-down.acceptance.test.ts` fails. Check the logs of `cognito-pre-token`.
+
+### 19.3 Email: Cognito default sender and the 50 per day cap
+
+Without a domain, Cognito sends the verification and reset emails with its default sender. The cap is **50 emails per day per AWS account**. Dev and prod share it. The count resets at **09:00 UTC**.
+
+- Sign-up and resend-code catch `LimitExceededException`. They then write the flag item `PK=SYSTEM#EMAIL_CAP`, `SK=EMAIL_CAP` in the main table. The item expires at the next 09:00 UTC.
+- While the flag exists, **every** sign-up and resend request returns 503 `EMAIL_DELIVERY_UNAVAILABLE`, for any email. This keeps responses identical, so the cap does not reveal which emails exist (FR-005).
+- A few requests can still pass in the 60 second window of the in-memory cache. This is a known residual risk (`docs/quality/001-identity-access-i18n-pwa/asvs-l2.md`).
+- Log line when the flag cannot be written: `EMAIL_CAP_FLAG_WRITE_FAILED`.
+
+Check the flag:
+
+```bash
+aws dynamodb get-item --table-name truffe-pet-health-dev-main --region eu-west-1 --profile <admin-profile> \
+  --key '{"PK":{"S":"SYSTEM#EMAIL_CAP"},"SK":{"S":"EMAIL_CAP"}}'
+```
+
+Clear the flag early (for example after the owner moved to SES). Use the operator role.
+
+```bash
+aws dynamodb delete-item --table-name truffe-pet-health-dev-main --region eu-west-1 --profile <operator-profile> \
+  --key '{"PK":{"S":"SYSTEM#EMAIL_CAP"},"SK":{"S":"EMAIL_CAP"}}'
+```
+
+Do this only if the cap really reset or the email mode changed. Otherwise the flag comes back at the next failed send.
+
+Keep the daily use low:
+
+- The acceptance suite creates at most 3 users per run and deletes them afterwards (plan D18). Do not run it more than a few times a day.
+- Do not run load tests against sign-up.
+
+**Email modes**
+
+| Mode | When | Sender | Limit |
+|---|---|---|---|
+| Cognito default | no `domain` configured | Cognito default address | 50 per day per account |
+| SES (`withSES`) | `domain` configured (section 12) | `no-reply@<mail domain>` | SES quota. Needs production access (section 11.2) |
+
+The switch to SES needs no code change. It follows the domain switch in section 12. After the switch, clear the `EMAIL_CAP` flag.
+
+**Security emails** (password changed or reset, MFA changed) use SES, not Cognito. Without `fallbackFromEmail` (and without a domain) they are skipped. The user flows still work. The mailer logs `SecurityEmailSkipped` and emits the metric of the same name. See OQ-1 below.
+
+### 19.4 Open owner questions
+
+These stay open until the owner answers. Do not invent values.
+
+- **OQ-1, sender for security emails in dev.** TODO(owner): provide the address for `fallbackFromEmail`. Set it in `infra/config/dev.ts` or with `-c fallbackFromEmail=<address>`. Then verify it in SES (section 10.2). Until then security emails are skipped.
+- **OQ-2, QA mailbox.** TODO(owner): provide the mailbox that receives test emails, and verify each QA recipient in the SES sandbox (section 10.2). Set `ACCEPTANCE_EMAIL_BASE` to it. The acceptance suite uses plus-addressed variants. Never use a domain that does not receive mail: bounces hurt the shared sender.
+- **OQ-3, support contact.** TODO(owner): provide the support contact and set it under the catalogue key used by the "device lost" screen (MFA). Until then that screen has no contact. Slice 002 (FR-192) adds the reset by support.
+
+### 19.5 Unlock a locked user
+
+The lockout is 5 failed attempts, then 15 minutes. It is held by the pre-auth trigger. It ends by itself after 15 minutes, or after a successful sign-in. To unlock earlier:
+
+1. Find the user `sub`:
+
+   ```bash
+   aws cognito-idp list-users --user-pool-id "$POOL" --filter 'email = "<user-email>"' --region eu-west-1 --profile <operator-profile> \
+     --query 'Users[0].Username' --output text
+   ```
+
+2. Delete the `LOCKOUT` item:
+
+   ```bash
+   aws dynamodb delete-item --table-name truffe-pet-health-<env>-main --region eu-west-1 --profile <operator-profile> \
+     --key '{"PK":{"S":"USER#<sub>"},"SK":{"S":"LOCKOUT"}}'
+   ```
+
+3. Ask the user to sign in again. Record the action in your support log. Do not share the user's email in tickets.
+
+An email that has no account has a counter too (`LOCKOUT#<emailHmac>`). It expires by itself after 24 hours (TTL). It needs no manual step.
+
+### 19.6 Reset MFA (before slice 002 exists)
+
+Until FR-192 (support reset) ships, an operator resets MFA by hand. First confirm the identity of the user outside the app.
+
+```bash
+aws cognito-idp admin-set-user-mfa-preference --user-pool-id "$POOL" --username <sub> \
+  --software-token-mfa-settings Enabled=false,PreferredMfa=false --region eu-west-1 --profile <operator-profile>
+```
+
+Then tell the user to enable MFA again in the app. Past sessions are not ended by this command. To end them too:
+
+```bash
+aws cognito-idp admin-user-global-sign-out --user-pool-id "$POOL" --username <sub> --region eu-west-1 --profile <operator-profile>
+```
+
+If the operator policy does not allow one of these actions, use the admin role and note it in the log.
+
+### 19.7 Alarm: `truffe-pet-health-<env>-reset-signout-failed`
+
+Meaning: after a password reset, `AdminUserGlobalSignOut` failed in the post-confirmation trigger. Old sessions of that user may still be valid. The metric is `ResetSignOutFailed`, namespace `Truffe/<env>/Identity`, dimension `service=cognito-post-confirmation`. The alarm fires on a sum of 1 or more in 5 minutes. It goes to the alarm email topic.
+
+Response:
+
+1. Find the user. Search the trigger logs:
+
+   ```bash
+   aws logs start-live-tail --log-group-identifiers arn:aws:logs:eu-west-1:<AWS_ACCOUNT_ID>:log-group:/aws/lambda/truffe-pet-health-<env>-cognito-post-confirmation \
+     --region eu-west-1 --profile <operator-profile>
+   ```
+
+   For an event in the past, use the Logs Insights query in 19.9 (query 3).
+2. Sign the user out of all devices by hand:
+
+   ```bash
+   aws cognito-idp admin-user-global-sign-out --user-pool-id "$POOL" --username <sub> --region eu-west-1 --profile <operator-profile>
+   ```
+
+3. Find the cause in the same log entry. Common causes: the trigger role lost `cognito-idp:AdminUserGlobalSignOut` (check the separate policy `PostConfirmationPoolPolicy`), or Cognito throttling.
+4. If it is the policy, redeploy the Auth stack. Do not edit IAM by hand.
+5. The alarm clears by itself when no new failure comes. Note the incident.
+
+### 19.8 Consent recovery
+
+Case: a user is confirmed in Cognito but has no profile and no consent records. This happens if the sign-up record expired or was lost before confirmation.
+
+What the user sees: after sign-in, `GET /v1/me/session` answers `409 TERMS_ACCEPTANCE_REQUIRED`. The app shows the consent screen. When the user accepts, the app calls `POST /v1/me/consents`. It creates the profile and the 3 consent records (terms, privacy, age 15) in one transaction, with source `first-sign-in`. The route is limited to 5 calls per 15 minutes per account. The audit event is `auth.consents.recorded`.
+
+Operator checks when a user reports being stuck:
+
+1. Read the user in Cognito: status must be `CONFIRMED`.
+2. Look for the profile in the main table (`PK=USER#<sub>`). If it is missing, the case above applies. The user only has to accept the consents. No data fix is needed.
+3. If the screen loops, look for `TERMS_ACCEPTANCE_REQUIRED` and 429 answers in the `api-identity` logs. After a 429, wait 15 minutes.
+4. Never create the profile by hand. Consent records must come from the user's action.
+
+### 19.9 Logs Insights queries
+
+Run them on the Lambda log groups. Replace `<env>`. Results show hashed or internal values only. Do not copy emails into tickets.
+
+1. Identity errors in the last day (all identity functions):
+
+   ```bash
+   aws logs start-query --region eu-west-1 --profile <operator-profile> \
+     --log-group-names /aws/lambda/truffe-pet-health-<env>-api-identity /aws/lambda/truffe-pet-health-<env>-cognito-pre-auth \
+       /aws/lambda/truffe-pet-health-<env>-cognito-post-confirmation /aws/lambda/truffe-pet-health-<env>-cognito-pre-token \
+     --start-time $(date -d '-1 day' +%s) --end-time $(date +%s) \
+     --query-string 'fields @timestamp, @log, level, message | filter level = "ERROR" | sort @timestamp desc | limit 50'
+   ```
+
+2. Skipped security emails and email cap events:
+
+   ```
+   fields @timestamp, @message
+   | filter @message like /SecurityEmailSkipped|EMAIL_CAP_FLAG_WRITE_FAILED|EMAIL_DELIVERY_UNAVAILABLE/
+   | sort @timestamp desc | limit 50
+   ```
+
+3. Failed global sign-out after a reset (log group `cognito-post-confirmation`):
+
+   ```
+   fields @timestamp, @message
+   | filter @message like /ResetSignOutFailed|AdminUserGlobalSignOut/
+   | sort @timestamp desc | limit 50
+   ```
+
+4. Lockouts and sign-in audit (log group `cognito-pre-auth`): count of the `SignInLocked` metric per hour, or
+
+   ```
+   fields @timestamp, @message
+   | filter @message like /auth.signin.locked/
+   | stats count() by bin(1h)
+   ```
+
+The audit trail itself is in the table `truffe-pet-health-<env>-audit`. Event names include `auth.signup.requested`, `auth.email.verified`, `auth.signin.success`, `auth.signin.locked`, `auth.password.changed`, `auth.password.reset`, `auth.signout.all`, `auth.mfa.enabled`, `auth.mfa.disabled` and `auth.consents.recorded`.
+
+### 19.10 Related
+
+- Quality report with the residual risks: `docs/quality/001-identity-access-i18n-pwa/asvs-l2.md`.
+- Dev verification after the merge (T061 and T085): `docs/quality/001-identity-access-i18n-pwa/deploy-dev-verification.md`.
+- IAM details: [`iam/README.md`](../../iam/README.md).

@@ -57,13 +57,13 @@
     {
       "id": "001-identity-access-i18n-pwa",
       "release": "MVP",
-      "status": "implementing",
+      "status": "reviewing",
       "reviewIteration": 0,
       "pr": null,
       "reports": [],
       "branch": "001-identity-access-i18n-pwa",
       "startedAt": "2026-12-19",
-      "progress": "waves 1-5 done (commit 46807d5, 1931 tests green); owner chose Cognito Essentials + pre-token V2 scope-down (F-2) 2026-12-20; wave 5b (T071-T086) running",
+      "progress": "waves 1-5b done (commit 9b1256e, 2018 tests green); review loop iteration 1 + T056 coverage + T060 runbook running; then apply-iam (boundary), PR, dev deploy, T061-T064, T085-T086",
       "openQuestions": [
         "OQ-1 dev app-email sender (fallbackFromEmail)",
         "OQ-2 QA mailbox / ACCEPTANCE_EMAIL_BASE",
