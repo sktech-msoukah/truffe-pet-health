@@ -73,11 +73,26 @@ const bestEffort = async (step: string, run: () => Promise<void>): Promise<void>
 };
 
 /** Server client id (SSM, cached). Unknown means "treat as a user sign-in" (the audit stays, never lost). */
+/** Upper bound of the SSM lookup, far below the 5 s Cognito trigger timeout (n4). */
+export const SSM_LOOKUP_TIMEOUT_MS = 800;
+
+class LookupTimeoutError extends Error {
+  override name = 'LookupTimeoutError';
+}
+
 const loadServerClientId = async (): Promise<string | undefined> => {
   const name = process.env.SERVER_CLIENT_ID_PARAM;
   if (!name) return undefined;
-  const value = await getParameter(name, { maxAge: 300 });
-  return value === undefined || value === '' ? undefined : value;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new LookupTimeoutError('SSM lookup timed out')), SSM_LOOKUP_TIMEOUT_MS);
+  });
+  try {
+    const value = await Promise.race([getParameter(name, { maxAge: 300 }), timeout]);
+    return value === undefined || value === '' ? undefined : value;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 const isServerReauth = async (event: PostAuthenticationTriggerEvent): Promise<boolean> => {

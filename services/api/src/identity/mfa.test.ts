@@ -188,6 +188,18 @@ describe('POST /v1/me/mfa/enable', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: 'jane@example.org', template: 'mfaEnabled', lang: 'en' }));
   });
 
+  it('[NFR-014] [FR-015] a failing profile write after Cognito changed still audits, emails and answers 200 (n2)', async () => {
+    setProfile(false);
+    happy();
+    ddb.on(UpdateCommand).callsFake((input: { UpdateExpression?: string }) => {
+      if (String(input.UpdateExpression).includes('mfaEnabled')) throw new Error('ddb down');
+      return { Attributes: { count: 1 } };
+    });
+    expect(result(await enable())).toEqual({ status: 200, body: { mfaEnabled: true, changed: true } });
+    expect(auditItems().find((i) => i.action === 'auth.mfa.enabled')).toBeDefined();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ template: 'mfaEnabled' }));
+  });
+
   it('[US-006] wrong code: 400 INVALID_CREDENTIALS, MFA stays off', async () => {
     setProfile(false);
     happy();
@@ -280,6 +292,18 @@ describe('POST /v1/me/mfa/disable', () => {
     expect(items.find((i) => i.action === 'auth.mfa.disabled')).toMatchObject({ actorId: SUB });
     expect(JSON.stringify(items)).not.toContain(body.password);
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ template: 'mfaDisabled', to: 'jane@example.org' }));
+  });
+
+  it('[NFR-014] [FR-015] a failing profile write after Cognito disabled MFA still audits, emails and answers 200 (n2)', async () => {
+    setProfile(true);
+    happyCognito();
+    ddb.on(UpdateCommand).callsFake((input: { UpdateExpression?: string }) => {
+      if (String(input.UpdateExpression).includes('mfaEnabled')) throw new Error('ddb down');
+      return { Attributes: { count: 1 } };
+    });
+    expect(result(await disable()).status).toBe(200);
+    expect(auditItems().find((i) => i.action === 'auth.mfa.disabled')).toBeDefined();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ template: 'mfaDisabled' }));
   });
 
   it('[FR-015] 409 MFA_NOT_ENABLED when MFA is off in Cognito, without calling Cognito auth', async () => {
@@ -382,7 +406,7 @@ describe('MFA state: Cognito is the source of truth [FR-015] [FR-013] (M1)', () 
     expect(cognito.commandCalls(AdminSetUserMFAPreferenceCommand)).toHaveLength(1);
   });
 
-  it('[FR-013] enable retry after a failed profile write: 409 and the profile is repaired to true', async () => {
+  it('[FR-013] enable with a failed profile write answers 200 (n2); the retry gets 409 and the profile is repaired to true', async () => {
     setProfile(false);
     setCognitoUser(false);
     authOk();
@@ -390,7 +414,7 @@ describe('MFA state: Cognito is the source of truth [FR-015] [FR-013] (M1)', () 
       if (String(input.UpdateExpression).includes('mfaEnabled')) throw named('ProvisionedThroughputExceededException');
       return { Attributes: { count: 1 } };
     });
-    expect(result(await enable()).status).toBe(500);
+    expect(result(await enable()).status).toBe(200);
     // Cognito now has TOTP on; the retry gets 409 and heals the profile.
     ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
     setCognitoUser(true);

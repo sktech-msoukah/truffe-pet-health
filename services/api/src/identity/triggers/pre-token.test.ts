@@ -2,7 +2,7 @@ import { clearCaches } from '@aws-lambda-powertools/parameters';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import type { PreTokenGenerationV2TriggerEvent } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handler } from './pre-token.ts';
 
 const SERVER = 'server-client-id';
@@ -29,7 +29,23 @@ beforeEach(() => {
   ssm.on(GetParameterCommand).resolves({ Parameter: { Name: 'x', Value: SERVER } });
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('pre-token-generation V2', () => {
+  it('[NFR-009] suppresses the scope when the SSM lookup hangs past 800 ms (n4)', async () => {
+    vi.useFakeTimers();
+    ssm.reset();
+    ssm.on(GetParameterCommand).callsFake(() => new Promise(() => undefined));
+    const pending = handler(event(SERVER));
+    await vi.advanceTimersByTimeAsync(801);
+    const out = await pending;
+    expect(
+      out.response.claimsAndScopeOverrideDetails.accessTokenGeneration?.scopesToSuppress,
+    ).toEqual(suppressed);
+  });
+
   it.each([
     'TokenGeneration_Authentication',
     'TokenGeneration_RefreshTokens',

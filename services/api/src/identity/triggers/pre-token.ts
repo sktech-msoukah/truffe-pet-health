@@ -11,11 +11,26 @@ export const ADMIN_SCOPE = 'aws.cognito.signin.user.admin';
 /** Cache duration of the SSM parameter, in seconds (5 min). */
 export const CLIENT_ID_CACHE_SECONDS = 300;
 
+/** Upper bound of the SSM lookup, far below the 5 s Cognito trigger timeout (n4). */
+export const SSM_LOOKUP_TIMEOUT_MS = 800;
+
+class LookupTimeoutError extends Error {
+  override name = 'LookupTimeoutError';
+}
+
 const loadServerClientId = async (): Promise<string | undefined> => {
   const name = process.env.SERVER_CLIENT_ID_PARAM;
   if (!name) throw new Error('Missing environment variable SERVER_CLIENT_ID_PARAM');
-  const value = await getParameter(name, { maxAge: CLIENT_ID_CACHE_SECONDS });
-  return value === undefined || value === '' ? undefined : value;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new LookupTimeoutError('SSM lookup timed out')), SSM_LOOKUP_TIMEOUT_MS);
+  });
+  try {
+    const value = await Promise.race([getParameter(name, { maxAge: CLIENT_ID_CACHE_SECONDS }), timeout]);
+    return value === undefined || value === '' ? undefined : value;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export const handler = async (

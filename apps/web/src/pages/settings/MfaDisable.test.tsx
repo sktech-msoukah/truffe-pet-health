@@ -12,8 +12,15 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
   apiRequest: api.apiRequest,
 }));
 
+const qc = vi.hoisted(() => ({ invalidateQueries: vi.fn() }));
+vi.mock('@tanstack/react-query', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useQueryClient: () => qc,
+}));
+
 beforeEach(() => {
   api.apiRequest.mockReset();
+  qc.invalidateQueries.mockReset();
 });
 
 async function openForm(user: ReturnType<typeof userEvent.setup>): Promise<void> {
@@ -50,6 +57,19 @@ describe('MfaDisable', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Email or password incorrect.');
     expect(screen.getByRole('button', { name: 'Disable authentication' })).toBeInTheDocument();
+  });
+
+  it('[US-006] [FR-015] [n3] 409 MFA_NOT_ENABLED shows the message and refreshes the session', async () => {
+    api.apiRequest.mockRejectedValue(
+      new ApiClientError({ status: 409, code: 'MFA_NOT_ENABLED', messageKey: 'mfaNotEnabled' }),
+    );
+    const user = userEvent.setup();
+    await renderEn(<MfaDisable />);
+    await openForm(user);
+    await user.click(screen.getByRole('button', { name: 'Disable authentication' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Two-factor authentication is not enabled on this account.');
+    expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me', 'session'] });
   });
 
   it('[US-006] [FR-015] requires both fields client-side', async () => {

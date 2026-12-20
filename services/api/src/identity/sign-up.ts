@@ -27,7 +27,7 @@ import {
   ValidationError,
 } from '../platform/errors.ts';
 import { json, type HttpResponse } from '../platform/http.ts';
-import { logger } from '../platform/logger.ts';
+import { logger, metrics } from '../platform/logger.ts';
 import type { HttpRequest, RouteOptions } from '../platform/middleware/index.ts';
 import { rateLimitSubjectHash } from '../platform/rate-limit-deps.ts';
 import { emailHmac, normaliseEmail } from '../platform/secrets.ts';
@@ -191,10 +191,16 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
         existing = true;
         await deletePendingSignUp(hmac, nonce);
         // m2: capped well under the floor so a slow SES call cannot make this path distinguishable by timing.
-        await Promise.race([
-          getMailer().send({ to: email, template: 'signUpAttempt', lang: user.language }),
-          sleep(INFORMATIONAL_SEND_CAP_MS),
+        const winner = await Promise.race([
+          getMailer()
+            .send({ to: email, template: 'signUpAttempt', lang: user.language })
+            .then(() => 'sent' as const),
+          sleep(INFORMATIONAL_SEND_CAP_MS).then(() => 'deferred' as const),
         ]);
+        if (winner === 'deferred') {
+          metrics.addMetric('SignUpAttemptEmailDeferred', 'Count', 1);
+          metrics.publishStoredMetrics();
+        }
       } else {
         await cognitoClient.send(
           new AdminDeleteUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: email }),

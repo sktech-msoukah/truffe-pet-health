@@ -55,6 +55,13 @@ export function SignOutAll(): ReactElement {
     if (!pending) close();
   }
 
+  // The browser can close the modal on its own (e.g. Chromium's second Escape while pending, when `cancel`
+  // is not cancelable). Keep React state in sync so the button can reopen it [n1]. A failure stays visible
+  // outside the dialog (see `failed && !open` below).
+  function onClose(): void {
+    setOpen(false);
+  }
+
   function onBackdropClick(event: MouseEvent<HTMLDialogElement>): void {
     if (event.target === event.currentTarget && !pending) close();
   }
@@ -79,6 +86,7 @@ export function SignOutAll(): ReactElement {
           aria-describedby="signout-all-body"
           className="ui-dialog"
           onCancel={onCancel}
+          onClose={onClose}
           onClick={onBackdropClick}
         >
           <h3 id="signout-all-title">{t('settings:signOutAll.confirmTitle')}</h3>

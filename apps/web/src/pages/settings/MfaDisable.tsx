@@ -1,8 +1,10 @@
 // Disable TOTP MFA [US-006] [FR-015]: password + current code → `POST /v1/me/mfa/disable`.
 import { MfaDisableRequestSchema } from '@truffe-pet-health/shared/api/me';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiClientError } from '../../api/client.ts';
+import { queryKeys } from '../../api/queries.ts';
 import { Alert, Button, OtpInput, PasswordField } from '../../components/ui/index.ts';
 import { disableMfa } from './api.ts';
 import { errorText } from './messages.ts';
@@ -13,6 +15,7 @@ export interface MfaDisableProps {
 
 export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
   const { t } = useTranslation(['settings', 'auth', 'errors']);
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -60,6 +63,11 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
         setServerError(t('errors:invalidCredentials'));
       } else {
         setServerError(errorText(t, error));
+        // MFA is already off on the server (e.g. repaired from Cognito): refresh the session so the page
+        // shows the real state, the same way MfaSetup does for MFA_ALREADY_ENABLED [n3].
+        if (error instanceof ApiClientError && error.code === 'MFA_NOT_ENABLED') {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+        }
       }
     } finally {
       setPending(false);

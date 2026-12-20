@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import { DeleteCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { Context, PostAuthenticationTriggerEvent } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getDocClient } from '../../platform/ddb.ts';
 const getParameter = vi.hoisted(() => vi.fn());
 vi.mock('@aws-lambda-powertools/parameters/ssm', () => ({ getParameter }));
@@ -148,6 +148,26 @@ describe('post-auth trigger: server re-authentication (m3)', () => {
     process.env.SERVER_CLIENT_ID_PARAM = '/p/server-client-id';
     getParameter.mockRejectedValue(new Error('ssm'));
     await handler(serverEvent(), context);
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(1);
+  });
+});
+
+describe('post-auth trigger: bounded SSM lookup (n4)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('[NFR-014] a hanging SSM lookup is cut at 800 ms and the caller is treated as a normal client', async () => {
+    vi.useFakeTimers();
+    process.env.SERVER_CLIENT_ID_PARAM = '/p/server-client-id';
+    getParameter.mockReturnValue(new Promise(() => undefined));
+    const input = event();
+    const pending = handler(input, context);
+    await vi.advanceTimersByTimeAsync(799);
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(2);
+    await expect(pending).resolves.toBe(input);
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(1);
     expect(ddb.commandCalls(PutCommand)).toHaveLength(1);
   });
 });

@@ -10,6 +10,7 @@ import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailDeliveryUnavailableError, ValidationError } from '../platform/errors.ts';
+import { metrics } from '../platform/logger.ts';
 import type { HttpRequest } from '../platform/middleware/index.ts';
 import { resetEmailCapCache } from './email-cap.ts';
 import { clearLegalVersionCache } from './legal-versions.ts';
@@ -79,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -147,6 +149,18 @@ describe('sign-up', () => {
     expect(auditActions()).toEqual(['auth.signup.existing']);
     expect(fresh.statusCode).toBe(202);
     expect(JSON.parse(body1 ?? '')).toEqual({ status: 'verification_pending' });
+  });
+
+  it('[FR-005] [CL-04] emits SignUpAttemptEmailDeferred only when the 600 ms cap wins over a slow email send', async () => {
+    const add = vi.spyOn(metrics, 'addMetric').mockImplementation(() => metrics);
+    vi.spyOn(metrics, 'publishStoredMetrics').mockImplementation(() => metrics);
+    cognito.on(SignUpCommand).rejects(exists());
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'CONFIRMED', UserAttributes: [{ Name: 'locale', Value: 'en' }] });
+    await run();
+    expect(add).not.toHaveBeenCalledWith('SignUpAttemptEmailDeferred', expect.anything(), 1);
+    sendMail.mockReturnValue(new Promise(() => undefined));
+    expect((await run()).statusCode).toBe(202);
+    expect(add).toHaveBeenCalledWith('SignUpAttemptEmailDeferred', 'Count', 1);
   });
 
   it('[FR-005] [CL-03] existing UNCONFIRMED account: AdminDeleteUser then exactly one replay', async () => {

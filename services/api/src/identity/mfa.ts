@@ -34,7 +34,7 @@ import {
   UnauthorizedError,
 } from '../platform/errors.ts';
 import { ok } from '../platform/http.ts';
-import { logger } from '../platform/logger.ts';
+import { logger, metrics } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
 import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
 import { invalidateSession } from '../platform/middleware/session-guard.ts';
@@ -168,6 +168,25 @@ const repairProfileMfa = async (sub: string, cognitoEnabled: boolean): Promise<v
   }
 };
 
+/**
+ * Cognito already changed the MFA state: a failing profile write must neither fail the request nor skip the audit
+ * entry and the security email (NFR-014, FR-015). Logged + metric; `repairProfileMfa` realigns the profile later.
+ */
+const syncProfileAfterCognito = async (sub: string, mfaEnabled: boolean): Promise<void> => {
+  try {
+    await setMfaEnabled(sub, mfaEnabled);
+  } catch (error) {
+    logger.error('MfaProfileWriteFailed', {
+      event: 'MfaProfileWriteFailed',
+      mfaEnabled,
+      errorName: error instanceof Error ? error.name : 'unknown',
+    });
+    metrics.addMetric('MfaProfileWriteFailed', 'Count', 1);
+    metrics.publishStoredMetrics();
+  }
+  invalidateSession(sub);
+};
+
 const mapTotpError = (error: unknown): unknown => {
   const name = typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined;
   if (name === 'NotAuthorizedException') {
@@ -247,8 +266,7 @@ export const enableMfa = async (
   } finally {
     await revoke(refreshToken);
   }
-  await setMfaEnabled(sub, true);
-  invalidateSession(sub);
+  await syncProfileAfterCognito(sub, true);
   await audit(AuditAction.MFA_ENABLED, sub, correlationId);
   await notifyMfaChange(sub, account.email, 'mfaEnabled', new Date());
   return { mfaEnabled: true, changed: true };
@@ -297,7 +315,7 @@ export const disableMfa = async (
       SoftwareTokenMfaSettings: { Enabled: false, PreferredMfa: false },
     }),
   );
-  await setMfaEnabled(sub, false);
+  await syncProfileAfterCognito(sub, false);
   await audit(AuditAction.MFA_DISABLED, sub, correlationId);
   await notifyMfaChange(sub, account.email, 'mfaDisabled', new Date());
   return { mfaEnabled: false, changed: true };
