@@ -1,0 +1,108 @@
+// Tests of GET /v1/me/session [US-003] [US-015] [FR-007] [FR-033] [NFR-015].
+import { SessionResponseSchema } from '@truffe-pet-health/shared/api/me';
+import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { mockClient } from 'aws-sdk-client-mock';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  SUB,
+  accessClaims,
+  asStructured,
+  bodyOf,
+  jwtEvent,
+  lambdaContext,
+} from '../platform/middleware/fixtures.test-helpers.ts';
+import { withPlatform } from '../platform/middleware/index.ts';
+import {
+  clearSessionCache,
+  setDefaultProfileReader,
+} from '../platform/middleware/session-guard.ts';
+import { getSession } from './session.ts';
+
+const ddb = mockClient(DynamoDBDocumentClient);
+const handler = withPlatform(getSession);
+const PATH = '/v1/me/session';
+
+const profile = {
+  PK: `USER#${SUB}`,
+  SK: 'PROFILE',
+  status: 'active',
+  language: 'en',
+  timeZone: 'Europe/Paris',
+  mfaEnabled: false,
+  createdAt: '2026-12-20T09:05:00.000Z',
+  tokensValidAfter: '2026-12-20T09:05:00.000Z',
+  consents: { terms: { seq: 1, at: 'x' } },
+  GSI2PK: 'EMAIL#abc',
+};
+
+beforeEach(() => {
+  ddb.reset();
+  clearSessionCache();
+  process.env.MAIN_TABLE_NAME = 'main';
+});
+
+describe('getSession', () => {
+  it('[US-003] [FR-007] returns the account snapshot of the caller, nothing else', async () => {
+    ddb.on(GetCommand).resolves({ Item: profile });
+    const res = asStructured(await handler(jwtEvent({ path: PATH }), lambdaContext()));
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    const body = SessionResponseSchema.parse(bodyOf(res));
+    expect(body).toEqual({
+      sub: SUB,
+      status: 'active',
+      language: 'en',
+      timeZone: 'Europe/Paris',
+      mfaEnabled: false,
+      createdAt: '2026-12-20T09:05:00.000Z',
+    });
+    const key = ddb.commandCalls(GetCommand)[0]?.args[0].input;
+    expect(key?.Key).toEqual({ PK: `USER#${SUB}`, SK: 'PROFILE' });
+  });
+
+  it('[US-015] [FR-033] returns the account language (fr) so it overrides the browser language', async () => {
+    ddb.on(GetCommand).resolves({ Item: { ...profile, language: 'fr', mfaEnabled: true } });
+    const res = await handler(jwtEvent({ path: PATH }), lambdaContext());
+    expect(bodyOf(res)).toMatchObject({ language: 'fr', mfaEnabled: true });
+  });
+
+  it('[NFR-015] answers 401 when the profile does not exist', async () => {
+    ddb.on(GetCommand).resolves({});
+    const res = asStructured(await handler(jwtEvent({ path: PATH }), lambdaContext()));
+    expect(res.statusCode).toBe(401);
+    expect(bodyOf(res)).toMatchObject({ code: 'UNAUTHORIZED' });
+  });
+
+  it('[NFR-015] answers 401 with an ID token (before any read)', async () => {
+    const res = asStructured(
+      await handler(
+        jwtEvent({ path: PATH, claims: accessClaims({ token_use: 'id' }) }),
+        lambdaContext(),
+      ),
+    );
+    expect(res.statusCode).toBe(401);
+    expect(ddb.commandCalls(GetCommand)).toHaveLength(0);
+  });
+
+  it('[NFR-015] answers 401 when the session guard sees an invalidated session', async () => {
+    setDefaultProfileReader(() =>
+      Promise.resolve({ status: 'active', tokensValidAfter: '2999-01-01T00:00:00.000Z' }),
+    );
+    try {
+      const res = asStructured(await handler(jwtEvent({ path: PATH }), lambdaContext()));
+      expect(res.statusCode).toBe(401);
+      expect(ddb.commandCalls(GetCommand)).toHaveLength(0);
+    } finally {
+      setDefaultProfileReader(() =>
+        Promise.resolve({ status: 'active', tokensValidAfter: '1970-01-01T00:00:00.000Z' }),
+      );
+    }
+  });
+
+  it('[FR-007] answers 500 (no profile data leaked) when the stored profile breaks the contract', async () => {
+    ddb.on(GetCommand).resolves({ Item: { ...profile, language: 'de' } });
+    const res = asStructured(await handler(jwtEvent({ path: PATH }), lambdaContext()));
+    expect(res.statusCode).toBe(500);
+    expect(JSON.stringify(bodyOf(res))).not.toContain('Europe');
+  });
+});

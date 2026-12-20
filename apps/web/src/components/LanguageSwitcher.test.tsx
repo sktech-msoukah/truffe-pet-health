@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type i18n as I18n } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { LANG_STORAGE_KEY, initI18n } from '../i18n/index.ts';
 import { LanguageSwitcher } from './LanguageSwitcher.tsx';
@@ -100,5 +100,49 @@ describe('LanguageSwitcher', () => {
     const { container } = renderSwitcher();
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('LanguageSwitcher signed-in persistence (T044)', () => {
+  it('[US-015] [FR-033] persists the choice on the account after switching the UI (optimistic)', async () => {
+    const user = userEvent.setup();
+    const persist = vi.fn(() => Promise.resolve());
+    render(
+      <I18nextProvider i18n={i18n}>
+        <LanguageSwitcher persist={persist} />
+      </I18nextProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'English' }));
+
+    expect(persist).toHaveBeenCalledWith('en');
+    expect(await screen.findByRole('group', { name: 'Choose language' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('[US-015] [FR-033] rolls back to the previous language and shows an error when saving fails', async () => {
+    const user = userEvent.setup();
+    const persist = vi.fn(() => Promise.reject(new Error('boom')));
+    render(
+      <I18nextProvider i18n={i18n}>
+        <LanguageSwitcher persist={persist} />
+      </I18nextProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'English' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Impossible d’enregistrer la langue',
+    );
+    expect(screen.getByRole('button', { name: 'Français' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('group', { name: 'Choisir la langue' })).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe('fr');
+    expect(
+      await axe(document.body, { rules: { region: { enabled: false } } }),
+    ).toHaveNoViolations();
   });
 });

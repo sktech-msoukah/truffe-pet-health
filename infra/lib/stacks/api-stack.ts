@@ -11,7 +11,7 @@
 // - CORS: explicit origins (web origin + `config.extraCorsOrigins`), never `*`.
 // - Domain mode (ADR-0014): regional ACM certificate in the stack region, `DomainName` TLS 1.2,
 //   mapping to `$default`, Route 53 alias. The `execute-api` URL stays enabled (smoke test).
-import { CfnOutput, Duration } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Stack } from 'aws-cdk-lib';
 import {
   type CfnStage,
   CorsHttpMethod,
@@ -23,6 +23,7 @@ import {
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import { Effect, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { ARecord, PublicHostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
@@ -30,7 +31,7 @@ import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import type { Construct } from 'constructs';
 import { ApiRoutes } from '../constructs/api-routes.ts';
 import { AppFunction } from '../constructs/app-function.ts';
-import { logGroupName, resourceName } from '../naming.ts';
+import { logGroupName, resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
 import type { DataStack } from './data-stack.ts';
@@ -47,6 +48,37 @@ export interface ApiStackProps extends AppStackProps {
 export const HEALTH_THROTTLE = { rateLimit: 5, burstLimit: 10 } as const;
 /** Route key of the health check (stage `RouteSettings` key). */
 export const HEALTH_ROUTE_KEY = 'GET /v1/health';
+/** Route keys of the public sign-up routes (001, FR-001, NFR-011). */
+export const SIGN_UP_ROUTE_KEY = 'POST /v1/auth/sign-up';
+export const RESEND_CODE_ROUTE_KEY = 'POST /v1/auth/resend-code';
+/** Throttle of the public auth routes (rate 2 / burst 5). */
+export const AUTH_PUBLIC_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
+
+/** The 10 routes of `api-identity` (contracts/openapi.yaml of 001). */
+export const IDENTITY_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.POST, path: '/v1/auth/sign-up' },
+  { method: HttpMethod.POST, path: '/v1/auth/resend-code' },
+  { method: HttpMethod.GET, path: '/v1/me/session' },
+  { method: HttpMethod.PUT, path: '/v1/me/language' },
+  { method: HttpMethod.POST, path: '/v1/me/password' },
+  { method: HttpMethod.POST, path: '/v1/me/sign-out-all' },
+  { method: HttpMethod.POST, path: '/v1/me/mfa/setup' },
+  { method: HttpMethod.POST, path: '/v1/me/mfa/enable' },
+  { method: HttpMethod.POST, path: '/v1/me/mfa/disable' },
+  { method: HttpMethod.POST, path: '/v1/me/consents' },
+];
+
+/** Cognito admin actions of `api-identity` (on the pool ARN only). */
+export const IDENTITY_COGNITO_ACTIONS = [
+  'cognito-idp:AdminGetUser',
+  'cognito-idp:AdminDeleteUser',
+  'cognito-idp:AdminUpdateUserAttributes',
+  'cognito-idp:AdminUserGlobalSignOut',
+  'cognito-idp:AdminSetUserMFAPreference',
+  'cognito-idp:AdminSetUserPassword',
+  'cognito-idp:AdminInitiateAuth',
+  'cognito-idp:AdminRespondToAuthChallenge',
+] as const;
 
 /** Headers a browser may send (PFR-013). */
 export const CORS_ALLOW_HEADERS = [
@@ -82,6 +114,7 @@ export class ApiStack extends AppStack {
   public readonly httpApi: HttpApi;
   public readonly routes: ApiRoutes;
   public readonly platformFunction: AppFunction;
+  public readonly identityFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
   /** Custom domain, domain mode only. */
   public readonly domainName: DomainName | undefined;
@@ -164,6 +197,14 @@ export class ApiStack extends AppStack {
         ThrottlingRateLimit: HEALTH_THROTTLE.rateLimit,
         ThrottlingBurstLimit: HEALTH_THROTTLE.burstLimit,
       },
+      [SIGN_UP_ROUTE_KEY]: {
+        ThrottlingRateLimit: AUTH_PUBLIC_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: AUTH_PUBLIC_THROTTLE.burstLimit,
+      },
+      [RESEND_CODE_ROUTE_KEY]: {
+        ThrottlingRateLimit: AUTH_PUBLIC_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: AUTH_PUBLIC_THROTTLE.burstLimit,
+      },
     };
 
     // --- Authorizer and routes ---------------------------------------------------------------
@@ -184,7 +225,10 @@ export class ApiStack extends AppStack {
       metricsContext: 'Platform',
       entry: 'services/api/src/platform/handler.ts',
       description: 'Platform routes: GET /v1/health (public) and GET /v1/platform/whoami (JWT).',
+      // Session guard on every JWT route (001): reads the user profile item.
+      environment: { MAIN_TABLE_NAME: props.data.tables.main.tableName },
     });
+    props.data.tables.main.grant(this.platformFunction.fn, 'dynamodb:GetItem');
     const integration = new HttpLambdaIntegration('PlatformIntegration', this.platformFunction.fn);
     const healthRoute = this.routes.addRoute({
       method: HttpMethod.GET,
@@ -196,6 +240,94 @@ export class ApiStack extends AppStack {
     // Route by key GET /v1/health" (first dev deploy). Make the ordering explicit.
     this.httpApi.defaultStage?.node.addDependency(healthRoute);
     this.routes.addRoute({ method: HttpMethod.GET, path: '/v1/platform/whoami', integration });
+
+    // --- api-identity (001): 8 routes, one function -------------------------------------------
+    const mainTable = props.data.tables.main;
+    const auditTable = props.data.tables.audit;
+    const fromEmailParam = ssmPath(config, 'messaging', 'from-email');
+    const configSetParam = ssmPath(config, 'messaging', 'configuration-set-name');
+    const allowList = (config.emailAllowList ?? []).join(',');
+    this.identityFunction = new AppFunction(this, 'IdentityFunction', {
+      config,
+      name: 'api-identity',
+      metricsContext: 'Identity',
+      entry: 'services/api/src/identity/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(10),
+      description: 'Identity routes: sign-up, resend-code, session, language, password, MFA (001).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        AUDIT_TABLE_NAME: auditTable.tableName,
+        USER_POOL_ID: props.auth.userPool.userPoolId,
+        WEB_CLIENT_ID: props.auth.webClient.userPoolClientId,
+        SERVER_CLIENT_ID: props.auth.serverClient.userPoolClientId,
+        MESSAGING_FROM_EMAIL_PARAM: fromEmailParam,
+        MESSAGING_CONFIGURATION_SET_PARAM: configSetParam,
+        ...(allowList !== '' && { EMAIL_ALLOW_LIST: allowList }),
+      },
+    });
+    const idFn = this.identityFunction.fn;
+    mainTable.grant(
+      idFn,
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:Query',
+    );
+    auditTable.grant(idFn, 'dynamodb:PutItem');
+    idFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...IDENTITY_COGNITO_ACTIONS],
+        resources: [props.auth.userPool.userPoolArn],
+      }),
+    );
+    const ssmArn = (name: string): string =>
+      Stack.of(this).formatArn({
+        service: 'ssm',
+        resource: 'parameter',
+        resourceName: name.slice(1),
+      });
+    idFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        resources: [ssmArn(ssmPath(config, 'api', 'email-hmac-key'))],
+      }),
+    );
+    idFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameters'],
+        resources: [ssmArn(fromEmailParam), ssmArn(configSetParam)],
+      }),
+    );
+    const sesIdentityArn = props.auth.messaging.emailIdentity?.emailIdentityArn;
+    if (sesIdentityArn !== undefined) {
+      idFn.addToRolePolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['ses:SendEmail'],
+          resources: [
+            sesIdentityArn,
+            Stack.of(this).formatArn({
+              service: 'ses',
+              resource: 'configuration-set',
+              resourceName: props.auth.messaging.configurationSetName,
+            }),
+          ],
+        }),
+      );
+    }
+    const identityIntegration = new HttpLambdaIntegration('IdentityIntegration', idFn);
+    for (const { method, path } of IDENTITY_ROUTES) {
+      const route = this.routes.addRoute({ method, path, integration: identityIntegration });
+      // Same stage ordering as the health route (RouteSettings name public routes by key only).
+      if (this.routes.publicRouteKeys.includes(`${method} ${path}`)) {
+        this.httpApi.defaultStage?.node.addDependency(route);
+      }
+    }
 
     // --- Alias record (domain mode) ----------------------------------------------------------
     if (this.domainName && zone && apiHost) {

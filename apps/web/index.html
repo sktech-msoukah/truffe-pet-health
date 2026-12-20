@@ -9,7 +9,13 @@
     <title>Truffe</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Static boot screen (NFR-002): painted with the HTML, replaced by React on the first render. -->
+    <div id="root">
+      <div class="boot-splash" role="status">
+        <p lang="fr">Truffe · Chargement de votre carnet de santé…</p>
+        <p lang="en">Truffe · Loading your pets’ health record…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

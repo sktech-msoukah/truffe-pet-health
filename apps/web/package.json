@@ -15,11 +15,13 @@
     "write-config": "tsx scripts/write-runtime-config.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.9",
     "@truffe-pet-health/shared": "*",
     "aws-amplify": "^6.22.2",
     "i18next": "^27.2.10",
     "i18next-icu": "^2.7.1",
     "intl-messageformat": "^12.2.1",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3",
@@ -32,6 +34,7 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
     "@types/node": "^22.20.7",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",

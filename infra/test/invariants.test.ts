@@ -10,6 +10,11 @@ import { describe, expect, it } from 'vitest';
 import { appTags } from '../lib/app-builder.ts';
 import { assertEnvScopedPattern, EnvScopedRule } from '../lib/constructs/env-scoped-rule.ts';
 import { EDGE_REGION, STACK_IDS, type StackId } from '../lib/naming.ts';
+import {
+  HEALTH_ROUTE_KEY,
+  RESEND_CODE_ROUTE_KEY,
+  SIGN_UP_ROUTE_KEY,
+} from '../lib/stacks/api-stack.ts';
 import { synth, type SynthOptions, type SynthResult } from './helpers/synth.ts';
 
 const ACCOUNT = '000000000000';
@@ -425,6 +430,53 @@ describe.each(MODES)('invariants: $name', ({ name, env, options }) => {
     }
     expect(rcu).toBeLessThanOrEqual(25);
     expect(wcu).toBeLessThanOrEqual(25);
+  });
+
+  it('[NFR-009] [PFR-013] public route allow-list: only the 3 listed routes have AuthorizationType NONE, dev has exactly those', () => {
+    const publicKeys = [HEALTH_ROUTE_KEY, SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY].sort();
+    const routes = ofType(entries, 'AWS::ApiGatewayV2::Route');
+    const publicRoutes = routes
+      .filter((r) => prop(r, 'AuthorizationType') === 'NONE')
+      .map((r) => String(prop(r, 'RouteKey')));
+    for (const key of publicRoutes) expect(publicKeys, `public route ${key}`).toContain(key);
+    if (env === 'dev') expect([...publicRoutes].sort()).toEqual(publicKeys);
+    for (const r of routes) {
+      if (prop(r, 'AuthorizationType') !== 'NONE') {
+        expect(prop(r, 'AuthorizationType'), where(r)).toBe('JWT');
+      }
+    }
+  });
+
+  it('[NFR-009] [NFR-013] [PFR-016] every Cognito user pool: ESSENTIALS tier (V2 pre-token trigger), MFA OPTIONAL with TOTP only, no SMS, no advanced security add-on', () => {
+    const pools = ofType(entries, 'AWS::Cognito::UserPool');
+    if (env === 'dev') expect(pools.length).toBeGreaterThan(0);
+    for (const p of pools) {
+      expect(prop(p, 'UserPoolTier'), where(p)).toBe('ESSENTIALS');
+      expect(prop(p, 'MfaConfiguration'), where(p)).toBe('OPTIONAL');
+      expect(prop(p, 'EnabledMfas') ?? [], where(p)).toEqual(['SOFTWARE_TOKEN_MFA']);
+      expect(prop(p, 'SmsConfiguration'), where(p)).toBeUndefined();
+      // Advanced security / threat protection (Plus) would cost per MAU: never.
+      expect(prop(p, 'UserPoolAddOns'), where(p)).toBeUndefined();
+      const lc = prop(p, 'LambdaConfig') as Record<string, unknown> | undefined;
+      expect(
+        (lc?.PreTokenGenerationConfig as { LambdaVersion?: string } | undefined)?.LambdaVersion,
+        where(p),
+      ).toBe('V2_0');
+    }
+  });
+
+  it('[NFR-031] [NFR-009] no AWS::WAFv2::* resource (no fixed-cost WAF web ACL)', () => {
+    expect(entries.filter((e) => e.res.Type.startsWith('AWS::WAFv2::')).map(where)).toEqual([]);
+  });
+
+  it('[NFR-009] every truffe-pet-health-<env>-cognito-* Lambda has timeout <= 5 s', () => {
+    const fns = ofType(entries, 'AWS::Lambda::Function').filter((f) =>
+      text(prop(f, 'FunctionName')).includes(`"truffe-pet-health-${env}-cognito-`),
+    );
+    if (env === 'dev') expect(fns.length).toBeGreaterThan(0);
+    for (const f of fns) {
+      expect(prop(f, 'Timeout') as number, where(f)).toBeLessThanOrEqual(5);
+    }
   });
 
   it('[PLT-01] [NFR-013] cdk-nag: no unsuppressed error annotation on any stack', () => {

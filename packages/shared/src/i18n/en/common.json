@@ -7,15 +7,22 @@
   "skipLink": "Skip to main content",
   "nav": {
     "label": "Main navigation",
+    "menuOpen": "Menu",
+    "menuClose": "Close menu",
     "home": "Home",
     "app": "My space",
-    "admin": "Administration"
+    "admin": "Administration",
+    "signIn": "Sign in",
+    "signUp": "Create account",
+    "security": "Security",
+    "signOut": "Sign out"
   },
   "language": {
     "switcherLabel": "Choose language",
     "fr": "Français",
     "en": "English",
-    "changed": "Language changed: {language}"
+    "changed": "Language changed: {language}",
+    "saveFailed": "Your account language could not be saved. The previous choice was restored."
   },
   "status": {
     "loading": "Loading…"
@@ -33,11 +40,14 @@
   "placeholders": {
     "home": {
       "title": "Welcome to Truffe",
-      "body": "Vaccinations, treatments, vet appointments and travel: soon all in one place."
+      "body": "Vaccinations, treatments, vet appointments and travel: soon all in one place.",
+      "signIn": "Sign in",
+      "signUp": "Create account"
     },
     "app": {
       "title": "My space",
-      "body": "Your personal space is coming soon."
+      "body": "Welcome to your space.",
+      "securityLink": "Manage account security"
     },
     "admin": {
       "title": "Administration",
@@ -46,6 +56,16 @@
     "authCallback": {
       "title": "Signing you in…",
       "body": "Please wait, you will be redirected shortly."
+    },
+    "legal": {
+      "terms": {
+        "title": "Terms of use",
+        "body": "The terms of use will be published soon."
+      },
+      "privacy": {
+        "title": "Privacy policy",
+        "body": "The privacy policy will be published soon."
+      }
     }
   },
   "routeError": {

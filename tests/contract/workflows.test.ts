@@ -470,6 +470,54 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
     expect(build.run).not.toContain('--push');
   });
 
+  it('[NFR-002] the lighthouse job is least-privilege, has no AWS credentials and runs the pinned lhci', () => {
+    const lh = job(ci, 'lighthouse');
+    expect(lh.permissions).toEqual({ contents: 'read' });
+    expect(lh.steps.some(isCredentialStep)).toBe(false);
+    const run = stepOf(lh, (s) => Boolean(s.run?.includes('@lhci/cli'))).run ?? '';
+    expect(run).toMatch(/@lhci\/cli@\d+\.\d+\.\d+ autorun/);
+    expect(run).toContain('--config=lighthouserc.json');
+    expect(lh.steps.map((s) => s.run ?? '')).toContain(
+      'node tests/e2e/support/install-test-config.mjs',
+    );
+    const upload = stepOf(lh, (s) => Boolean(s.uses?.startsWith('actions/upload-artifact@')));
+    expect(upload.with?.path).toBe('.tmp/lighthouse/');
+  });
+
+  it('[NFR-002] lighthouserc.json asserts the SC-007 budget on /, /sign-in and /app with 3 runs', () => {
+    const rc = JSON.parse(read('lighthouserc.json')) as {
+      ci: {
+        collect: { url: string[]; numberOfRuns: number; settings: Record<string, unknown> };
+        assert: { assertions: Record<string, [string, Record<string, unknown>]> };
+        upload: { target: string };
+      };
+    };
+    const { collect, assert, upload } = rc.ci;
+    expect(collect.numberOfRuns).toBe(3);
+    expect(collect.url.map((u) => new URL(u).pathname)).toEqual(['/', '/sign-in', '/app']);
+    expect(collect.settings.formFactor).toBe('mobile');
+    expect(collect.settings.throttlingMethod).toBe('simulate');
+    expect(assert.assertions['largest-contentful-paint']).toEqual([
+      'error',
+      { maxNumericValue: 2500, aggregationMethod: 'median' },
+    ]);
+    expect(assert.assertions['cumulative-layout-shift']).toEqual([
+      'error',
+      { maxNumericValue: 0.1, aggregationMethod: 'median' },
+    ]);
+    expect(assert.assertions['total-blocking-time']).toEqual([
+      'error',
+      { maxNumericValue: 200, aggregationMethod: 'median' },
+    ]);
+    expect(upload.target).toBe('filesystem');
+  });
+
+  it('[NFR-002] deploy.yml passes the user pool ids from the stack outputs to the smoke step', () => {
+    const smoke = stepOf(job(deploy, 'deploy'), (s) => Boolean(s.run?.includes('test:smoke')));
+    expect(smoke.env?.USER_POOL_ID).toBe('${{ steps.out.outputs.user_pool_id }}');
+    expect(smoke.env?.USER_POOL_CLIENT_ID).toBe('${{ steps.out.outputs.user_pool_client_id }}');
+  });
+
   it('[PFR-022] the e2e job covers the four Playwright projects', () => {
     expect(job(ci, 'e2e').strategy?.matrix.project).toEqual([
       'chromium',

@@ -116,7 +116,66 @@
   color: var(--color-text-muted);
 }
 
+.shell-banners {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Collapsed menu below 48rem: the toggle sits next to the brand, the nav drops below. */
+.shell-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  margin-inline-start: auto;
+  padding: var(--space-2) var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shell-nav {
+  display: none;
+  flex-basis: 100%;
+  order: 3;
+}
+
+.shell-nav--open {
+  display: block;
+}
+
+.shell-nav__list {
+  flex-direction: column;
+}
+
+.shell-header__inner > .language-switcher {
+  order: 2;
+}
+
 @media (min-width: 48rem) {
+  .shell-menu-toggle {
+    display: none;
+  }
+
+  .shell-nav,
+  .shell-nav--open {
+    display: block;
+    flex-basis: auto;
+    order: 0;
+  }
+
+  .shell-nav__list {
+    flex-direction: row;
+  }
+
+  .shell-header__inner > .language-switcher {
+    order: 0;
+  }
+
   .shell-header__inner {
     flex-wrap: nowrap;
     padding: var(--space-2) var(--space-6);
@@ -125,4 +184,35 @@
   .shell-main {
     padding: var(--space-8) var(--space-6);
   }
+}
+
+/* Sign out is a button styled as a nav link. */
+button.shell-nav__link {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.language-switcher__error {
+  margin: 0;
+  color: var(--color-danger, #b00020);
+  font-size: 0.875rem;
+}
+
+/* Static boot screen of index.html (NFR-002): visible before any script runs, bilingual. */
+.boot-splash {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: 1.5rem;
+  text-align: center;
+}
+
+.boot-splash p {
+  margin: 0;
 }

@@ -89,6 +89,8 @@ export const ENTITY_TYPES = [
   'MonthlyActive',
   'DataExport',
   'ExportGate',
+  'PendingSignUp', // 001: consents captured before the Cognito account exists
+  'EmailCapFlag', // 001: global flag, Cognito default-email daily cap reached (until 09:00 UTC)
   'SummaryJob',
   'Feedback',
   'CalendarFeed', // v1.1 F-023
@@ -149,12 +151,21 @@ export type OccurrenceState = 'pending' | 'done' | 'skipped' | 'cancelled';
 export type NotificationChannel = 'inapp' | 'email' | 'webpush' | 'native';
 /** Lead time in days (FR-090) or an overdue follow-up (FR-098: +1 and +7 days). */
 export type NotificationLead = 0 | 1 | 3 | 7 | 14 | 30 | 60 | 'F1' | 'F7';
-export type ConsentDocType = 'terms' | 'privacy' | 'disc1' | 'disc2';
+export type ConsentDocType = 'terms' | 'privacy' | 'disc1' | 'disc2' | 'age15';
 export type LegalDocType = 'terms' | 'privacy' | 'ai-disclaimer' | 'legal-notice' | 'accessibility';
 export type Lang = 'fr' | 'en';
 export type FeedbackStatus = 'open' | 'resolved';
 export type AuditTargetType =
-  'user' | 'pet' | 'import' | 'config' | 'rules' | 'feedback' | 'role' | 'export' | 'system';
+  | 'user'
+  | 'pet'
+  | 'import'
+  | 'config'
+  | 'rules'
+  | 'feedback'
+  | 'role'
+  | 'export'
+  | 'system'
+  | 'email';
 
 // ---------------------------------------------------------------------------
 // Key shapes
@@ -391,6 +402,9 @@ export const pk = {
   rate: (scope: string, subjectHash: string): string =>
     `RATE#${seg(scope, 'scope')}#${seg(subjectHash, 'subjectHash')}`,
   deletionEvidence: (pseudoId: string): string => `DELETION#${seg(pseudoId, 'pseudoId')}`,
+  pendingSignUp: (emailHmac: string): string => `SIGNUP#${seg(emailHmac, 'emailHmac')}`,
+  emailCap: (): string => 'SYSTEM#EMAIL_CAP',
+  unknownLockout: (emailHmac: string): string => `LOCKOUT#${seg(emailHmac, 'emailHmac')}`,
   calendarFeedLookup: (tokenHash: string): string => `ICS#${seg(tokenHash, 'tokenHash')}`,
   shareInvite: (tokenHash: string): string => `INVITE#${seg(tokenHash, 'tokenHash')}`,
   /** Powertools Idempotency static partition per function (`staticPkValue`). */
@@ -640,6 +654,15 @@ export const keys = {
     PK: pk.rate(scope, subjectHash),
     SK: `W#${padSeq(windowStartEpochSec, 10)}`,
   }),
+  pendingSignUp: (emailHmac: string): PrimaryKey => ({
+    PK: pk.pendingSignUp(emailHmac),
+    SK: 'SIGNUP',
+  }),
+  emailCapFlag: (): PrimaryKey => ({ PK: pk.emailCap(), SK: 'EMAIL_CAP' }),
+  unknownSignInLockout: (emailHmac: string): PrimaryKey => ({
+    PK: pk.unknownLockout(emailHmac),
+    SK: 'LOCKOUT',
+  }),
   deletionEvidence: (pseudoId: string): PrimaryKey => ({
     PK: pk.deletionEvidence(pseudoId),
     SK: 'EVIDENCE',
@@ -827,6 +850,7 @@ export const auditIndexKeys = {
 
 export const TTL_SECONDS = {
   rateLimitGrace: 3_600,
+  pendingSignUp: 7 * 86_400,
   lockout: 86_400,
   idempotency: 86_400,
   exportGate: 90_000, // 25 h
@@ -864,6 +888,7 @@ export type DataLocation =
   | 'user-partition' // PK = USER#<sub>
   | 'pet-partition' // PK = PET#<petId>, found through GSI1 'PET#'
   | 'import-partition' // PK = IMPORT#<importId>, found through GSI1 'IMPORT#'
+  | 'lookup' // own partition keyed by a hashed identifier, no owner pointer (001)
   | 'user-lookup' // own partition, pointer held by a user-partition item
   | 'grant-received' // PET#<other>/GRANT#<sub>, found through GSI1 'GRANT#'
   | 'global' // no personal data
@@ -886,7 +911,11 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
   },
   UserCounters: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   UserActivity: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
-  SignInLockout: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  SignInLockout: {
+    location: 'user-partition',
+    exported: false,
+    purge: 'Query USER#<sub>; unknown-user variant LOCKOUT#<emailHmac>: TTL (24 h), hashed subject',
+  },
   ConsentRecord: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
   Document: {
     location: 'user-partition',
@@ -981,6 +1010,16 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     location: 'ttl-only',
     exported: false,
     purge: 'TTL (window + 1 h), hashed subject',
+  },
+  PendingSignUp: {
+    location: 'lookup',
+    exported: false,
+    purge: 'TTL (7 d), deleted at confirmation',
+  },
+  EmailCapFlag: {
+    location: 'global',
+    exported: false,
+    purge: 'TTL (next 09:00 UTC), no personal data',
   },
   DeletionEvidence: {
     location: 'retained',

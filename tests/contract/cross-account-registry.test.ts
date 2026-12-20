@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
   assertRegistryValid,
   crossAccountRegistry,
+  selfOnlyRoutes,
   findDuplicateRouteKeys,
   isValidRouteKey,
   validateEntry,
@@ -46,5 +48,24 @@ describe('cross-account registry helpers [PFR-026][NFR-010]', () => {
 
   it('[PFR-026] the shipped registry is valid', () => {
     expect(() => assertRegistryValid(crossAccountRegistry)).not.toThrow();
+  });
+});
+
+describe('self-only routes of slice 001 [NFR-010]', () => {
+  it('[NFR-010] every self-only route is a valid unique "METHOD /path"', () => {
+    expect(selfOnlyRoutes.every((r) => isValidRouteKey(r))).toBe(true);
+    expect(new Set(selfOnlyRoutes).size).toBe(selfOnlyRoutes.length);
+    expect(selfOnlyRoutes.every((r) => r.includes(' /v1/me/'))).toBe(true);
+  });
+
+  it('[NFR-010] every self-only route exists in the 001 contract', () => {
+    const yaml = readFileSync(
+      new URL('../../specs/001-identity-access-i18n-pwa/contracts/openapi.yaml', import.meta.url),
+      'utf8',
+    );
+    const paths = new Set([...yaml.matchAll(/^ {2}(\/v1\/\S+):\s*$/gm)].map((m) => m[1]));
+    for (const route of selfOnlyRoutes) {
+      expect(paths.has(route.split(' ')[1] ?? ''), route).toBe(true);
+    }
   });
 });

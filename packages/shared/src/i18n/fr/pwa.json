@@ -1,0 +1,34 @@
+{
+  "offline": {
+    "banner": "Vous êtes hors ligne. Certaines actions sont indisponibles.",
+    "actionDisabled": "Cette action nécessite une connexion.",
+    "submit": "Vous êtes hors ligne, réessayez une fois connecté.",
+    "inputKept": "Votre saisie est conservée.",
+    "backOnline": "Connexion rétablie."
+  },
+  "update": {
+    "available": "Une nouvelle version est disponible, rechargez.",
+    "reload": "Recharger",
+    "later": "Plus tard",
+    "draftRestored": "Votre saisie en cours sera restaurée après le rechargement.",
+    "confirmExcluded": "Les champs sensibles (mot de passe, code) ne sont pas conservés et seront vidés. Recharger quand même ?",
+    "confirm": "Recharger quand même",
+    "cancel": "Annuler"
+  },
+  "install": {
+    "title": "Installer l’application",
+    "body": "Ajoutez Truffe à votre écran d’accueil pour l’ouvrir comme une application.",
+    "button": "Installer",
+    "ios": "Touchez Partager, puis Sur l’écran d’accueil.",
+    "installed": "L’application est déjà installée.",
+    "unavailable": "L’installation n’est pas disponible sur ce navigateur."
+  },
+  "draft": {
+    "leaveConfirm": "Vous avez des modifications non enregistrées. Quitter cette page ?"
+  },
+  "files": {
+    "takePhoto": "Prendre une photo",
+    "chooseFiles": "Choisir des fichiers",
+    "addFiles": "Ajouter des fichiers"
+  }
+}

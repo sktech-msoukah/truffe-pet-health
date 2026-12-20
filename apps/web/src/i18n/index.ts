@@ -163,3 +163,15 @@ export async function setLanguage(lang: SupportedLang, instance: I18n = getI18n(
   storeLang(lang);
   applyDocumentLang(lang);
 }
+
+/**
+ * Applies the account language returned by `GET /v1/me/session` (CL-11, FR-033): it
+ * overrides the browser-detected or stored visitor language.
+ */
+export async function applyAccountLanguage(
+  lang: SupportedLang,
+  instance: I18n = getI18n(),
+): Promise<void> {
+  if (currentLang(instance) === lang) return;
+  await setLanguage(lang, instance);
+}

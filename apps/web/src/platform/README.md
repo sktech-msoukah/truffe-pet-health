@@ -24,13 +24,13 @@ folder, so v2 swaps in a Capacitor implementation without touching the features.
 
 ## Planned adapters
 
-| Adapter | Web (MVP) | Native (v2, Capacitor) | First slice |
-|---|---|---|---|
-| `service-worker` | `src/pwa/register-sw.ts` (`vite-plugin-pwa`, prompt updates) | disabled: the shell serves bundled assets (§18 item 7) | 000 (already skips registration when `Capacitor.isNativePlatform()`), 001 for the update UX |
-| `file-input` | `<input type="file" accept="image/*,application/pdf" capture>` | Camera / File Picker plugins | documents slice |
-| `share` | Web Share API, copy-link fallback | Share plugin | sharing slice |
-| `notifications` | Web Push (v1.1, slice 012), device registration `/v1/devices {platform: 'web'}` | FCM / APNs, `{platform: 'ios' \| 'android'}` | 012 |
-| `secure-storage` | Amplify default | Keychain / Keystore plugin | 017 |
+| Adapter          | Web (MVP)                                                                       | Native (v2, Capacitor)                                 | First slice                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `service-worker` | `src/pwa/register-sw.ts` (`vite-plugin-pwa`, prompt updates)                    | disabled: the shell serves bundled assets (§18 item 7) | 000 (already skips registration when `Capacitor.isNativePlatform()`), 001 for the update UX |
+| `file-input`     | `<input type="file" accept="image/*,application/pdf" capture>`                  | Camera / File Picker plugins                           | documents slice                                                                             |
+| `share`          | Web Share API, copy-link fallback                                               | Share plugin                                           | sharing slice                                                                               |
+| `notifications`  | Web Push (v1.1, slice 012), device registration `/v1/devices {platform: 'web'}` | FCM / APNs, `{platform: 'ios' \| 'android'}`           | 012                                                                                         |
+| `secure-storage` | Amplify default                                                                 | Keychain / Keystore plugin                             | 017                                                                                         |
 
 ## Other guarantees kept by the web app (§18)
 

@@ -280,6 +280,8 @@ jobs:
             echo "web_url=$(get WebUrl)"
             echo "api_url=$(get ApiUrl)"
             echo "api_execute_url=$(get ApiExecuteUrl)"
+            echo "user_pool_id=$(get UserPoolId)"
+            echo "user_pool_client_id=$(get UserPoolClientId)"
             echo "selftest_function=$(get AvSelftestFunctionName)"
           } >> "$GITHUB_OUTPUT"
 
@@ -382,6 +384,8 @@ jobs:
           API_URL: ${{ steps.out.outputs.api_url }}
           API_EXECUTE_URL: ${{ steps.out.outputs.api_execute_url }}
           WEB_URL: ${{ steps.out.outputs.web_url }}
+          USER_POOL_ID: ${{ steps.out.outputs.user_pool_id }}
+          USER_POOL_CLIENT_ID: ${{ steps.out.outputs.user_pool_client_id }}
         run: |
           set -euo pipefail
           # ApiUrl is the custom domain in domain mode, which may lag behind DNS: fall back to the

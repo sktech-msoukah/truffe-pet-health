@@ -80,4 +80,33 @@ describe('platform smoke (deployed env)', () => {
     );
     expect(isHttpsRedirect(res)).toBe(true);
   });
+
+  it('[FR-001] [NFR-011] POST /v1/auth/sign-up with an invalid body returns 400 VALIDATION_FAILED and creates nothing', async () => {
+    // Body is invalid by schema (required fields missing), so the handler rejects before any Cognito call.
+    const res = await fetchWithRetry(
+      `${env.apiUrl}/v1/auth/sign-up`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      },
+      { accept: (r) => r.status === 400 },
+    );
+    expect(res.status).toBe(400);
+    const body: unknown = await res.json();
+    expect(ApiErrorSchema.parse(body).code).toBe('VALIDATION_FAILED');
+  });
+
+  it('[FR-007] [NFR-009] GET /v1/me/session without a token returns 401 in the error model', async () => {
+    const res = await fetchWithRetry(
+      `${env.apiUrl}/v1/me/session`,
+      {},
+      { accept: (r) => r.status === 401 },
+    );
+    expect(res.status).toBe(401);
+    const body: unknown = await res.json();
+    const valid =
+      ApiErrorSchema.safeParse(body).success || GatewayErrorSchema.safeParse(body).success;
+    expect(valid).toBe(true);
+  });
 });

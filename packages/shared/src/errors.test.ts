@@ -23,6 +23,10 @@ describe('error model', () => {
       'PAYLOAD_TOO_LARGE',
       'SERVICE_UNAVAILABLE',
       'INTERNAL_ERROR',
+      'INVALID_CREDENTIALS',
+      'MFA_NOT_ENABLED',
+      'EMAIL_DELIVERY_UNAVAILABLE',
+      'MFA_ALREADY_ENABLED',
     ]);
     for (const [key, value] of Object.entries(ErrorCode)) expect(key).toBe(value);
   });
@@ -55,6 +59,17 @@ describe('error model', () => {
     expect(
       ApiErrorSchema.safeParse({ code: 'INTERNAL_ERROR', message: 'x', details: 'text' }).success,
     ).toBe(false);
+  });
+
+  it('[FR-008] [FR-015] accepts the 001 error codes in the application error model', () => {
+    for (const code of [
+      'INVALID_CREDENTIALS',
+      'MFA_NOT_ENABLED',
+      'EMAIL_DELIVERY_UNAVAILABLE',
+      'MFA_ALREADY_ENABLED',
+    ]) {
+      expect(ApiErrorSchema.safeParse({ code, message: 'errors.x' }).success).toBe(true);
+    }
   });
 
   it('[PFR-015] parses the API Gateway error body', () => {

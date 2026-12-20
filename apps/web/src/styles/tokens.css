@@ -17,6 +17,16 @@
   --color-border: #8a7262; /* 4.3:1 on bg (non-text, ≥ 3:1) */
   --color-focus: #1f5fbf; /* 5.8:1 on bg */
   --color-header-bg: #f3e8dc;
+  --color-accent-soft: #f6e4d2; /* warm tint for cards and chips */
+  --color-danger: #a3231a; /* 6.9:1 on bg */
+  --color-danger-soft: #fbe9e6;
+  --color-success: #1d6a3b; /* 6.2:1 on bg */
+  --color-success-soft: #e4f3e8;
+  --color-warning: #7a4b00; /* 6.6:1 on warning-soft */
+  --color-warning-soft: #fdf0cf;
+  --color-info: #1f4f99; /* 7.0:1 on info-soft */
+  --color-info-soft: #e6eefb;
+  --shadow-card: 0 1px 2px rgb(60 36 20 / 0.08), 0 8px 24px rgb(60 36 20 / 0.08);
 
   /* Typography */
   --font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -24,6 +34,8 @@
   --font-size-small: 0.875rem;
   --font-size-h1: clamp(1.5rem, 1.2rem + 1.5vw, 2.25rem);
   --line-height: 1.5;
+  /* Warm serif for display headings; system stack, so no font request (CSP font-src self). */
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
 
   /* Spacing and sizes */
   --space-1: 0.25rem;
@@ -52,6 +64,16 @@
     --color-border: #a08c7c; /* 5.6:1 on bg */
     --color-focus: #8cb8ff; /* 8.9:1 on bg */
     --color-header-bg: #2a201a;
+    --color-accent-soft: #3a2b21;
+    --color-danger: #ff9f94; /* 8.6:1 on bg */
+    --color-danger-soft: #3d1f1b;
+    --color-success: #8fd9a8; /* 10.7:1 on bg */
+    --color-success-soft: #1c3226;
+    --color-warning: #f2c46d; /* 10.5:1 on bg */
+    --color-warning-soft: #3a2d12;
+    --color-info: #9cc2ff; /* 9.6:1 on bg */
+    --color-info-soft: #1d2a40;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.35);
   }
 }
 

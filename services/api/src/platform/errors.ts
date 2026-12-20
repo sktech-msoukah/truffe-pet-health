@@ -20,6 +20,10 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   PAYLOAD_TOO_LARGE: 413,
   SERVICE_UNAVAILABLE: 503,
   INTERNAL_ERROR: 500,
+  INVALID_CREDENTIALS: 400,
+  MFA_NOT_ENABLED: 409,
+  EMAIL_DELIVERY_UNAVAILABLE: 503,
+  MFA_ALREADY_ENABLED: 409,
 };
 
 /** Default i18n message key of every error code (resolved by the client, `errors.*`). */
@@ -36,6 +40,10 @@ export const ERROR_MESSAGE_KEY: Readonly<Record<ErrorCode, string>> = {
   PAYLOAD_TOO_LARGE: 'errors.payloadTooLarge',
   SERVICE_UNAVAILABLE: 'errors.serviceUnavailable',
   INTERNAL_ERROR: 'errors.internal',
+  INVALID_CREDENTIALS: 'errors.invalidCredentials',
+  MFA_NOT_ENABLED: 'errors.mfaNotEnabled',
+  EMAIL_DELIVERY_UNAVAILABLE: 'errors.emailDeliveryUnavailable',
+  MFA_ALREADY_ENABLED: 'errors.mfaAlreadyEnabled',
 };
 
 export interface AppErrorOptions {
@@ -142,6 +150,31 @@ export class ServiceUnavailableError extends AppError {
 export class InternalError extends AppError {
   constructor(options: AppErrorOptions = {}) {
     super(ErrorCode.INTERNAL_ERROR, options);
+  }
+}
+
+// 001 identity codes [FR-012] [FR-015] [FR-004]
+export class InvalidCredentialsError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.INVALID_CREDENTIALS, options);
+  }
+}
+
+export class MfaNotEnabledError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.MFA_NOT_ENABLED, options);
+  }
+}
+
+export class MfaAlreadyEnabledError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.MFA_ALREADY_ENABLED, options);
+  }
+}
+
+export class EmailDeliveryUnavailableError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.EMAIL_DELIVERY_UNAVAILABLE, options);
   }
 }
 

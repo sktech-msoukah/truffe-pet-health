@@ -268,3 +268,37 @@ describe('nag registry: synth (PFR-022)', () => {
     expect(() => synth(options)).not.toThrow();
   });
 });
+
+describe('nag registry: identity functions (001 T043)', () => {
+  it.each([
+    ['dev', { env: 'dev' }],
+    ['prod (allowNoDomain)', { env: 'prod', allowNoDomain: true }],
+  ] as const)(
+    '[NFR-013] [NFR-014] %s: no missing entry and the 6 identity roles/functions are covered',
+    (_l, options) => {
+      const result = synth(options);
+      const report = nagSuppressionReport(result.app);
+      // Entries of stacks without any function (Messaging, Workflows...) stay missing by design.
+      expect(
+        (report?.missing ?? [])
+          .filter((e) => e.stack === 'Auth' || e.stack === 'Api')
+          .map((e) => e.key),
+      ).toEqual([]);
+      const paths = (key: string): string[] => [
+        ...(report?.applied.find((a) => a.entry.key === key)?.paths ?? []),
+      ];
+      const auth = paths('auth-lambda-grant-wildcards').join(' ');
+      for (const n of [
+        'pre-signup',
+        'pre-auth',
+        'post-auth',
+        'post-confirmation',
+        'custom-message',
+      ]) {
+        expect(auth, n).toContain(`Fn-${n}`);
+      }
+      expect(paths('api-lambda-grant-wildcards').join(' ')).toContain('IdentityFunction');
+      expect(paths('auth-lambda-runtime').join(' ')).toContain('Fn-pre-auth');
+    },
+  );
+});

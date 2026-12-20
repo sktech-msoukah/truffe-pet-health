@@ -308,6 +308,11 @@ describe('[PFR-021] TTL helpers', () => {
 });
 
 describe('[PFR-021] ENTITY_TYPES and DATA_REGISTRY', () => {
+  it('[FR-005] EmailCapFlag is a global singleton key', () => {
+    expect(keys.emailCapFlag()).toEqual({ PK: 'SYSTEM#EMAIL_CAP', SK: 'EMAIL_CAP' });
+    expect(DATA_REGISTRY.EmailCapFlag.location).toBe('global');
+  });
+
   it('[PFR-021] ENTITY_TYPES has no duplicates', () => {
     expect(new Set(ENTITY_TYPES).size).toBe(ENTITY_TYPES.length);
   });
@@ -568,5 +573,37 @@ describe('[PFR-021] secondary index key builders', () => {
       LSI2SK: 'REC#vaccination#2026-11-28#r1',
     });
     expect(() => lsi1.recordByDate('28/11/2026', 'r1')).toThrow(KeyFormatError);
+  });
+});
+
+describe('[FR-003] [FR-008] [NFR-011] [NFR-014] identity slice key deltas', () => {
+  const H = '9b1d0c00e4';
+
+  it('[FR-003] pendingSignUp key is SIGNUP#<emailHmac> / SIGNUP', () => {
+    expect(keys.pendingSignUp(H)).toEqual({ PK: `SIGNUP#${H}`, SK: 'SIGNUP' });
+    expect(() => keys.pendingSignUp('a#b')).toThrow(KeyFormatError);
+    expect(() => keys.pendingSignUp('')).toThrow(KeyFormatError);
+  });
+
+  it('[FR-008] unknownSignInLockout key is LOCKOUT#<emailHmac> / LOCKOUT and the known one is unchanged', () => {
+    expect(keys.unknownSignInLockout(H)).toEqual({ PK: `LOCKOUT#${H}`, SK: 'LOCKOUT' });
+    expect(keys.signInLockout(SUB)).toEqual({ PK: `USER#${SUB}`, SK: 'LOCKOUT' });
+    expect(() => keys.unknownSignInLockout('a#b')).toThrow(KeyFormatError);
+  });
+
+  it('[FR-003] PendingSignUp is an entity type with a lookup registry entry and 7 day TTL', () => {
+    expect(ENTITY_TYPES).toContain('PendingSignUp');
+    expect(DATA_REGISTRY.PendingSignUp).toEqual({
+      location: 'lookup',
+      exported: false,
+      purge: 'TTL (7 d), deleted at confirmation',
+    });
+    expect(TTL_SECONDS.pendingSignUp).toBe(7 * 86_400);
+  });
+
+  it('[FR-003] age15 consent records and the email audit target are accepted by the builders', () => {
+    const at = '2026-12-20T09:00:00.100Z';
+    expect(keys.consentRecord(SUB, 'age15', at).SK).toBe(`CONSENT#age15#${at}`);
+    expect(auditIndexKeys.byTarget('email', H, at, 'a1').GSI2PK).toBe(`TARGET#email#${H}`);
   });
 });

@@ -97,6 +97,20 @@ export default defineConfig({
         globIgnores: RUNTIME_CONFIG_FILES.map((file) => `**/${file}`),
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
+        navigationPreload: false,
+        // /config.json is network-first with a cached fallback so the app opens offline
+        // (FR-039, plan D16). API calls are never cached: no rule matches them.
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname === '/config.json',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'runtime-config',
+              networkTimeoutSeconds: 3,
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
       },
     }),
   ],

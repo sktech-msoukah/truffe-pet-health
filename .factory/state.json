@@ -30,7 +30,7 @@
     {
       "id": "000-platform-foundation",
       "release": "MVP",
-      "status": "done-pending-deploy",
+      "status": "deployed-dev",
       "reviewIteration": 3,
       "pr": "https://github.com/sktech-msoukah/truffe-pet-health/pull/1",
       "reports": [
@@ -46,17 +46,40 @@
         "docs/quality/000-platform-foundation/code-review-iter-3.md",
         "docs/quality/000-platform-foundation/spec-review-iter-3.md"
       ],
-      "progress": "81/83 tasks merged to main (PR #1, squash 525d847, 2026-12-03). T082/T083 blocked on owner AWS bootstrap.",
+      "progress": "82/83 tasks. First dev deploy OK 2026-12-16 (run 49784734517): 8 stacks, AV self-test PASS, smoke 11/11. T083 open only for SC-009 (cost, check 2026-12-23).",
       "reviewOutcome": "iter 3: code APPROVED; spec CHANGES_REQUESTED (test-harness race only) -> owner chose fix-then-PR (2026-12-03); fix verified (full suite green)",
-      "ci": "PR #1 all green: quality, e2e chromium/firefox/webkit/mobile-320, av-scanner-image (arm64 build + smoke)"
+      "ci": "PR #1 all green: quality, e2e chromium/firefox/webkit/mobile-320, av-scanner-image (arm64 build + smoke)",
+      "devUrls": {
+        "web": "https://d2u0zjodu9vryo.cloudfront.net",
+        "api": "https://q45q0d0j7l.execute-api.eu-west-1.amazonaws.com/"
+      }
     },
     {
       "id": "001-identity-access-i18n-pwa",
       "release": "MVP",
-      "status": "pending",
+      "status": "ready-for-deploy",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [],
+      "branch": "001-identity-access-i18n-pwa",
+      "startedAt": "2026-12-19",
+      "progress": "implementation + review loop done (code review APPROVED at iteration 2, spec compliance APPROVED at 1); commit 7565f59, 2065 tests green; branch pushed. Waiting for owner SSO login -> Access Analyzer + apply-iam.sh (boundary AdminSetUserPassword) -> PR -> merge (dev deploy) -> T061-T064, T085-T086",
+      "openQuestions": [
+        "OQ-1 dev app-email sender (fallbackFromEmail)",
+        "OQ-2 QA mailbox / ACCEPTANCE_EMAIL_BASE",
+        "OQ-3 support contact before domain"
+      ],
+      "preDeploy": [
+        "aws sso login, Access Analyzer on the 2 boundaries, re-apply iam (boundary Admin*Auth*) before merging 001"
+      ],
+      "ownerDecisions": [
+        {
+          "date": "2026-12-20",
+          "decision": "Cognito Essentials (not Lite) + pre-token V2 removing aws.cognito.signin.user.admin from web access tokens",
+          "reason": "ASVS F-2",
+          "cost": "0 <=10k MAU; +~95 USD/month at 20k"
+        }
+      ]
     },
     {
       "id": "002-account-privacy-backoffice",
@@ -187,7 +210,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-03T09:52:45.946779+00:00",
+  "updatedAt": "2026-12-16T11:31:56.786434+00:00",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
@@ -240,11 +263,11 @@
       "when": "feature 001"
     },
     {
-      "id": "T082/T083",
-      "from": "000",
-      "what": "First dev deploy + post-deploy acceptance (SC-006, SC-007, SC-009, PLT-02/05 runtime)",
-      "owner": "owner AWS bootstrap, then orchestrator",
-      "when": "after apply-iam.sh + cdk bootstrap + GitHub variables"
+      "id": "CI-PUSH",
+      "from": "owner 2026-12-16",
+      "what": "Restore the CI push trigger (branches-ignore: [main]) and its contract assertion once open PRs are merged",
+      "owner": "cicd-github-actions-engineer",
+      "when": "when there is no more than one open PR"
     }
   ]
 }

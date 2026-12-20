@@ -1,9 +1,25 @@
 import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, type RouteObject } from 'react-router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
+import { Layout } from './Layout.tsx';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
+
+const auth = vi.hoisted(() => ({
+  hasSession: vi.fn(),
+  signOutThisDevice: vi.fn(),
+}));
+vi.mock('../auth/session-core.ts', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  hasSession: auth.hasSession,
+  signOutThisDevice: auth.signOutThisDevice,
+}));
+const api = vi.hoisted(() => ({ apiRequest: vi.fn() }));
+vi.mock('../api/client.ts', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  apiRequest: api.apiRequest,
+}));
 import { initI18n } from '../i18n/index.ts';
 import { App } from './App.tsx';
 import { pageTitleKey } from './page-title.ts';
@@ -11,11 +27,20 @@ import { createRoutes, loadAdminComponent } from './routes.tsx';
 
 type Messages = (typeof resources)['fr']['common'];
 
+interface RenderOptions {
+  signedIn?: boolean;
+}
+
+let accountLang: SupportedLang = 'fr';
+
 async function renderAt(
   path: string,
   lng: SupportedLang = 'fr',
+  { signedIn = false }: RenderOptions = {},
 ): Promise<ReturnType<typeof render> & { router: ReturnType<typeof createMemoryRouter> }> {
   await initI18n({ lng });
+  accountLang = lng;
+  auth.hasSession.mockResolvedValue(signedIn);
   const router = createMemoryRouter(createRoutes(), { initialEntries: [path] });
   const utils = render(<App router={router} />);
   return { ...utils, router };
@@ -40,6 +65,20 @@ function findRoute(tree: readonly RouteObject[], id: string): RouteObject | unde
 }
 
 beforeEach(() => {
+  auth.signOutThisDevice.mockResolvedValue(undefined);
+  api.apiRequest.mockImplementation(
+    (_path: string, options?: { method?: string; body?: { language?: SupportedLang } }) => {
+      if (options?.method === 'PUT' && options.body?.language) accountLang = options.body.language;
+      return Promise.resolve({
+        sub: '0b0f2f4a-1d57-4b6a-9d1e-6f1f3a7a9c11',
+        status: 'ACTIVE',
+        language: accountLang,
+        timeZone: 'Europe/Brussels',
+        mfaEnabled: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      });
+    },
+  );
   window.localStorage.clear();
   document.title = '';
 });
@@ -48,25 +87,26 @@ interface PageCase {
   path: string;
   heading: (m: Messages) => string;
   page: (m: Messages) => string;
+  signedIn?: boolean;
 }
 
 const PAGES: readonly PageCase[] = [
   { path: '/', heading: (m) => m.placeholders.home.title, page: (m) => m.nav.home },
-  { path: '/app/dashboard', heading: (m) => m.placeholders.app.title, page: (m) => m.nav.app },
-  { path: '/admin', heading: (m) => m.placeholders.admin.title, page: (m) => m.nav.admin },
   {
-    path: '/auth/callback',
-    heading: (m) => m.placeholders.authCallback.title,
-    page: (m) => m.placeholders.authCallback.title,
+    path: '/app',
+    heading: (m) => m.placeholders.app.title,
+    page: (m) => m.nav.app,
+    signedIn: true,
   },
+  { path: '/admin', heading: (m) => m.placeholders.admin.title, page: (m) => m.nav.admin },
   { path: '/no/such/page', heading: (m) => m.notFound.title, page: (m) => m.notFound.title },
 ];
 
 describe('routing', () => {
   it.each(PAGES)(
     '[PLT-03] [PFR-020] $path renders its page inside the shell',
-    async ({ path, heading }) => {
-      await renderAt(path);
+    async ({ path, heading, signedIn }) => {
+      await renderAt(path, 'fr', { signedIn: signedIn === true });
       expect(
         await screen.findByRole('heading', { level: 1, name: heading(msg('fr')) }),
       ).toBeInTheDocument();
@@ -107,12 +147,12 @@ describe('routing', () => {
     expect(screen.getByRole('navigation', { name: msg('fr').nav.label })).toBeInTheDocument();
   });
 
-  it('[PLT-03] [PFR-020] the auth callback placeholder announces its status politely', async () => {
-    await renderAt('/auth/callback', 'en');
-    const main = await screen.findByRole('main');
-    expect(await within(main).findByRole('status')).toHaveTextContent(
-      msg('en').placeholders.authCallback.body,
-    );
+  it('[PLT-03] [PFR-020] /auth/callback redirects to the home page', async () => {
+    const { router } = await renderAt('/auth/callback', 'en');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: msg('en').placeholders.home.title }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
   });
 
   it('[PLT-03] [PFR-020] pageTitleKey falls back to the home page name', () => {
@@ -135,7 +175,7 @@ describe('landmarks, skip link and focus', () => {
 
   it('[PLT-03] [PFR-020] [NFR-022] the skip link is the first tab stop and moves focus to main', async () => {
     const user = userEvent.setup();
-    await renderAt('/app');
+    await renderAt('/app', 'fr', { signedIn: true });
     await screen.findByRole('heading', { level: 1 });
 
     await user.tab();
@@ -149,7 +189,7 @@ describe('landmarks, skip link and focus', () => {
 
   it('[PLT-03] [PFR-020] [NFR-022] focus moves to the main heading after a route change, not on first load', async () => {
     const user = userEvent.setup();
-    await renderAt('/');
+    await renderAt('/', 'fr', { signedIn: true });
     const home = await screen.findByRole('heading', { level: 1 });
     expect(home).not.toHaveFocus();
 
@@ -180,8 +220,8 @@ describe('landmarks, skip link and focus', () => {
 describe('document title', () => {
   it.each(PAGES.flatMap((p) => (['fr', 'en'] as const).map((lng) => ({ ...p, lng }))))(
     '[PLT-03] [PFR-020] $path in $lng sets the title through app.documentTitle',
-    async ({ path, page, lng }) => {
-      await renderAt(path, lng);
+    async ({ path, page, lng, signedIn }) => {
+      await renderAt(path, lng, { signedIn: signedIn === true });
       await screen.findByRole('heading', { level: 1 });
       await waitFor(() => {
         expect(document.title).toBe(title(lng, page(msg(lng))));
@@ -193,8 +233,8 @@ describe('document title', () => {
 describe('accessibility (axe)', () => {
   it.each(PAGES.flatMap((p) => (['fr', 'en'] as const).map((lng) => ({ ...p, lng }))))(
     '[PLT-03] [PFR-020] [NFR-022] $path in $lng has no axe violations',
-    async ({ path, heading, lng }) => {
-      const { container } = await renderAt(path, lng);
+    async ({ path, heading, lng, signedIn }) => {
+      const { container } = await renderAt(path, lng, { signedIn: signedIn === true });
       await screen.findByRole('heading', { level: 1, name: heading(msg(lng)) });
       expect(await axe(container)).toHaveNoViolations();
     },
@@ -204,7 +244,7 @@ describe('accessibility (axe)', () => {
 describe('language switch', () => {
   it('[PLT-03] [PFR-020] [FR-033] switching to English re-renders the shell, title and <html lang>', async () => {
     const user = userEvent.setup();
-    await renderAt('/app');
+    await renderAt('/app', 'fr', { signedIn: true });
     await screen.findByRole('heading', { level: 1, name: msg('fr').placeholders.app.title });
     expect(document.documentElement.lang).toBe('fr');
 
@@ -221,5 +261,229 @@ describe('language switch', () => {
       expect(document.title).toBe(title('en', msg('en').nav.app));
     });
     expect(window.localStorage.getItem('truffe.lang')).toBe('en');
+  });
+});
+
+describe('responsive shell (320 px) and banner slots', () => {
+  it('[FR-037] [US-016] [NFR-022] the menu toggle collapses/expands the nav and closes on navigation', async () => {
+    const user = userEvent.setup();
+    await renderAt('/', 'en', { signedIn: true });
+    await screen.findByRole('heading', { level: 1 });
+
+    const toggle = screen.getByRole('button', { name: 'Menu' });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', nav.id);
+    expect(nav).not.toHaveClass('shell-nav--open');
+
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(nav).toHaveClass('shell-nav--open');
+
+    await user.click(screen.getByRole('link', { name: 'My space' }));
+    await screen.findByRole('heading', { level: 1, name: msg('en').placeholders.app.title });
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('[FR-037] the stylesheet collapses the menu below 48rem and avoids horizontal scroll', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync('src/styles/layout.css', 'utf8');
+    expect(css).toMatch(/\.shell-nav\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(
+      /@media \(min-width: 48rem\)[\s\S]*\.shell-menu-toggle\s*\{\s*display:\s*none/,
+    );
+    expect(css).toMatch(/\.shell-header__inner\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
+  it('[FR-039] [FR-041] [NFR-022] banners and extra nav items render in their slots without axe violations', async () => {
+    await initI18n({ lng: 'fr' });
+    const router = createMemoryRouter(
+      [
+        {
+          element: (
+            <Layout
+              banners={
+                <div role="status" aria-label="Hors ligne">
+                  Vous �tes hors ligne
+                </div>
+              }
+              navExtra={
+                <li>
+                  <a href="/x">Connexion</a>
+                </li>
+              }
+            />
+          ),
+          children: [{ path: '/', element: <h1>Accueil</h1> }],
+        },
+      ],
+      { initialEntries: ['/'] },
+    );
+    const { container } = render(<RouterProvider router={router} />);
+    const banner = await screen.findByRole('status', { name: 'Hors ligne' });
+    expect(banner.compareDocumentPosition(screen.getByRole('banner'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(
+      within(screen.getByRole('navigation')).getByRole('link', { name: 'Connexion' }),
+    ).toBeVisible();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('001 auth routes and shell integration (T044)', () => {
+  it('[US-003] [FR-011] a signed-out visitor on /app is redirected to /sign-in and the target is kept', async () => {
+    const { router } = await renderAt('/app/settings/security', 'en');
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/sign-in');
+      },
+      { timeout: 5000 },
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Sign in' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect((router.state.location.state as { from: { pathname: string } }).from.pathname).toBe(
+      '/app/settings/security',
+    );
+  });
+
+  it.each([
+    ['/sign-up', 'Create an account'],
+    ['/sign-in', 'Sign in'],
+    ['/forgot-password', 'Forgot your password'],
+    ['/reset-password', 'New password'],
+    ['/verify-email?email=a%40b.be', 'Check your email'],
+    ['/sign-in/mfa', 'Two-step verification'],
+  ])(
+    '[US-001] [US-003] %s is a public lazy route with its own heading and page title',
+    async (path, heading) => {
+      await renderAt(path, 'en');
+      expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(document.title).toBe(title('en', heading));
+      });
+    },
+  );
+
+  it('[US-001] [US-003] the home page offers Create account and Sign in, the nav offers Sign in / Create account', async () => {
+    await renderAt('/', 'en');
+    await screen.findByRole('heading', { level: 1 });
+    const main = screen.getByRole('main');
+    await waitFor(() => {
+      expect(within(main).getByRole('link', { name: 'Create account' })).toHaveAttribute(
+        'href',
+        '/sign-up',
+      );
+    });
+    expect(within(main).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in');
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(within(nav).getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Create account' })).toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+  });
+
+  it('[US-003] [US-015] signed in: the nav shows Security and Sign out, and Sign out returns to the home page', async () => {
+    const user = userEvent.setup();
+    const { router } = await renderAt('/app', 'en', { signedIn: true });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(await within(nav).findByRole('link', { name: 'Security' })).toHaveAttribute(
+      'href',
+      '/app/settings/security',
+    );
+    expect(within(nav).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+
+    await user.click(within(nav).getByRole('button', { name: 'Sign out' }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/');
+    });
+    expect(auth.signOutThisDevice).toHaveBeenCalledOnce();
+    expect(await within(nav).findByRole('link', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('[US-005] [US-016] /app/settings/security renders the lazy security settings for a signed-in user', async () => {
+    await renderAt('/app/settings/security', 'en', { signedIn: true });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument();
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    await waitFor(() => {
+      expect(document.title).toBe(title('en', 'Security'));
+    });
+  });
+
+  it('[US-003] /app/unknown is a 404 inside the guarded area', async () => {
+    await renderAt('/app/unknown', 'en', { signedIn: true });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Page not found' }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['/legal/terms', 'Terms of use'],
+    ['/legal/privacy', 'Privacy policy'],
+  ])('[FR-001] %s is a placeholder page (feature 002 replaces it)', async (path, heading) => {
+    await renderAt(path, 'en');
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.title).toBe(title('en', heading));
+    });
+  });
+
+  it('[FR-039] [FR-041] the offline banner is mounted in the shell and appears when the browser goes offline', async () => {
+    await renderAt('/', 'en');
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByText(/offline/i)).not.toBeInTheDocument();
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(await screen.findByText(/offline/i)).toBeInTheDocument();
+  });
+
+  it('[US-015] [FR-033] signed in: switching language saves it on the account (PUT /v1/me/language)', async () => {
+    const user = userEvent.setup();
+    await renderAt('/app', 'fr', { signedIn: true });
+    await screen.findByRole('heading', { level: 1, name: msg('fr').placeholders.app.title });
+
+    await user.click(screen.getByRole('button', { name: 'English' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: msg('en').placeholders.app.title }),
+    ).toBeInTheDocument();
+    expect(api.apiRequest).toHaveBeenCalledWith(
+      '/v1/me/language',
+      expect.objectContaining({ method: 'PUT', body: { language: 'en' } }),
+    );
+  });
+
+  it('[US-015] [FR-033] signed out: switching language does not call the API', async () => {
+    const user = userEvent.setup();
+    await renderAt('/', 'fr');
+    await screen.findByRole('heading', { level: 1 });
+    await user.click(screen.getByRole('button', { name: 'English' }));
+    await screen.findByRole('heading', { level: 1, name: msg('en').placeholders.home.title });
+    expect(api.apiRequest).not.toHaveBeenCalled();
+  });
+
+  it('[FR-037] [NFR-024] the auth and settings screens are separate lazy chunks', () => {
+    const routes = createRoutes();
+    const pages = findRoute(routes, 'pages');
+    const lazyPaths = (pages?.children ?? []).filter((r) => r.lazy).map((r) => r.path);
+    expect(lazyPaths).toEqual(
+      expect.arrayContaining([
+        'sign-up',
+        'verify-email',
+        'sign-in',
+        'sign-in/mfa',
+        'forgot-password',
+        'reset-password',
+        'admin/*',
+      ]),
+    );
+    expect(findRoute(routes, 'settings')?.lazy).toBeDefined();
+    expect(findRoute(routes, 'settings')?.Component).toBeUndefined();
   });
 });

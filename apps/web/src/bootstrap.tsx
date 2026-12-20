@@ -1,14 +1,17 @@
 // Web app bootstrap [PLT-03] [PFR-020] [NFR-013].
-// Order: load and validate /config.json → configure Amplify → optional init steps
+// Order: load and validate /config.json → register the Amplify config (lazy) → optional init steps
 // (for example i18n, T058) → render the app. Any failure before render shows the
 // bilingual config-error screen with a retry (never a blank page).
 import { type RuntimeConfig } from '@truffe-pet-health/shared/config/runtime-config';
 import { StrictMode, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { App } from './app/App.tsx';
-import { configureAmplify } from './auth/amplify.ts';
+import { setApiBaseUrl } from './api/client.ts';
+import { buildAmplifyConfig } from './auth/amplify-config.ts';
+import { setAmplifyRuntimeConfig } from './auth/session-core.ts';
 import { ConfigErrorScreen, detectBootLang } from './config/ConfigErrorScreen.tsx';
 import { loadRuntimeConfig, type RuntimeConfigResult } from './config/runtime-config.ts';
+import { captureInstallPrompt } from './pwa/install.ts';
 import { registerServiceWorker } from './pwa/register-sw.ts';
 
 /** A startup step run after Amplify is configured and before the first render. */
@@ -34,12 +37,17 @@ export async function bootstrap(
   options: BootstrapOptions = {},
 ): Promise<BootstrapOutcome> {
   const root = createRoot(container);
+  captureInstallPrompt(); // before the first render so `beforeinstallprompt` is not missed (FR-038)
   registerServiceWorker(); // PWA shell (T060); no-op without the Service Worker API
   return start(root, options);
 }
 
 async function start(root: Root, options: BootstrapOptions): Promise<BootstrapOutcome> {
-  const { init = [], loadConfig = () => loadRuntimeConfig(), renderApp = () => <App /> } = options;
+  const {
+    init = [],
+    loadConfig = () => loadRuntimeConfig(),
+    renderApp = (config) => <App env={config.env} />,
+  } = options;
 
   try {
     const result = await loadConfig();
@@ -47,7 +55,10 @@ async function start(root: Root, options: BootstrapOptions): Promise<BootstrapOu
       console.error('[bootstrap] runtime config unavailable', result.error);
       return showError(root, options);
     }
-    configureAmplify(result.config);
+    // Validates the config now; the Amplify libraries are loaded on first use (NFR-002 LCP).
+    buildAmplifyConfig(result.config);
+    setAmplifyRuntimeConfig(result.config);
+    setApiBaseUrl(result.config.apiBaseUrl);
     for (const step of init) {
       await step(result.config);
     }

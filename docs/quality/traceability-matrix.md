@@ -18,7 +18,7 @@ Status vocabulary:
 |---|---|---|---|---|
 | NFR baseline (11) | 11 | 8 | 0 | 3 |
 | PFR-001 to PFR-026 | 26 | 23 | 3 | 0 |
-| SC-001 to SC-009 | 9 | 6 met (SC-001 to SC-005, SC-008 local) | 0 | 3 (SC-006, SC-007, SC-009) |
+| SC-001 to SC-009 | 9 | 8 met (SC-001 to SC-005, SC-008 local; SC-006, SC-007 on dev) | 0 | 1 (SC-009) |
 
 Platform stories PLT-01 to PLT-10: see the story table. Requirements checklist (CHK001 to CHK067): 57 ticked by T080 plus CHK067 by T081 = 58 ticked, 9 open (CHK040, 043, 044, 045, 054, 055, 057 pending deploy; CHK062, 064 for spec-compliance-reviewer). Spec review iter 1 ticked CHK062 and CHK064 with git-diff evidence: 60 ticked, 7 open (all pending deploy).
 
@@ -95,10 +95,10 @@ Product FR/US rows start with slice 001. Slice 000 does not own any: every row b
 | SC-003 | IMPLEMENTED+TESTED | `infra/test/stacks/api-stack.test.ts`, `infra/test/constructs/api-routes.test.ts` (CHK051) |
 | SC-004 | IMPLEMENTED+TESTED | `infra/test/invariants.test.ts` log retention invariant (CHK052) |
 | SC-005 | IMPLEMENTED+TESTED | `infra/test/invariants.test.ts` DynamoDB capacity invariant (CHK053) |
-| SC-006 | PENDING DEPLOY | EICAR self-test needs a dev deploy and published definitions (T082/T083, CHK054) |
-| SC-007 | PENDING DEPLOY | smoke suite exists (`tests/smoke/platform.smoke.test.ts`), runs only against a deployed URL (T082/T083, CHK055) |
+| SC-006 | MET | dev deploy run 49784734517 (2026-12-16): "AV self-test PASS" (EICAR detected, clean file passed) |
+| SC-007 | MET | dev deploy run 49784734517 (2026-12-16): `tests/smoke/platform.smoke.test.ts` 11/11 against ApiUrl and WebUrl |
 | SC-008 | IMPLEMENTED+TESTED (met locally) | `tests/e2e/shell.a11y.spec.ts`: 0 axe violations, chromium/firefox/mobile-320 60 passed, webkit 15 passed (CHK056); CI re-runs 4 projects |
-| SC-009 | PENDING DEPLOY | needs 7 days of a deployed dev and Cost Explorer data (T083, CHK057) |
+| SC-009 | PENDING DEPLOY | needs 7 days of a deployed dev and Cost Explorer data (T083, CHK057); first dev deploy 2026-12-16, check on 2026-12-23 |
 
 ### 5. Gaps and caveats
 

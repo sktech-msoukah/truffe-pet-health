@@ -10,12 +10,13 @@
 //   from the Web stack: a literal `https://<webHost>` in domain mode, the CloudFront domain (weak
 //   cross-stack reference) in fallback mode. `http://localhost:5173` is added in dev only.
 // - OAuth code + PKCE: the client is public (no secret) with the code grant only (no implicit, no
-//   client credentials). Cognito has no "require PKCE" switch: a public client cannot redeem a code
+//   client credentials). Cognito has no 'require PKCE' switch: a public client cannot redeem a code
 //   without the PKCE verifier it started with. Not used by the MVP UI (SRP), kept for a later
 //   managed or social login (ADR-0010).
 import { CfnOutput, Duration } from 'aws-cdk-lib';
 import {
   AccountRecovery,
+  ClientAttributes,
   FeaturePlan,
   Mfa,
   OAuthScope,
@@ -26,14 +27,19 @@ import {
   type UserPoolGroup,
   VerificationEmailStyle,
 } from 'aws-cdk-lib/aws-cognito';
+import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import type { ResolvedConfig } from '../../config/index.ts';
-import { resourceName } from '../naming.ts';
+import { resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
+import { IdentityTriggers } from '../constructs/identity-triggers.ts';
+import type { DataStack } from './data-stack.ts';
 import type { MessagingStack } from './messaging-stack.ts';
 import type { WebStack } from './web-stack.ts';
 
 export interface AuthStackProps extends AppStackProps {
+  /** Tables of the identity triggers (001 plan D8: Auth depends on Data, never the reverse). */
+  readonly data: DataStack;
   /** SES identity and configuration set for `UserPoolEmail.withSES` (domain mode). */
   readonly messaging: MessagingStack;
   /** For the callback/logout URLs (plan D7). */
@@ -62,6 +68,21 @@ export const TOKEN_VALIDITY = {
   refresh: Duration.days(30),
 } as const;
 
+/**
+ * Attributes an app client may read/write (ASVS F-1). Without `writeAttributes` Cognito lets an access
+ * token call UpdateUserAttributes on every writable attribute, including `email` (account takeover via
+ * password reset). The app never writes attributes from the browser: `locale` is the only harmless one
+ * (nothing trusts it for security; PROFILE.language wins), email/`email_verified` are never writable.
+ */
+export const CLIENT_READ_ATTRIBUTES = new ClientAttributes().withStandardAttributes({
+  email: true,
+  emailVerified: true,
+  locale: true,
+});
+export const CLIENT_WRITE_ATTRIBUTES = new ClientAttributes().withStandardAttributes({
+  locale: true,
+});
+
 /** Callback and logout URLs of the web client for a web origin (no trailing slash). */
 export function clientUrls(
   config: Pick<ResolvedConfig, 'envName'>,
@@ -76,17 +97,25 @@ export function clientUrls(
 
 /** `TruffePetHealth-<Env>-Auth`: user pool `truffe-pet-health-<env>-users`, groups, web client. */
 export class AuthStack extends AppStack {
+  public readonly data: DataStack;
   public readonly messaging: MessagingStack;
   public readonly web: WebStack;
   public readonly userPool: UserPool;
   /** Public client `truffe-pet-health-<env>-web` (JWT authorizer audience, PFR-013). */
   public readonly webClient: UserPoolClient;
+  /** Server-side client `truffe-pet-health-<env>-server` (api-identity only, never in config.json). */
+  public readonly serverClient: UserPoolClient;
+  /** SSM parameter holding the server client id (read by the pre-token trigger). */
+  public readonly serverClientIdParameter: StringParameter;
+  /** The six Cognito triggers (001). */
+  public readonly triggers: IdentityTriggers;
   public readonly groups: Readonly<Record<UserGroup, UserPoolGroup>>;
   /** True when Cognito sends through SES (domain mode). */
   public readonly sendsWithSes: boolean;
 
   public constructor(scope: Construct, id: string, props: AuthStackProps) {
     super(scope, id, props);
+    this.data = props.data;
     this.messaging = props.messaging;
     this.web = props.web;
     const { config } = this;
@@ -97,6 +126,8 @@ export class AuthStack extends AppStack {
     // --- User pool (PFR-016, architecture §6.1) -------------------------------------------
     this.userPool = new UserPool(this, 'UserPool', {
       userPoolName: resourceName(config, 'users'),
+      // Essentials (001 plan D1, amendment 2): the pre-token V2 trigger needs it; in-place, no
+      // replacement. No threat protection / advanced security add-on (extra cost).
       featurePlan: FeaturePlan.ESSENTIALS,
       signInAliases: { email: true },
       signInCaseSensitive: false,
@@ -142,6 +173,8 @@ export class AuthStack extends AppStack {
       idTokenValidity: TOKEN_VALIDITY.id,
       refreshTokenValidity: TOKEN_VALIDITY.refresh,
       enableTokenRevocation: true,
+      readAttributes: CLIENT_READ_ATTRIBUTES,
+      writeAttributes: CLIENT_WRITE_ATTRIBUTES,
       supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
       oAuth: {
         flows: { authorizationCodeGrant: true, implicitCodeGrant: false, clientCredentials: false },
@@ -149,6 +182,42 @@ export class AuthStack extends AppStack {
         callbackUrls,
         logoutUrls,
       },
+    });
+
+    // --- Server client (001 plan D1): ADMIN_USER_PASSWORD_AUTH only, no secret, no OAuth -------
+    // CDK always adds ALLOW_REFRESH_TOKEN_AUTH. Not exported to config.json (ServerClientId output
+    // is read by the Api stack and deploy tooling only).
+    this.serverClient = this.userPool.addClient('ServerClient', {
+      userPoolClientName: resourceName(config, 'server'),
+      generateSecret: false,
+      authFlows: { adminUserPassword: true },
+      disableOAuth: true,
+      preventUserExistenceErrors: true,
+      accessTokenValidity: Duration.minutes(5),
+      idTokenValidity: Duration.minutes(5),
+      refreshTokenValidity: Duration.minutes(60),
+      enableTokenRevocation: true,
+      readAttributes: CLIENT_READ_ATTRIBUTES,
+      writeAttributes: CLIENT_WRITE_ATTRIBUTES,
+    });
+
+    // --- Triggers (001 plan D7): pool -> functions only, see identity-triggers.ts --------------
+    this.triggers = new IdentityTriggers(this, 'Triggers', {
+      config,
+      userPool: this.userPool,
+      mainTable: props.data.tables.main,
+      auditTable: props.data.tables.audit,
+      sesIdentityArn: props.messaging.emailIdentity?.emailIdentityArn,
+      configurationSetName: props.messaging.configurationSetName,
+    });
+
+    // --- Server client id for the pre-token trigger (T082) -------------------------------------
+    // The trigger reads it by name at runtime (SSM): pool -> function, so the function cannot hold the
+    // client id itself without a pool -> function -> client -> pool cycle. Plain String, no KMS.
+    this.serverClientIdParameter = new StringParameter(this, 'ServerClientIdParameter', {
+      parameterName: ssmPath(config, 'auth', 'server-client-id'),
+      stringValue: this.serverClient.userPoolClientId,
+      description: 'Server app client id read by the pre-token-generation trigger (scope-down).',
     });
 
     // --- Outputs (runtime config of apps/web, Api stack) --------------------------------------
@@ -159,6 +228,10 @@ export class AuthStack extends AppStack {
     new CfnOutput(this, 'UserPoolClientId', {
       description: 'Public web client id (web runtime config, JWT authorizer audience).',
       value: this.webClient.userPoolClientId,
+    });
+    new CfnOutput(this, 'ServerClientId', {
+      description: 'Server app client id (api-identity only, not in the web runtime config).',
+      value: this.serverClient.userPoolClientId,
     });
     new CfnOutput(this, 'UserPoolArn', {
       description: 'Cognito user pool ARN.',

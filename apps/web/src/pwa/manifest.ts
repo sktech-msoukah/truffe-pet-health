@@ -15,15 +15,16 @@ export const APPLE_TOUCH_ICON = {
 } as const;
 
 export const webManifest = {
-  id: '/app/',
+  id: '/app',
   name: 'Truffe',
   short_name: 'Truffe',
   description: 'Le carnet de santé de votre animal.',
   lang: 'fr',
   dir: 'ltr',
-  start_url: '/app/',
+  start_url: '/app',
   scope: '/',
   display: 'standalone',
+  display_override: ['standalone'],
   theme_color: THEME_COLOR,
   background_color: BACKGROUND_COLOR,
   icons: [

@@ -1,0 +1,63 @@
+{
+  "common": {
+    "greeting": "Bonjour,",
+    "signature": "L’équipe Truffe",
+    "automatic": "Ceci est un message automatique, merci de ne pas y répondre.",
+    "securityHint": "Si vous n’êtes pas à l’origine de cette action, réinitialisez votre mot de passe sans attendre."
+  },
+  "verification": {
+    "subject": "Votre code de vérification Truffe",
+    "title": "Vérifiez votre adresse e-mail",
+    "body": "Votre code de vérification est : {code}. Il est valable 24 heures.",
+    "ignore": "Si vous n’avez pas créé de compte Truffe, ignorez ce message."
+  },
+  "resend": {
+    "subject": "Votre nouveau code de vérification Truffe",
+    "title": "Nouveau code de vérification",
+    "body": "Voici votre nouveau code de vérification : {code}. Il est valable 24 heures. Les codes précédents ne sont plus à utiliser.",
+    "ignore": "Si vous n’avez pas demandé de nouveau code, ignorez ce message."
+  },
+  "resetCode": {
+    "subject": "Réinitialisation de votre mot de passe Truffe",
+    "title": "Réinitialisez votre mot de passe",
+    "body": "Votre code de réinitialisation est : {code}. Il est valable 1 heure.",
+    "ignore": "Si vous n’avez pas demandé cette réinitialisation, ignorez ce message : votre mot de passe reste inchangé."
+  },
+  "attributeVerification": {
+    "subject": "Confirmez la modification de votre compte Truffe",
+    "title": "Confirmez votre modification",
+    "body": "Votre code de confirmation est : {code}. Il est valable 24 heures.",
+    "ignore": "Si vous n’avez pas demandé cette modification, ignorez ce message."
+  },
+  "signUpAttempt": {
+    "subject": "Tentative d’inscription avec votre adresse e-mail",
+    "title": "Quelqu’un a tenté de créer un compte",
+    "body": "Une personne a essayé de créer un compte Truffe avec cette adresse e-mail, qui est déjà associée à un compte. Aucun nouveau compte n’a été créé.",
+    "action": "Si c’était vous, connectez-vous avec votre compte ou utilisez « Mot de passe oublié » si besoin.",
+    "ignore": "Sinon, vous pouvez ignorer ce message."
+  },
+  "passwordResetDone": {
+    "subject": "Votre mot de passe Truffe a été réinitialisé",
+    "title": "Mot de passe réinitialisé",
+    "body": "Le mot de passe de votre compte a été réinitialisé le {date} à {time}. Toutes vos sessions ont été fermées.",
+    "ignore": "Si vous n’êtes pas à l’origine de cette action, contactez le support sans attendre."
+  },
+  "passwordChanged": {
+    "subject": "Votre mot de passe Truffe a été modifié",
+    "title": "Mot de passe modifié",
+    "body": "Le mot de passe de votre compte a été modifié le {date} à {time}.",
+    "ignore": "Si vous n’êtes pas à l’origine de cette action, réinitialisez votre mot de passe et contactez le support."
+  },
+  "mfaEnabled": {
+    "subject": "Authentification à deux facteurs activée sur Truffe",
+    "title": "Authentification à deux facteurs activée",
+    "body": "L’authentification à deux facteurs a été activée sur votre compte le {date} à {time}. Un code sera demandé à chaque connexion.",
+    "ignore": "Si vous n’êtes pas à l’origine de cette action, réinitialisez votre mot de passe et contactez le support."
+  },
+  "mfaDisabled": {
+    "subject": "Authentification à deux facteurs désactivée sur Truffe",
+    "title": "Authentification à deux facteurs désactivée",
+    "body": "L’authentification à deux facteurs a été désactivée sur votre compte le {date} à {time}.",
+    "ignore": "Si vous n’êtes pas à l’origine de cette action, réinitialisez votre mot de passe et contactez le support."
+  }
+}

@@ -182,3 +182,44 @@ jobs:
       - name: Smoke test the image
         if: steps.changes.outputs.scanner == 'true'
         run: npm run test:image -w services/av-scanner
+
+  # NFR-002 / SC-007 (plan D17): Lighthouse CI on the production build served by vite preview with
+  # the e2e fixture config.json. Mobile, simulated throttling, 3 runs per URL, median asserted
+  # (see lighthouserc.json). Signed-out /app redirects to /sign-in without any network call, so the
+  # fixture API and Cognito hosts (*.e2e.invalid) are never contacted. No AWS credentials.
+  # Lighthouse 13 (bundled in @lhci/cli 0.18) has no installable-manifest audit: installability is
+  # covered by manifest.test.ts and the Playwright specs.
+  lighthouse:
+    name: lighthouse
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build -w apps/web
+
+      # Test-only public identifiers, never part of the build output.
+      - name: Install the fixture runtime config.json
+        run: node tests/e2e/support/install-test-config.mjs
+
+      # Pinned version, run through npx: no dependency added. Chrome comes from the runner image.
+      - name: Lighthouse CI (/, /sign-in, /app)
+        run: npx --yes @lhci/cli@0.18.0 autorun --config=lighthouserc.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: lighthouse-report
+          path: .tmp/lighthouse/
+          if-no-files-found: ignore
+          retention-days: 7

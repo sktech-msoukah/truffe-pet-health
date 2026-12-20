@@ -34,13 +34,13 @@ describe('runtime config loader', () => {
     expect(fetchImpl).toHaveBeenCalledWith(RUNTIME_CONFIG_PATH, expect.any(Object));
   });
 
-  it('[PLT-03] [PFR-020] fetches /config.json with cache no-store', async () => {
+  it('[PLT-03] [PFR-020] fetches /config.json with cache no-cache', async () => {
     const fetchImpl = mockFetch(() => Promise.resolve(jsonResponse(VALID_CONFIG)));
 
     await loadRuntimeConfig({ fetchImpl });
 
     const init = fetchImpl.mock.calls[0]?.[1];
-    expect(init).toMatchObject({ method: 'GET', cache: 'no-store' });
+    expect(init).toMatchObject({ method: 'GET', cache: 'no-cache' });
   });
 
   it('[PLT-03] [PFR-020] [NFR-013] rejects an unknown key such as clientSecret', async () => {
