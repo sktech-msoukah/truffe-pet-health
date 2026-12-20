@@ -13,7 +13,7 @@ export const TOKEN_USE_ACCESS = 'access';
 
 export const WhoAmIResponseSchema = z
   .object({
-    sub: z.uuid(),
+    sub: z.guid(), // Cognito sub: GUID shape, not always an RFC 9562 UUID
     groups: z.array(StaffGroupSchema).refine((groups) => new Set(groups).size === groups.length, {
       message: 'groups must be unique',
     }),

@@ -10,7 +10,7 @@ export const TotpCodeSchema = z.string().regex(/^[0-9]{6}$/);
 
 /** GET /v1/me/session and PUT /v1/me/language response. */
 export const SessionResponseSchema = z.strictObject({
-  sub: z.uuid(),
+  sub: z.guid(), // Cognito sub: GUID shape, not always an RFC 9562 UUID
   status: z.literal(ACCOUNT_STATUS_ACTIVE),
   language: LangSchema,
   timeZone: TimeZoneSchema,

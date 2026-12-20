@@ -17,6 +17,13 @@ describe('WhoAmIResponseSchema', () => {
     expect(WhoAmIResponseSchema.parse(staff)).toEqual(staff);
   });
 
+  it('[PLT-04] [PFR-021] accepts a real Cognito sub that is not an RFC 9562 UUID', () => {
+    expect(
+      WhoAmIResponseSchema.safeParse({ ...example, sub: '4225a474-1091-7070-d53c-2952ad3366ca' })
+        .success,
+    ).toBe(true);
+  });
+
   it('[PLT-04] [PFR-021] rejects extra keys (.strict())', () => {
     expect(WhoAmIResponseSchema.safeParse({ ...example, email: 'a@example.org' }).success).toBe(
       false,
