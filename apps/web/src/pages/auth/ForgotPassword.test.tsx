@@ -62,7 +62,7 @@ describe('ForgotPassword', () => {
     expect(screen.queryByText(/has just been sent/)).not.toBeInTheDocument();
   });
 
-  it('[FR-002] rejects an invalid email without calling Cognito', async () => {
+  it('[FR-009] rejects an invalid email without calling Cognito', async () => {
     const { user } = await setup();
     await user.type(screen.getByLabelText('Email address'), 'not-an-email');
     await user.click(screen.getByRole('button', { name: 'Send code' }));

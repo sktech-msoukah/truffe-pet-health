@@ -25,8 +25,9 @@ export function VerifyEmail(): ReactElement {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
-  const email = params.get('email')?.trim() ?? '';
-  const fromSignUp = (location.state as { fromSignUp?: boolean } | null)?.fromSignUp === true;
+  const navState = location.state as { fromSignUp?: boolean; email?: string } | null;
+  const email = (navState?.email ?? params.get('email') ?? '').trim();
+  const fromSignUp = navState?.fromSignUp === true;
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | undefined>();
   const [notice, setNotice] = useState<Notice | null>(null);

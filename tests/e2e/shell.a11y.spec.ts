@@ -94,7 +94,7 @@ for (const lang of LANGS) {
   }
 }
 
-test('NFR-009 the e2e server sends the strict CSP of the CloudFront headers policy', async ({
+test('[NFR-009] the e2e server sends the strict CSP of the CloudFront headers policy', async ({
   page,
 }) => {
   const response = await page.goto('/');
@@ -134,7 +134,7 @@ test.describe('PLT-03 PFR-020 shell structure and routing', () => {
   }
 });
 
-test.describe('NFR-024 PFR-020 keyboard-only flow', () => {
+test.describe('[NFR-024] PFR-020 keyboard-only flow', () => {
   // Safari does not put links in the Tab order unless a system option is set.
   test.skip(({ browserName }) => browserName === 'webkit', 'WebKit Tab skips links by default');
 

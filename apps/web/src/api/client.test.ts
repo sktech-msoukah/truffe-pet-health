@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 const auth = vi.hoisted(() => ({ getAccessToken: vi.fn() }));
-vi.mock('../auth/session.ts', () => auth);
+vi.mock('../auth/session-core.ts', () => auth);
 
 import {
   ApiClientError,

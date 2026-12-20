@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -11,9 +11,8 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   apiRequest: api.apiRequest,
 }));
-const auth = vi.hoisted(() => ({ signOut: vi.fn(), signOutLocal: vi.fn() }));
+const auth = vi.hoisted(() => ({ signOut: vi.fn() }));
 vi.mock('../../auth/AuthProvider.tsx', () => ({ useAuth: () => ({ signOut: auth.signOut, status: 'signedIn' }) }));
-vi.mock('../../auth/session.ts', () => ({ signOutLocal: auth.signOutLocal }));
 vi.mock('aws-amplify/auth', () => ({ fetchAuthSession: vi.fn() }));
 const install = vi.hoisted(() => ({ mode: 'prompt', promptInstall: vi.fn() }));
 vi.mock('../../pwa/install.ts', () => ({
@@ -40,7 +39,6 @@ function route(session: object = SESSION): void {
 beforeEach(() => {
   api.apiRequest.mockReset();
   auth.signOut.mockReset().mockResolvedValue(undefined);
-  auth.signOutLocal.mockReset().mockResolvedValue(undefined);
   install.mode = 'prompt';
   install.promptInstall.mockReset().mockResolvedValue('accepted');
   route();
@@ -120,8 +118,77 @@ describe('SecuritySettings', () => {
     expect(api.apiRequest).not.toHaveBeenCalledWith('/v1/me/sign-out-all', expect.anything());
 
     await user.click(within(dialog).getByRole('button', { name: 'Sign out everywhere' }));
-    await waitFor(() => expect(auth.signOutLocal).toHaveBeenCalled());
+    await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
     expect(api.apiRequest).toHaveBeenCalledWith('/v1/me/sign-out-all', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('[US-005] [FR-010] [NFR-022] the confirmation is a native modal dialog (showModal)', async () => {
+    const spy = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+    const user = userEvent.setup();
+    const { container } = await renderEn(<SecuritySettings />);
+    await user.click(screen.getByRole('button', { name: 'Sign out of all devices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Sign out of all devices?' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-005] [FR-010] Escape (cancel event) and a backdrop click are ignored while the request is pending', async () => {
+    let release: () => void = () => undefined;
+    api.apiRequest.mockImplementation((path: string) =>
+      path === '/v1/me/session'
+        ? Promise.resolve(SESSION)
+        : new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+    );
+    const user = userEvent.setup();
+    await renderEn(<SecuritySettings />);
+    await user.click(screen.getByRole('button', { name: 'Sign out of all devices' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Sign out everywhere' }));
+
+    const cancel = new Event('cancel', { cancelable: true });
+    fireEvent(dialog, cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    await user.click(dialog); // click on the dialog element itself = backdrop
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(auth.signOut).toHaveBeenCalled());
+  });
+
+  it('[US-005] [FR-010] a backdrop click closes the idle dialog and returns focus to the opener', async () => {
+    const user = userEvent.setup();
+    await renderEn(<SecuritySettings />);
+    const opener = screen.getByRole('button', { name: 'Sign out of all devices' });
+    await user.click(opener);
+    await user.click(screen.getByRole('dialog'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('[US-005] [FR-010] ends in the signed-out state even when the local sign-out fails (m14)', async () => {
+    auth.signOut.mockRejectedValue(new Error('amplify'));
+    const user = userEvent.setup();
+    await renderEn(<SecuritySettings />);
+    await user.click(screen.getByRole('button', { name: 'Sign out of all devices' }));
+    await user.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
+    await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Signing out of all devices failed. Try again.')).not.toBeInTheDocument();
+  });
+
+  it('[US-006] [FR-013] the success message survives the Enable/Disable swap (m7)', async () => {
+    const user = userEvent.setup();
+    route({ ...SESSION, mfaEnabled: true });
+    await renderEn(<SecuritySettings />);
+    await user.click(await screen.findByRole('button', { name: 'Disable' }));
+    await user.type(screen.getByLabelText('Password'), 'Truffe2026abc');
+    await user.type(screen.getByLabelText('Authenticator app code'), '123456');
+    route({ ...SESSION, mfaEnabled: false });
+    await user.click(screen.getByRole('button', { name: 'Disable authentication' }));
+    expect(await screen.findByRole('button', { name: 'Enable' })).toBeInTheDocument();
+    expect(screen.getByText(/Two-factor authentication disabled/)).toBeInTheDocument();
   });
 
   it('[US-005] [FR-010] cancelling or Escape closes the dialog, returns focus and calls nothing', async () => {
@@ -148,7 +215,7 @@ describe('SecuritySettings', () => {
     await user.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
 
     expect(await screen.findByText('Signing out of all devices failed. Try again.')).toBeInTheDocument();
-    expect(auth.signOutLocal).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
   });
 
   it('[US-005] [FR-010] signs out this device', async () => {

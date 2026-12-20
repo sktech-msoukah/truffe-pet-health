@@ -282,9 +282,10 @@ describe('POST /v1/me/mfa/disable', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ template: 'mfaDisabled', to: 'jane@example.org' }));
   });
 
-  it('[FR-015] 409 MFA_NOT_ENABLED when MFA is off, without calling Cognito auth', async () => {
+  it('[FR-015] 409 MFA_NOT_ENABLED when MFA is off in Cognito, without calling Cognito auth', async () => {
     setProfile(false);
     happyCognito();
+    setCognitoUser(false);
     const res = result(await disable());
     expect(res).toMatchObject({ status: 409, body: { code: 'MFA_NOT_ENABLED' } });
     expect(cognito.commandCalls(AdminInitiateAuthCommand)).toHaveLength(0);
@@ -353,5 +354,86 @@ describe('POST /v1/me/mfa/disable', () => {
     happyCognito();
     cognito.on(RevokeTokenCommand).rejects(named('InternalErrorException'));
     expect(result(await disable()).status).toBe(200);
+  });
+});
+
+const profileWrites = () =>
+  ddb
+    .commandCalls(UpdateCommand)
+    .filter((c) => String(c.args[0].input.UpdateExpression).includes('mfaEnabled'))
+    .map((c) => c.args[0].input.ExpressionAttributeValues!);
+
+describe('MFA state: Cognito is the source of truth [FR-015] [FR-013] (M1)', () => {
+  const authOk = () => {
+    cognito.on(AdminInitiateAuthCommand).resolves({ AuthenticationResult: { AccessToken: 'acc', RefreshToken: 'ref' } });
+    cognito.on(VerifySoftwareTokenCommand).resolves({ Status: 'SUCCESS' });
+    cognito.on(AdminSetUserMFAPreferenceCommand).resolves({});
+    cognito.on(RevokeTokenCommand).resolves({});
+  };
+
+  it('[FR-015] disable works when Cognito has TOTP on but the profile says off, and repairs the profile', async () => {
+    setProfile(false);
+    setCognitoUser(true);
+    cognito.on(AdminInitiateAuthCommand).resolves({ ChallengeName: 'SOFTWARE_TOKEN_MFA', Session: 'sess' });
+    cognito.on(AdminRespondToAuthChallengeCommand).resolves({ AuthenticationResult: { RefreshToken: 'r', AccessToken: 'a' } });
+    cognito.on(RevokeTokenCommand).resolves({});
+    cognito.on(AdminSetUserMFAPreferenceCommand).resolves({});
+    expect(result(await disable())).toEqual({ status: 200, body: { mfaEnabled: false, changed: true } });
+    expect(cognito.commandCalls(AdminSetUserMFAPreferenceCommand)).toHaveLength(1);
+  });
+
+  it('[FR-013] enable retry after a failed profile write: 409 and the profile is repaired to true', async () => {
+    setProfile(false);
+    setCognitoUser(false);
+    authOk();
+    ddb.on(UpdateCommand).callsFake((input: { UpdateExpression?: string }) => {
+      if (String(input.UpdateExpression).includes('mfaEnabled')) throw named('ProvisionedThroughputExceededException');
+      return { Attributes: { count: 1 } };
+    });
+    expect(result(await enable()).status).toBe(500);
+    // Cognito now has TOTP on; the retry gets 409 and heals the profile.
+    ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
+    setCognitoUser(true);
+    expect(result(await enable())).toMatchObject({ status: 409, body: { code: 'MFA_ALREADY_ENABLED' } });
+    expect(profileWrites()).toContainEqual(expect.objectContaining({ ':m': true }));
+  });
+
+  it('[FR-013] setup 409 repairs a profile that says off while Cognito says on', async () => {
+    setProfile(false);
+    setCognitoUser(true);
+    expect(result(await setup()).body).toMatchObject({ code: 'MFA_ALREADY_ENABLED' });
+    expect(profileWrites()).toContainEqual(expect.objectContaining({ ':m': true }));
+  });
+
+  it('[FR-015] disable retry after a failed profile write: 409 and the profile is repaired to false', async () => {
+    setProfile(true);
+    setCognitoUser(false);
+    expect(result(await disable()).body).toMatchObject({ code: 'MFA_NOT_ENABLED' });
+    expect(profileWrites()).toContainEqual(expect.objectContaining({ ':m': false }));
+    expect(cognito.commandCalls(AdminInitiateAuthCommand)).toHaveLength(0);
+  });
+
+  it('[FR-015] no repair write when profile and Cognito agree', async () => {
+    setProfile(true);
+    setCognitoUser(true);
+    expect(result(await setup()).body).toMatchObject({ code: 'MFA_ALREADY_ENABLED' });
+    expect(profileWrites()).toHaveLength(0);
+  });
+
+  it('[FR-013] a repair failure does not change the 409 answer', async () => {
+    setProfile(false);
+    setCognitoUser(true);
+    ddb.on(UpdateCommand).rejects(named('InternalServerError'));
+    expect(result(await enable()).status).toBe(409);
+  });
+
+  it('[FR-013] NotAuthorizedException from AssociateSoftwareToken is a 503, not "wrong password" (m9)', async () => {
+    setProfile(false);
+    setCognitoUser(false);
+    cognito.on(AdminInitiateAuthCommand).resolves({ AuthenticationResult: { AccessToken: 'acc', RefreshToken: 'ref' } });
+    cognito.on(AssociateSoftwareTokenCommand).rejects(named('NotAuthorizedException'));
+    cognito.on(RevokeTokenCommand).resolves({});
+    expect(result(await setup()).status).toBe(503);
+    expect(cognito.commandCalls(RevokeTokenCommand)).toHaveLength(1);
   });
 });

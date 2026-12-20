@@ -5,12 +5,15 @@ import {
   confirmResetPassword as amplifyConfirmResetPassword,
   confirmSignIn as amplifyConfirmSignIn,
   confirmSignUp as amplifyConfirmSignUp,
-  fetchAuthSession,
+  getCurrentUser,
   resetPassword as amplifyResetPassword,
   signIn as amplifySignIn,
-  signOut as amplifySignOut,
 } from 'aws-amplify/auth';
 import { AuthFlowError, mapAuthError } from './errors.ts';
+import { clearLocalSession, guarded } from './session-core.ts';
+
+// Eager core (boot-time) functions live in session-core.ts; re-exported for convenience.
+export { getAccessToken, hasSession, signOutThisDevice } from './session-core.ts';
 
 /** Next step after a sign-in call (subset of Amplify sign-in steps used by the app). */
 export type SignInStep =
@@ -33,23 +36,26 @@ function toStep(step: string): SignInStep {
   return 'OTHER';
 }
 
-async function guarded<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    throw new AuthFlowError(mapAuthError(error));
-  }
-}
-
 /** Starts SRP sign-in. `UserNotConfirmedException` → `needsVerification` (verify step). */
 export async function signInWithPassword(email: string, password: string): Promise<SignInResult> {
-  try {
+  const attempt = async (): Promise<SignInResult> => {
     const { nextStep } = await amplifySignIn({ username: email, password });
     return { step: toStep(nextStep.signInStep) };
+  };
+  try {
+    return await attempt();
   } catch (error) {
-    // A session already exists (another tab): treat it as signed in.
     if (error instanceof Error && error.name === 'UserAlreadyAuthenticatedException') {
-      return { step: 'DONE' };
+      // A session already exists (another tab). Same account: signed in. Another account: switch.
+      try {
+        const current = await getCurrentUser();
+        const loginId = current.signInDetails?.loginId?.trim().toLowerCase();
+        if (loginId === email.trim().toLowerCase()) return { step: 'DONE' };
+        await clearLocalSession();
+        return await attempt();
+      } catch (retryError) {
+        throw new AuthFlowError(mapAuthError(retryError));
+      }
     }
     throw new AuthFlowError(mapAuthError(error));
   }
@@ -89,34 +95,4 @@ export function confirmPasswordReset(
       newPassword,
     });
   });
-}
-
-/** Signs out this device: local tokens removed, refresh token revoked (CL-17). */
-export function signOutThisDevice(): Promise<void> {
-  return guarded(() => amplifySignOut());
-}
-
-/** Local sign-out after `POST /v1/me/sign-out-all` (CL-17). Global revoke is server side. */
-export function signOutLocal(): Promise<void> {
-  return guarded(() => amplifySignOut());
-}
-
-/** True when Amplify holds a usable session (refreshes tokens when needed, FR-011). */
-export async function hasSession(): Promise<boolean> {
-  try {
-    const session = await fetchAuthSession();
-    return session.tokens?.accessToken !== undefined;
-  } catch {
-    return false;
-  }
-}
-
-/** Current access token (refreshed by Amplify), or null when signed out. */
-export async function getAccessToken(forceRefresh = false): Promise<string | null> {
-  try {
-    const session = await fetchAuthSession({ forceRefresh });
-    return session.tokens?.accessToken?.toString() ?? null;
-  } catch {
-    return null;
-  }
 }

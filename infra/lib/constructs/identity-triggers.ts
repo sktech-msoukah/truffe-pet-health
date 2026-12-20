@@ -106,6 +106,8 @@ export class IdentityTriggers extends Construct {
     for (const name of TRIGGER_NAMES) {
       const mailer = MAILERS.includes(name);
       const preToken = name === 'pre-token';
+      // pre-token and post-auth both resolve the server client id (post-auth skips activity/audit for it).
+      const needsServerClient = preToken || name === 'post-auth';
       const app = new AppFunction(this, `Fn-${name}`, {
         config,
         name: `cognito-${name}`,
@@ -115,9 +117,8 @@ export class IdentityTriggers extends Construct {
         timeout: TRIGGER_TIMEOUT,
         description: `Cognito ${name} trigger (identity, 001).`,
         environment: {
-          ...(preToken
-            ? { SERVER_CLIENT_ID_PARAM: serverClientIdParam }
-            : { MAIN_TABLE_NAME: mainTable.tableName }),
+          ...(needsServerClient && { SERVER_CLIENT_ID_PARAM: serverClientIdParam }),
+          ...(!preToken && { MAIN_TABLE_NAME: mainTable.tableName }),
           ...(AUDIT_WRITERS.includes(name) && { AUDIT_TABLE_NAME: auditTable.tableName }),
           ...(mailer && {
             MESSAGING_FROM_EMAIL_PARAM: fromEmailParam,
@@ -130,7 +131,7 @@ export class IdentityTriggers extends Construct {
       const fn = app.fn;
 
       if (MAIN_TABLE_ACTIONS[name].length > 0) mainTable.grant(fn, ...MAIN_TABLE_ACTIONS[name]);
-      if (preToken) {
+      if (needsServerClient) {
         fn.addToRolePolicy(
           new PolicyStatement({
             effect: Effect.ALLOW,

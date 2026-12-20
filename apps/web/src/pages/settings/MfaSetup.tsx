@@ -2,7 +2,7 @@
 // → local QR + secret → code → `POST /v1/me/mfa/enable` (password + code). The password lives in
 // component state only and is cleared on success and on unmount.
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
+import { useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiClientError } from '../../api/client.ts';
 import { queryKeys } from '../../api/queries.ts';
@@ -29,9 +29,6 @@ export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-
-  // Never keep the password once the component is gone.
-  useEffect(() => () => setPassword(''), []);
 
   function alreadyEnabled(e: unknown): boolean {
     if (e instanceof ApiClientError && e.code === 'MFA_ALREADY_ENABLED') {
@@ -97,7 +94,8 @@ export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
     }
   }
 
-  if (done) return <Alert tone="success">{t('settings:mfa.enabled')}</Alert>;
+  // With a parent callback, the parent owns the success message (it survives the swap) [m7].
+  if (done && !onEnabled) return <Alert tone="success">{t('settings:mfa.enabled')}</Alert>;
 
   return (
     <div className="mfa-setup">

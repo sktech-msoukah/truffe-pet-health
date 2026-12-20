@@ -1,8 +1,12 @@
+import { vi } from 'vitest';
 import { DeleteCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { Context, PostAuthenticationTriggerEvent } from 'aws-lambda';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getDocClient } from '../../platform/ddb.ts';
+const getParameter = vi.hoisted(() => vi.fn());
+vi.mock('@aws-lambda-powertools/parameters/ssm', () => ({ getParameter }));
+
 import { handler } from './post-auth.ts';
 
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
@@ -26,6 +30,8 @@ beforeEach(() => {
   process.env.MAIN_TABLE_NAME = 'main-table';
   process.env.AUDIT_TABLE_NAME = 'audit-table';
   ddb.reset();
+  delete process.env.SERVER_CLIENT_ID_PARAM;
+  getParameter.mockReset().mockResolvedValue('serverclient');
   ddb.on(DeleteCommand).resolves({});
   ddb.on(UpdateCommand).resolves({});
   ddb.on(PutCommand).resolves({});
@@ -113,5 +119,35 @@ describe('post-auth trigger', () => {
     await handler(event(), undefined as unknown as Context);
     const calls = ddb.commandCalls(PutCommand);
     expect((calls[0]!.args[0].input.Item as Record<string, unknown>).correlationId).toBe('post-auth');
+  });
+});
+
+describe('post-auth trigger: server re-authentication (m3)', () => {
+  const serverEvent = () => {
+    const e = event();
+    (e.callerContext as { clientId: string }).clientId = 'serverclient';
+    return e;
+  };
+
+  it('[NFR-014] [FR-007] a server-client re-authentication writes no audit entry and no activity bump', async () => {
+    process.env.SERVER_CLIENT_ID_PARAM = '/p/server-client-id';
+    await handler(serverEvent(), context);
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
+  it('[NFR-014] a web-client sign-in is still audited', async () => {
+    process.env.SERVER_CLIENT_ID_PARAM = '/p/server-client-id';
+    await handler(event(), context);
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(1);
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(1);
+  });
+
+  it('[NFR-014] an SSM failure keeps the sign-in audit (never lost)', async () => {
+    process.env.SERVER_CLIENT_ID_PARAM = '/p/server-client-id';
+    getParameter.mockRejectedValue(new Error('ssm'));
+    await handler(serverEvent(), context);
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(1);
   });
 });

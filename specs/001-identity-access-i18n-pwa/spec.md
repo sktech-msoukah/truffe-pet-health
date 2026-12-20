@@ -14,7 +14,7 @@
   - US-015 "Locale formats" and "Free text not translated" use a vaccination and a note, which arrive in 005 and 003. 001 proves the formatting functions, the reference-value mechanism and the `UserText` rendering with unit and component tests. 003/005 re-run the scenarios on real records.
   - US-016 "Small screen" lists the dashboard, calendar, pet profile and import review (004/005/003/007). 001 proves the 320/360 px layout rules on the shell and every 001 screen. Each later slice re-runs it on its screens.
   - US-016 "Camera capture" happens in an import (007). 001 delivers the `FilePicker` component that every upload control MUST use. 003 (pet photo) and 007 (import) re-run the scenario.
-  - US-017 "Offline" uses a vaccination form (005). 001 delivers the offline behaviour for every form and proves it on the 001 forms and a test fixture form. 005 re-runs it.
+  - US-017 "Offline" uses a vaccination form (005). 001 delivers the offline behaviour for every form and proves it on the 001 forms (sign-up, verify); no separate fixture form is added (a static fixture would not exercise the app hooks). 005 re-runs it.
 - **Legal documents** (FR-028/FR-029, slice 002): FR-003 needs "the current Terms and Privacy versions". 001 reads the current `LegalDocumentVersion` items (AP-04) and, when none is published yet, records the **baseline sequence 1** for both. 002 MUST publish sequence 1 as the first version of each document (cross-slice contract, recorded in data-model.md). The sign-up form links to `/legal/terms` and `/legal/privacy`; 001 ships placeholder pages there, and 002 replaces them.
 - **Account language editing** (FR-016, slice 002): 001 needs the account language for FR-033/FR-034, so it ships the minimal `PUT /v1/me/language`. 002's preferences endpoint MUST reuse the same service function.
 - **NFRs verified here** (architecture §16 primary or co-primary for 001): NFR-002 (Lighthouse budget in CI), NFR-009 (authentication and session parts of ASVS L2), NFR-011 (sign-up, sign-in, reset, resend), NFR-014 (sign-in, MFA, password events), NFR-015, NFR-021 (no third-party script on any 001 screen), NFR-022 (all 001 screens), NFR-023 (framework and check), NFR-024 (all 001 screens). NFR-010 is extended (001 routes act only on the caller's own `sub`). NFR-001 gets per-route latency assertions in the acceptance suite.
@@ -309,7 +309,7 @@ Scenario: New version [FR-041]
   Given a new version is deployed while I use the app
   Then I see "A new version is available, reload" and reloading keeps my unsaved form input or warns me first
 ```
-**Independent Test**: hook and component tests (`useNetworkStatus`, `useOfflineAwareSubmit`, `useFormDraft`, `UpdatePrompt`), Playwright with `context.setOffline(true)` on the fixture form and the sign-up form, and a simulated `onNeedRefresh`.
+**Independent Test**: hook and component tests (`useNetworkStatus`, `useOfflineAwareSubmit`, `useFormDraft`, `UpdatePrompt`), Playwright with `context.setOffline(true)` on the 001 forms (sign-up, verify), and a simulated `onNeedRefresh`.
 
 ### Edge Cases
 

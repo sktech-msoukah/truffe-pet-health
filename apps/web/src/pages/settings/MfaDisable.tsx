@@ -1,6 +1,6 @@
 // Disable TOTP MFA [US-006] [FR-015]: password + current code → `POST /v1/me/mfa/disable`.
 import { MfaDisableRequestSchema } from '@truffe-pet-health/shared/api/me';
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiClientError } from '../../api/client.ts';
 import { Alert, Button, OtpInput, PasswordField } from '../../components/ui/index.ts';
@@ -20,6 +20,19 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
   const [serverError, setServerError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (open) heading.current?.focus();
+  }, [open]);
+
+  function cancel(): void {
+    setOpen(false);
+    setPassword('');
+    setCode('');
+    setErrors({});
+    setServerError(null);
+  }
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -38,6 +51,7 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
       await disableMfa(parsed.data);
       setDone(true);
       setOpen(false);
+      setServerError(null);
       setPassword('');
       setCode('');
       onDisabled?.();
@@ -52,7 +66,7 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
     }
   }
 
-  if (done) return <Alert tone="success">{t('settings:mfa.disabled')}</Alert>;
+  if (done && !onDisabled) return <Alert tone="success">{t('settings:mfa.disabled')}</Alert>;
   if (!open) {
     return (
       <Button variant="secondary" onClick={() => setOpen(true)}>
@@ -62,7 +76,7 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
   }
   return (
     <form onSubmit={(e) => void submit(e)} noValidate aria-labelledby="mfa-disable-title">
-      <h3 id="mfa-disable-title">{t('settings:mfa.disableTitle')}</h3>
+      <h3 id="mfa-disable-title" ref={heading} tabIndex={-1}>{t('settings:mfa.disableTitle')}</h3>
       <p>{t('settings:mfa.disableBody')}</p>
       <PasswordField
         label={t('auth:fields.password')}
@@ -78,7 +92,7 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
       <Button type="submit" variant="danger" loading={pending} loadingLabel={t('settings:mfa.verifying')}>
         {t('settings:mfa.disableConfirm')}
       </Button>
-      <Button variant="ghost" onClick={() => setOpen(false)}>
+      <Button variant="ghost" onClick={cancel}>
         {t('settings:mfa.cancel')}
       </Button>
     </form>

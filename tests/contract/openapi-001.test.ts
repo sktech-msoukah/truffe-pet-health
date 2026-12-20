@@ -378,7 +378,10 @@ describe('Password pattern vs PasswordSchema [FR-002] [FR-012]', () => {
     ['no digit', 'abcdefghijklmnop', false],
     ['no letter', '123456789012345', false],
     ['unicode letter', 'éééééééééééé1', true],
-    ['arabic-indic digit', 'abcdefghijkl\u0661', true],
+    ['arabic-indic digit (Cognito accepts ASCII digits only)', 'abcdefghijkl\u0661', false],
+    ['leading space', ' abcdefghijk1', false],
+    ['trailing space', 'abcdefghijk1 ', false],
+    ['inner space', 'abcdef ghijk1', true],
     ['non-letter symbols + digit only', '!!!!!!!!!!!!1', false],
     ['256 chars', `${'a'.repeat(255)}1`, true],
     ['257 chars', `${'a'.repeat(256)}1`, false],
@@ -457,10 +460,10 @@ describe('routes, security and public routes [FR-001] [FR-004] [FR-010] [FR-012]
       Object.keys(asObj(op(p, m).responses, 'r')).sort();
     expect(statuses('/v1/auth/sign-up', 'post')).toEqual(['202', '400', '429', '500', '503']);
     expect(statuses('/v1/auth/resend-code', 'post')).toEqual(['202', '400', '429', '500', '503']);
-    expect(statuses('/v1/me/session', 'get')).toEqual(['200', '401', '429', '500']);
-    expect(statuses('/v1/me/language', 'put')).toEqual(['200', '400', '401', '429', '500']);
+    expect(statuses('/v1/me/session', 'get')).toEqual(['200', '401', '409', '429', '500']);
+    expect(statuses('/v1/me/language', 'put')).toEqual(['200', '400', '401', '409', '429', '500']);
     expect(statuses('/v1/me/password', 'post')).toEqual(['204', '400', '401', '409', '429', '500']);
-    expect(statuses('/v1/me/sign-out-all', 'post')).toEqual(['204', '401', '429', '500']);
+    expect(statuses('/v1/me/sign-out-all', 'post')).toEqual(['204', '401', '409', '429', '500']);
     expect(statuses('/v1/me/mfa/setup', 'post')).toEqual(['200', '400', '401', '409', '429', '500']);
     expect(statuses('/v1/me/mfa/enable', 'post')).toEqual(['200', '400', '401', '409', '429', '500']);
     expect(statuses('/v1/me/consents', 'post')).toEqual(['200', '201', '400', '401', '429', '500']);

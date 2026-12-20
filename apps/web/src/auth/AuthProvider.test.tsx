@@ -9,9 +9,10 @@ import { act } from 'react';
 
 const session = vi.hoisted(() => ({
   hasSession: vi.fn(),
+  clearLocalSession: vi.fn(),
   signOutThisDevice: vi.fn(),
 }));
-vi.mock('./session.ts', () => session);
+vi.mock('./session-core.ts', () => session);
 const api = vi.hoisted(() => ({ apiRequest: vi.fn() }));
 vi.mock('../api/client.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -98,6 +99,7 @@ describe('AuthProvider', () => {
     expect(router.state.location.pathname).toBe('/sign-in');
     expect(router.state.location.search).toBe('?expired=1');
     expect(screen.getByTestId('s')).toHaveTextContent('signedOut:true');
+    expect(session.clearLocalSession).toHaveBeenCalled(); // stale tokens dropped (m5)
   });
 
   it('[FR-033] [US-015] account language en overrides browser language fr', async () => {

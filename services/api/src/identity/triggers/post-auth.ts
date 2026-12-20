@@ -3,6 +3,7 @@
 // blocks a valid sign-in. Steps: delete the known-user lockout (`USER#<sub>/LOCKOUT`), update the activity item
 // (`USER#<sub>/ACTIVITY`, data-model.md 2.5), write the `auth.signin.success` audit entry.
 // No email, token, code or IP address is logged or written.
+import { getParameter } from '@aws-lambda-powertools/parameters/ssm';
 import { DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { PostAuthenticationTriggerEvent, Context } from 'aws-lambda';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
@@ -71,6 +72,24 @@ const bestEffort = async (step: string, run: () => Promise<void>): Promise<void>
   }
 };
 
+/** Server client id (SSM, cached). Unknown means "treat as a user sign-in" (the audit stays, never lost). */
+const loadServerClientId = async (): Promise<string | undefined> => {
+  const name = process.env.SERVER_CLIENT_ID_PARAM;
+  if (!name) return undefined;
+  const value = await getParameter(name, { maxAge: 300 });
+  return value === undefined || value === '' ? undefined : value;
+};
+
+const isServerReauth = async (event: PostAuthenticationTriggerEvent): Promise<boolean> => {
+  try {
+    const id = await loadServerClientId();
+    return id !== undefined && event.callerContext?.clientId === id;
+  } catch (error) {
+    logger.warn('post-auth server client lookup failed', { errorName: errorName(error) });
+    return false;
+  }
+};
+
 export const handler = async (
   event: PostAuthenticationTriggerEvent,
   context: Context,
@@ -84,6 +103,9 @@ export const handler = async (
   const now = new Date();
 
   await bestEffort('clear-lockout', () => clearLockout(sub));
+  // m3: a server re-authentication (password change, MFA setup/enable/disable) is not a user sign-in: no activity
+  // bump, no `auth.signin.success` audit entry.
+  if (await isServerReauth(event)) return event;
   await bestEffort('touch-activity', () => touchActivity(sub, now));
   await bestEffort('audit', () => auditSignIn(sub, correlationId));
 

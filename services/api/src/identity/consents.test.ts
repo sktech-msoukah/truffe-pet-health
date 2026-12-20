@@ -93,6 +93,8 @@ describe('postConsents', () => {
     expect(items).toHaveLength(4);
     expect(items.some((i) => i.Delete !== undefined)).toBe(false);
     expect(items[0]?.Put?.Item).toMatchObject({ mfaEnabled: true, emailVerified: true, GSI2PK: `EMAIL#${'a'.repeat(64)}` });
+    // m4: the caller's current token must stay valid after recovery.
+    expect(items[0]?.Put?.Item).toMatchObject({ tokensValidAfter: '1970-01-01T00:00:00.000Z' });
     expect(items[1]?.Put?.Item).toMatchObject({ docType: 'terms', seq: 3, versionLabel: '2026-12', source: 'first-sign-in' });
     const audit = ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item);
     expect(audit.some((i) => JSON.stringify(i).includes('auth.consents.recorded'))).toBe(true);

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -31,7 +31,7 @@ describe('MfaDisable', () => {
     await openForm(user);
     await user.click(screen.getByRole('button', { name: 'Disable authentication' }));
 
-    expect(await screen.findByText(/Two-factor authentication disabled/)).toBeInTheDocument();
+    await waitFor(() => expect(onDisabled).toHaveBeenCalled()); // the parent shows the message (m7)
     expect(api.apiRequest).toHaveBeenCalledWith(
       '/v1/me/mfa/disable',
       expect.objectContaining({ method: 'POST', body: { password: 'Truffe2026abc', code: '123456' } }),
@@ -61,6 +61,18 @@ describe('MfaDisable', () => {
     expect(screen.getByText('This field is required.')).toBeInTheDocument();
     expect(screen.getByText('Enter the 6-digit code.')).toBeInTheDocument();
     expect(api.apiRequest).not.toHaveBeenCalled();
+  });
+
+  it('[US-006] [FR-015] opening the form focuses the heading; Cancel clears the fields (m8)', async () => {
+    const user = userEvent.setup();
+    await renderEn(<MfaDisable />);
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
+    await user.type(screen.getByLabelText('Password'), 'secret');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByLabelText('Authenticator app code')).toHaveValue('');
   });
 
   it('[NFR-022] [US-006] open form has no axe violations', async () => {

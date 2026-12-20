@@ -30,17 +30,24 @@ beforeEach(() => {
 });
 
 describe('pre-token-generation V2', () => {
-  it.each(['TokenGeneration_Authentication', 'TokenGeneration_RefreshTokens', 'TokenGeneration_HostedAuth'])(
-    '[FR-012] [NFR-009] suppresses the admin scope for the web client on %s',
-    async (source) => {
-      const out = await handler(event('web-client', source));
-      expect(out.response.claimsAndScopeOverrideDetails.accessTokenGeneration?.scopesToSuppress).toEqual(suppressed);
-    },
-  );
+  it.each([
+    'TokenGeneration_Authentication',
+    'TokenGeneration_RefreshTokens',
+    'TokenGeneration_HostedAuth',
+    'TokenGeneration_NewPasswordChallenge',
+    'TokenGeneration_AuthenticateDevice',
+  ])('[FR-012] [NFR-009] suppresses the admin scope for the web client on %s', async (source) => {
+    const out = await handler(event('web-client', source));
+    expect(
+      out.response.claimsAndScopeOverrideDetails.accessTokenGeneration?.scopesToSuppress,
+    ).toEqual(suppressed);
+  });
 
   it('[FR-013] suppresses for an unknown or mobile client', async () => {
     const out = await handler(event('mobile-client'));
-    expect(out.response.claimsAndScopeOverrideDetails.accessTokenGeneration?.scopesToSuppress).toEqual(suppressed);
+    expect(
+      out.response.claimsAndScopeOverrideDetails.accessTokenGeneration?.scopesToSuppress,
+    ).toEqual(suppressed);
   });
 
   it('[FR-015] leaves the server client response unchanged', async () => {
@@ -52,7 +59,9 @@ describe('pre-token-generation V2', () => {
     ssm.reset();
     ssm.on(GetParameterCommand).rejects(new Error('denied'));
     const out = await handler(event(SERVER));
-    expect(out.response.claimsAndScopeOverrideDetails.accessTokenGeneration?.scopesToSuppress).toEqual(suppressed);
+    expect(
+      out.response.claimsAndScopeOverrideDetails.accessTokenGeneration?.scopesToSuppress,
+    ).toEqual(suppressed);
   });
 
   it('does not alter groups and caches the parameter', async () => {

@@ -22,7 +22,10 @@ export const toSessionResponse = (sub: string, profile: UserProfileItem): Sessio
     createdAt: profile.createdAt,
   });
 
-/** Reads the caller's profile; a missing profile means the session is no longer valid (401). */
+/**
+ * Reads the caller's profile. The session guard answers 409 `CONSENT_REQUIRED` first for a missing profile (CL-19), so
+ * the 401 branch is only a defensive fallback (profile deleted between the guard and this read).
+ */
 export const loadSession = async (sub: string): Promise<SessionResponse> => {
   const profile = await getProfile(sub);
   if (profile === undefined) {

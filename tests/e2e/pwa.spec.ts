@@ -70,8 +70,8 @@ async function setOffline(context: BrowserContext, page: Page, offline: boolean)
   await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(!offline);
 }
 
-test.describe('US-017 FR-039 offline behaviour', () => {
-  test('US-017 FR-039 sign-up form offline keeps the input, shows the message and the banner', async ({
+test.describe('[US-017] [FR-039] offline behaviour', () => {
+  test('[US-017] [FR-039] sign-up form offline keeps the input, shows the message and the banner', async ({
     page,
     context,
   }) => {
@@ -99,7 +99,7 @@ test.describe('US-017 FR-039 offline behaviour', () => {
     await expect(page.locator('#signup-email')).toHaveValue(EMAIL);
   });
 
-  test('US-017 FR-039 the app opens offline after a first visit (service worker)', async ({
+  test('[US-017] [FR-039] the app opens offline after a first visit (service worker)', async ({
     page,
     context,
   }) => {
@@ -116,7 +116,7 @@ test.describe('US-017 FR-039 offline behaviour', () => {
     await expect(page.locator('main h1')).toBeVisible();
   });
 
-  test('FR-039 sensitive fields are never stored in sessionStorage', async ({ page }) => {
+  test('[FR-039] sensitive fields are never stored in sessionStorage', async ({ page }) => {
     await openSignUp(page);
     await fillSignUp(page);
     await expect
@@ -130,7 +130,7 @@ test.describe('US-017 FR-039 offline behaviour', () => {
     );
   });
 
-  test('FR-039 the draft survives a reload without the password and is dropped when leaving the page', async ({
+  test('[FR-039] the draft survives a reload without the password and is dropped when leaving the page', async ({
     page,
   }) => {
     await openSignUp(page);
@@ -196,23 +196,22 @@ async function updateScenario(page: Page, withPassword: boolean): Promise<void> 
   }
 }
 
-test.describe('US-016 FR-041 update prompt', () => {
-  test('US-016 FR-041 a new version shows the prompt and keeps the draft after reload', async ({
+test.describe('[US-017] [FR-041] update prompt', () => {
+  test('[US-017] [FR-041] a new version shows the prompt and keeps the draft after reload', async ({
     page,
   }) => {
     await updateScenario(page, false);
   });
 
-  test(
-    'FR-041 a new version asks for confirmation when a sensitive field holds input',
-    async ({ page }) => {
-      await updateScenario(page, true);
-    },
-  );
+  test('[FR-041] a new version asks for confirmation when a sensitive field holds input', async ({
+    page,
+  }) => {
+    await updateScenario(page, true);
+  });
 });
 
-test.describe('US-016 FR-037 FR-038 installability', () => {
-  test('US-016 FR-038 the manifest carries the installability fields (id and start_url /app)', async ({
+test.describe('[US-016] [FR-037] [FR-038] installability', () => {
+  test('[US-016] [FR-038] the manifest carries the installability fields (id and start_url /app)', async ({
     page,
     request,
   }) => {
@@ -236,7 +235,7 @@ test.describe('US-016 FR-037 FR-038 installability', () => {
     await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
   });
 
-  test('FR-037 the service worker registers and controls the app', async ({ page }) => {
+  test('[FR-037] the service worker registers and controls the app', async ({ page }) => {
     await openSignUp(page);
     await installServiceWorker(page);
     const scope = await page.evaluate(
@@ -246,10 +245,10 @@ test.describe('US-016 FR-037 FR-038 installability', () => {
   });
 });
 
-test.describe('US-015 FR-040 file picker', () => {
+test.describe('[US-016] [FR-040] file picker', () => {
   // FilePicker is a shared component not yet mounted by any route of slice 001, and no
   // test-only route or fixture exists, so there is nothing to drive in the browser.
-  test.fixme('FR-040 FilePicker offers "Take photo" and "Choose files" on the mobile project', async ({
+  test.fixme('[FR-040] FilePicker offers "Take photo" and "Choose files" on the mobile project', async ({
     page,
   }) => {
     await page.goto('/');

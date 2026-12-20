@@ -44,7 +44,7 @@ export function ResetPassword(): ReactElement {
   const rules = [
     { id: 'length', label: t('auth:passwordRules.length'), met: [...password].length >= 12 },
     { id: 'letter', label: t('auth:passwordRules.letter'), met: /\p{L}/u.test(password) },
-    { id: 'digit', label: t('auth:passwordRules.digit'), met: /\p{Nd}/u.test(password) },
+    { id: 'digit', label: t('auth:passwordRules.digit'), met: /[0-9]/.test(password) },
   ];
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {

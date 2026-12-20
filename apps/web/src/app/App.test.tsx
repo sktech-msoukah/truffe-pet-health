@@ -10,7 +10,7 @@ const auth = vi.hoisted(() => ({
   hasSession: vi.fn(),
   signOutThisDevice: vi.fn(),
 }));
-vi.mock('../auth/session.ts', async (importOriginal) => ({
+vi.mock('../auth/session-core.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   hasSession: auth.hasSession,
   signOutThisDevice: auth.signOutThisDevice,

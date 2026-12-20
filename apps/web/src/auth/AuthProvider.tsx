@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { setConsentsRequiredHandler, setUnauthorizedHandler } from '../api/client.ts';
 import { queryKeys, useSession } from '../api/queries.ts';
 import { applyAccountLanguage } from '../i18n/index.ts';
-import { hasSession, signOutThisDevice } from './session.ts';
+import { clearLocalSession, hasSession, signOutThisDevice } from './session-core.ts';
 
 export type AuthStatus = 'unknown' | 'signedIn' | 'signedOut';
 
@@ -45,6 +45,8 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   const { i18n } = useTranslation();
 
   const expire = useCallback(() => {
+    // Drop the stale Amplify tokens too, so a reload does not look signed in again [m5].
+    void clearLocalSession();
     setSessionExpired(true);
     setConsentsRequired(false);
     setStatus('signedOut');
@@ -99,11 +101,14 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   }, [accountLanguage, i18n]);
 
   const signOut = useCallback(async () => {
-    await signOutThisDevice();
-    setSessionExpired(false);
-    setConsentsRequired(false);
-    setStatus('signedOut');
-    queryClient.clear();
+    try {
+      await signOutThisDevice();
+    } finally {
+      setSessionExpired(false);
+      setConsentsRequired(false);
+      setStatus('signedOut');
+      queryClient.clear();
+    }
   }, [queryClient]);
 
   const value = useMemo(

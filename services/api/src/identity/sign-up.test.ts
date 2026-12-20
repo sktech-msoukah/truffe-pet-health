@@ -9,7 +9,7 @@ import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCom
 import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EmailDeliveryUnavailableError } from '../platform/errors.ts';
+import { EmailDeliveryUnavailableError, ValidationError } from '../platform/errors.ts';
 import type { HttpRequest } from '../platform/middleware/index.ts';
 import { resetEmailCapCache } from './email-cap.ts';
 import { clearLegalVersionCache } from './legal-versions.ts';
@@ -230,5 +230,69 @@ describe('sign-up', () => {
   it('[FR-002] [FR-003] schema rejects a weak password and missing consents', () => {
     expect(SignUpRequestSchema.safeParse({ ...body, password: 'short' }).success).toBe(false);
     expect(SignUpRequestSchema.safeParse({ ...body, acceptTerms: false }).success).toBe(false);
+  });
+
+  it.each(['InvalidPasswordException', 'InvalidParameterException'])(
+    '[FR-002] [FR-005] %s from Cognito: 400 password_rule with the same floor for a new and an existing email (no enumeration)',
+    async (name) => {
+      const rejected = Object.assign(new Error('x'), { name });
+      const outcomes: { status: number; ms: number; details: unknown }[] = [];
+      for (const existing of [false, true]) {
+        // A new email is rejected by SignUp directly; an existing one first reports UsernameExists then is rejected on retry.
+        cognito.on(SignUpCommand).rejects(existing ? exists() : rejected);
+        cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED', UserAttributes: [] });
+        cognito.on(AdminDeleteUserCommand).resolves({});
+        if (existing) cognito.on(SignUpCommand).rejectsOnce(exists()).rejects(rejected);
+        const t0 = Date.now();
+        const p = signUpHandler(request());
+        const assertion = p.then(
+          () => ({ status: 202, details: undefined }),
+          (e: unknown) => ({
+            status: e instanceof ValidationError ? e.statusCode : 500,
+            details: e instanceof ValidationError ? e.details : undefined,
+          }),
+        );
+        await vi.advanceTimersByTimeAsync(2000);
+        const out = await assertion;
+        outcomes.push({ ...out, ms: Date.now() - t0 });
+      }
+      expect(outcomes[0]?.status).toBe(400);
+      expect(outcomes[1]?.status).toBe(400);
+      expect(outcomes[0]?.details).toEqual({ issues: [{ path: ['password'], code: 'password_rule' }] });
+      expect(outcomes[1]?.details).toEqual(outcomes[0]?.details);
+      for (const o of outcomes) expect(o.ms).toBeGreaterThanOrEqual(1000);
+    },
+  );
+
+  it('[FR-003] the rollback only deletes this request own pending item (nonce condition, m1)', async () => {
+    cognito.on(SignUpCommand).rejects(new Error('boom'));
+    const p = signUpHandler(request());
+    const assertion = expect(p).rejects.toThrow('boom');
+    await vi.advanceTimersByTimeAsync(2000);
+    await assertion;
+    const input = ddb.commandCalls(DeleteCommand)[0]?.args[0].input;
+    expect(input?.ConditionExpression).toBe('nonce = :mine');
+    expect(input?.ExpressionAttributeValues).toEqual({ ':mine': (pendingPut() as { nonce: string }).nonce });
+  });
+
+  it('[FR-003] a lost nonce race on rollback is ignored (the other sign-up keeps its item)', async () => {
+    cognito.on(SignUpCommand).rejects(new Error('boom'));
+    ddb.on(DeleteCommand).rejects(Object.assign(new Error('c'), { name: 'ConditionalCheckFailedException' }));
+    const p = signUpHandler(request());
+    const assertion = expect(p).rejects.toThrow('boom');
+    await vi.advanceTimersByTimeAsync(2000);
+    await assertion;
+  });
+
+  it('[FR-005] a slow informational email cannot push the confirmed-existing path past the floor (m2)', async () => {
+    cognito.on(SignUpCommand).rejects(exists());
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'CONFIRMED', UserAttributes: [] });
+    sendMail.mockImplementation(() => new Promise(() => undefined));
+    const t0 = Date.now();
+    const p = signUpHandler(request());
+    await vi.advanceTimersByTimeAsync(1100);
+    const res = (await p) as { statusCode?: number };
+    expect(res.statusCode).toBe(202);
+    expect(Date.now() - t0).toBeLessThan(1200);
   });
 });

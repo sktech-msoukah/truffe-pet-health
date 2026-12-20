@@ -14,9 +14,12 @@ export const EMAIL_MAX_LENGTH = 254;
 export const TIME_ZONE_MAX_LENGTH = 64;
 export const DEFAULT_TIME_ZONE = 'Europe/Paris';
 
-/** Length 12 to 256 code points, at least one Unicode letter and one decimal digit (CL-05). */
+/**
+ * Length 12 to 256 code points, at least one Unicode letter and one ASCII digit 0-9 (the pool policy `requireDigits`
+ * rejects other Unicode digits), no leading or trailing whitespace (Cognito refuses it) (CL-05).
+ */
 const PASSWORD_PATTERN = new RegExp(
-  `^(?=.*\\p{L})(?=.*\\p{Nd}).{${PASSWORD_MIN_LENGTH},${PASSWORD_MAX_LENGTH}}$`,
+  `^(?=\\S)(?=.*\\p{L})(?=.*[0-9])(?=.*\\S$).{${PASSWORD_MIN_LENGTH},${PASSWORD_MAX_LENGTH}}$`,
   'su',
 );
 

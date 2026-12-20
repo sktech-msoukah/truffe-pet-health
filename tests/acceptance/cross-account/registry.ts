@@ -100,6 +100,8 @@ export const selfOnlyRoutes: readonly string[] = [
   'PUT /v1/me/language',
   'POST /v1/me/password',
   'POST /v1/me/sign-out-all',
-  'POST /v1/me/mfa/sync',
+  'POST /v1/me/mfa/setup',
+  'POST /v1/me/mfa/enable',
+  'POST /v1/me/consents',
   'POST /v1/me/mfa/disable',
 ];

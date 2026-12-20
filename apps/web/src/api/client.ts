@@ -3,7 +3,7 @@
 // 409 TERMS_ACCEPTANCE_REQUIRED (consents_missing) → consent recovery [FR-003] [CL-19].
 import { ApiErrorSchema, type ErrorCode } from '@truffe-pet-health/shared/errors';
 import { type ZodType } from 'zod';
-import { getAccessToken } from '../auth/session.ts';
+import { getAccessToken } from '../auth/session-core.ts';
 
 export const CORRELATION_HEADER = 'x-correlation-id';
 

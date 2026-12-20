@@ -68,6 +68,8 @@ export const postConsents = route(consentsRouteOptions, async ({ auth, body, eve
     now,
     source: 'first-sign-in',
     pendingKey: null,
+    // m4: no session was ever revoked for a profile that did not exist, so the caller's current token stays valid.
+    tokensValidAfter: new Date(0).toISOString(),
     mfaEnabled: user.UserMFASettingList?.includes(SOFTWARE_TOKEN_MFA) === true,
   });
   invalidateSession(sub);

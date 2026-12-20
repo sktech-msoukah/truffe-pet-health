@@ -21,7 +21,7 @@ import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
 import { cognitoClient } from './cognito.ts';
 import { getMailer } from './mail/mailer.ts';
 import { getProfile } from './profile.ts';
-import { reauthenticate, refreshTokenOf, revoke } from './reauth.ts';
+import { clearLockoutAfterReauth, reauthenticate, refreshTokenOf, revoke } from './reauth.ts';
 
 /** Per-account limit of the route (data-model 2.6, scope `password-sub`). */
 export const PASSWORD_RATE_LIMIT: RateLimitOptions = {
@@ -83,7 +83,9 @@ export const changePassword = async (sub: string, input: ChangePasswordRequest):
   let refreshToken: string | undefined;
   try {
     // Tokens or an MFA challenge both prove the password; the challenge is simply abandoned.
-    refreshToken = refreshTokenOf(await reauthenticate({ username: email, password: input.currentPassword }));
+    const result = await reauthenticate({ username: email, password: input.currentPassword });
+    refreshToken = refreshTokenOf(result);
+    await clearLockoutAfterReauth(sub, result);
   } finally {
     await revoke(refreshToken);
   }
@@ -97,7 +99,10 @@ export const changePassword = async (sub: string, input: ChangePasswordRequest):
       }),
     );
   } catch (error) {
-    if (error instanceof Error && error.name === 'InvalidPasswordException') {
+    if (
+      error instanceof Error &&
+      (error.name === 'InvalidPasswordException' || error.name === 'InvalidParameterException')
+    ) {
       throw new ValidationError({
         details: { issues: [{ path: ['newPassword'], code: 'password_rule' }] },
         cause: error,

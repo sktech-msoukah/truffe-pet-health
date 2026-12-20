@@ -210,6 +210,16 @@ function commonSuite(template: Template, env: Env): void {
         expect(vars.MAIN_TABLE_NAME).toBeUndefined();
       } else {
         expect(vars.MAIN_TABLE_NAME).toBeDefined();
+        if (String((fn.Properties as Json).FunctionName).endsWith('post-auth')) {
+          expect(vars.SERVER_CLIENT_ID_PARAM).toBe(
+            `/truffe-pet-health/${env}/auth/server-client-id`,
+          );
+          expect(text(template.findResources('AWS::IAM::Policy'))).toContain(
+            'parameter/truffe-pet-health/' + env + '/auth/server-client-id',
+          );
+        } else {
+          expect(vars.SERVER_CLIENT_ID_PARAM).toBeUndefined();
+        }
       }
       expect(vars.USER_POOL_ID).toBeUndefined();
     }
@@ -239,10 +249,12 @@ function commonSuite(template: Template, env: Env): void {
     const readers = Object.values(template.findResources('AWS::IAM::Policy')).filter((r) =>
       text(r).includes('auth/server-client-id'),
     );
-    expect(readers).toHaveLength(1);
-    expect(text(readers[0]!.Properties)).toContain('Fnpretoken');
-    expect(text(readers[0]!.Properties)).toContain('ssm:GetParameter');
-    expect(text(readers[0]!.Properties)).not.toContain('dynamodb');
+    // pre-token and post-auth (skips activity/audit for the server client) only.
+    expect(readers).toHaveLength(2);
+    const preToken = readers.find((r) => text(r).includes('Fnpretoken'))!;
+    expect(readers.some((r) => text(r).includes('Fnpostauth'))).toBe(true);
+    expect(text(preToken.Properties)).toContain('ssm:GetParameter');
+    expect(text(preToken.Properties)).not.toContain('dynamodb');
   });
 
   it('[FR-003] [T082] post-confirmation has GetItem/PutItem but no TransactWriteItems (not an IAM action)', () => {

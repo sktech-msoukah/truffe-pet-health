@@ -21,7 +21,11 @@ import {
 import { ATTR, keys, TTL_SECONDS, type Lang } from '@truffe-pet-health/shared/model/keys';
 import { writeAudit } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
-import { EmailDeliveryUnavailableError, RateLimitedError } from '../platform/errors.ts';
+import {
+  EmailDeliveryUnavailableError,
+  RateLimitedError,
+  ValidationError,
+} from '../platform/errors.ts';
 import { json, type HttpResponse } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
 import type { HttpRequest, RouteOptions } from '../platform/middleware/index.ts';
@@ -38,6 +42,8 @@ import { getMailer } from './mail/mailer.ts';
 import { deletePendingSignUp } from './profile.ts';
 
 const AGE_DECLARATION_SEQ = 1;
+/** Max wait for the informational "already registered" email (CL-04 floor is 1,000 ms). */
+const INFORMATIONAL_SEND_CAP_MS = 600;
 
 export const requireEnv = (name: string): string => {
   const value = process.env[name];
@@ -66,6 +72,18 @@ export const isCognitoError = (err: unknown, name: string): boolean => {
 export const mapEmailCap = (err: unknown): unknown =>
   err instanceof RateLimitedError && isCognitoError(err, 'LimitExceededException')
     ? new EmailDeliveryUnavailableError({ cause: err })
+    : err;
+
+/**
+ * Cognito password-policy rejections (the shared schema should prevent them, M2) become 400 `password_rule`.
+ * Applied before the latency floor wait, so the answer is as slow as an accepted sign-up (no enumeration).
+ */
+export const mapSignUpError = (err: unknown): unknown =>
+  isCognitoError(err, 'InvalidPasswordException') || isCognitoError(err, 'InvalidParameterException')
+    ? new ValidationError({
+        details: { issues: [{ path: ['password'], code: 'password_rule' }] },
+        cause: err,
+      })
     : err;
 
 export const acceptedResponse = (body: unknown, correlationId?: string): HttpResponse =>
@@ -171,8 +189,12 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
       const user = await readExistingUser(email, body.locale);
       if (user.confirmed) {
         existing = true;
-        await deletePendingSignUp(hmac);
-        await getMailer().send({ to: email, template: 'signUpAttempt', lang: user.language });
+        await deletePendingSignUp(hmac, nonce);
+        // m2: capped well under the floor so a slow SES call cannot make this path distinguishable by timing.
+        await Promise.race([
+          getMailer().send({ to: email, template: 'signUpAttempt', lang: user.language }),
+          sleep(INFORMATIONAL_SEND_CAP_MS),
+        ]);
       } else {
         await cognitoClient.send(
           new AdminDeleteUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: email }),
@@ -182,15 +204,16 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
     }
   } catch (err) {
     if (!existing) {
-      await deletePendingSignUp(hmac).catch(() => undefined);
+      await deletePendingSignUp(hmac, nonce).catch(() => undefined);
     }
-    const mapped = mapEmailCap(err);
+    const mapped = mapSignUpError(mapEmailCap(err));
     if (mapped instanceof EmailDeliveryUnavailableError) {
       await setEmailCap().catch((flagErr: unknown) => {
         logger.error('EMAIL_CAP_FLAG_WRITE_FAILED', { errorName: flagErr instanceof Error ? flagErr.name : 'unknown' });
       });
-      await waitForFloor(startedAt);
     }
+    // Every error path honours the floor (CL-04) so a rejection cannot be timed apart from an accepted sign-up.
+    await waitForFloor(startedAt);
     throw mapped;
   }
 

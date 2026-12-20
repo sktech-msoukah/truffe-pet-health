@@ -148,8 +148,8 @@ export function SignUp(): ReactElement {
         anonymous: true,
       });
       clear();
-      await navigate(`/verify-email?email=${encodeURIComponent(body.email)}`, {
-        state: { fromSignUp: true },
+      await navigate('/verify-email', {
+        state: { fromSignUp: true, email: body.email },
       });
     } catch (error) {
       if (error instanceof ApiClientError) {
@@ -187,7 +187,7 @@ export function SignUp(): ReactElement {
   const rules = [
     { id: 'length', label: t('auth:passwordRules.length'), met: codePoints(password) >= PASSWORD_MIN_LENGTH },
     { id: 'letter', label: t('auth:passwordRules.letter'), met: /\p{L}/u.test(password) },
-    { id: 'digit', label: t('auth:passwordRules.digit'), met: /\p{Nd}/u.test(password) },
+    { id: 'digit', label: t('auth:passwordRules.digit'), met: /[0-9]/.test(password) },
   ];
 
   return (

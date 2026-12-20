@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Truffe API (identity, access, i18n, PWA)
-  version: 0.3.0
+  version: 0.3.1
   description: |
     Slice 001-identity-access-i18n-pwa. Only the routes and schemas that 001 adds or changes; the platform routes
     (GET /v1/health, GET /v1/platform/whoami) and the base components are in
@@ -12,6 +12,9 @@ info:
         tokensValidAfter, or an account that is not active, gets 401 UNAUTHORIZED (application error model); a valid
         token whose account has no PROFILE (consents lost, CL-19) gets 409 TERMS_ACCEPTANCE_REQUIRED with
         details.reason = consents_missing on every JWT route except POST /v1/me/consents.
+    Changes in 0.3.1 (2026-12-20, spec-compliance m4, documentation only): 409 TERMS_ACCEPTANCE_REQUIRED listed on
+    every session-guarded JWT route except POST /v1/me/consents (getSession, setLanguage, signOutAll; disableMfa's
+    409 description now names both codes). No behaviour change.
     Changes in 0.3.0 (2026-12-20, owner decision F-2 + review N1, ADR-0010 amendment 2): POST /v1/me/mfa/sync REMOVED
     (superseded by POST /v1/me/mfa/setup + POST /v1/me/mfa/enable); POST /v1/me/password now re-authenticates on the
     server client and calls AdminSetUserPassword (request/response unchanged); POST /v1/me/consents added; new audit
@@ -145,6 +148,7 @@ paths:
                 mfaEnabled: false
                 createdAt: '2026-12-20T09:05:00.000Z'
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
         '429': { $ref: '#/components/responses/Throttled' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/me/language:
@@ -171,6 +175,7 @@ paths:
               schema: { $ref: '#/components/schemas/SessionResponse' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
         '429': { $ref: '#/components/responses/Throttled' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/me/password:
@@ -230,6 +235,7 @@ paths:
           headers:
             x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /v1/me/mfa/setup:
@@ -367,7 +373,7 @@ paths:
               example: { code: INVALID_CREDENTIALS, message: errors.invalidCredentials }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409':
-          description: MFA is not enabled on the account
+          description: MFA is not enabled on the account (MFA_NOT_ENABLED) or consents missing (TERMS_ACCEPTANCE_REQUIRED)
           headers:
             x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
           content:
@@ -517,8 +523,8 @@ components:
       type: string
       minLength: 12
       maxLength: 256
-      pattern: '^(?=.*\p{L})(?=.*\p{Nd}).{12,256}$'
-      description: FR-002 rule. At least 12 characters, at least one letter and one digit (Unicode classes). Never logged.
+      pattern: '^(?=\S)(?=.*\p{L})(?=.*[0-9])(?=.*\S$).{12,256}$'
+      description: FR-002 rule. At least 12 characters, at least one Unicode letter and one ASCII digit 0-9 (Cognito requireDigits), no leading or trailing whitespace. Never logged.
     TotpCode:
       type: string
       pattern: '^[0-9]{6}$'

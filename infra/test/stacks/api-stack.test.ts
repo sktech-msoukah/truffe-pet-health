@@ -198,6 +198,7 @@ function commonSuite(template: Template, env: Env): void {
     expect(JSON.stringify(cognito[0]!.Resource)).toContain('UserPool');
     const actions = statements.flatMap((s) => [s.Action].flat());
     expect(actions).toEqual(expect.arrayContaining(['dynamodb:Query', 'dynamodb:PutItem']));
+    expect(actions).toContain('dynamodb:DeleteItem'); // lockout key clear after re-auth
     expect(actions).toContain('ssm:GetParameter');
     expect(actions).toContain('ssm:GetParameters');
     for (const s of statements) {

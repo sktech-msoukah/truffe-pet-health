@@ -1,6 +1,6 @@
 // Security settings page [US-005] [US-006] [US-016] [FR-010] [FR-012] [FR-013] [FR-015] [FR-038] [NFR-022].
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { queryKeys, useSession } from '../../api/queries.ts';
 import { Alert, Button } from '../../components/ui/index.ts';
@@ -19,7 +19,9 @@ export function SecuritySettings({ env }: SecuritySettingsProps): ReactElement {
   const { t } = useTranslation(['settings', 'errors', 'common']);
   const queryClient = useQueryClient();
   const session = useSession();
-  const refreshSession = (): void => {
+  const [notice, setNotice] = useState<string | null>(null);
+  const refreshSession = (message: string) => (): void => {
+    setNotice(message);
     void queryClient.invalidateQueries({ queryKey: queryKeys.session });
   };
 
@@ -30,6 +32,10 @@ export function SecuritySettings({ env }: SecuritySettingsProps): ReactElement {
       <section aria-labelledby="mfa-title" className="settings-section">
         <h2 id="mfa-title">{t('settings:mfa.title')}</h2>
         <p>{t('settings:mfa.body')}</p>
+        {/* Persistent live region: the success message survives the Enable/Disable swap [m7]. */}
+        <div role="status" aria-live="polite">
+          {notice ? <Alert tone="success">{notice}</Alert> : null}
+        </div>
         {session.isPending ? (
           <p role="status">{t('common:status.loading')}</p>
         ) : session.isError ? (
@@ -45,9 +51,9 @@ export function SecuritySettings({ env }: SecuritySettingsProps): ReactElement {
               {session.data.mfaEnabled ? t('settings:mfa.statusOn') : t('settings:mfa.statusOff')}
             </p>
             {session.data.mfaEnabled ? (
-              <MfaDisable onDisabled={refreshSession} />
+              <MfaDisable onDisabled={refreshSession(t('settings:mfa.disabled'))} />
             ) : (
-              <MfaSetup {...(env ? { env } : {})} onEnabled={refreshSession} />
+              <MfaSetup {...(env ? { env } : {})} onEnabled={refreshSession(t('settings:mfa.enabled'))} />
             )}
             <p>{t('settings:mfa.lost', { supportEmail: t('settings:mfa.supportEmail') })}</p>
           </>

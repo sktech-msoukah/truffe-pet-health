@@ -19,7 +19,8 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
 
 function Where() {
   const loc = useLocation();
-  return <p data-testid="where">{`${loc.pathname}${loc.search}`}</p>;
+  const email = (loc.state as { email?: string } | null)?.email ?? '';
+  return <p data-testid="where" data-email={email}>{`${loc.pathname}${loc.search}`}</p>;
 }
 
 async function renderPage(lng: 'en' | 'fr' = 'en') {
@@ -81,7 +82,9 @@ describe('SignUp', () => {
       locale: 'fr',
     });
     expect(typeof options.body.timeZone).toBe('string');
-    expect(screen.getByTestId('where')).toHaveTextContent('/verify-email?email=claire%40example.com');
+    // The email travels in navigation state, never in the URL [m11].
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/verify-email$/);
+    expect(screen.getByTestId('where')).toHaveAttribute('data-email', 'claire@example.com');
   });
 
   it('[US-001] [FR-006] sends locale en for the English UI', async () => {

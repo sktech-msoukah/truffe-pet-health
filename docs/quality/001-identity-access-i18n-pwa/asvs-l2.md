@@ -1,6 +1,6 @@
 # ASVS 4.0.3 Level 2 checklist: 001 identity, access, i18n, PWA (T059)
 
-- **Task**: T059 [NFR-009] [NFR-014] [NFR-015] (tasks.md names the file `asvs-auth-session.md`; the orchestrator asked for `asvs-l2.md`. Same content.)
+- **Task**: T059 [NFR-009] [NFR-014] [NFR-015]
 - **Scope**: V2 Authentication, V3 Session management, V7 Error handling and logging (auth events), V13 API (plus V11.1.4 anti-automation, where ASVS puts rate limits). Other chapters (V4 access control, V5 validation, V12 files) are covered by 002, 006 and 011.
 - **Reviewed**: spec.md (CL-01 to CL-18), plan.md, ADR-0010 (with its 2026-12-19 amendment), ADR-0012, and the code on branch `001-identity-access-i18n-pwa` at review time (2026-12-19). No code was changed by this review.
 - **Status values**: **Pass** (evidence in code plus a named test), **Inherited** (enforced by Cognito or AWS, shared responsibility, counted as Pass), **Residual** (gap accepted and recorded below), **Finding** (a real gap that needs a fix, listed at the end), **N/A** (does not apply to this design).

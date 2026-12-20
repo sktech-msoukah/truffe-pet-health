@@ -9,6 +9,9 @@ import {
   AdminRespondToAuthChallengeCommand,
   RevokeTokenCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
+import { keys } from '@truffe-pet-health/shared/model/keys';
+import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { InvalidCredentialsError, RateLimitedError } from '../platform/errors.ts';
 import { logger } from '../platform/logger.ts';
 import { cognitoClient, mapCognitoError } from './cognito.ts';
@@ -135,3 +138,22 @@ export const revoke = async (refreshToken: string | undefined): Promise<void> =>
 /** Refresh token to revoke, whatever the result. */
 export const refreshTokenOf = (result: ReauthResult): string | undefined =>
   result.kind === 'tokens' ? result.refreshToken : undefined;
+
+/**
+ * m3: after a correct password whose MFA challenge was abandoned (post-auth never ran), the pre-auth counter would keep
+ * the attempt; clear the known-user lockout. Best effort.
+ */
+export const clearLockoutAfterReauth = async (sub: string, result: ReauthResult): Promise<void> => {
+  if (result.kind !== 'mfa') return;
+  try {
+    const key = keys.signInLockout(sub);
+    await getDocClient().send(
+      new DeleteCommand({ TableName: mainTableName(), Key: { PK: key.PK, SK: key.SK } }),
+    );
+  } catch (error) {
+    logger.warn('ReauthLockoutClearFailed', {
+      event: 'ReauthLockoutClearFailed',
+      errorName: error instanceof Error ? error.name : 'unknown',
+    });
+  }
+};

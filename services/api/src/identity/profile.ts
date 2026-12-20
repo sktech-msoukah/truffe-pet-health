@@ -91,6 +91,8 @@ export interface CreateProfileInput {
   pendingKey?: PrimaryKey | null;
   /** `PROFILE.mfaEnabled` at creation (consent recovery reads it from Cognito); default false. */
   mfaEnabled?: boolean;
+  /** Session epoch at creation (ISO); default `now`. Consent recovery passes the epoch so the caller's token stays valid. */
+  tokensValidAfter?: string;
 }
 
 const isConditionFailure = (err: unknown): boolean => {
@@ -152,7 +154,7 @@ export const createProfileWithConsents = async (
                   terms: { seq: terms.seq, at },
                   privacy: { seq: privacy.seq, at },
                 },
-                tokensValidAfter: now,
+                tokensValidAfter: input.tokensValidAfter ?? now,
                 mfaEnabled: input.mfaEnabled ?? false,
                 [ATTR.CREATED_AT]: now,
                 [ATTR.UPDATED_AT]: now,
@@ -226,7 +228,23 @@ export const setLanguage = async (
   await setCognitoLocale(userPoolId, sub, language);
 };
 
-/** Removes a pending sign-up (used when Cognito rejects the account after the pending write). */
-export const deletePendingSignUp = async (emailHmac: string): Promise<void> => {
-  await doc.send(new DeleteCommand({ TableName: table(), Key: keys.pendingSignUp(emailHmac) }));
+/**
+ * Removes a pending sign-up (used when Cognito rejects the account after the pending write). With `nonce`, only the
+ * caller's own item is deleted: a concurrent sign-up that overwrote it keeps its item (the condition failure is ignored).
+ */
+export const deletePendingSignUp = async (emailHmac: string, nonce?: string): Promise<void> => {
+  try {
+    await doc.send(
+      new DeleteCommand({
+        TableName: table(),
+        Key: keys.pendingSignUp(emailHmac),
+        ...(nonce === undefined
+          ? {}
+          : { ConditionExpression: 'nonce = :mine', ExpressionAttributeValues: { ':mine': nonce } }),
+      }),
+    );
+  } catch (err) {
+    if (nonce !== undefined && err instanceof Error && err.name === 'ConditionalCheckFailedException') return;
+    throw err;
+  }
 };

@@ -1,10 +1,9 @@
-// Sign out / sign out of all devices [US-005] [FR-010] [CL-17] [NFR-022]: confirmation dialog,
-// `POST /v1/me/sign-out-all`, then the local sign-out.
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+// Sign out / sign out of all devices [US-005] [FR-010] [CL-17] [NFR-022]: native modal <dialog>
+// confirmation, `POST /v1/me/sign-out-all`, then one local sign-out.
+import { useEffect, useRef, useState, type MouseEvent, type SyntheticEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button } from '../../components/ui/index.ts';
 import { useAuth } from '../../auth/AuthProvider.tsx';
-import { signOutLocal } from '../../auth/session.ts';
 import { signOutAllDevices } from './api.ts';
 
 export function SignOutAll(): ReactElement {
@@ -15,15 +14,25 @@ export function SignOutAll(): ReactElement {
   const [failed, setFailed] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (open) cancel.current?.focus();
+    const element = dialog.current;
+    if (open && element && !element.open) {
+      element.showModal();
+      cancel.current?.focus();
+    }
+  }, [open]);
+
+  // Return focus once the modal is gone (the page behind is inert while it is open).
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) opener.current?.focus();
+    wasOpen.current = open;
   }, [open]);
 
   function close(): void {
     setOpen(false);
-    opener.current?.focus();
   }
 
   async function confirm(): Promise<void> {
@@ -31,31 +40,23 @@ export function SignOutAll(): ReactElement {
     setFailed(false);
     try {
       await signOutAllDevices();
-      await signOutLocal();
-      await signOut().catch(() => undefined);
     } catch {
       setFailed(true);
       setPending(false);
+      return;
     }
+    // Every session is revoked server side: always end in the signed-out state.
+    await signOut().catch(() => undefined);
   }
 
-  // Escape closes; Tab stays inside the dialog.
-  function onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      close();
-    } else if (event.key === 'Tab' && dialog.current) {
-      const items = Array.from(dialog.current.querySelectorAll<HTMLElement>('button:not([disabled])'));
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    }
+  // Escape (native `cancel` event) and backdrop clicks are ignored while the request is pending.
+  function onCancel(event: SyntheticEvent): void {
+    event.preventDefault();
+    if (!pending) close();
+  }
+
+  function onBackdropClick(event: MouseEvent<HTMLDialogElement>): void {
+    if (event.target === event.currentTarget && !pending) close();
   }
 
   return (
@@ -70,16 +71,15 @@ export function SignOutAll(): ReactElement {
       </Button>
       {failed && !open ? <Alert tone="danger">{t('settings:signOutAll.failed')}</Alert> : null}
       {open ? (
-        // Modal focus trap + Escape handled at the dialog container.
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-        <div
+        // The native element handles Escape (cancel event) and the backdrop click is a click on it.
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
+        <dialog
           ref={dialog}
-          role="dialog"
-          aria-modal="true"
           aria-labelledby="signout-all-title"
           aria-describedby="signout-all-body"
           className="ui-dialog"
-          onKeyDown={onKeyDown}
+          onCancel={onCancel}
+          onClick={onBackdropClick}
         >
           <h3 id="signout-all-title">{t('settings:signOutAll.confirmTitle')}</h3>
           <p id="signout-all-body">{t('settings:signOutAll.confirmBody')}</p>
@@ -87,10 +87,10 @@ export function SignOutAll(): ReactElement {
           <Button variant="danger" loading={pending} loadingLabel={t('auth:signOut.inProgress')} onClick={() => void confirm()}>
             {t('settings:signOutAll.confirm')}
           </Button>
-          <Button ref={cancel} variant="ghost" onClick={close}>
+          <Button ref={cancel} variant="ghost" disabled={pending} onClick={close}>
             {t('settings:signOutAll.cancel')}
           </Button>
-        </div>
+        </dialog>
       ) : null}
     </section>
   );

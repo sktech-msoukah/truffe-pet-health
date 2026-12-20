@@ -30,6 +30,7 @@ import {
   InvalidCredentialsError,
   MfaAlreadyEnabledError,
   MfaNotEnabledError,
+  ServiceUnavailableError,
   UnauthorizedError,
 } from '../platform/errors.ts';
 import { ok } from '../platform/http.ts';
@@ -135,16 +136,45 @@ const audit = (
   );
 
 /** Password proof for setup/enable: MFA is off, so Cognito must answer with tokens (an MFA challenge means it is on). */
-const reauthWithoutMfa = async (email: string, password: string): Promise<ReauthResult> => {
+const reauthWithoutMfa = async (
+  email: string,
+  password: string,
+  onRefreshToken: (token: string | undefined) => void,
+): Promise<ReauthResult> => {
   const result = await reauthenticate({ username: email, password });
+  onRefreshToken(refreshTokenOf(result)); // revoked by the caller even when the check below throws
   if (result.kind !== 'tokens' || result.accessToken === undefined) {
     throw new MfaAlreadyEnabledError();
   }
   return result;
 };
 
+/**
+ * Cognito is the source of truth for the MFA state (M1): aligns `PROFILE.mfaEnabled` with it. Best effort, never
+ * throws (the caller is about to answer 409 or has already changed Cognito).
+ */
+const repairProfileMfa = async (sub: string, cognitoEnabled: boolean): Promise<void> => {
+  try {
+    const profile = await getProfile(sub);
+    if (profile === undefined || profile.mfaEnabled === cognitoEnabled) return;
+    await setMfaEnabled(sub, cognitoEnabled);
+    invalidateSession(sub);
+    logger.warn('MfaProfileRepaired', { event: 'MfaProfileRepaired', mfaEnabled: cognitoEnabled });
+  } catch (error) {
+    logger.warn('MfaProfileRepairFailed', {
+      event: 'MfaProfileRepairFailed',
+      errorName: error instanceof Error ? error.name : 'unknown',
+    });
+  }
+};
+
 const mapTotpError = (error: unknown): unknown => {
   const name = typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined;
+  if (name === 'NotAuthorizedException') {
+    // The server token lost its admin scope (pre-token lookup failed closed): not the user's fault (m9).
+    logger.error('PreTokenScopeMissing', { event: 'PreTokenScopeMissing' });
+    return new ServiceUnavailableError({ cause: error });
+  }
   if (name === 'EnableSoftwareTokenMFAException' || name === 'CodeMismatchException') {
     return new InvalidCredentialsError({ cause: error });
   }
@@ -154,11 +184,16 @@ const mapTotpError = (error: unknown): unknown => {
 /** `POST /v1/me/mfa/setup` service: returns a fresh TOTP secret (never logged, never stored). */
 export const setupMfa = async (sub: string, input: MfaSetupRequest): Promise<MfaSetupResponse> => {
   const account = await readAccount(sub);
-  if (account.totpEnabled) throw new MfaAlreadyEnabledError();
+  if (account.totpEnabled) {
+    await repairProfileMfa(sub, true);
+    throw new MfaAlreadyEnabledError();
+  }
   if (account.email === undefined) throw new InvalidCredentialsError();
   let refreshToken: string | undefined;
   try {
-    const auth = await reauthWithoutMfa(account.email, input.password);
+    const auth = await reauthWithoutMfa(account.email, input.password, (token) => {
+      refreshToken = token;
+    });
     refreshToken = refreshTokenOf(auth);
     const out = await cognitoClient
       .send(new AssociateSoftwareTokenCommand({ AccessToken: auth.kind === 'tokens' ? auth.accessToken : undefined }))
@@ -179,11 +214,16 @@ export const enableMfa = async (
   correlationId: string | undefined,
 ): Promise<MfaStateResponse> => {
   const account = await readAccount(sub);
-  if (account.totpEnabled) throw new MfaAlreadyEnabledError();
+  if (account.totpEnabled) {
+    await repairProfileMfa(sub, true);
+    throw new MfaAlreadyEnabledError();
+  }
   if (account.email === undefined) throw new InvalidCredentialsError();
   let refreshToken: string | undefined;
   try {
-    const auth = await reauthWithoutMfa(account.email, input.password);
+    const auth = await reauthWithoutMfa(account.email, input.password, (token) => {
+      refreshToken = token;
+    });
     refreshToken = refreshTokenOf(auth);
     const verified = await cognitoClient
       .send(
@@ -222,8 +262,12 @@ export const disableMfa = async (
 ): Promise<MfaStateResponse> => {
   const profile = await getProfile(sub);
   if (profile === undefined) throw new UnauthorizedError();
-  if (!profile.mfaEnabled) throw new MfaNotEnabledError();
+  // Cognito is authoritative (M1): a stale profile must not block disabling an active factor.
   const account = await readAccount(sub);
+  if (!account.totpEnabled) {
+    await repairProfileMfa(sub, false);
+    throw new MfaNotEnabledError();
+  }
   if (account.email === undefined) throw new InvalidCredentialsError();
   let refreshToken: string | undefined;
   try {
@@ -234,7 +278,10 @@ export const disableMfa = async (
     });
     refreshToken = refreshTokenOf(result);
     // Tokens without a TOTP challenge: Cognito has no MFA for this user (profile out of date).
-    if (result.kind !== 'tokens' || !result.viaMfa) throw new MfaNotEnabledError();
+    if (result.kind !== 'tokens' || !result.viaMfa) {
+      await repairProfileMfa(sub, false);
+      throw new MfaNotEnabledError();
+    }
   } catch (error) {
     if (error instanceof InvalidCredentialsError) {
       await audit(AuditAction.MFA_DISABLE_FAILED, sub, correlationId, true);

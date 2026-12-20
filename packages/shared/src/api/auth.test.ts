@@ -33,10 +33,20 @@ describe('PasswordSchema', () => {
     ['no letter', '123456789012'],
     ['too long', `a1${'x'.repeat(255)}`],
     ['empty', ''],
+    ['a leading space', ' Truffe2026abc'],
+    ['a trailing space', 'Truffe2026abc '],
+    ['a trailing newline', 'Truffe2026abc\n'],
+    ['only a non-ASCII digit', 'Truffeabcdef٣'],
   ])('[FR-002] rejects a password that is %s with issue password_rule', (_n, value) => {
     const result = PasswordSchema.safeParse(value);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.issues[0]?.message).toBe('password_rule');
+  });
+});
+
+describe('PasswordSchema matches the Cognito pool policy', () => {
+  it('[FR-002] accepts inner spaces and a symbol, with an ASCII digit', () => {
+    expect(PasswordSchema.safeParse('Truffe 2026 abc!').success).toBe(true);
   });
 });
 

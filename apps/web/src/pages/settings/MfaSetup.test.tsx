@@ -56,7 +56,7 @@ describe('MfaSetup', () => {
     await user.type(await screen.findByLabelText('Authenticator app code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Verify and enable' }));
 
-    expect(await screen.findByText(/Two-factor authentication enabled/)).toBeInTheDocument();
+    await vi.waitFor(() => expect(onEnabled).toHaveBeenCalled()); // the parent shows the message (m7)
     expect(api.apiRequest).toHaveBeenCalledWith(
       '/v1/me/mfa/enable',
       expect.objectContaining({ method: 'POST', body: { password: 'Truffe2026abc', code: '123456' } }),

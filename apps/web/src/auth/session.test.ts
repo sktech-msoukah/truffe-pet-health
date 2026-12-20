@@ -8,6 +8,7 @@ const amplify = vi.hoisted(() => ({
   resetPassword: vi.fn(),
   confirmResetPassword: vi.fn(),
   signOut: vi.fn(),
+  getCurrentUser: vi.fn(),
   fetchAuthSession: vi.fn(),
 }));
 vi.mock('aws-amplify/auth', () => amplify);
@@ -58,11 +59,17 @@ describe('session wrappers', () => {
   });
 
   it('[US-003] [FR-008] maps UserLambdaValidationException to TOO_MANY_ATTEMPTS', async () => {
-    amplify.signIn.mockRejectedValue(named('UserLambdaValidationException'));
+    const lockout = named('UserLambdaValidationException');
+    lockout.message = 'PreAuthentication failed with error TOO_MANY_ATTEMPTS.';
+    amplify.signIn.mockRejectedValue(lockout);
     const error = await signInWithPassword('a@b.fr', 'pw').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AuthFlowError);
     expect(error).toMatchObject({ code: 'TOO_MANY_ATTEMPTS', messageKey: 'tooManyAttempts' });
     expect((error as Error).message).not.toContain('private');
+  });
+
+  it('[US-004] [FR-009] other UserLambdaValidationException failures are generic, not a lockout (m10)', () => {
+    expect(mapAuthError(named('UserLambdaValidationException')).messageKey).toBe('unknown');
   });
 
   it('[US-003] [FR-007] maps UserNotConfirmedException to the verify step', async () => {
@@ -80,7 +87,19 @@ describe('session wrappers', () => {
 
   it('[US-003] [FR-007] treats an existing session as signed in', async () => {
     amplify.signIn.mockRejectedValue(named('UserAlreadyAuthenticatedException'));
+    amplify.getCurrentUser.mockResolvedValue({ signInDetails: { loginId: 'A@b.fr' } });
     await expect(signInWithPassword('a@b.fr', 'pw')).resolves.toEqual({ step: 'DONE' });
+  });
+
+  it('[US-003] [FR-007] another account in the stored session: signs out then signs in again (m6)', async () => {
+    amplify.signIn
+      .mockRejectedValueOnce(named('UserAlreadyAuthenticatedException'))
+      .mockResolvedValueOnce({ nextStep: { signInStep: 'DONE' } });
+    amplify.getCurrentUser.mockResolvedValue({ signInDetails: { loginId: 'other@b.fr' } });
+    amplify.signOut.mockResolvedValue(undefined);
+    await expect(signInWithPassword('a@b.fr', 'pw')).resolves.toEqual({ step: 'DONE' });
+    expect(amplify.signOut).toHaveBeenCalledTimes(1);
+    expect(amplify.signIn).toHaveBeenCalledTimes(2);
   });
 
   it('[US-003] maps code, rate-limit, network and unknown errors', () => {

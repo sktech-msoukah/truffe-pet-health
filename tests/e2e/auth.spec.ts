@@ -24,7 +24,11 @@ async function setLang(page: Page, lang: 'fr' | 'en'): Promise<void> {
 async function expectNoAxeViolations(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(
-    results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => n.target.join(' ')) })),
+    results.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      nodes: v.nodes.map((n) => n.target.join(' ')),
+    })),
   ).toEqual([]);
 }
 
@@ -57,16 +61,18 @@ async function submitSignIn(page: Page, email: string): Promise<void> {
 
 // ------------------------------------------------------------------ US-001 sign-up
 
-test.describe('US-001 sign-up', () => {
+test.describe('[US-001] sign-up', () => {
   test.describe('browser fr-FR', () => {
     test.use({ locale: 'fr-FR' });
-    test('US-001 FR-001 FR-003 FR-006 successful sign-up in French records language and consents', async ({
+    test('[US-001] [FR-001] [FR-003] [FR-006] successful sign-up in French records language and consents', async ({
       page,
       backend,
     }) => {
       await fillSignUp(page, { email: 'claire@example.com', password: STRONG_PASSWORD });
-      await expect(page).toHaveURL(/\/verify-email\?email=claire%40example\.com/);
-      await expect(page.getByRole('heading', { level: 1, name: 'Vérifiez votre e-mail' })).toBeVisible();
+      await expect(page).toHaveURL(/\/verify-email$/);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Vérifiez votre e-mail' }),
+      ).toBeVisible();
       const [call] = backend.api('POST', '/v1/auth/sign-up');
       expect(call?.body).toMatchObject({
         email: 'claire@example.com',
@@ -79,34 +85,51 @@ test.describe('US-001 sign-up', () => {
     });
   });
 
-  test('US-001 FR-002 weak password is rejected and nothing is submitted', async ({ page, backend }) => {
+  test('[US-001] [FR-002] weak password is rejected and nothing is submitted', async ({
+    page,
+    backend,
+  }) => {
     await fillSignUp(page, { email: 'claire@example.com', password: 'short1' });
     await expect(
-      page.getByText('The password needs at least 12 characters, one letter and one digit.').first(),
+      page
+        .getByText('The password needs at least 12 characters, one letter and one digit.')
+        .first(),
     ).toBeVisible();
     await expect(page).toHaveURL(/\/sign-up/);
     expect(backend.api('POST', '/v1/auth/sign-up')).toHaveLength(0);
   });
 
-  test('US-001 FR-003 Terms not ticked flags the Terms box', async ({ page, backend }) => {
-    await fillSignUp(page, { email: 'claire@example.com', password: STRONG_PASSWORD, terms: false });
+  test('[US-001] [FR-003] Terms not ticked flags the Terms box', async ({ page, backend }) => {
+    await fillSignUp(page, {
+      email: 'claire@example.com',
+      password: STRONG_PASSWORD,
+      terms: false,
+    });
     await expect(page.getByText('You must accept the Terms of Use.').first()).toBeVisible();
     expect(backend.api('POST', '/v1/auth/sign-up')).toHaveLength(0);
   });
 
-  test('US-001 FR-003 age declaration missing flags the age box', async ({ page, backend }) => {
+  test('[US-001] [FR-003] age declaration missing flags the age box', async ({ page, backend }) => {
     await fillSignUp(page, { email: 'claire@example.com', password: STRONG_PASSWORD, age: false });
-    await expect(page.getByText('You must be 15 or older to create an account.').first()).toBeVisible();
+    await expect(
+      page.getByText('You must be 15 or older to create an account.').first(),
+    ).toBeVisible();
     expect(backend.api('POST', '/v1/auth/sign-up')).toHaveLength(0);
   });
 
-  test('US-001 FR-001 invalid email format shows the message and submits nothing', async ({ page, backend }) => {
+  test('[US-001] [FR-001] invalid email format shows the message and submits nothing', async ({
+    page,
+    backend,
+  }) => {
     await fillSignUp(page, { email: 'claire@', password: STRONG_PASSWORD });
     await expect(page.getByText('Enter a valid email address').first()).toBeVisible();
     expect(backend.api('POST', '/v1/auth/sign-up')).toHaveLength(0);
   });
 
-  test('US-001 FR-005 existing and new e-mail get the same neutral outcome', async ({ page, backend }) => {
+  test('[US-001] [FR-005] existing and new e-mail get the same neutral outcome', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'marc@example.com' });
     const outcomes: string[] = [];
     for (const email of ['marc@example.com', 'new.person@example.com']) {
@@ -120,7 +143,10 @@ test.describe('US-001 sign-up', () => {
     expect(backend.users.size).toBe(2); // marc + one new account, no duplicate
   });
 
-  test('US-001 FR-001 FR-002 FR-003 keyboard-only sign-up (no pointer)', async ({ page, backend }) => {
+  test('[US-001] [FR-001] [FR-002] [FR-003] keyboard-only sign-up (no pointer)', async ({
+    page,
+    backend,
+  }) => {
     await page.goto('/sign-up');
     await page.locator('#signup-email').focus();
     await page.keyboard.type('keys@example.com');
@@ -141,20 +167,28 @@ test.describe('US-001 sign-up', () => {
 
 // ------------------------------------------------------------------ US-002 verification
 
-test.describe('US-002 e-mail verification', () => {
+test.describe('[US-002] e-mail verification', () => {
   const code = (page: Page) => page.getByLabel(/Verification code|Code de vérification/);
 
-  test('US-002 FR-004 verification succeeds and leads to sign-in', async ({ page, backend }) => {
+  test('[US-002] [FR-004] verification succeeds and leads to sign-in', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'claire@example.com', confirmed: false });
     await page.goto('/verify-email?email=claire%40example.com');
     await code(page).fill(VALID_CODE);
     await page.getByRole('button', { name: 'Verify' }).click();
     await expect(page).toHaveURL(/\/sign-in\?verified=1/);
-    await expect(page.getByText('Your email address is verified. Sign in to continue.')).toBeVisible();
+    await expect(
+      page.getByText('Your email address is verified. Sign in to continue.'),
+    ).toBeVisible();
     expect(backend.user('claire@example.com').confirmed).toBe(true);
   });
 
-  test('US-002 FR-004 wrong code stays on the step with an error', async ({ page, backend }) => {
+  test('[US-002] [FR-004] wrong code stays on the step with an error', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'claire@example.com', confirmed: false });
     await page.goto('/verify-email?email=claire%40example.com');
     await code(page).fill(WRONG_CODE);
@@ -163,28 +197,41 @@ test.describe('US-002 e-mail verification', () => {
     await expect(page).toHaveURL(/\/verify-email/);
   });
 
-  test('US-002 FR-004 expired code shows the expiry and allows a new code', async ({ page, backend }) => {
+  test('[US-002] [FR-004] expired code shows the expiry and allows a new code', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'claire@example.com', confirmed: false });
     await page.goto('/verify-email?email=claire%40example.com');
     await code(page).fill(EXPIRED_CODE);
     await page.getByRole('button', { name: 'Verify' }).click();
     await expect(page.getByText('This code has expired. Request a new one.')).toBeVisible();
     await page.getByRole('button', { name: 'Resend code' }).click();
-    await expect(page.getByText('If a code can be sent, it will arrive in a few moments.')).toBeVisible();
+    await expect(
+      page.getByText('If a code can be sent, it will arrive in a few moments.'),
+    ).toBeVisible();
   });
 
-  test('US-002 FR-004 resend limit: the 6th request is refused with "try again later"', async ({ page, backend }) => {
+  test('[US-002] [FR-004] resend limit: the 6th request is refused with "try again later"', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'claire@example.com', confirmed: false });
     backend.resendLimitAfter = 1;
     await page.goto('/verify-email?email=claire%40example.com');
     const resend = page.getByRole('button', { name: 'Resend code' });
     await resend.click();
-    await expect(page.getByText('If a code can be sent, it will arrive in a few moments.')).toBeVisible();
+    await expect(
+      page.getByText('If a code can be sent, it will arrive in a few moments.'),
+    ).toBeVisible();
     await resend.click();
     await expect(page.getByText('Too many codes requested. Try again later.')).toBeVisible();
   });
 
-  test('US-002 FR-004 unverified user signing in is sent to the verification step', async ({ page, backend }) => {
+  test('[US-002] [FR-004] unverified user signing in is sent to the verification step', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'claire@example.com', confirmed: false });
     await submitSignIn(page, 'claire@example.com');
     await expect(page).toHaveURL(/\/verify-email/);
@@ -194,8 +241,8 @@ test.describe('US-002 e-mail verification', () => {
 
 // ------------------------------------------------------------------ US-003 sign-in
 
-test.describe('US-003 sign-in', () => {
-  test('US-003 FR-007 successful sign-in lands on the dashboard', async ({ page, backend }) => {
+test.describe('[US-003] sign-in', () => {
+  test('[US-003] [FR-007] successful sign-in lands on the dashboard', async ({ page, backend }) => {
     backend.addUser({ email: 'ada@example.com' });
     await submitSignIn(page, 'ada@example.com');
     await expect(page).toHaveURL(/\/app$/);
@@ -204,7 +251,7 @@ test.describe('US-003 sign-in', () => {
     expect(backend.count('RespondToAuthChallenge')).toBe(1);
   });
 
-  test('US-003 FR-007 keyboard-only sign-in (no pointer)', async ({ page, backend }) => {
+  test('[US-003] [FR-007] keyboard-only sign-in (no pointer)', async ({ page, backend }) => {
     backend.addUser({ email: 'ada@example.com' });
     await page.goto('/sign-in');
     await page.locator('#signin-email').focus();
@@ -216,7 +263,10 @@ test.describe('US-003 sign-in', () => {
     await expect(page).toHaveURL(/\/app$/);
   });
 
-  test('US-003 FR-008 wrong password and unknown e-mail show the same generic message', async ({ page, backend }) => {
+  test('[US-003] [FR-008] wrong password and unknown e-mail show the same generic message', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com', rejectPassword: true });
     const message = 'Email or password incorrect.';
     await submitSignIn(page, 'ada@example.com');
@@ -226,7 +276,10 @@ test.describe('US-003 sign-in', () => {
     await expect(page).toHaveURL(/\/sign-in/);
   });
 
-  test('US-003 FR-008 five failures lock the account even with the right password', async ({ page, backend }) => {
+  test('[US-003] [FR-008] five failures lock the account even with the right password', async ({
+    page,
+    backend,
+  }) => {
     const user = backend.addUser({ email: 'ada@example.com', rejectPassword: true });
     for (let attempt = 0; attempt < 5; attempt += 1) {
       await submitSignIn(page, 'ada@example.com');
@@ -238,7 +291,7 @@ test.describe('US-003 sign-in', () => {
     await expect(page).toHaveURL(/\/sign-in/);
   });
 
-  test('US-003 FR-011 expired or revoked session sends the user back to sign-in with a notice', async ({
+  test('[US-003] [FR-011] expired or revoked session sends the user back to sign-in with a notice', async ({
     page,
     backend,
   }) => {
@@ -251,7 +304,9 @@ test.describe('US-003 sign-in', () => {
     await expect(page.getByText('Your session has expired. Sign in again.')).toBeVisible();
   });
 
-  test('US-003 FR-011 a protected route redirects a signed-out visitor to sign-in', async ({ page }) => {
+  test('[US-003] [FR-011] a protected route redirects a signed-out visitor to sign-in', async ({
+    page,
+  }) => {
     await page.goto('/app/settings/security');
     await expect(page).toHaveURL(/\/sign-in/);
   });
@@ -259,15 +314,20 @@ test.describe('US-003 sign-in', () => {
 
 // ------------------------------------------------------------------ US-004 password reset
 
-test.describe('US-004 password reset', () => {
-  test('US-004 FR-009 unknown e-mail gets the same confirmation as a known one', async ({ page, backend }) => {
+test.describe('[US-004] password reset', () => {
+  test('[US-004] [FR-009] unknown e-mail gets the same confirmation as a known one', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com' });
     const texts: string[] = [];
     for (const email of ['ada@example.com', 'nobody@example.com']) {
       await page.goto('/forgot-password');
       await page.locator('#forgot-email').fill(email);
       await page.getByRole('button', { name: 'Send code' }).click();
-      const sent = page.getByText('If an account exists for this address, a code has just been sent.');
+      const sent = page.getByText(
+        'If an account exists for this address, a code has just been sent.',
+      );
       await expect(sent).toBeVisible();
       texts.push(await sent.innerText());
     }
@@ -275,7 +335,7 @@ test.describe('US-004 password reset', () => {
     expect(backend.count('ForgotPassword')).toBe(2);
   });
 
-  test('US-004 FR-009 FR-002 reset with a valid code changes the password and returns to sign-in', async ({
+  test('[US-004] [FR-009] [FR-002] reset with a valid code changes the password and returns to sign-in', async ({
     page,
     backend,
   }) => {
@@ -290,7 +350,10 @@ test.describe('US-004 password reset', () => {
     expect(backend.user('ada@example.com').revoked).toBe(true); // other sessions ended
   });
 
-  test('US-004 FR-009 after a reset the sign-in page confirms the password change', async ({ page, backend }) => {
+  test('[US-004] [FR-009] after a reset the sign-in page confirms the password change', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com' });
     await page.goto('/reset-password');
     await page.locator('#reset-email').fill('ada@example.com');
@@ -300,7 +363,10 @@ test.describe('US-004 password reset', () => {
     await expect(page.getByText('Password changed. Sign in with the new one.')).toBeVisible();
   });
 
-  test('US-004 FR-009 expired reset code is refused and a new code can be requested', async ({ page, backend }) => {
+  test('[US-004] [FR-009] expired reset code is refused and a new code can be requested', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com' });
     await page.goto('/reset-password');
     await page.locator('#reset-email').fill('ada@example.com');
@@ -312,14 +378,19 @@ test.describe('US-004 password reset', () => {
     await expect(page).toHaveURL(/\/reset-password/);
   });
 
-  test('US-004 FR-002 weak new password on reset is refused client side', async ({ page, backend }) => {
+  test('[US-004] [FR-002] weak new password on reset is refused client side', async ({
+    page,
+    backend,
+  }) => {
     await page.goto('/reset-password');
     await page.locator('#reset-email').fill('ada@example.com');
     await page.locator('#reset-code').fill(VALID_CODE);
     await page.locator('#reset-password').fill('short1');
     await page.getByRole('button', { name: 'Change password' }).click();
     await expect(
-      page.getByText('The password needs at least 12 characters, one letter and one digit.').first(),
+      page
+        .getByText('The password needs at least 12 characters, one letter and one digit.')
+        .first(),
     ).toBeVisible();
     expect(backend.count('ConfirmForgotPassword')).toBe(0);
   });
@@ -327,8 +398,11 @@ test.describe('US-004 password reset', () => {
 
 // ------------------------------------------------------------------ US-005 account security
 
-test.describe('US-005 sessions and password', () => {
-  test('US-005 FR-010 sign out of all devices ends the session everywhere', async ({ page, backend }) => {
+test.describe('[US-005] sessions and password', () => {
+  test('[US-005] [FR-010] sign out of all devices ends the session everywhere', async ({
+    page,
+    backend,
+  }) => {
     const user = backend.addUser({ email: 'ada@example.com' });
     await signInViaUi(page, 'ada@example.com');
     await page.goto('/app/settings/security');
@@ -341,7 +415,10 @@ test.describe('US-005 sessions and password', () => {
     expect(user.revoked).toBe(true); // other devices cannot refresh any more
   });
 
-  test('US-005 FR-010 the confirmation dialog closes with Escape and returns focus', async ({ page, backend }) => {
+  test('[US-005] [FR-010] the confirmation dialog closes with Escape and returns focus', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com' });
     await signInViaUi(page, 'ada@example.com');
     await page.goto('/app/settings/security');
@@ -355,7 +432,10 @@ test.describe('US-005 sessions and password', () => {
     expect(backend.api('POST', '/v1/me/sign-out-all')).toHaveLength(0);
   });
 
-  test('US-005 FR-010 sign out of this device revokes the local session only', async ({ page, backend }) => {
+  test('[US-005] [FR-010] sign out of this device revokes the local session only', async ({
+    page,
+    backend,
+  }) => {
     const user = backend.addUser({ email: 'ada@example.com' });
     await signInViaUi(page, 'ada@example.com');
     await page.goto('/app/settings/security');
@@ -365,7 +445,10 @@ test.describe('US-005 sessions and password', () => {
     expect(user.revoked).toBe(false);
   });
 
-  test('US-005 FR-012 change password requires the right current password', async ({ page, backend }) => {
+  test('[US-005] [FR-012] change password requires the right current password', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com' });
     await signInViaUi(page, 'ada@example.com');
     await page.goto('/app/settings/security');
@@ -376,11 +459,16 @@ test.describe('US-005 sessions and password', () => {
     await expect(page.getByText('The current password is incorrect.').first()).toBeVisible();
     await page.locator('#pw-current').fill(STRONG_PASSWORD);
     await page.getByRole('button', { name: 'Change password' }).click();
-    await expect(page.getByText('Password changed. A security email has been sent to you.')).toBeVisible();
+    await expect(
+      page.getByText('Password changed. A security email has been sent to you.'),
+    ).toBeVisible();
     expect(backend.user('ada@example.com').password).toBe('NewTruffe2027xyz');
   });
 
-  test('US-005 FR-012 FR-002 mismatching confirmation is refused before any request', async ({ page, backend }) => {
+  test('[US-005] [FR-012] [FR-002] mismatching confirmation is refused before any request', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com' });
     await signInViaUi(page, 'ada@example.com');
     await page.goto('/app/settings/security');
@@ -402,14 +490,19 @@ async function signInWithMfa(page: Page, email: string, code: string): Promise<v
   await page.getByRole('button', { name: /^(Confirm|Valider)$/ }).click();
 }
 
-test.describe('US-006 two-factor authentication', () => {
-  test('US-006 FR-013 enable MFA then the next sign-in asks for a code', async ({ page, backend }) => {
+test.describe('[US-006] two-factor authentication', () => {
+  test('[US-006] [FR-013] enable MFA then the next sign-in asks for a code', async ({
+    page,
+    backend,
+  }) => {
     const user = backend.addUser({ email: 'ada@example.com' });
     await signInViaUi(page, 'ada@example.com');
     await page.goto('/app/settings/security');
     await page.getByLabel('Enter your password to start.').fill(user.password);
     await page.getByRole('button', { name: 'Enable', exact: true }).click();
-    await expect(page.getByRole('img', { name: 'QR code to scan with your authenticator app' })).toBeVisible();
+    await expect(
+      page.getByRole('img', { name: 'QR code to scan with your authenticator app' }),
+    ).toBeVisible();
     await expect(page.getByText(TOTP_SECRET)).toBeVisible();
     await page.getByLabel('Authenticator app code').fill(WRONG_CODE);
     await page.getByRole('button', { name: 'Verify and enable' }).click();
@@ -428,7 +521,7 @@ test.describe('US-006 two-factor authentication', () => {
     await expect(page).toHaveURL(/\/app\/settings\/security$/);
   });
 
-  test('US-006 FR-013 a wrong code at sign-in refuses access', async ({ page, backend }) => {
+  test('[US-006] [FR-013] a wrong code at sign-in refuses access', async ({ page, backend }) => {
     backend.addUser({ email: 'ada@example.com', mfaEnabled: true });
     await signInWithMfa(page, 'ada@example.com', WRONG_CODE);
     await expect(page.getByText('Incorrect code. Check the code and try again.')).toBeVisible();
@@ -437,7 +530,10 @@ test.describe('US-006 two-factor authentication', () => {
     await expect(page).toHaveURL(/\/sign-in/);
   });
 
-  test('US-006 FR-013 a wrong code can be retried and the right one signs in', async ({ page, backend }) => {
+  test('[US-006] [FR-013] a wrong code can be retried and the right one signs in', async ({
+    page,
+    backend,
+  }) => {
     backend.addUser({ email: 'ada@example.com', mfaEnabled: true });
     await signInWithMfa(page, 'ada@example.com', WRONG_CODE);
     await expect(page.getByText('Incorrect code. Check the code and try again.')).toBeVisible();
@@ -446,7 +542,7 @@ test.describe('US-006 two-factor authentication', () => {
     await expect(page).toHaveURL(/\/app$/);
   });
 
-  test('US-006 FR-015 disable MFA with password and valid code', async ({ page, backend }) => {
+  test('[US-006] [FR-015] disable MFA with password and valid code', async ({ page, backend }) => {
     const user = backend.addUser({ email: 'ada@example.com', mfaEnabled: true });
     await signInWithMfa(page, 'ada@example.com', VALID_CODE);
     await page.goto('/app/settings/security');
@@ -461,7 +557,10 @@ test.describe('US-006 two-factor authentication', () => {
     expect(user.mfaEnabled).toBe(false);
   });
 
-  test('US-006 FR-015 disabling without a valid code is refused and MFA stays enabled', async ({ page, backend }) => {
+  test('[US-006] [FR-015] disabling without a valid code is refused and MFA stays enabled', async ({
+    page,
+    backend,
+  }) => {
     const user = backend.addUser({ email: 'ada@example.com', mfaEnabled: true });
     await signInWithMfa(page, 'ada@example.com', VALID_CODE);
     await page.goto('/app/settings/security');
@@ -512,13 +611,15 @@ async function openScreen(page: Page, backend: MockBackend, screen: Screen) {
   await page.goto(screen.path);
   await expect(page.locator('main h1')).toBeVisible();
   if (screen.path.includes('settings')) {
-    await expect(page.getByText(screen.mfa ? 'Enabled' : 'Disabled', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(screen.mfa ? 'Enabled' : 'Disabled', { exact: true }),
+    ).toBeVisible();
   }
 }
 
 for (const lang of ['fr', 'en'] as const) {
   for (const screen of SCREENS) {
-    test(`NFR-022 NFR-024 FR-037 axe: ${screen.name} has 0 WCAG 2.1 A/AA violations [${lang}]`, async ({
+    test(`[NFR-022] [NFR-024] [FR-037] axe: ${screen.name} has 0 WCAG 2.1 A/AA violations [${lang}]`, async ({
       page,
       backend,
     }) => {
@@ -529,21 +630,26 @@ for (const lang of ['fr', 'en'] as const) {
   }
 }
 
-test('NFR-022 axe: sign-up with validation errors displayed has 0 violations', async ({ page }) => {
+test('[NFR-022] axe: sign-up with validation errors displayed has 0 violations', async ({
+  page,
+}) => {
   await page.goto('/sign-up');
   await page.getByRole('button', { name: 'Create my account' }).click();
   await expect(page.getByText('You must accept the Terms of Use.').first()).toBeVisible();
   await expectNoAxeViolations(page);
 });
 
-test('NFR-022 axe: sign-in with the generic error displayed has 0 violations', async ({ page, backend }) => {
+test('[NFR-022] axe: sign-in with the generic error displayed has 0 violations', async ({
+  page,
+  backend,
+}) => {
   backend.addUser({ email: 'ada@example.com', rejectPassword: true });
   await submitSignIn(page, 'ada@example.com');
   await expect(page.getByText('Email or password incorrect.')).toBeVisible();
   await expectNoAxeViolations(page);
 });
 
-test('NFR-022 axe: sign-out-all dialog open has 0 violations', async ({ page, backend }) => {
+test('[NFR-022] axe: sign-out-all dialog open has 0 violations', async ({ page, backend }) => {
   backend.addUser({ email: 'ada@example.com' });
   await signInViaUi(page, 'ada@example.com');
   await page.goto('/app/settings/security');
@@ -554,7 +660,10 @@ test('NFR-022 axe: sign-out-all dialog open has 0 violations', async ({ page, ba
 
 for (const width of [320, 360]) {
   for (const screen of SCREENS) {
-    test(`FR-037 NFR-024 ${width} px: ${screen.name} has no horizontal scroll`, async ({ page, backend }) => {
+    test(`[FR-037] [NFR-024] ${width} px: ${screen.name} has no horizontal scroll`, async ({
+      page,
+      backend,
+    }) => {
       await page.setViewportSize({ width, height: 640 });
       await openScreen(page, backend, screen);
       await expectNoHorizontalScroll(page);

@@ -48,30 +48,31 @@
 }
 
 /*
- * Confirm dialog (role="dialog", a plain element, not a native <dialog>): centred card over the
- * page. The dim layer is a huge spread shadow, so no extra element and no ::backdrop is needed.
+ * Confirm dialog: native <dialog> opened with showModal() (inert page behind, focus containment,
+ * Escape through the `cancel` event, ::backdrop swallowing clicks).
  */
 .ui-dialog {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 200;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
   box-sizing: border-box;
   width: min(28rem, calc(100vw - 2 * var(--space-4)));
   max-height: calc(100dvh - 2 * var(--space-4));
+  margin: auto;
   overflow-y: auto;
   padding: var(--space-6);
-  transform: translate(-50%, -50%);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text);
-  box-shadow:
-    0 0 0 100vmax rgb(0 0 0 / 0.5),
-    var(--shadow-card);
+  box-shadow: var(--shadow-card);
+}
+
+.ui-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ui-dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
 }
 
 .ui-dialog > h3 {

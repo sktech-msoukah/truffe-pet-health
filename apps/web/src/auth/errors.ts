@@ -58,8 +58,11 @@ export function mapAuthError(error: unknown): AuthErrorInfo {
   const name = error instanceof Error ? error.name : '';
   switch (name) {
     // The pre-auth trigger rejects locked accounts with a Lambda validation error (FR-008).
+    // Any other Lambda validation failure (e.g. post-confirmation) is a generic error [m10].
     case 'UserLambdaValidationException':
-      return info('TOO_MANY_ATTEMPTS', 'tooManyAttempts');
+      return error instanceof Error && error.message.includes('TOO_MANY_ATTEMPTS')
+        ? info('TOO_MANY_ATTEMPTS', 'tooManyAttempts')
+        : info('UNKNOWN', 'unknown');
     // Same message for a wrong password and an unknown email (no enumeration, FR-007).
     case 'NotAuthorizedException':
     case 'UserNotFoundException':
