@@ -38,7 +38,8 @@ import { getMailer } from './mail/mailer.ts';
 import { deletePendingSignUp } from './profile.ts';
 
 const AGE_DECLARATION_SEQ = 1;
-/** Max wait for the informational "already registered" email (CL-04 floor is 1,000 ms). */
+/** Max wait for the informational "already registered" email (CL-04 floor is 1,500 ms; the cap keeps the confirmed-existing path's work time
+ * well below it, max SignUpWorkMs per path <= 1,350 ms). */
 const INFORMATIONAL_SEND_CAP_MS = 600;
 
 export const requireEnv = (name: string): string => {
@@ -48,6 +49,17 @@ export const requireEnv = (name: string): string => {
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export type SignUpPath = 'new' | 'existing_confirmed' | 'existing_unconfirmed' | 'error';
+
+/** CL-04: work time just before the floor wait, logged and emitted per path (never the email, never in the response). */
+const recordWork = (startedAt: number, path: SignUpPath): void => {
+  const workMs = Date.now() - startedAt;
+  logger.info('Sign-up work time', { workMs, path });
+  metrics.addDimension('path', path);
+  metrics.addMetric('SignUpWorkMs', 'Milliseconds', workMs);
+  metrics.publishStoredMetrics();
+};
 
 /** Holds the response until `floorMs` after `startedAt` (CL-04). */
 export const waitForFloor = async (
@@ -143,6 +155,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
   try {
     await assertEmailCapNotSet();
   } catch (err) {
+    recordWork(startedAt, 'error');
     await waitForFloor(startedAt);
     throw err;
   }
@@ -180,6 +193,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
   );
 
   let existing = false;
+  let path: SignUpPath = 'new';
   try {
     try {
       await signUpOnce(clientId, email, body, nonce);
@@ -188,6 +202,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
       const user = await readExistingUser(email, body.locale);
       if (user.confirmed) {
         existing = true;
+        path = 'existing_confirmed';
         await deletePendingSignUp(hmac, nonce);
         // m2: capped well under the floor so a slow SES call cannot make this path distinguishable by timing.
         const winner = await Promise.race([
@@ -201,6 +216,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
           metrics.publishStoredMetrics();
         }
       } else {
+        path = 'existing_unconfirmed';
         await cognitoClient.send(
           new AdminDeleteUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: email }),
         );
@@ -220,6 +236,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
       });
     }
     // Every error path honours the floor (CL-04) so a rejection cannot be timed apart from an accepted sign-up.
+    recordWork(startedAt, 'error');
     await waitForFloor(startedAt);
     throw mapped;
   }
@@ -237,6 +254,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
   );
   logger.info('Sign-up accepted');
 
+  recordWork(startedAt, path);
   await waitForFloor(startedAt);
   return acceptedResponse({ status: SIGN_UP_PENDING_STATUS }, request.correlationId);
 };

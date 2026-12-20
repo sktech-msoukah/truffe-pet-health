@@ -130,7 +130,7 @@ describe('identity constants', () => {
     expect(IDENTITY_LIMITS.signOutAll).toEqual({ limit: 10, windowSec: 3600 });
     expect(IDENTITY_LIMITS.mfaEnable).toEqual({ limit: 5, windowSec: 900 });
     expect(IDENTITY_LIMITS.consents).toEqual({ limit: 5, windowSec: 900 });
-    expect(NEUTRAL_RESPONSE_FLOOR_MS).toBe(1000);
+    expect(NEUTRAL_RESPONSE_FLOOR_MS).toBe(1500);
   });
   it('[NFR-014] audit actions are the 14 of data-model §2.7', () => {
     expect(AUDIT_ACTIONS).toHaveLength(14);
