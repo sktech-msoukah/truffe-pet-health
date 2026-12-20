@@ -11,6 +11,7 @@ import {
   AdminConfirmSignUpCommand,
   AdminDeleteUserCommand,
   AdminGetUserCommand,
+  AdminUpdateUserAttributesCommand,
   CognitoIdentityProviderClient,
   ConfirmSignUpCommand,
   InitiateAuthCommand,
@@ -160,6 +161,14 @@ export class AdminConfirmCodeSource implements CodeSource {
   public async confirm(email: string): Promise<void> {
     await this.rt.cognito.send(
       new AdminConfirmSignUpCommand({ UserPoolId: this.rt.userPoolId, Username: email }),
+    );
+    // AdminConfirmSignUp does not mark the email verified (the real code path does); mimic that.
+    await this.rt.cognito.send(
+      new AdminUpdateUserAttributesCommand({
+        UserPoolId: this.rt.userPoolId,
+        Username: email,
+        UserAttributes: [{ Name: 'email_verified', Value: 'true' }],
+      }),
     );
   }
 }
