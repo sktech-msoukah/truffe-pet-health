@@ -1,7 +1,6 @@
 // Auth flows with network mocks [US-001..US-006] [FR-001..FR-005] [FR-007..FR-010] [FR-012] [FR-013]
 // [FR-015] [FR-037] [NFR-022] [NFR-024]. Cognito and the API are mocked (fixtures/mock-cognito.ts);
 // scenarios needing a real mailbox are left to T062. Test names start with the requirement IDs.
-import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import {
   EXPIRED_CODE,
@@ -11,20 +10,17 @@ import {
   VALID_CODE,
   WRONG_CODE,
   expect,
+  analyzeAxe,
   signInViaUi,
   test,
 } from './fixtures/mock-cognito.ts';
-
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 async function setLang(page: Page, lang: 'fr' | 'en'): Promise<void> {
   await page.addInitScript((value) => window.localStorage.setItem('truffe.lang', value), lang);
 }
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
-  // Entrance animations (opacity) skew the colour-contrast computation: wait until they end.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  const results = await analyzeAxe(page);
   expect(
     results.violations.map((v) => ({
       id: v.id,
@@ -54,8 +50,9 @@ async function fillSignUp(
   await page.getByRole('button', { name: /Create my account|Créer mon compte/ }).click();
 }
 
-async function submitSignIn(page: Page, email: string): Promise<void> {
-  await page.goto('/sign-in');
+/** `fresh: false` keeps the current page (and its router state, e.g. the `from` of RequireAuth). */
+async function submitSignIn(page: Page, email: string, fresh = true): Promise<void> {
+  if (fresh) await page.goto('/sign-in');
   await page.locator('#signin-email').fill(email);
   await page.locator('#signin-password').fill(STRONG_PASSWORD);
   await page.locator('form button[type="submit"]').click();
@@ -485,8 +482,8 @@ test.describe('[US-005] sessions and password', () => {
 
 // ------------------------------------------------------------------ US-006 MFA
 
-async function signInWithMfa(page: Page, email: string, code: string): Promise<void> {
-  await submitSignIn(page, email);
+async function signInWithMfa(page: Page, email: string, code: string, fresh = true): Promise<void> {
+  await submitSignIn(page, email, fresh);
   await expect(page).toHaveURL(/\/sign-in\/mfa/);
   await page.locator('#mfa-code').fill(code);
   await page.getByRole('button', { name: /^(Confirm|Valider)$/ }).click();
@@ -518,7 +515,8 @@ test.describe('[US-006] two-factor authentication', () => {
     expect(backend.api('POST', '/v1/me/mfa/enable')).toHaveLength(2);
     await page.getByRole('button', { name: 'Sign out of this device' }).click();
     await expect(page).toHaveURL(/\/sign-in/);
-    await signInWithMfa(page, 'ada@example.com', VALID_CODE);
+    // Same page, no reload: Firefox/WebKit drop the router state of `from` on a fresh goto.
+    await signInWithMfa(page, 'ada@example.com', VALID_CODE, false);
     // Back to the page the user was on (returnTo kept through the MFA step).
     await expect(page).toHaveURL(/\/app\/settings\/security$/);
   });
@@ -547,6 +545,8 @@ test.describe('[US-006] two-factor authentication', () => {
   test('[US-006] [FR-015] disable MFA with password and valid code', async ({ page, backend }) => {
     const user = backend.addUser({ email: 'ada@example.com', mfaEnabled: true });
     await signInWithMfa(page, 'ada@example.com', VALID_CODE);
+    // Let the challenge answer finish: navigating away would abort it and leave a signed-out page.
+    await page.waitForURL('**/app');
     await page.goto('/app/settings/security');
     await expect(page.getByText('Enabled', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Disable', exact: true }).click();
@@ -565,6 +565,8 @@ test.describe('[US-006] two-factor authentication', () => {
   }) => {
     const user = backend.addUser({ email: 'ada@example.com', mfaEnabled: true });
     await signInWithMfa(page, 'ada@example.com', VALID_CODE);
+    // Let the challenge answer finish: navigating away would abort it and leave a signed-out page.
+    await page.waitForURL('**/app');
     await page.goto('/app/settings/security');
     await page.getByRole('button', { name: 'Disable', exact: true }).click();
     const form = page.getByRole('form', { name: 'Disable two-factor authentication' });

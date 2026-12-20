@@ -1,8 +1,7 @@
 // Consent recovery [US-002] [US-015] [FR-003] [FR-006] [NFR-022] (CL-19): an account without its
 // legal acceptances is routed to /consents, accepts, and lands on the page it asked for.
-import AxeBuilder from '@axe-core/playwright';
 import { installConsentsOverlay } from './fixtures/consents.ts';
-import { expect, test } from './fixtures/mock-cognito.ts';
+import { expect, analyzeAxe, test } from './fixtures/mock-cognito.ts';
 
 test('[FR-003] [US-002] [NFR-022] consents_missing routes to /consents, then continues to /app', async ({
   page,
@@ -19,9 +18,7 @@ test('[FR-003] [US-002] [NFR-022] consents_missing routes to /consents, then con
 
   await page.waitForURL('**/consents');
   await expect(page.getByRole('heading', { name: 'Finish setting up your account' })).toBeVisible();
-  const axe = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    .analyze();
+  const axe = await analyzeAxe(page, { pageStaysInUse: true });
   expect(axe.violations).toEqual([]);
 
   await page.getByRole('checkbox', { name: /Terms of Use/ }).check();

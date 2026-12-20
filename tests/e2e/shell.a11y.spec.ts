@@ -1,9 +1,14 @@
 // Shell accessibility, keyboard and routing [PLT-03] [PFR-020] [NFR-024] [PFR-026] [SC-008]:
 // 0 axe violations (WCAG 2.1 A/AA) on every route, in FR and EN, at 1280 px (three
 // engines) and 320 px; keyboard-only navigation; language switch; deep link served.
-import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, signInViaUi, test, type MockBackend } from './fixtures/mock-cognito.ts';
+import {
+  expect,
+  analyzeAxe,
+  signInViaUi,
+  test,
+  type MockBackend,
+} from './fixtures/mock-cognito.ts';
 import {
   PLAIN_HTTP_EXCLUDED_DIRECTIVE,
   PREVIEW_CSP,
@@ -11,7 +16,6 @@ import {
 } from './support/preview-csp.ts';
 
 const LANG_STORAGE_KEY = 'truffe.lang';
-const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 type Lang = 'fr' | 'en';
 
@@ -85,9 +89,7 @@ async function openNavigation(page: Page): Promise<void> {
 }
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
-  // Entrance animations (opacity) skew the colour-contrast computation: wait until they end.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  const results = await analyzeAxe(page);
   const summary = results.violations.map((violation) => ({
     id: violation.id,
     impact: violation.impact,

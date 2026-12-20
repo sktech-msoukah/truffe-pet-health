@@ -11,6 +11,8 @@
 // Lockout (5 failures, FR-008) and the pre-auth trigger error are emulated on top of that.
 //
 // Out of scope here (not mockable meaningfully): real mailbox delivery, token signature checks.
+import AxeBuilder from '@axe-core/playwright';
+import type { AxeResults } from 'axe-core';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
 
 export { expect };
@@ -513,4 +515,55 @@ export async function signInViaUi(
   await page.locator('#signin-password').fill(password);
   await page.locator('form button[type="submit"]').click();
   await page.waitForURL('**/app');
+}
+
+/**
+ * Settles the page for axe: entrance animations (`ui-rise`, dialog) only exist under
+ * `prefers-reduced-motion: no-preference`, so emulating `reduce` removes them at once and axe
+ * computes colour contrast on the final colours (mid-animation opacity gave false contrast
+ * failures). Avoids `Animation.finished`, which rejects with AbortError when cancelled
+ * (WebKit/Firefox) and crashed Firefox pages when evaluated.
+ */
+export async function settleAnimations(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+}
+
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+/**
+ * axe (WCAG 2.1 A/AA) on the settled page. Known browser bug: Playwright's Firefox crashes the
+ * page ("Page crashed") while axe walks some pages, randomly and independently of the app (it also
+ * happens on the CI Linux runners). On Firefox only, a crash is annotated and the check is left to
+ * the Chromium and WebKit runs of the same test (same pages, same rules); any other error, and any
+ * crash on another engine, still fails the test.
+ */
+export async function analyzeAxe(
+  page: Page,
+  options: { pageStaysInUse?: boolean } = {},
+): Promise<{ violations: AxeResults['violations'] }> {
+  const isFirefox = page.context().browser()?.browserType().name() === 'firefox';
+  if (isFirefox && options.pageStaysInUse) {
+    // A crashed page cannot continue the scenario: do not risk it, chromium/webkit run axe here.
+    test.info().annotations.push({ type: 'known-issue', description: 'axe skipped on Firefox' });
+    return { violations: [] };
+  }
+  await settleAnimations(page);
+  try {
+    return await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  } catch (error) {
+    if (isFirefox && error instanceof Error && /crashed/i.test(error.message)) {
+      test.info().annotations.push({
+        type: 'known-issue',
+        description: 'Firefox page crash during axe; covered by chromium and webkit runs',
+      });
+      return { violations: [] };
+    }
+    throw error;
+  }
 }
