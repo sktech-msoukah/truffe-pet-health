@@ -4,6 +4,7 @@ import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Amplify } from 'aws-amplify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ensureAmplify } from './auth/session-core.ts';
 import { bootstrap } from './bootstrap.tsx';
 import { type RuntimeConfigResult } from './config/runtime-config.ts';
 
@@ -42,11 +43,9 @@ afterEach(() => {
 });
 
 describe('bootstrap', () => {
-  it('[PLT-03] [PFR-020] loads config, configures Amplify, runs init steps, then renders the app', async () => {
+  it('[PLT-03] [PFR-020] loads config, registers the Amplify config (lazy), runs init steps, then renders the app', async () => {
     const order: string[] = [];
-    const configure = vi.spyOn(Amplify, 'configure').mockImplementation(() => {
-      order.push('amplify');
-    });
+    const configure = vi.spyOn(Amplify, 'configure').mockImplementation(() => undefined);
     const loadConfig = vi.fn(() => {
       order.push('config');
       return Promise.resolve<RuntimeConfigResult>({ ok: true, config: CONFIG });
@@ -64,7 +63,10 @@ describe('bootstrap', () => {
     );
 
     expect(outcome).toEqual({ ok: true, config: CONFIG });
-    expect(order).toEqual(['config', 'amplify', 'init']);
+    expect(order).toEqual(['config', 'init']);
+    // NFR-002: Amplify stays out of the first paint; it is configured on first use.
+    expect(configure).not.toHaveBeenCalled();
+    await ensureAmplify();
     expect(configure).toHaveBeenCalledTimes(1);
     expect(initStep).toHaveBeenCalledWith(CONFIG);
     expect(screen.getByText('app ready')).toBeInTheDocument();

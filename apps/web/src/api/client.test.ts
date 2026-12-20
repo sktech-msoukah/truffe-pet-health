@@ -57,7 +57,11 @@ describe('apiRequest', () => {
 
   it('[US-003] maps { code, message } to an ApiClientError with an i18n key', async () => {
     fetchMock.mockResolvedValue(
-      json(429, { code: 'RATE_LIMITED', message: 'errors.rateLimited' }, { 'x-correlation-id': 'c1' }),
+      json(
+        429,
+        { code: 'RATE_LIMITED', message: 'errors.rateLimited' },
+        { 'x-correlation-id': 'c1' },
+      ),
     );
     const error = await apiRequest('/v1/x').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiClientError);
@@ -73,7 +77,10 @@ describe('apiRequest', () => {
     fetchMock.mockResolvedValueOnce(json(500, { message: 'boom' }));
     await expect(apiRequest('/v1/x')).rejects.toMatchObject({ code: 'UNKNOWN' });
     fetchMock.mockRejectedValueOnce(new TypeError('failed'));
-    await expect(apiRequest('/v1/x')).rejects.toMatchObject({ code: 'NETWORK', messageKey: 'network' });
+    await expect(apiRequest('/v1/x')).rejects.toMatchObject({
+      code: 'NETWORK',
+      messageKey: 'network',
+    });
   });
 
   it('[FR-011] retries once with a refreshed token on 401', async () => {
@@ -121,7 +128,11 @@ describe('apiRequest consent recovery', () => {
     const handler = vi.fn();
     setConsentsRequiredHandler(handler);
     fetchMock.mockResolvedValue(
-      json(409, { code: 'TERMS_ACCEPTANCE_REQUIRED', message: 'errors.termsAcceptanceRequired', details: { reason: 'other' } }),
+      json(409, {
+        code: 'TERMS_ACCEPTANCE_REQUIRED',
+        message: 'errors.termsAcceptanceRequired',
+        details: { reason: 'other' },
+      }),
     );
     const error = await apiRequest('/v1/x').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiClientError);

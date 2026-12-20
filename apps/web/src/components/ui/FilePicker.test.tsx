@@ -37,7 +37,10 @@ describe('FilePicker', () => {
 
   it('[FR-040] the files input defaults to image/* + pdf and honours accept/multiple', () => {
     const { unmount } = setup();
-    expect(screen.getByTestId('filepicker-files')).toHaveAttribute('accept', 'image/*,application/pdf');
+    expect(screen.getByTestId('filepicker-files')).toHaveAttribute(
+      'accept',
+      'image/*,application/pdf',
+    );
     unmount();
     setup({ accept: '.pdf', multiple: true });
     const files = screen.getByTestId('filepicker-files');

@@ -56,7 +56,7 @@ export function parseRuntimeConfig(input: unknown): RuntimeConfigResult {
 }
 
 /**
- * Loads `/config.json` with `cache: 'no-store'` and validates it. Never throws: the
+ * Loads `/config.json` with `cache: 'no-cache'` (always revalidated; Firefox cannot serve a no-store request from the service-worker cache offline) and validates it. Never throws: the
  * result is either the typed configuration or a typed error.
  */
 export async function loadRuntimeConfig(
@@ -77,7 +77,7 @@ export async function loadRuntimeConfig(
   try {
     response = await fetchImpl(url, {
       method: 'GET',
-      cache: 'no-store',
+      cache: 'no-cache',
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
       signal: controller.signal,

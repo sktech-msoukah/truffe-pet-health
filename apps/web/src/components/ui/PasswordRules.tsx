@@ -21,7 +21,13 @@ const GLYPH_MET = '✓';
 const GLYPH_UNMET = '○';
 
 /** Live password checklist [T008] [FR-002] [CL-05]: icon + text + sr-only status, `aria-live=polite`. */
-export function PasswordRules({ title, rules, metLabel, unmetLabel, id }: PasswordRulesProps): ReactElement {
+export function PasswordRules({
+  title,
+  rules,
+  metLabel,
+  unmetLabel,
+  id,
+}: PasswordRulesProps): ReactElement {
   const auto = useId();
   const titleId = `${id ?? auto}-title`;
   return (
@@ -31,7 +37,11 @@ export function PasswordRules({ title, rules, metLabel, unmetLabel, id }: Passwo
       </p>
       <ul aria-labelledby={titleId} aria-live="polite" className="ui-rules__list">
         {rules.map((rule) => (
-          <li key={rule.id} className={`ui-rules__item ${rule.met ? 'is-met' : 'is-unmet'}`} data-met={rule.met}>
+          <li
+            key={rule.id}
+            className={`ui-rules__item ${rule.met ? 'is-met' : 'is-unmet'}`}
+            data-met={rule.met}
+          >
             <span className="ui-rules__icon" aria-hidden="true">
               {rule.met ? GLYPH_MET : GLYPH_UNMET}
             </span>

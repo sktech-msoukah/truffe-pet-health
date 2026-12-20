@@ -52,7 +52,8 @@ export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
       setSetup(await startSetup(password, totpIssuer(env)));
     } catch (e) {
       if (alreadyEnabled(e)) return;
-      if (e instanceof ApiClientError && e.code === 'INVALID_CREDENTIALS') setPasswordError(t('settings:mfa.passwordIncorrect'));
+      if (e instanceof ApiClientError && e.code === 'INVALID_CREDENTIALS')
+        setPasswordError(t('settings:mfa.passwordIncorrect'));
       else setError(errorText(t, e));
     } finally {
       setBusy(false);
@@ -87,7 +88,8 @@ export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
       onEnabled?.();
     } catch (e) {
       if (alreadyEnabled(e)) return;
-      if (e instanceof ApiClientError && e.code === 'INVALID_CREDENTIALS') setCodeError(t('settings:mfa.invalidCode'));
+      if (e instanceof ApiClientError && e.code === 'INVALID_CREDENTIALS')
+        setCodeError(t('settings:mfa.invalidCode'));
       else setError(errorText(t, e));
     } finally {
       setBusy(false);

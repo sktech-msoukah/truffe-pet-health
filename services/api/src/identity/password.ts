@@ -5,7 +5,10 @@
 // 400 `INVALID_CREDENTIALS`, a rule violation 400 `VALIDATION_FAILED` (`password_rule`). The re-authentication
 // refresh token is revoked, then a security email (best effort, CL-10) and the audit entry `auth.password.changed`.
 // No password, token or email address is logged.
-import { AdminGetUserCommand, AdminSetUserPasswordCommand } from '@aws-sdk/client-cognito-identity-provider';
+import {
+  AdminGetUserCommand,
+  AdminSetUserPasswordCommand,
+} from '@aws-sdk/client-cognito-identity-provider';
 import {
   ChangePasswordRequestSchema,
   type ChangePasswordRequest,
@@ -77,7 +80,10 @@ const notifyPasswordChanged = async (sub: string, email: string, at: Date): Prom
 };
 
 /** Re-checks the current password, then sets the new one. Rule violations give 400 `password_rule`. */
-export const changePassword = async (sub: string, input: ChangePasswordRequest): Promise<string> => {
+export const changePassword = async (
+  sub: string,
+  input: ChangePasswordRequest,
+): Promise<string> => {
   const email = await accountEmail(sub);
   if (email === undefined) throw new InvalidCredentialsError();
   let refreshToken: string | undefined;

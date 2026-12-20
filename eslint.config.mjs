@@ -108,7 +108,8 @@ export default tseslint.config(
             {
               name: 'aws-amplify/auth',
               importNames: BANNED_AMPLIFY_AUTH,
-              message: 'Use the server endpoints (/v1/me/*): these Amplify calls need the admin scope (CL-09, CL-20).',
+              message:
+                'Use the server endpoints (/v1/me/*): these Amplify calls need the admin scope (CL-09, CL-20).',
             },
           ],
         },
@@ -133,9 +134,7 @@ export default tseslint.config(
           'jsx-attributes': {
             // Only these attributes carry user-facing text.
             include: ['aria-label', 'title', 'alt', 'placeholder'],
-            exclude: [
-              '^(?!(aria-label|title|alt|placeholder)$).*$',
-            ],
+            exclude: ['^(?!(aria-label|title|alt|placeholder)$).*$'],
           },
         },
       ],

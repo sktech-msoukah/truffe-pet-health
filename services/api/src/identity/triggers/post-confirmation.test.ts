@@ -87,15 +87,13 @@ describe('PostConfirmation_ConfirmSignUp', () => {
 
   it('[FR-003] is idempotent when the profile already exists (retried invocation)', async () => {
     ddb.on(GetCommand).resolvesOnce({}).resolvesOnce({ Item: pending });
-    ddb
-      .on(TransactWriteCommand)
-      .rejects(
-        new TransactionCanceledException({
-          message: 'x',
-          $metadata: {},
-          CancellationReasons: [{ Code: 'ConditionalCheckFailed' }],
-        }),
-      );
+    ddb.on(TransactWriteCommand).rejects(
+      new TransactionCanceledException({
+        message: 'x',
+        $metadata: {},
+        CancellationReasons: [{ Code: 'ConditionalCheckFailed' }],
+      }),
+    );
     await expect(run('PostConfirmation_ConfirmSignUp')).resolves.toBeDefined();
     expect(writeAudit).toHaveBeenCalledTimes(1);
   });

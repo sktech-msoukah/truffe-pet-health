@@ -18,7 +18,9 @@ describe('useFormDraft', () => {
 
   it('[FR-039] [US-017] stores input but never the sensitive fields', () => {
     const values: V = { email: 'a@b.fr', password: 'Secret123!', terms: true };
-    renderHook(() => useFormDraft<V>({ key: 'sign-up', values, restore: vi.fn(), sensitive: ['password'] }));
+    renderHook(() =>
+      useFormDraft<V>({ key: 'sign-up', values, restore: vi.fn(), sensitive: ['password'] }),
+    );
     const stored = JSON.parse(sessionStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
     expect(stored).toEqual({ email: 'a@b.fr', terms: true });
     expect(sessionStorage.getItem(KEY)).not.toContain('Secret');
@@ -36,7 +38,8 @@ describe('useFormDraft', () => {
   it('[FR-039] [US-017] clear() removes the draft and stops writing (success)', () => {
     const values: V = { email: 'a@b.fr', password: '', terms: false };
     const { result, rerender } = renderHook(
-      (v: V) => useFormDraft<V>({ key: 'sign-up', values: v, restore: vi.fn(), sensitive: ['password'] }),
+      (v: V) =>
+        useFormDraft<V>({ key: 'sign-up', values: v, restore: vi.fn(), sensitive: ['password'] }),
       { initialProps: values },
     );
     result.current.clear();
@@ -58,17 +61,24 @@ describe('useFormDraft', () => {
 
   it('[FR-041] registers in the dirty registry: excluded input is reported and flush writes the draft', () => {
     const values: V = { email: 'a@b.fr', password: 'Secret123!', terms: false };
-    renderHook(() => useFormDraft<V>({ key: 'sign-up', values, restore: vi.fn(), sensitive: ['password'] }));
+    renderHook(() =>
+      useFormDraft<V>({ key: 'sign-up', values, restore: vi.fn(), sensitive: ['password'] }),
+    );
     expect(hasDirtyForms()).toBe(true);
     expect(hasDirtyExcludedFields()).toBe(true);
     sessionStorage.clear();
     flushAllDrafts();
-    expect(JSON.parse(sessionStorage.getItem(KEY) ?? '{}')).toEqual({ email: 'a@b.fr', terms: false });
+    expect(JSON.parse(sessionStorage.getItem(KEY) ?? '{}')).toEqual({
+      email: 'a@b.fr',
+      terms: false,
+    });
   });
 
   it('[FR-041] no excluded input when the sensitive fields are empty', () => {
     const values: V = { email: 'a@b.fr', password: '', terms: false };
-    renderHook(() => useFormDraft<V>({ key: 'sign-up', values, restore: vi.fn(), sensitive: ['password'] }));
+    renderHook(() =>
+      useFormDraft<V>({ key: 'sign-up', values, restore: vi.fn(), sensitive: ['password'] }),
+    );
     expect(hasDirtyExcludedFields()).toBe(false);
   });
 });

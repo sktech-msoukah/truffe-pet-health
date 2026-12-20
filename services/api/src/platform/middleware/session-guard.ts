@@ -10,7 +10,11 @@
 import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from '../ddb.ts';
-import { ServiceUnavailableError, TermsAcceptanceRequiredError, UnauthorizedError } from '../errors.ts';
+import {
+  ServiceUnavailableError,
+  TermsAcceptanceRequiredError,
+  UnauthorizedError,
+} from '../errors.ts';
 import type { PlatformMiddleware } from './types.ts';
 
 /** i18n key of the 401 returned by the guard (the client signs the user out and shows it). */
@@ -128,7 +132,8 @@ export const sessionGuard = (options: SessionGuardOptions = {}): PlatformMiddlew
       const validAfter = Date.parse(tokensValidAfter);
       if (Number.isNaN(validAfter)) throw sessionExpired('tokensValidAfter is not a date');
       if (auth.issuedAt === undefined) throw sessionExpired('missing iat claim');
-      if (auth.issuedAt < Math.floor(validAfter / 1000)) throw sessionExpired('token issued before tokensValidAfter');
+      if (auth.issuedAt < Math.floor(validAfter / 1000))
+        throw sessionExpired('token issued before tokensValidAfter');
     },
   };
 };

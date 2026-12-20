@@ -41,7 +41,9 @@ import {
  */
 const enabled = isAcceptanceEnabled();
 if (!enabled) {
-  console.warn('[T054] identity acceptance skipped: set RUN_ACCEPTANCE=1 (see tests/acceptance/identity/helpers.ts).');
+  console.warn(
+    '[T054] identity acceptance skipped: set RUN_ACCEPTANCE=1 (see tests/acceptance/identity/helpers.ts).',
+  );
 }
 
 const NEUTRAL_FLOOR_MS = 1_000;
@@ -58,7 +60,10 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
   let tokenA = '';
   const latencies: number[] = [];
 
-  const signUpBody = (u: AcceptanceUser, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  const signUpBody = (
+    u: AcceptanceUser,
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
     email: u.email,
     password: u.password,
     acceptTerms: true,
@@ -82,7 +87,10 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
   afterAll(async () => {
     if (rt === undefined) return;
     // Users of this run, plus the two addresses even when the sign-up failed half-way.
-    const all = [...created, ...[userA, userB].filter((u) => u !== undefined && !created.includes(u))];
+    const all = [
+      ...created,
+      ...[userA, userB].filter((u) => u !== undefined && !created.includes(u)),
+    ];
     for (const user of all) {
       await cleanupUser(rt, user).catch((e: unknown) =>
         console.error(`[T054] cleanup failed for run ${runId}: ${(e as Error).message}`),
@@ -110,7 +118,9 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
 
     it('[FR-003] [FR-005] direct Cognito SignUp (no API nonce) is rejected', async () => {
       const probe = plusAddress(emailBase, runId, 'direct');
-      expect(await directCognitoSignUp(rt, probe, randomPassword())).toBe('UserLambdaValidationException');
+      expect(await directCognitoSignUp(rt, probe, randomPassword())).toBe(
+        'UserLambdaValidationException',
+      );
     });
 
     it('[FR-001] [FR-006] [NFR-011] sign-up through the API answers 202, neutral, with a 1 s floor', async () => {
@@ -142,7 +152,11 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
       const items = await userItems(rt, parsed.sub);
       expect(items.some((i) => i.SK === 'PROFILE')).toBe(true);
       const consents = items.filter((i) => String(i.SK).startsWith('CONSENT#'));
-      expect(consents.map((c) => String(c.SK).split('#')[1]).sort()).toEqual(['age15', 'privacy', 'terms']);
+      expect(consents.map((c) => String(c.SK).split('#')[1]).sort()).toEqual([
+        'age15',
+        'privacy',
+        'terms',
+      ]);
     });
 
     it('[FR-005] existing email: same status and body as a new sign-up, >= 1 s, no second account', async () => {
@@ -161,7 +175,11 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
   describe('[US-003] sign-in, errors and lockout', () => {
     it('[FR-008] wrong password and unknown email give the same generic error', async () => {
       const wrong = await srpSignIn(rt, userA.email, randomPassword());
-      const unknown = await srpSignIn(rt, plusAddress(emailBase, runId, 'ghost1'), randomPassword());
+      const unknown = await srpSignIn(
+        rt,
+        plusAddress(emailBase, runId, 'ghost1'),
+        randomPassword(),
+      );
       expect(wrong.kind).toBe('error');
       expect(unknown.kind).toBe('error');
       if (wrong.kind === 'error' && unknown.kind === 'error') {
@@ -199,11 +217,17 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
   // ------------------------------------------------------------------------------------------ US-015
   describe('[US-015] language', () => {
     it('[FR-033] [FR-034] PUT /v1/me/language en updates PROFILE and the Cognito locale (custom-message input)', async () => {
-      const res = await api(rt, 'PUT', '/v1/me/language', { token: tokenA, body: { language: 'en' } });
+      const res = await api(rt, 'PUT', '/v1/me/language', {
+        token: tokenA,
+        body: { language: 'en' },
+      });
       expect(res.status).toBe(200);
       expect(SessionResponseSchema.parse(res.body).language).toBe('en');
       expect((await adminAttributes(rt, userA.email)).locale).toBe('en');
-      const bad = await api(rt, 'PUT', '/v1/me/language', { token: tokenA, body: { language: 'de' } });
+      const bad = await api(rt, 'PUT', '/v1/me/language', {
+        token: tokenA,
+        body: { language: 'de' },
+      });
       expect(bad.status).toBe(400);
     });
   });
@@ -254,7 +278,7 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
       expect(status).toBe(401); // SC-004: effective within 30 s
       expect(await refreshWorks(rt, s2.refreshToken)).toBe(false);
       expect(await refreshWorks(rt, s1.refreshToken)).toBe(false);
-      tokenA = (expectTokens(await srpSignIn(rt, userA.email, userA.password))).accessToken;
+      tokenA = expectTokens(await srpSignIn(rt, userA.email, userA.password)).accessToken;
     });
   });
 
@@ -276,7 +300,10 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
         body: { password: userA.password, code: lastCode },
       });
       expect(enable.status).toBe(200);
-      expect(MfaStateResponseSchema.parse(enable.body)).toEqual({ mfaEnabled: true, changed: true });
+      expect(MfaStateResponseSchema.parse(enable.body)).toEqual({
+        mfaEnabled: true,
+        changed: true,
+      });
       const again = await api<{ code?: string }>(rt, 'POST', '/v1/me/mfa/setup', {
         token: tokenA,
         body: { password: userA.password },
@@ -295,7 +322,7 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
       if (second.kind !== 'totp') throw new Error('MFA challenge expected');
       lastCode = await freshTotp(secret, lastCode);
       const ok = await second.complete(lastCode);
-      tokenA = (expectTokens(ok)).accessToken;
+      tokenA = expectTokens(ok).accessToken;
     });
 
     it('[FR-015] disable without a code or with a wrong code is refused and MFA stays enabled', async () => {
@@ -322,7 +349,7 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
       });
       expect(res.status).toBe(200);
       expect(MfaStateResponseSchema.parse(res.body)).toEqual({ mfaEnabled: false, changed: true });
-      tokenA = (expectTokens(await srpSignIn(rt, userA.email, userA.password))).accessToken;
+      tokenA = expectTokens(await srpSignIn(rt, userA.email, userA.password)).accessToken;
     });
   });
 
@@ -349,7 +376,10 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
     it('[NFR-001] [SC-009] PUT /v1/me/language p95 <= 800 ms warm', async () => {
       const samples: number[] = [];
       for (let i = 0; i < 20; i += 1) {
-        const res = await api(rt, 'PUT', '/v1/me/language', { token: tokenA, body: { language: 'en' } });
+        const res = await api(rt, 'PUT', '/v1/me/language', {
+          token: tokenA,
+          body: { language: 'en' },
+        });
         expect(res.status).toBe(200);
         samples.push(res.ms);
       }

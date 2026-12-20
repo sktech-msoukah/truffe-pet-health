@@ -4,7 +4,12 @@ import {
   CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -17,7 +22,10 @@ import {
 } from '../platform/middleware/fixtures.test-helpers.ts';
 import { setDefaultRateLimitDeps } from '../platform/middleware/rate-limit.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
-import { clearSessionCache, setDefaultProfileReader } from '../platform/middleware/session-guard.ts';
+import {
+  clearSessionCache,
+  setDefaultProfileReader,
+} from '../platform/middleware/session-guard.ts';
 import { SIGN_OUT_ALL_RATE_LIMIT, postSignOutAll } from './sign-out-all.ts';
 
 const ddb = mockClient(DynamoDBDocumentClient);
@@ -36,7 +44,9 @@ beforeEach(() => {
   ddb.reset();
   cognito.reset();
   clearSessionCache();
-  setDefaultProfileReader(() => Promise.resolve({ status: 'active', tokensValidAfter: '1970-01-01T00:00:00.000Z' }));
+  setDefaultProfileReader(() =>
+    Promise.resolve({ status: 'active', tokensValidAfter: '1970-01-01T00:00:00.000Z' }),
+  );
   process.env.MAIN_TABLE_NAME = 'main';
   process.env.AUDIT_TABLE_NAME = 'audit';
   process.env.USER_POOL_ID = 'eu-west-1_Pool';
@@ -72,7 +82,9 @@ describe('postSignOutAll', () => {
 
   it('[NFR-015] the next request with an older token is rejected at once (cache invalidated)', async () => {
     await call(); // primes the guard cache with the old epoch, then bumps and invalidates
-    setDefaultProfileReader(() => Promise.resolve({ status: 'active', tokensValidAfter: '2030-01-01T00:00:00.000Z' }));
+    setDefaultProfileReader(() =>
+      Promise.resolve({ status: 'active', tokensValidAfter: '2030-01-01T00:00:00.000Z' }),
+    );
     expect(await rejection(call())).toMatchObject({ statusCode: 401 });
   });
 
@@ -102,7 +114,9 @@ describe('postSignOutAll', () => {
     await rejection(call());
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
     expect(
-      ddb.commandCalls(UpdateCommand).some((c) => String(c.args[0].input.UpdateExpression).includes('tokensValidAfter')),
+      ddb
+        .commandCalls(UpdateCommand)
+        .some((c) => String(c.args[0].input.UpdateExpression).includes('tokensValidAfter')),
     ).toBe(false);
   });
 });

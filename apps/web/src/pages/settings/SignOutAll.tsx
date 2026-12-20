@@ -1,6 +1,13 @@
 // Sign out / sign out of all devices [US-005] [FR-010] [CL-17] [NFR-022]: native modal <dialog>
 // confirmation, `POST /v1/me/sign-out-all`, then one local sign-out.
-import { useEffect, useRef, useState, type MouseEvent, type SyntheticEvent, type ReactElement } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type SyntheticEvent,
+  type ReactElement,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button } from '../../components/ui/index.ts';
 import { useAuth } from '../../auth/AuthProvider.tsx';
@@ -92,7 +99,12 @@ export function SignOutAll(): ReactElement {
           <h3 id="signout-all-title">{t('settings:signOutAll.confirmTitle')}</h3>
           <p id="signout-all-body">{t('settings:signOutAll.confirmBody')}</p>
           {failed ? <Alert tone="danger">{t('settings:signOutAll.failed')}</Alert> : null}
-          <Button variant="danger" loading={pending} loadingLabel={t('auth:signOut.inProgress')} onClick={() => void confirm()}>
+          <Button
+            variant="danger"
+            loading={pending}
+            loadingLabel={t('auth:signOut.inProgress')}
+            onClick={() => void confirm()}
+          >
             {t('settings:signOutAll.confirm')}
           </Button>
           <Button ref={cancel} variant="ghost" disabled={pending} onClick={close}>

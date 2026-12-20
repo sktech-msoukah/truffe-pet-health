@@ -1,16 +1,8 @@
 // Amplify Auth v6 wrappers [US-003] [US-005] [FR-007] [FR-010] [FR-011] [CL-17] [CL-18].
 // Tokens stay inside Amplify (no token handling of our own). Every wrapper rethrows an
 // `AuthFlowError` carrying an i18n key (see errors.ts).
-import {
-  confirmResetPassword as amplifyConfirmResetPassword,
-  confirmSignIn as amplifyConfirmSignIn,
-  confirmSignUp as amplifyConfirmSignUp,
-  getCurrentUser,
-  resetPassword as amplifyResetPassword,
-  signIn as amplifySignIn,
-} from 'aws-amplify/auth';
 import { AuthFlowError, mapAuthError } from './errors.ts';
-import { clearLocalSession, guarded } from './session-core.ts';
+import { clearLocalSession, guarded, loadAuth } from './session-core.ts';
 
 // Eager core (boot-time) functions live in session-core.ts; re-exported for convenience.
 export { getAccessToken, hasSession, signOutThisDevice } from './session-core.ts';
@@ -39,7 +31,7 @@ function toStep(step: string): SignInStep {
 /** Starts SRP sign-in. `UserNotConfirmedException` → `needsVerification` (verify step). */
 export async function signInWithPassword(email: string, password: string): Promise<SignInResult> {
   const attempt = async (): Promise<SignInResult> => {
-    const { nextStep } = await amplifySignIn({ username: email, password });
+    const { nextStep } = await (await loadAuth()).signIn({ username: email, password });
     return { step: toStep(nextStep.signInStep) };
   };
   try {
@@ -48,7 +40,7 @@ export async function signInWithPassword(email: string, password: string): Promi
     if (error instanceof Error && error.name === 'UserAlreadyAuthenticatedException') {
       // A session already exists (another tab). Same account: signed in. Another account: switch.
       try {
-        const current = await getCurrentUser();
+        const current = await (await loadAuth()).getCurrentUser();
         const loginId = current.signInDetails?.loginId?.trim().toLowerCase();
         if (loginId === email.trim().toLowerCase()) return { step: 'DONE' };
         await clearLocalSession();
@@ -64,7 +56,7 @@ export async function signInWithPassword(email: string, password: string): Promi
 /** Answers the TOTP challenge (FR-013). */
 export function confirmTotpSignIn(code: string): Promise<SignInResult> {
   return guarded(async () => {
-    const { nextStep } = await amplifyConfirmSignIn({ challengeResponse: code });
+    const { nextStep } = await (await loadAuth()).confirmSignIn({ challengeResponse: code });
     return { step: toStep(nextStep.signInStep) };
   });
 }
@@ -72,14 +64,14 @@ export function confirmTotpSignIn(code: string): Promise<SignInResult> {
 /** Confirms the sign-up e-mail code (US-002). */
 export function confirmSignUpCode(email: string, code: string): Promise<void> {
   return guarded(async () => {
-    await amplifyConfirmSignUp({ username: email, confirmationCode: code });
+    await (await loadAuth()).confirmSignUp({ username: email, confirmationCode: code });
   });
 }
 
 /** Sends the reset code; callers show a neutral message whatever the outcome (FR-009). */
 export function requestPasswordReset(email: string): Promise<void> {
   return guarded(async () => {
-    await amplifyResetPassword({ username: email });
+    await (await loadAuth()).resetPassword({ username: email });
   });
 }
 
@@ -89,7 +81,9 @@ export function confirmPasswordReset(
   newPassword: string,
 ): Promise<void> {
   return guarded(async () => {
-    await amplifyConfirmResetPassword({
+    await (
+      await loadAuth()
+    ).confirmResetPassword({
       username: email,
       confirmationCode: code,
       newPassword,

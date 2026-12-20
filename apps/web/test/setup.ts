@@ -19,7 +19,10 @@ declare module 'vitest' {
 }
 
 // jsdom lacks HTMLDialogElement.showModal/close: minimal polyfill (open attribute + close event).
-if (typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal !== 'function') {
+if (
+  typeof HTMLDialogElement !== 'undefined' &&
+  typeof HTMLDialogElement.prototype.showModal !== 'function'
+) {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement): void {
     this.setAttribute('open', '');
   };
@@ -33,12 +36,13 @@ if (typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototy
 }
 
 // Browsers fire `cancel` (then close) on Escape for a modal dialog; jsdom does not.
-if (typeof document !== 'undefined') document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
-  const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
-  const top = dialogs[dialogs.length - 1];
-  if (!top) return;
-  const cancel = new Event('cancel', { cancelable: true });
-  top.dispatchEvent(cancel);
-  if (!cancel.defaultPrevented) top.close();
-});
+if (typeof document !== 'undefined')
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+    const top = dialogs[dialogs.length - 1];
+    if (!top) return;
+    const cancel = new Event('cancel', { cancelable: true });
+    top.dispatchEvent(cancel);
+    if (!cancel.defaultPrevented) top.close();
+  });

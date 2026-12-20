@@ -54,7 +54,14 @@ describe('Button', () => {
 describe('TextField', () => {
   it('[FR-002] [NFR-022] wires label, hint and error with aria-describedby and aria-invalid', async () => {
     const { container } = render(
-      <TextField label="Email" hint="We never share it" error="Enter a valid email" autoComplete="email" requiredMarker="*" required />,
+      <TextField
+        label="Email"
+        hint="We never share it"
+        error="Enter a valid email"
+        autoComplete="email"
+        requiredMarker="*"
+        required
+      />,
     );
     const input = screen.getByLabelText(/Email/);
     expect(input).toHaveAttribute('aria-invalid', 'true');
@@ -74,7 +81,12 @@ describe('TextField', () => {
 describe('PasswordField', () => {
   it('[FR-002] toggles visibility with an accessible, pressed-state button and keeps autocomplete', async () => {
     const { container } = render(
-      <PasswordField label="Password" autoComplete="new-password" showLabel="Show password" hideLabel="Hide password" />,
+      <PasswordField
+        label="Password"
+        autoComplete="new-password"
+        showLabel="Show password"
+        hideLabel="Hide password"
+      />,
     );
     const input = screen.getByLabelText('Password');
     expect(input).toHaveAttribute('type', 'password');
@@ -83,13 +95,21 @@ describe('PasswordField', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(toggle);
     expect(input).toHaveAttribute('type', 'text');
-    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it('[FR-002] supports current-password autocomplete', () => {
     render(
-      <PasswordField label="Password" autoComplete="current-password" showLabel="Show" hideLabel="Hide" />,
+      <PasswordField
+        label="Password"
+        autoComplete="current-password"
+        showLabel="Show"
+        hideLabel="Hide"
+      />,
     );
     expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'current-password');
   });
@@ -104,7 +124,12 @@ describe('PasswordRules', () => {
 
   it('[FR-002] [CL-05] shows each rule with text status (not colour only) in a polite live list', async () => {
     const { container } = render(
-      <PasswordRules title="Your password needs" rules={rules} metLabel="met" unmetLabel="not met" />,
+      <PasswordRules
+        title="Your password needs"
+        rules={rules}
+        metLabel="met"
+        unmetLabel="not met"
+      />,
     );
     const list = screen.getByRole('list', { name: 'Your password needs' });
     expect(list).toHaveAttribute('aria-live', 'polite');
@@ -121,7 +146,13 @@ describe('Checkbox', () => {
   it('[FR-001] shows error state, required marker, and links the error', async () => {
     const onChange = vi.fn();
     const { container } = render(
-      <Checkbox label="I accept the terms" error="You must accept" requiredMarker="*" required onChange={onChange} />,
+      <Checkbox
+        label="I accept the terms"
+        error="You must accept"
+        requiredMarker="*"
+        required
+        onChange={onChange}
+      />,
     );
     const box = screen.getByRole('checkbox', { name: /I accept the terms/ });
     expect(box).toBeRequired();
@@ -180,14 +211,22 @@ describe('FormErrorSummary', () => {
     const { container, rerender } = render(
       <>
         <TextField label="Email" id="email" />
-        <FormErrorSummary title="Fix these" errors={[{ fieldId: 'email', message: 'Email is required' }]} focusSignal={0} />
+        <FormErrorSummary
+          title="Fix these"
+          errors={[{ fieldId: 'email', message: 'Email is required' }]}
+          focusSignal={0}
+        />
       </>,
     );
     expect(screen.getByRole('alert')).not.toHaveFocus();
     rerender(
       <>
         <TextField label="Email" id="email" />
-        <FormErrorSummary title="Fix these" errors={[{ fieldId: 'email', message: 'Email is required' }]} focusSignal={1} />
+        <FormErrorSummary
+          title="Fix these"
+          errors={[{ fieldId: 'email', message: 'Email is required' }]}
+          focusSignal={1}
+        />
       </>,
     );
     expect(screen.getByRole('alert')).toHaveFocus();

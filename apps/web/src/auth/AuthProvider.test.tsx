@@ -10,6 +10,7 @@ import { act } from 'react';
 const session = vi.hoisted(() => ({
   hasSession: vi.fn(),
   clearLocalSession: vi.fn(),
+  ensureAmplify: vi.fn(() => Promise.resolve()),
   signOutThisDevice: vi.fn(),
 }));
 vi.mock('./session-core.ts', () => session);
@@ -48,7 +49,16 @@ async function setup(path = '/app') {
         ),
       },
       { path: '/consents', element: <h1>consents</h1> },
-      { path: '/sign-in', element: <><h1>signin</h1><Status /><Link to="/app">x</Link></> },
+      {
+        path: '/sign-in',
+        element: (
+          <>
+            <h1>signin</h1>
+            <Status />
+            <Link to="/app">x</Link>
+          </>
+        ),
+      },
     ],
     { initialEntries: [path] },
   );
@@ -125,7 +135,14 @@ describe('AuthProvider', () => {
     const i18n = await initI18n({ lng: 'fr' });
     const router = createMemoryRouter(
       [
-        { path: '/app', element: <RequireAuth><Out /></RequireAuth> },
+        {
+          path: '/app',
+          element: (
+            <RequireAuth>
+              <Out />
+            </RequireAuth>
+          ),
+        },
         { path: '/sign-in', element: <h1>signin</h1> },
       ],
       { initialEntries: ['/app'] },
@@ -154,6 +171,8 @@ describe('AuthProvider', () => {
       notifyConsentsRequired();
     });
     await waitFor(() => expect(router.state.location.pathname).toBe('/consents'));
-    expect((router.state.location.state as { from: { pathname: string } }).from.pathname).toBe('/app');
+    expect((router.state.location.state as { from: { pathname: string } }).from.pathname).toBe(
+      '/app',
+    );
   });
 });

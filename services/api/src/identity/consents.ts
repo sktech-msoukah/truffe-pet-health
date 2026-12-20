@@ -33,61 +33,65 @@ export const consentsRouteOptions: RouteOptions<undefined, undefined, ConsentsRe
 const unauthorized = (reason: string): UnauthorizedError =>
   new UnauthorizedError({ messageKey: SESSION_EXPIRED_KEY, cause: new Error(reason) });
 
-export const postConsents = route(consentsRouteOptions, async ({ auth, body, event, correlationId }) => {
-  const { sub } = auth;
+export const postConsents = route(
+  consentsRouteOptions,
+  async ({ auth, body, event, correlationId }) => {
+    const { sub } = auth;
 
-  const existing = await getProfile(sub);
-  if (existing !== undefined) return ok(toSessionResponse(sub, existing), { correlationId });
+    const existing = await getProfile(sub);
+    if (existing !== undefined) return ok(toSessionResponse(sub, existing), { correlationId });
 
-  const claimed = readJwtClaims(event)?.username;
-  const username = typeof claimed === 'string' && claimed !== '' ? claimed : sub;
-  const user = await cognitoClient.send(
-    new AdminGetUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: username }),
-  );
-  const attr = (name: string): string | undefined => user.UserAttributes?.find((a) => a.Name === name)?.Value;
-  const email = attr('email');
-  if (email === undefined || email === '' || attr('email_verified') !== 'true') {
-    throw unauthorized('email missing or not verified');
-  }
-  const hmac = await emailHmac(normaliseEmail(email));
+    const claimed = readJwtClaims(event)?.username;
+    const username = typeof claimed === 'string' && claimed !== '' ? claimed : sub;
+    const user = await cognitoClient.send(
+      new AdminGetUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: username }),
+    );
+    const attr = (name: string): string | undefined =>
+      user.UserAttributes?.find((a) => a.Name === name)?.Value;
+    const email = attr('email');
+    if (email === undefined || email === '' || attr('email_verified') !== 'true') {
+      throw unauthorized('email missing or not verified');
+    }
+    const hmac = await emailHmac(normaliseEmail(email));
 
-  const legal = await getCurrentLegalVersions(body.locale);
-  const now = new Date().toISOString();
-  const pending: PendingSignUpItem = {
-    nonce: '',
-    nonceIssuedAt: now,
-    language: body.locale,
-    ...(body.timeZone === undefined ? {} : { timeZone: body.timeZone }),
-    consents: { terms: legal.terms, privacy: legal.privacy, age15: { seq: AGE_DECLARATION_SEQ } },
-    acceptedAt: now,
-  };
-  const result = await createProfileWithConsents({
-    sub,
-    emailHmac: hmac,
-    pending,
-    now,
-    source: 'first-sign-in',
-    pendingKey: null,
-    // m4: no session was ever revoked for a profile that did not exist, so the caller's current token stays valid.
-    tokensValidAfter: new Date(0).toISOString(),
-    mfaEnabled: user.UserMFASettingList?.includes(SOFTWARE_TOKEN_MFA) === true,
-  });
-  invalidateSession(sub);
+    const legal = await getCurrentLegalVersions(body.locale);
+    const now = new Date().toISOString();
+    const pending: PendingSignUpItem = {
+      nonce: '',
+      nonceIssuedAt: now,
+      language: body.locale,
+      ...(body.timeZone === undefined ? {} : { timeZone: body.timeZone }),
+      consents: { terms: legal.terms, privacy: legal.privacy, age15: { seq: AGE_DECLARATION_SEQ } },
+      acceptedAt: now,
+    };
+    const result = await createProfileWithConsents({
+      sub,
+      emailHmac: hmac,
+      pending,
+      now,
+      source: 'first-sign-in',
+      pendingKey: null,
+      // m4: no session was ever revoked for a profile that did not exist, so the caller's current token stays valid.
+      tokensValidAfter: new Date(0).toISOString(),
+      mfaEnabled: user.UserMFASettingList?.includes(SOFTWARE_TOKEN_MFA) === true,
+    });
+    invalidateSession(sub);
 
-  if (result === 'exists') {
+    if (result === 'exists') {
+      const profile = await getProfile(sub);
+      if (profile === undefined) throw unauthorized('profile vanished after conditional failure');
+      return ok(toSessionResponse(sub, profile), { correlationId });
+    }
+
+    await writeAudit({
+      action: AuditAction.CONSENTS_RECORDED,
+      actorId: sub,
+      targetType: 'user',
+      targetId: sub,
+      correlationId: correlationId ?? '',
+    });
     const profile = await getProfile(sub);
-    if (profile === undefined) throw unauthorized('profile vanished after conditional failure');
-    return ok(toSessionResponse(sub, profile), { correlationId });
-  }
-
-  await writeAudit({
-    action: AuditAction.CONSENTS_RECORDED,
-    actorId: sub,
-    targetType: 'user',
-    targetId: sub,
-    correlationId: correlationId ?? '',
-  });
-  const profile = await getProfile(sub);
-  if (profile === undefined) throw unauthorized('profile not readable after creation');
-  return created(toSessionResponse(sub, profile), { correlationId });
-});
+    if (profile === undefined) throw unauthorized('profile not readable after creation');
+    return created(toSessionResponse(sub, profile), { correlationId });
+  },
+);

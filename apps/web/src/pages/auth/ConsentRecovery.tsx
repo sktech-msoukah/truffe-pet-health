@@ -8,7 +8,14 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { ApiClientError, apiRequest } from '../../api/client.ts';
 import { useAuth } from '../../auth/AuthProvider.tsx';
-import { Alert, AuthCard, Button, Checkbox, FormErrorSummary, type FormErrorItem } from '../../components/ui/index.ts';
+import {
+  Alert,
+  AuthCard,
+  Button,
+  Checkbox,
+  FormErrorSummary,
+  type FormErrorItem,
+} from '../../components/ui/index.ts';
 import { useOfflineAwareSubmit } from '../../forms/useOfflineAwareSubmit.ts';
 import { currentLang } from '../../i18n/index.ts';
 import { safeReturnTo } from './SignIn.tsx';
@@ -21,7 +28,10 @@ const FIELD_IDS: Record<FieldName, string> = {
   ageConfirmed: 'consent-age',
 };
 const FIELD_ORDER: FieldName[] = ['acceptTerms', 'acceptPrivacy', 'ageConfirmed'];
-const ERROR_KEYS: Record<FieldName, 'field.termsRequired' | 'field.privacyRequired' | 'field.ageRequired'> = {
+const ERROR_KEYS: Record<
+  FieldName,
+  'field.termsRequired' | 'field.privacyRequired' | 'field.ageRequired'
+> = {
   acceptTerms: 'field.termsRequired',
   acceptPrivacy: 'field.privacyRequired',
   ageConfirmed: 'field.ageRequired',
@@ -51,8 +61,12 @@ export function ConsentRecovery(): ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [focusSignal, setFocusSignal] = useState(0);
 
-  const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
-  const target = safeReturnTo(from?.pathname ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}` : undefined);
+  const from = (
+    location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null
+  )?.from;
+  const target = safeReturnTo(
+    from?.pathname ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}` : undefined,
+  );
 
   const send = useCallback(async (): Promise<void> => {
     setServerError(null);
@@ -83,7 +97,9 @@ export function ConsentRecovery(): ReactElement {
     } catch (error) {
       setServerError(
         error instanceof ApiClientError && error.code !== 'UNKNOWN' && error.code !== 'NETWORK'
-          ? t(`errors:${error.messageKey}` as 'errors:unknown', { defaultValue: t('auth:consentRecovery.failed') })
+          ? t(`errors:${error.messageKey}` as 'errors:unknown', {
+              defaultValue: t('auth:consentRecovery.failed'),
+            })
           : t('auth:consentRecovery.failed'),
       );
       setFocusSignal((n) => n + 1);
@@ -112,7 +128,11 @@ export function ConsentRecovery(): ReactElement {
   return (
     <AuthCard title={t('auth:consentRecovery.title')} intro={t('auth:consentRecovery.intro')}>
       <form onSubmit={onSubmit} noValidate className="auth-form">
-        <FormErrorSummary title={t('errors:validation')} errors={summary} focusSignal={focusSignal} />
+        <FormErrorSummary
+          title={t('errors:validation')}
+          errors={summary}
+          focusSignal={focusSignal}
+        />
         {serverError ? <Alert tone="danger">{serverError}</Alert> : null}
         {offline.offlineMessage ? <Alert tone="warning">{offline.offlineMessage}</Alert> : null}
         <Checkbox

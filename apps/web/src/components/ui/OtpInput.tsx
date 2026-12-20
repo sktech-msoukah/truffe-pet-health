@@ -1,8 +1,10 @@
 import { forwardRef } from 'react';
 import { TextField, type TextFieldProps } from './TextField.tsx';
 
-export interface OtpInputProps
-  extends Omit<TextFieldProps, 'type' | 'inputMode' | 'autoComplete' | 'maxLength' | 'pattern' | 'onChange' | 'value'> {
+export interface OtpInputProps extends Omit<
+  TextFieldProps,
+  'type' | 'inputMode' | 'autoComplete' | 'maxLength' | 'pattern' | 'onChange' | 'value'
+> {
   value: string;
   onValueChange: (digits: string) => void;
   length?: number;

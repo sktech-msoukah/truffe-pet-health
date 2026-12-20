@@ -59,7 +59,10 @@ describe('session guard', () => {
   });
 
   it('[FR-010] [NFR-015] 401 errors.sessionExpired when the token predates tokensValidAfter', async () => {
-    const readProfile = reader({ ...ACTIVE, tokensValidAfter: new Date((IAT + 1) * 1000).toISOString() });
+    const readProfile = reader({
+      ...ACTIVE,
+      tokensValidAfter: new Date((IAT + 1) * 1000).toISOString(),
+    });
     const err = await rejection(call(chain({ readProfile })));
     expect(err).toMatchObject({
       statusCode: 401,
@@ -75,20 +78,25 @@ describe('session guard', () => {
   });
 
   it('[FR-010] second precision: a token issued in the same second as the bump is accepted', async () => {
-    const readProfile = reader({ ...ACTIVE, tokensValidAfter: new Date(IAT * 1000 + 900).toISOString() });
+    const readProfile = reader({
+      ...ACTIVE,
+      tokensValidAfter: new Date(IAT * 1000 + 900).toISOString(),
+    });
     await expect(call(chain({ readProfile }))).resolves.toEqual({ statusCode: 200 });
   });
 
   it('[FR-010] second precision: a token issued in the previous second is rejected', async () => {
-    const readProfile = reader({ ...ACTIVE, tokensValidAfter: new Date((IAT + 1) * 1000 + 100).toISOString() });
+    const readProfile = reader({
+      ...ACTIVE,
+      tokensValidAfter: new Date((IAT + 1) * 1000 + 100).toISOString(),
+    });
     const err = await rejection(call(chain({ readProfile })));
     expect(err).toMatchObject({ statusCode: 401, messageKey: SESSION_EXPIRED_KEY });
   });
 
   it('[FR-003] [NFR-015] 409 TERMS_ACCEPTANCE_REQUIRED (consents_missing) when the profile does not exist', async () => {
     const err = (await rejection(call(chain({ readProfile: reader(undefined) })))) as
-      | { statusCode?: number; code?: string; details?: unknown }
-      | undefined;
+      { statusCode?: number; code?: string; details?: unknown } | undefined;
     expect(err).toMatchObject({
       statusCode: 409,
       code: 'TERMS_ACCEPTANCE_REQUIRED',
@@ -103,7 +111,12 @@ describe('session guard', () => {
 
   it('[NFR-015] allowWithoutProfile still answers 401 for a non-active profile', async () => {
     const err = await rejection(
-      call(chain({ readProfile: reader({ status: 'deleting', tokensValidAfter: VALID_AFTER }), allowWithoutProfile: true })),
+      call(
+        chain({
+          readProfile: reader({ status: 'deleting', tokensValidAfter: VALID_AFTER }),
+          allowWithoutProfile: true,
+        }),
+      ),
     );
     expect(err).toMatchObject({ statusCode: 401 });
   });
@@ -136,9 +149,9 @@ describe('session guard', () => {
 
   it('[PFR-015] does nothing on a public route', async () => {
     const readProfile = reader(undefined);
-    await expect(
-      call(chain({ readProfile, public: true }), publicEvent()),
-    ).resolves.toEqual({ statusCode: 200 });
+    await expect(call(chain({ readProfile, public: true }), publicEvent())).resolves.toEqual({
+      statusCode: 200,
+    });
     expect(readProfile).not.toHaveBeenCalled();
   });
 
@@ -166,7 +179,10 @@ describe('session guard', () => {
       const readProfile = vi
         .fn<ProfileReader>()
         .mockResolvedValueOnce(ACTIVE)
-        .mockResolvedValueOnce({ ...ACTIVE, tokensValidAfter: new Date((IAT + 5) * 1000).toISOString() });
+        .mockResolvedValueOnce({
+          ...ACTIVE,
+          tokensValidAfter: new Date((IAT + 5) * 1000).toISOString(),
+        });
       const handler = chain({ readProfile });
       await expect(call(handler)).resolves.toEqual({ statusCode: 200 });
       invalidateSession(SUB);
@@ -189,7 +205,10 @@ describe('session guard', () => {
       const readProfile = reader(ACTIVE);
       const handler = chain({ readProfile });
       await call(handler);
-      await call(handler, jwtEvent({ claims: accessClaims({ sub: '11111111-2222-4333-8444-555555555555' }) }));
+      await call(
+        handler,
+        jwtEvent({ claims: accessClaims({ sub: '11111111-2222-4333-8444-555555555555' }) }),
+      );
       expect(readProfile).toHaveBeenCalledTimes(2);
     });
   });

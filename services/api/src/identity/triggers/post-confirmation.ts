@@ -1,7 +1,11 @@
 // Cognito PostConfirmation trigger (plan CL-02) [FR-003] [FR-006] [FR-009] [NFR-014] [NFR-015].
 // - ConfirmSignUp: pending SIGNUP# item -> UserProfile + 3 consents (idempotent), audit `auth.email.verified`.
 // - ConfirmForgotPassword: global sign-out, `tokensValidAfter` bump, "password reset" security email, audit.
-import type { Context, PostConfirmationTriggerEvent, PostConfirmationTriggerHandler } from 'aws-lambda';
+import type {
+  Context,
+  PostConfirmationTriggerEvent,
+  PostConfirmationTriggerHandler,
+} from 'aws-lambda';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { isSupportedLang } from '@truffe-pet-health/shared/i18n';
 import { NotFoundError } from '../../platform/errors.ts';
@@ -22,7 +26,11 @@ import {
 /** Production metric (EMF): global sign-out failed after a password reset. */
 export const RESET_SIGN_OUT_FAILED_METRIC = 'ResetSignOutFailed';
 
-const formatInstant = (at: Date, lang: string, timeZone: string): { date: string; time: string } => {
+const formatInstant = (
+  at: Date,
+  lang: string,
+  timeZone: string,
+): { date: string; time: string } => {
   const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
   let tz = timeZone;
   try {
@@ -80,7 +88,10 @@ const confirmForgotPassword = async (
   try {
     await adminUserGlobalSignOut(event.userPoolId, event.userName);
   } catch (err) {
-    logger.error('RESET_SIGN_OUT_FAILED', { correlationId, errorName: err instanceof Error ? err.name : 'unknown' });
+    logger.error('RESET_SIGN_OUT_FAILED', {
+      correlationId,
+      errorName: err instanceof Error ? err.name : 'unknown',
+    });
     metrics.addMetric(RESET_SIGN_OUT_FAILED_METRIC, 'Count', 1);
     metrics.publishStoredMetrics();
     throw err;
@@ -89,7 +100,12 @@ const confirmForgotPassword = async (
   const lang = profile?.language ?? (isSupportedLang(attrLang) ? attrLang : 'fr');
   const { date, time } = formatInstant(new Date(), lang, profile?.timeZone ?? DEFAULT_TIME_ZONE);
   try {
-    await getMailer().send({ to: email, template: 'passwordResetDone', lang, params: { date, time } });
+    await getMailer().send({
+      to: email,
+      template: 'passwordResetDone',
+      lang,
+      params: { date, time },
+    });
   } catch {
     logger.warn('SECURITY_EMAIL_FAILED', { correlationId });
   }

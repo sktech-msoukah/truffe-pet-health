@@ -9,7 +9,14 @@ import { z } from 'zod';
 import { useAuth } from '../../auth/AuthProvider.tsx';
 import { AuthFlowError } from '../../auth/errors.ts';
 import { signInWithPassword } from '../../auth/session.ts';
-import { Alert, AuthCard, Button, FormErrorSummary, PasswordField, TextField } from '../../components/ui/index.ts';
+import {
+  Alert,
+  AuthCard,
+  Button,
+  FormErrorSummary,
+  PasswordField,
+  TextField,
+} from '../../components/ui/index.ts';
 import { useOfflineAwareSubmit } from '../../forms/useOfflineAwareSubmit.ts';
 
 export const DEFAULT_AFTER_SIGN_IN = '/app';
@@ -50,7 +57,8 @@ export function SignIn(): ReactElement {
 
   const from = (location.state as LocationState | null)?.from;
   const target = safeReturnTo(
-    params.get('returnTo') ?? (from?.pathname ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}` : undefined),
+    params.get('returnTo') ??
+      (from?.pathname ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}` : undefined),
   );
 
   const [values, setValues] = useState<SignInForm>({ email: '', password: '' });
@@ -86,7 +94,12 @@ export function SignIn(): ReactElement {
         await refresh();
         void navigate(target, { replace: true });
       } else if (step === 'CONFIRM_SIGN_IN_WITH_TOTP_CODE') {
-        void navigate('/sign-in/mfa', { state: { from: location.state ? (location.state as LocationState).from : undefined, returnTo: target } });
+        void navigate('/sign-in/mfa', {
+          state: {
+            from: location.state ? (location.state as LocationState).from : undefined,
+            returnTo: target,
+          },
+        });
       } else if (step === 'CONFIRM_SIGN_UP') {
         void navigate('/verify-email', { state: { email } });
       } else {

@@ -29,7 +29,9 @@ import {
  */
 const enabled = isAcceptanceEnabled();
 if (!enabled) {
-  console.warn('[T084] consent-recovery acceptance skipped: set RUN_ACCEPTANCE=1 (see tests/acceptance/identity/helpers.ts).');
+  console.warn(
+    '[T084] consent-recovery acceptance skipped: set RUN_ACCEPTANCE=1 (see tests/acceptance/identity/helpers.ts).',
+  );
 }
 
 describe.skipIf(!enabled)('consent recovery acceptance (dev)', { timeout: 180_000 }, () => {
@@ -56,11 +58,19 @@ describe.skipIf(!enabled)('consent recovery acceptance (dev)', { timeout: 180_00
   it('[FR-003] with PROFILE and consents lost, session and other JWT routes answer 409 TERMS_ACCEPTANCE_REQUIRED', async () => {
     expect(await dropProfileAndConsents(rt, user.sub ?? '')).toBeGreaterThanOrEqual(4);
     token = expectTokens(await srpSignIn(rt, user.email, user.password)).accessToken;
-    const session = await api<{ code?: string; details?: { reason?: string } }>(rt, 'GET', '/v1/me/session', { token });
+    const session = await api<{ code?: string; details?: { reason?: string } }>(
+      rt,
+      'GET',
+      '/v1/me/session',
+      { token },
+    );
     expect(session.status).toBe(409);
     expect(session.body.code).toBe('TERMS_ACCEPTANCE_REQUIRED');
     expect(session.body.details?.reason).toBe('consents_missing');
-    const other = await api<{ code?: string }>(rt, 'PUT', '/v1/me/language', { token, body: { language: 'en' } });
+    const other = await api<{ code?: string }>(rt, 'PUT', '/v1/me/language', {
+      token,
+      body: { language: 'en' },
+    });
     expect(other.status).toBe(409);
     expect(other.body.code).toBe('TERMS_ACCEPTANCE_REQUIRED');
   });
@@ -74,7 +84,13 @@ describe.skipIf(!enabled)('consent recovery acceptance (dev)', { timeout: 180_00
 
     const res = await api(rt, 'POST', '/v1/me/consents', {
       token,
-      body: { acceptTerms: true, acceptPrivacy: true, ageConfirmed: true, locale: 'fr', timeZone: 'Europe/Paris' },
+      body: {
+        acceptTerms: true,
+        acceptPrivacy: true,
+        ageConfirmed: true,
+        locale: 'fr',
+        timeZone: 'Europe/Paris',
+      },
     });
     expect(res.status).toBe(201);
     expect(SessionResponseSchema.parse(res.body).sub).toBe(user.sub);
@@ -82,7 +98,11 @@ describe.skipIf(!enabled)('consent recovery acceptance (dev)', { timeout: 180_00
     const items = await userItems(rt, user.sub ?? '');
     expect(items.some((i) => i.SK === 'PROFILE')).toBe(true);
     const consents = items.filter((i) => String(i.SK).startsWith('CONSENT#'));
-    expect(consents.map((c) => String(c.SK).split('#')[1]).sort()).toEqual(['age15', 'privacy', 'terms']);
+    expect(consents.map((c) => String(c.SK).split('#')[1]).sort()).toEqual([
+      'age15',
+      'privacy',
+      'terms',
+    ]);
     for (const c of consents) expect(c.source).toBe('first-sign-in');
     expect(await waitForAudit(rt, user.sub ?? '', 'auth.consents.recorded')).toBe(true);
 

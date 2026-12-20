@@ -37,7 +37,10 @@ describe('legal-versions', () => {
     ddb.on(QueryCommand).resolves({ Items: [] });
     const v = await getCurrentLegalVersion('privacy', 'en', 1000);
     expect(v).toEqual({ seq: 1, versionLabel: '1', lang: 'en' });
-    expect(warn).toHaveBeenCalledWith('LEGAL_VERSION_BASELINE', expect.objectContaining({ docType: 'privacy' }));
+    expect(warn).toHaveBeenCalledWith(
+      'LEGAL_VERSION_BASELINE',
+      expect.objectContaining({ docType: 'privacy' }),
+    );
   });
 
   it('[FR-003] [D11] caches for 60 s then queries again', async () => {
@@ -58,12 +61,16 @@ describe('legal-versions', () => {
   });
 
   it('[FR-003] [D11] getCurrentLegalVersions resolves terms and privacy together', async () => {
-    ddb.on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'LEGAL#terms', ':lang': 'en#' } }).resolves({
-      Items: [{ seq: 4, versionLabel: '4' }],
-    });
-    ddb.on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'LEGAL#privacy', ':lang': 'en#' } }).resolves({
-      Items: [{ seq: 2 }],
-    });
+    ddb
+      .on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'LEGAL#terms', ':lang': 'en#' } })
+      .resolves({
+        Items: [{ seq: 4, versionLabel: '4' }],
+      });
+    ddb
+      .on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'LEGAL#privacy', ':lang': 'en#' } })
+      .resolves({
+        Items: [{ seq: 2 }],
+      });
     const v = await getCurrentLegalVersions('en', 5);
     expect(v.terms.seq).toBe(4);
     expect(v.privacy).toEqual({ seq: 2, versionLabel: '2', lang: 'en' });

@@ -11,7 +11,9 @@ export function InstallApp(): ReactElement {
     <section aria-labelledby="install-title" className="settings-section">
       <h2 id="install-title">{t('settings:install.title')}</h2>
       <p>{t('pwa:install.body')}</p>
-      {mode === 'prompt' ? <Button onClick={() => void promptInstall()}>{t('pwa:install.button')}</Button> : null}
+      {mode === 'prompt' ? (
+        <Button onClick={() => void promptInstall()}>{t('pwa:install.button')}</Button>
+      ) : null}
       {mode === 'ios' ? <p>{t('pwa:install.ios')}</p> : null}
       {mode === 'installed' ? <p role="status">{t('pwa:install.installed')}</p> : null}
       {mode === 'unavailable' ? <p>{t('pwa:install.unavailable')}</p> : null}

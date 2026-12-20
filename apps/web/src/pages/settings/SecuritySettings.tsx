@@ -53,7 +53,10 @@ export function SecuritySettings({ env }: SecuritySettingsProps): ReactElement {
             {session.data.mfaEnabled ? (
               <MfaDisable onDisabled={refreshSession(t('settings:mfa.disabled'))} />
             ) : (
-              <MfaSetup {...(env ? { env } : {})} onEnabled={refreshSession(t('settings:mfa.enabled'))} />
+              <MfaSetup
+                {...(env ? { env } : {})}
+                onEnabled={refreshSession(t('settings:mfa.enabled'))}
+              />
             )}
             <p>{t('settings:mfa.lost', { supportEmail: t('settings:mfa.supportEmail') })}</p>
           </>

@@ -84,7 +84,9 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
   }
   return (
     <form onSubmit={(e) => void submit(e)} noValidate aria-labelledby="mfa-disable-title">
-      <h3 id="mfa-disable-title" ref={heading} tabIndex={-1}>{t('settings:mfa.disableTitle')}</h3>
+      <h3 id="mfa-disable-title" ref={heading} tabIndex={-1}>
+        {t('settings:mfa.disableTitle')}
+      </h3>
       <p>{t('settings:mfa.disableBody')}</p>
       <PasswordField
         label={t('auth:fields.password')}
@@ -95,9 +97,19 @@ export function MfaDisable({ onDisabled }: MfaDisableProps): ReactElement {
         onChange={(e) => setPassword(e.target.value)}
         error={errors.password}
       />
-      <OtpInput label={t('auth:fields.mfaCode')} value={code} onValueChange={setCode} error={errors.code} />
+      <OtpInput
+        label={t('auth:fields.mfaCode')}
+        value={code}
+        onValueChange={setCode}
+        error={errors.code}
+      />
       {serverError ? <Alert tone="danger">{serverError}</Alert> : null}
-      <Button type="submit" variant="danger" loading={pending} loadingLabel={t('settings:mfa.verifying')}>
+      <Button
+        type="submit"
+        variant="danger"
+        loading={pending}
+        loadingLabel={t('settings:mfa.verifying')}
+      >
         {t('settings:mfa.disableConfirm')}
       </Button>
       <Button variant="ghost" onClick={cancel}>

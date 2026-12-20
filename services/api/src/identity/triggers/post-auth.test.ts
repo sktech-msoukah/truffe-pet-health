@@ -61,7 +61,11 @@ describe('post-auth trigger', () => {
       ':gsi2sk': SUB,
     });
     expect(input.ExpressionAttributeValues).toMatchObject({ ':et': 'UserActivity' });
-    expect(input.ExpressionAttributeNames).toMatchObject({ '#et': 'entityType', '#gsi2pk': 'GSI2PK', '#gsi2sk': 'GSI2SK' });
+    expect(input.ExpressionAttributeNames).toMatchObject({
+      '#et': 'entityType',
+      '#gsi2pk': 'GSI2PK',
+      '#gsi2sk': 'GSI2SK',
+    });
   });
 
   it('[NFR-014] writes an auth.signin.success audit entry for the user, with the request id as correlation id', async () => {
@@ -118,7 +122,9 @@ describe('post-auth trigger', () => {
   it('[NFR-014] falls back to a constant correlation id when no Lambda context is given', async () => {
     await handler(event(), undefined as unknown as Context);
     const calls = ddb.commandCalls(PutCommand);
-    expect((calls[0]!.args[0].input.Item as Record<string, unknown>).correlationId).toBe('post-auth');
+    expect((calls[0]!.args[0].input.Item as Record<string, unknown>).correlationId).toBe(
+      'post-auth',
+    );
   });
 });
 

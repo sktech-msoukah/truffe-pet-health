@@ -65,10 +65,18 @@ describe('ConsentRecovery', () => {
     await acceptAll(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/app/settings/security'));
-    const [path, options] = apiRequest.mock.calls[0] as [string, { method: string; body: Record<string, unknown> }];
+    const [path, options] = apiRequest.mock.calls[0] as [
+      string,
+      { method: string; body: Record<string, unknown> },
+    ];
     expect(path).toBe('/v1/me/consents');
     expect(options.method).toBe('POST');
-    expect(options.body).toMatchObject({ acceptTerms: true, acceptPrivacy: true, ageConfirmed: true, locale: 'en' });
+    expect(options.body).toMatchObject({
+      acceptTerms: true,
+      acceptPrivacy: true,
+      ageConfirmed: true,
+      locale: 'en',
+    });
     expect(typeof options.body.timeZone).toBe('string');
     expect(auth.clear).toHaveBeenCalled();
   });
@@ -87,7 +95,10 @@ describe('ConsentRecovery', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(apiRequest).not.toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: 'Terms of Use' })).toHaveAttribute('href', '/legal/terms');
+    expect(screen.getByRole('link', { name: 'Terms of Use' })).toHaveAttribute(
+      'href',
+      '/legal/terms',
+    );
   });
 
   it('[FR-003] shows an error and stays on the page when the server fails', async () => {

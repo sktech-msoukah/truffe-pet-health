@@ -3,7 +3,13 @@ import { ChangePasswordRequestSchema } from '@truffe-pet-health/shared/api/me';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiClientError } from '../../api/client.ts';
-import { Alert, Button, FormErrorSummary, PasswordField, type FormErrorItem } from '../../components/ui/index.ts';
+import {
+  Alert,
+  Button,
+  FormErrorSummary,
+  PasswordField,
+  type FormErrorItem,
+} from '../../components/ui/index.ts';
 import { changePassword } from './api.ts';
 import { errorText } from './messages.ts';
 
@@ -38,10 +44,15 @@ export function ChangePasswordForm(): ReactElement {
         const field = issue.path[0] as FieldName;
         if (found[field]) continue;
         if (field === 'currentPassword') found[field] = t('errors:field.required');
-        else found[field] = issue.code === 'too_big' ? t('errors:field.passwordTooLong') : t('errors:field.passwordRule');
+        else
+          found[field] =
+            issue.code === 'too_big'
+              ? t('errors:field.passwordTooLong')
+              : t('errors:field.passwordRule');
       }
     }
-    if (!found.newPassword && confirm !== newPassword) found.confirm = t('errors:field.passwordMismatch');
+    if (!found.newPassword && confirm !== newPassword)
+      found.confirm = t('errors:field.passwordMismatch');
     setErrors(found);
     if (Object.keys(found).length > 0 || !parsed.success) {
       setFocusSignal((n) => n + 1);
@@ -72,7 +83,11 @@ export function ChangePasswordForm(): ReactElement {
     <section aria-labelledby="pw-title" className="settings-section">
       <h2 id="pw-title">{t('settings:password.title')}</h2>
       <form onSubmit={(e) => void onSubmit(e)} noValidate>
-        <FormErrorSummary title={t('errors:validation')} errors={summary} focusSignal={focusSignal} />
+        <FormErrorSummary
+          title={t('errors:validation')}
+          errors={summary}
+          focusSignal={focusSignal}
+        />
         <PasswordField
           id={FIELD_IDS.currentPassword}
           label={t('settings:password.current')}

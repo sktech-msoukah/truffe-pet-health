@@ -93,7 +93,11 @@ export function ResetPassword(): ReactElement {
       footer={<Link to="/sign-in">{t('auth:forgot.backToSignIn')}</Link>}
     >
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="auth-form">
-        <FormErrorSummary title={t('errors:validation')} focusSignal={focusSignal} errors={summary} />
+        <FormErrorSummary
+          title={t('errors:validation')}
+          focusSignal={focusSignal}
+          errors={summary}
+        />
         <TextField
           id="reset-email"
           name="email"

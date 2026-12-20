@@ -28,7 +28,11 @@ export const CONSENTS_PATH = '/v1/me/consents';
 
 export const routes: HttpRoute[] = [
   { method: 'POST', path: SIGN_UP_PATH, handler: route(signUpRouteOptions, signUpHandler) },
-  { method: 'POST', path: RESEND_CODE_PATH, handler: route(resendCodeRouteOptions, resendCodeHandler) },
+  {
+    method: 'POST',
+    path: RESEND_CODE_PATH,
+    handler: route(resendCodeRouteOptions, resendCodeHandler),
+  },
   { method: 'GET', path: SESSION_PATH, handler: getSession },
   { method: 'PUT', path: LANGUAGE_PATH, handler: putLanguage },
   { method: 'POST', path: PASSWORD_PATH, handler: postPassword },

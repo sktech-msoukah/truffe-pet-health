@@ -64,7 +64,9 @@ describe('ResetPassword', () => {
     session.confirmPasswordReset.mockRejectedValue(flowError('ExpiredCodeException'));
     const { user } = await setup();
     await fill(user);
-    expect(await screen.findByText('This code has expired. Request a new one.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('This code has expired. Request a new one.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Request a new code' })).toHaveAttribute(
       'href',
       '/forgot-password',

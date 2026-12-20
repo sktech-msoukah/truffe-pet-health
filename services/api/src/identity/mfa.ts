@@ -188,7 +188,8 @@ const syncProfileAfterCognito = async (sub: string, mfaEnabled: boolean): Promis
 };
 
 const mapTotpError = (error: unknown): unknown => {
-  const name = typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined;
+  const name =
+    typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined;
   if (name === 'NotAuthorizedException') {
     // The server token lost its admin scope (pre-token lookup failed closed): not the user's fault (m9).
     logger.error('PreTokenScopeMissing', { event: 'PreTokenScopeMissing' });
@@ -215,7 +216,11 @@ export const setupMfa = async (sub: string, input: MfaSetupRequest): Promise<Mfa
     });
     refreshToken = refreshTokenOf(auth);
     const out = await cognitoClient
-      .send(new AssociateSoftwareTokenCommand({ AccessToken: auth.kind === 'tokens' ? auth.accessToken : undefined }))
+      .send(
+        new AssociateSoftwareTokenCommand({
+          AccessToken: auth.kind === 'tokens' ? auth.accessToken : undefined,
+        }),
+      )
       .catch((error: unknown) => {
         throw mapTotpError(error);
       });

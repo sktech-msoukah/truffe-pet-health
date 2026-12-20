@@ -1,7 +1,10 @@
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode } from 'react';
 import { describedBy } from './describe.ts';
 
-export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'children'> {
+export interface CheckboxProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'children'
+> {
   /** Label content; may contain links (e.g. terms). */
   label: ReactNode;
   error?: ReactNode;
@@ -19,7 +22,9 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
   const hintId = hint ? `${inputId}-hint` : null;
   const errorId = error ? `${inputId}-error` : null;
   return (
-    <div className={['ui-check', error ? 'ui-check--error' : '', className].filter(Boolean).join(' ')}>
+    <div
+      className={['ui-check', error ? 'ui-check--error' : '', className].filter(Boolean).join(' ')}
+    >
       <div className="ui-check__row">
         <input
           {...rest}
@@ -32,7 +37,12 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
         />
         <label htmlFor={inputId} className="ui-check__label">
           {label}
-          {requiredMarker ? <span className="ui-field__required" aria-hidden="true"> {requiredMarker}</span> : null}
+          {requiredMarker ? (
+            <span className="ui-field__required" aria-hidden="true">
+              {' '}
+              {requiredMarker}
+            </span>
+          ) : null}
         </label>
       </div>
       {hint ? (

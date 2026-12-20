@@ -85,7 +85,12 @@ describe('mailer', () => {
   it('[FR-012] reads SSM once per mailer (cold start)', async () => {
     withSender();
     const mailer = createMailer({ env: baseEnv, ...makeSinks() });
-    const req = { to: 'a@example.test', template: 'mfaEnabled', lang: 'en', params: { date: 'd', time: 't' } } as const;
+    const req = {
+      to: 'a@example.test',
+      template: 'mfaEnabled',
+      lang: 'en',
+      params: { date: 'd', time: 't' },
+    } as const;
     await mailer.send(req);
     await mailer.send(req);
     expect(ssmMock.commandCalls(GetParametersCommand)).toHaveLength(1);
@@ -94,33 +99,62 @@ describe('mailer', () => {
 
   it('[FR-034] skips with SecurityEmailSkipped when no sender parameter is configured', async () => {
     const s = makeSinks();
-    const outcome = await createMailer({ env: {}, ...s }).send({ to: 'a@example.test', template: 'signUpAttempt', lang: 'fr' });
+    const outcome = await createMailer({ env: {}, ...s }).send({
+      to: 'a@example.test',
+      template: 'signUpAttempt',
+      lang: 'fr',
+    });
     expect(outcome).toBe('skipped');
     expect(sesMock.commandCalls(SendEmailCommand)).toHaveLength(0);
-    expect(s.logger.info).toHaveBeenCalledWith('SecurityEmailSkipped', expect.objectContaining({ reason: 'NO_SENDER' }));
+    expect(s.logger.info).toHaveBeenCalledWith(
+      'SecurityEmailSkipped',
+      expect.objectContaining({ reason: 'NO_SENDER' }),
+    );
   });
 
   it('[FR-034] skips when the SSM parameter has no value', async () => {
     ssmMock.on(GetParametersCommand).resolves({ Parameters: [], InvalidParameters: [FROM] });
-    const outcome = await createMailer({ env: baseEnv, ...makeSinks() }).send({ to: 'a@example.test', template: 'resend', lang: 'fr', params: { code: '1' } });
+    const outcome = await createMailer({ env: baseEnv, ...makeSinks() }).send({
+      to: 'a@example.test',
+      template: 'resend',
+      lang: 'fr',
+      params: { code: '1' },
+    });
     expect(outcome).toBe('skipped');
   });
 
   it('[FR-005] skips recipients outside a non-empty EMAIL_ALLOW_LIST, sends to listed ones', async () => {
     withSender();
-    const mailer = createMailer({ env: { ...baseEnv, EMAIL_ALLOW_LIST: ' Ok@Example.test, b@example.test' }, ...makeSinks() });
-    expect(await mailer.send({ to: 'other@example.test', template: 'signUpAttempt', lang: 'fr' })).toBe('skipped');
-    expect(await mailer.send({ to: 'ok@example.test', template: 'signUpAttempt', lang: 'fr' })).toBe('sent');
+    const mailer = createMailer({
+      env: { ...baseEnv, EMAIL_ALLOW_LIST: ' Ok@Example.test, b@example.test' },
+      ...makeSinks(),
+    });
+    expect(
+      await mailer.send({ to: 'other@example.test', template: 'signUpAttempt', lang: 'fr' }),
+    ).toBe('skipped');
+    expect(
+      await mailer.send({ to: 'ok@example.test', template: 'signUpAttempt', lang: 'fr' }),
+    ).toBe('sent');
     expect(parseAllowList('')).toEqual(new Set());
   });
 
   it('[FR-015] returns failed (never throws) on MessageRejected and logs no PII', async () => {
     withSender();
-    sesMock.on(SendEmailCommand).rejects(new MessageRejected({ message: 'rejected for secret@example.test', $metadata: {} }));
+    sesMock
+      .on(SendEmailCommand)
+      .rejects(new MessageRejected({ message: 'rejected for secret@example.test', $metadata: {} }));
     const s = makeSinks();
-    const outcome = await createMailer({ env: baseEnv, ...s }).send({ to: 'secret@example.test', template: 'passwordResetDone', lang: 'en', params: { date: 'd', time: 't' } });
+    const outcome = await createMailer({ env: baseEnv, ...s }).send({
+      to: 'secret@example.test',
+      template: 'passwordResetDone',
+      lang: 'en',
+      params: { date: 'd', time: 't' },
+    });
     expect(outcome).toBe('failed');
-    expect(s.logger.warn).toHaveBeenCalledWith('SecurityEmailFailed', expect.objectContaining({ errorName: 'MessageRejected' }));
+    expect(s.logger.warn).toHaveBeenCalledWith(
+      'SecurityEmailFailed',
+      expect.objectContaining({ errorName: 'MessageRejected' }),
+    );
     expect(s.metrics.addMetric).toHaveBeenCalledWith('SecurityEmailFailed', expect.anything(), 1);
     const logged = JSON.stringify([s.logger.info.mock.calls, s.logger.warn.mock.calls]);
     expect(logged).not.toContain('secret@example.test');
@@ -128,10 +162,21 @@ describe('mailer', () => {
   });
 
   it('[FR-034] returns failed on throttling and on SSM errors, then retries SSM next call', async () => {
-    ssmMock.on(GetParametersCommand).rejectsOnce(new Error('boom')).resolves({ Parameters: [{ Name: FROM, Value: 'n@example.test' }] });
-    sesMock.on(SendEmailCommand).rejectsOnce(Object.assign(new Error('slow'), { name: 'TooManyRequestsException' })).resolves({});
+    ssmMock
+      .on(GetParametersCommand)
+      .rejectsOnce(new Error('boom'))
+      .resolves({ Parameters: [{ Name: FROM, Value: 'n@example.test' }] });
+    sesMock
+      .on(SendEmailCommand)
+      .rejectsOnce(Object.assign(new Error('slow'), { name: 'TooManyRequestsException' }))
+      .resolves({});
     const mailer = createMailer({ env: baseEnv, ...makeSinks() });
-    const req = { to: 'a@example.test', template: 'resend', lang: 'fr', params: { code: '1' } } as const;
+    const req = {
+      to: 'a@example.test',
+      template: 'resend',
+      lang: 'fr',
+      params: { code: '1' },
+    } as const;
     expect(await mailer.send(req)).toBe('failed');
     expect(await mailer.send(req)).toBe('failed');
     expect(await mailer.send(req)).toBe('sent');

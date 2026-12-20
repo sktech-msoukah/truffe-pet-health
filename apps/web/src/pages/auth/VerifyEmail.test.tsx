@@ -24,7 +24,16 @@ function Where() {
   return <p data-testid="where">{`${loc.pathname}${loc.search}`}</p>;
 }
 
-async function renderPage(entry: string | { pathname: string; search: string; state?: unknown } = '/verify-email?email=claire%40example.com', lng: 'en' | 'fr' = 'en') {
+async function renderPage(
+  entry:
+    | string
+    | {
+        pathname: string;
+        search: string;
+        state?: unknown;
+      } = '/verify-email?email=claire%40example.com',
+  lng: 'en' | 'fr' = 'en',
+) {
   const i18n = await createI18n(lng);
   return render(
     <I18nextProvider i18n={i18n}>
@@ -56,7 +65,11 @@ describe('VerifyEmail', () => {
   });
 
   it('[US-002] [FR-004] shows the e-mail and, after sign-up, the neutral message', async () => {
-    await renderPage({ pathname: '/verify-email', search: '?email=claire%40example.com', state: { fromSignUp: true } });
+    await renderPage({
+      pathname: '/verify-email',
+      search: '?email=claire%40example.com',
+      state: { fromSignUp: true },
+    });
     expect(screen.getByRole('heading', { level: 1, name: 'Check your email' })).toBeInTheDocument();
     expect(screen.getByText(/claire@example\.com/)).toBeInTheDocument();
     expect(screen.getByText(/If this address can be used/)).toBeInTheDocument();
@@ -67,7 +80,9 @@ describe('VerifyEmail', () => {
     await renderPage();
     await enterCode(user, '123456');
     await user.click(screen.getByRole('button', { name: 'Verify' }));
-    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/sign-in?verified=1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent('/sign-in?verified=1'),
+    );
     expect(confirmSignUpCode).toHaveBeenCalledWith('claire@example.com', '123456');
   });
 
@@ -89,37 +104,61 @@ describe('VerifyEmail', () => {
 
   it('[US-002] [FR-004] wrong code shows the mismatch message on the field', async () => {
     confirmSignUpCode.mockRejectedValueOnce(
-      new AuthFlowError({ code: 'CODE_MISMATCH', messageKey: 'codeMismatch', needsVerification: false }),
+      new AuthFlowError({
+        code: 'CODE_MISMATCH',
+        messageKey: 'codeMismatch',
+        needsVerification: false,
+      }),
     );
     const user = userEvent.setup();
     await renderPage();
     await enterCode(user, '000000');
     await user.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(await screen.findByText('Incorrect code. Check the code and try again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Incorrect code. Check the code and try again.'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/Verification code/)).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('[US-002] [FR-004] expired code: message, resend available, sign up again hint', async () => {
     confirmSignUpCode.mockRejectedValueOnce(
-      new AuthFlowError({ code: 'CODE_EXPIRED', messageKey: 'codeExpired', needsVerification: false }),
+      new AuthFlowError({
+        code: 'CODE_EXPIRED',
+        messageKey: 'codeExpired',
+        needsVerification: false,
+      }),
     );
     const user = userEvent.setup();
     await renderPage();
     await enterCode(user, '123456');
     await user.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(await screen.findByText('This code has expired. Request a new one.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('This code has expired. Request a new one.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend code' })).toBeEnabled();
-    expect(screen.getByRole('link', { name: 'Create my account again' })).toHaveAttribute('href', '/sign-up');
+    expect(screen.getByRole('link', { name: 'Create my account again' })).toHaveAttribute(
+      'href',
+      '/sign-up',
+    );
   });
 
   it('[US-002] [FR-004] resend posts the e-mail and shows the neutral confirmation', async () => {
     const user = userEvent.setup();
     await renderPage();
     await user.click(screen.getByRole('button', { name: 'Resend code' }));
-    expect(await screen.findByText('If a code can be sent, it will arrive in a few moments.')).toBeInTheDocument();
-    const [path, options] = apiRequest.mock.calls[0] as [string, { method: string; body: unknown; anonymous: boolean }];
+    expect(
+      await screen.findByText('If a code can be sent, it will arrive in a few moments.'),
+    ).toBeInTheDocument();
+    const [path, options] = apiRequest.mock.calls[0] as [
+      string,
+      { method: string; body: unknown; anonymous: boolean },
+    ];
     expect(path).toBe('/v1/auth/resend-code');
-    expect(options).toMatchObject({ method: 'POST', anonymous: true, body: { email: 'claire@example.com', locale: 'en' } });
+    expect(options).toMatchObject({
+      method: 'POST',
+      anonymous: true,
+      body: { email: 'claire@example.com', locale: 'en' },
+    });
   });
 
   it('[US-002] [FR-004] resend limit (429): told to try again later', async () => {
@@ -129,17 +168,25 @@ describe('VerifyEmail', () => {
     const user = userEvent.setup();
     await renderPage();
     await user.click(screen.getByRole('button', { name: 'Resend code' }));
-    expect(await screen.findByText('Too many codes requested. Try again later.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Too many codes requested. Try again later.'),
+    ).toBeInTheDocument();
   });
 
   it('[US-002] [FR-004] resend 503 shows the delivery message', async () => {
     apiRequest.mockRejectedValueOnce(
-      new ApiClientError({ status: 503, code: 'EMAIL_DELIVERY_UNAVAILABLE', messageKey: 'emailDeliveryUnavailable' }),
+      new ApiClientError({
+        status: 503,
+        code: 'EMAIL_DELIVERY_UNAVAILABLE',
+        messageKey: 'emailDeliveryUnavailable',
+      }),
     );
     const user = userEvent.setup();
     await renderPage();
     await user.click(screen.getByRole('button', { name: 'Resend code' }));
-    expect(await screen.findByText('We cannot send the email right now, try again later.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('We cannot send the email right now, try again later.'),
+    ).toBeInTheDocument();
   });
 
   it('[US-002] [FR-004] without e-mail in the URL, resend is disabled and a generic intro is shown', async () => {
@@ -155,13 +202,19 @@ describe('VerifyEmail', () => {
     await enterCode(user, '123456');
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(confirmSignUpCode).not.toHaveBeenCalled();
-    expect(await screen.findByText('You are offline, try again when connected')).toBeInTheDocument();
+    expect(
+      await screen.findByText('You are offline, try again when connected'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/Verification code/)).toHaveValue('123456');
   });
 
   it('[NFR-022] has no axe violations (idle and with an error)', async () => {
     confirmSignUpCode.mockRejectedValueOnce(
-      new AuthFlowError({ code: 'CODE_MISMATCH', messageKey: 'codeMismatch', needsVerification: false }),
+      new AuthFlowError({
+        code: 'CODE_MISMATCH',
+        messageKey: 'codeMismatch',
+        needsVerification: false,
+      }),
     );
     const user = userEvent.setup();
     const { container } = await renderPage();

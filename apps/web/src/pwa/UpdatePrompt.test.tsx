@@ -47,11 +47,17 @@ describe('UpdatePrompt', () => {
 
   it('[FR-041] [US-017] shows the prompt, flushes drafts and reloads on accept', async () => {
     const flush = vi.fn();
-    const unregister = registerDirtyForm({ isDirty: () => true, hasExcludedInput: () => false, flush });
+    const unregister = registerDirtyForm({
+      isDirty: () => true,
+      hasExcludedInput: () => false,
+      flush,
+    });
     const { container } = await setup();
     act(() => trigger?.());
     expect(screen.getByRole('status')).toHaveTextContent('A new version is available, reload');
-    expect(screen.getByRole('status')).toHaveTextContent('Your unsaved input will be restored after reloading.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your unsaved input will be restored after reloading.',
+    );
     expect(await axe(container)).toHaveNoViolations();
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
     expect(flush).toHaveBeenCalledTimes(1);
@@ -68,12 +74,18 @@ describe('UpdatePrompt', () => {
   });
 
   it('[FR-041] [US-017] asks for confirmation when sensitive fields hold input', async () => {
-    const unregister = registerDirtyForm({ isDirty: () => true, hasExcludedInput: () => true, flush: vi.fn() });
+    const unregister = registerDirtyForm({
+      isDirty: () => true,
+      hasExcludedInput: () => true,
+      flush: vi.fn(),
+    });
     await setup();
     act(() => trigger?.());
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
     expect(updateServiceWorker).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('Sensitive fields (password, code) are not kept');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Sensitive fields (password, code) are not kept',
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(updateServiceWorker).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }));

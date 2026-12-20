@@ -22,6 +22,8 @@ async function setLang(page: Page, lang: 'fr' | 'en'): Promise<void> {
 }
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
+  // Entrance animations (opacity) skew the colour-contrast computation: wait until they end.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(
     results.violations.map((v) => ({

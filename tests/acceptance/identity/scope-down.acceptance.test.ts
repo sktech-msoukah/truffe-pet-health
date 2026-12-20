@@ -38,7 +38,9 @@ import {
  */
 const enabled = isAcceptanceEnabled();
 if (!enabled) {
-  console.warn('[T084] scope-down acceptance skipped: set RUN_ACCEPTANCE=1 (see tests/acceptance/identity/helpers.ts).');
+  console.warn(
+    '[T084] scope-down acceptance skipped: set RUN_ACCEPTANCE=1 (see tests/acceptance/identity/helpers.ts).',
+  );
 }
 
 const ADMIN_SCOPE = 'aws.cognito.signin.user.admin';
@@ -79,26 +81,43 @@ describe.skipIf(!enabled)('scope-down acceptance (dev)', { timeout: 180_000 }, (
 
     it('every Cognito self-service call is refused', async () => {
       const calls: [string, () => Promise<unknown>][] = [
-        ['SetUserMFAPreference', () =>
-          rt.cognito.send(new SetUserMFAPreferenceCommand({
-            AccessToken: access,
-            SoftwareTokenMfaSettings: { Enabled: false },
-          }))],
-        ['ChangePassword', () =>
-          rt.cognito.send(new ChangePasswordCommand({
-            AccessToken: access,
-            PreviousPassword: user.password,
-            ProposedPassword: randomPassword(),
-          }))],
+        [
+          'SetUserMFAPreference',
+          () =>
+            rt.cognito.send(
+              new SetUserMFAPreferenceCommand({
+                AccessToken: access,
+                SoftwareTokenMfaSettings: { Enabled: false },
+              }),
+            ),
+        ],
+        [
+          'ChangePassword',
+          () =>
+            rt.cognito.send(
+              new ChangePasswordCommand({
+                AccessToken: access,
+                PreviousPassword: user.password,
+                ProposedPassword: randomPassword(),
+              }),
+            ),
+        ],
         ['DeleteUser', () => rt.cognito.send(new DeleteUserCommand({ AccessToken: access }))],
         ['GlobalSignOut', () => rt.cognito.send(new GlobalSignOutCommand({ AccessToken: access }))],
-        ['AssociateSoftwareToken', () =>
-          rt.cognito.send(new AssociateSoftwareTokenCommand({ AccessToken: access }))],
-        ['UpdateUserAttributes', () =>
-          rt.cognito.send(new UpdateUserAttributesCommand({
-            AccessToken: access,
-            UserAttributes: [{ Name: 'locale', Value: 'en' }],
-          }))],
+        [
+          'AssociateSoftwareToken',
+          () => rt.cognito.send(new AssociateSoftwareTokenCommand({ AccessToken: access })),
+        ],
+        [
+          'UpdateUserAttributes',
+          () =>
+            rt.cognito.send(
+              new UpdateUserAttributesCommand({
+                AccessToken: access,
+                UserAttributes: [{ Name: 'locale', Value: 'en' }],
+              }),
+            ),
+        ],
         ['GetUser', () => rt.cognito.send(new GetUserCommand({ AccessToken: access }))],
       ];
       for (const [label, call] of calls) {
@@ -139,7 +158,10 @@ describe.skipIf(!enabled)('scope-down acceptance (dev)', { timeout: 180_000 }, (
     let code = '';
 
     it('setup -> TOTP code -> enable (audit auth.mfa.enabled); sign-in then asks for a code', async () => {
-      const setup = await api(rt, 'POST', '/v1/me/mfa/setup', { token: access, body: { password: user.password } });
+      const setup = await api(rt, 'POST', '/v1/me/mfa/setup', {
+        token: access,
+        body: { password: user.password },
+      });
       expect(setup.status).toBe(200);
       secret = MfaSetupResponseSchema.parse(setup.body).secretCode;
       code = await freshTotp(secret);
@@ -148,7 +170,10 @@ describe.skipIf(!enabled)('scope-down acceptance (dev)', { timeout: 180_000 }, (
         body: { password: user.password, code },
       });
       expect(enable.status).toBe(200);
-      expect(MfaStateResponseSchema.parse(enable.body)).toEqual({ mfaEnabled: true, changed: true });
+      expect(MfaStateResponseSchema.parse(enable.body)).toEqual({
+        mfaEnabled: true,
+        changed: true,
+      });
       expect(await waitForAudit(rt, user.sub ?? '', 'auth.mfa.enabled')).toBe(true);
 
       const outcome = await srpSignIn(rt, user.email, user.password);

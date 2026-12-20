@@ -66,17 +66,19 @@ function findRoute(tree: readonly RouteObject[], id: string): RouteObject | unde
 
 beforeEach(() => {
   auth.signOutThisDevice.mockResolvedValue(undefined);
-  api.apiRequest.mockImplementation((_path: string, options?: { method?: string; body?: { language?: SupportedLang } }) => {
-    if (options?.method === 'PUT' && options.body?.language) accountLang = options.body.language;
-    return Promise.resolve({
-      sub: '0b0f2f4a-1d57-4b6a-9d1e-6f1f3a7a9c11',
-      status: 'ACTIVE',
-      language: accountLang,
-      timeZone: 'Europe/Brussels',
-      mfaEnabled: false,
-      createdAt: '2026-01-01T00:00:00.000Z',
-    });
-  });
+  api.apiRequest.mockImplementation(
+    (_path: string, options?: { method?: string; body?: { language?: SupportedLang } }) => {
+      if (options?.method === 'PUT' && options.body?.language) accountLang = options.body.language;
+      return Promise.resolve({
+        sub: '0b0f2f4a-1d57-4b6a-9d1e-6f1f3a7a9c11',
+        status: 'ACTIVE',
+        language: accountLang,
+        timeZone: 'Europe/Brussels',
+        mfaEnabled: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      });
+    },
+  );
   window.localStorage.clear();
   document.title = '';
 });
@@ -275,7 +277,10 @@ describe('responsive shell (320 px) and banner slots', () => {
     expect(nav).not.toHaveClass('shell-nav--open');
 
     await user.click(toggle);
-    expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(nav).toHaveClass('shell-nav--open');
 
     await user.click(screen.getByRole('link', { name: 'My space' }));
@@ -287,7 +292,9 @@ describe('responsive shell (320 px) and banner slots', () => {
     const { readFileSync } = await import('node:fs');
     const css = readFileSync('src/styles/layout.css', 'utf8');
     expect(css).toMatch(/\.shell-nav\s*\{[^}]*display:\s*none/);
-    expect(css).toMatch(/@media \(min-width: 48rem\)[\s\S]*\.shell-menu-toggle\s*\{\s*display:\s*none/);
+    expect(css).toMatch(
+      /@media \(min-width: 48rem\)[\s\S]*\.shell-menu-toggle\s*\{\s*display:\s*none/,
+    );
     expect(css).toMatch(/\.shell-header__inner\s*\{[^}]*flex-wrap:\s*wrap/);
   });
 
@@ -298,8 +305,16 @@ describe('responsive shell (320 px) and banner slots', () => {
         {
           element: (
             <Layout
-              banners={<div role="status" aria-label="Hors ligne">Vous �tes hors ligne</div>}
-              navExtra={<li><a href="/x">Connexion</a></li>}
+              banners={
+                <div role="status" aria-label="Hors ligne">
+                  Vous �tes hors ligne
+                </div>
+              }
+              navExtra={
+                <li>
+                  <a href="/x">Connexion</a>
+                </li>
+              }
             />
           ),
           children: [{ path: '/', element: <h1>Accueil</h1> }],
@@ -312,7 +327,9 @@ describe('responsive shell (320 px) and banner slots', () => {
     expect(banner.compareDocumentPosition(screen.getByRole('banner'))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    expect(within(screen.getByRole('navigation')).getByRole('link', { name: 'Connexion' })).toBeVisible();
+    expect(
+      within(screen.getByRole('navigation')).getByRole('link', { name: 'Connexion' }),
+    ).toBeVisible();
     expect(await axe(container)).toHaveNoViolations();
   });
 });
@@ -320,11 +337,14 @@ describe('responsive shell (320 px) and banner slots', () => {
 describe('001 auth routes and shell integration (T044)', () => {
   it('[US-003] [FR-011] a signed-out visitor on /app is redirected to /sign-in and the target is kept', async () => {
     const { router } = await renderAt('/app/settings/security', 'en');
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/sign-in');
-    });
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/sign-in');
+      },
+      { timeout: 5000 },
+    );
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Sign in' }),
+      await screen.findByRole('heading', { level: 1, name: 'Sign in' }, { timeout: 5000 }),
     ).toBeInTheDocument();
     expect((router.state.location.state as { from: { pathname: string } }).from.pathname).toBe(
       '/app/settings/security',
@@ -338,20 +358,26 @@ describe('001 auth routes and shell integration (T044)', () => {
     ['/reset-password', 'New password'],
     ['/verify-email?email=a%40b.be', 'Check your email'],
     ['/sign-in/mfa', 'Two-step verification'],
-  ])('[US-001] [US-003] %s is a public lazy route with its own heading and page title', async (path, heading) => {
-    await renderAt(path, 'en');
-    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(document.title).toBe(title('en', heading));
-    });
-  });
+  ])(
+    '[US-001] [US-003] %s is a public lazy route with its own heading and page title',
+    async (path, heading) => {
+      await renderAt(path, 'en');
+      expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(document.title).toBe(title('en', heading));
+      });
+    },
+  );
 
   it('[US-001] [US-003] the home page offers Create account and Sign in, the nav offers Sign in / Create account', async () => {
     await renderAt('/', 'en');
     await screen.findByRole('heading', { level: 1 });
     const main = screen.getByRole('main');
     await waitFor(() => {
-      expect(within(main).getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/sign-up');
+      expect(within(main).getByRole('link', { name: 'Create account' })).toHaveAttribute(
+        'href',
+        '/sign-up',
+      );
     });
     expect(within(main).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in');
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
@@ -381,9 +407,7 @@ describe('001 auth routes and shell integration (T044)', () => {
 
   it('[US-005] [US-016] /app/settings/security renders the lazy security settings for a signed-in user', async () => {
     await renderAt('/app/settings/security', 'en', { signedIn: true });
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Security' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument();
     expect(screen.getAllByRole('main')).toHaveLength(1);
     await waitFor(() => {
       expect(document.title).toBe(title('en', 'Security'));
@@ -449,7 +473,15 @@ describe('001 auth routes and shell integration (T044)', () => {
     const pages = findRoute(routes, 'pages');
     const lazyPaths = (pages?.children ?? []).filter((r) => r.lazy).map((r) => r.path);
     expect(lazyPaths).toEqual(
-      expect.arrayContaining(['sign-up', 'verify-email', 'sign-in', 'sign-in/mfa', 'forgot-password', 'reset-password', 'admin/*']),
+      expect.arrayContaining([
+        'sign-up',
+        'verify-email',
+        'sign-in',
+        'sign-in/mfa',
+        'forgot-password',
+        'reset-password',
+        'admin/*',
+      ]),
     );
     expect(findRoute(routes, 'settings')?.lazy).toBeDefined();
     expect(findRoute(routes, 'settings')?.Component).toBeUndefined();

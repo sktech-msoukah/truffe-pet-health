@@ -23,7 +23,9 @@ export function totpIssuer(env: 'dev' | 'prod' | undefined): string {
 
 /** `otpauth://totp/<issuer>:<email>?secret=<secret>&issuer=<issuer>`, built locally. */
 export function buildOtpauthUri(issuer: string, email: string | undefined, secret: string): string {
-  const label = email ? `${encodeURIComponent(issuer)}:${encodeURIComponent(email)}` : encodeURIComponent(issuer);
+  const label = email
+    ? `${encodeURIComponent(issuer)}:${encodeURIComponent(email)}`
+    : encodeURIComponent(issuer);
   return `otpauth://totp/${label}?secret=${encodeURIComponent(secret)}&issuer=${encodeURIComponent(issuer)}`;
 }
 

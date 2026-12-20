@@ -50,7 +50,11 @@ export const handler = async (event: PreSignUpTriggerEvent): Promise<PreSignUpTr
   if (!item || typeof item.nonce !== 'string') return reject('NO_PENDING');
 
   const issuedAt = typeof item.nonceIssuedAt === 'string' ? Date.parse(item.nonceIssuedAt) : NaN;
-  if (Number.isNaN(issuedAt) || Date.now() - issuedAt > NONCE_MAX_AGE_MS || issuedAt - Date.now() > 60_000) {
+  if (
+    Number.isNaN(issuedAt) ||
+    Date.now() - issuedAt > NONCE_MAX_AGE_MS ||
+    issuedAt - Date.now() > 60_000
+  ) {
     return reject('NONCE_EXPIRED');
   }
   if (!safeEqual(nonce, item.nonce)) return reject('NONCE_MISMATCH');

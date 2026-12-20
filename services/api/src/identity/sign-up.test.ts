@@ -5,7 +5,13 @@ import {
   CognitoIdentityProviderClient,
   SignUpCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DeleteCommand,
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,7 +91,8 @@ afterEach(() => {
 });
 
 const pendingPut = () =>
-  ddb.commandCalls(PutCommand).find((c) => c.args[0].input.TableName === 'main')?.args[0].input.Item;
+  ddb.commandCalls(PutCommand).find((c) => c.args[0].input.TableName === 'main')?.args[0].input
+    .Item;
 const auditActions = (): unknown[] =>
   ddb
     .commandCalls(PutCommand)
@@ -127,7 +134,9 @@ describe('sign-up', () => {
 
   it('[NFR-011] [FR-001] declares the signup-ip and signup-email limits on a public route', () => {
     expect(signUpRouteOptions.public).toBe(true);
-    expect(signUpRouteOptions.rateLimit?.map((l) => [l.scope, l.key, l.limit, l.windowSec])).toEqual([
+    expect(
+      signUpRouteOptions.rateLimit?.map((l) => [l.scope, l.key, l.limit, l.windowSec]),
+    ).toEqual([
       ['signup-ip', 'ip', 10, 3600],
       ['signup-email', 'email', 3, 3600],
     ]);
@@ -141,7 +150,11 @@ describe('sign-up', () => {
     });
     const fresh = await run();
     const body1 = fresh.body;
-    expect(sendMail).toHaveBeenCalledWith({ to: 'jane@example.org', template: 'signUpAttempt', lang: 'en' });
+    expect(sendMail).toHaveBeenCalledWith({
+      to: 'jane@example.org',
+      template: 'signUpAttempt',
+      lang: 'en',
+    });
     expect(ddb.commandCalls(DeleteCommand)[0]?.args[0].input.Key).toEqual({
       PK: 'SIGNUP#ab12cd34ef56ab12',
       SK: 'SIGNUP',
@@ -155,7 +168,9 @@ describe('sign-up', () => {
     const add = vi.spyOn(metrics, 'addMetric').mockImplementation(() => metrics);
     vi.spyOn(metrics, 'publishStoredMetrics').mockImplementation(() => metrics);
     cognito.on(SignUpCommand).rejects(exists());
-    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'CONFIRMED', UserAttributes: [{ Name: 'locale', Value: 'en' }] });
+    cognito
+      .on(AdminGetUserCommand)
+      .resolves({ UserStatus: 'CONFIRMED', UserAttributes: [{ Name: 'locale', Value: 'en' }] });
     await run();
     expect(add).not.toHaveBeenCalledWith('SignUpAttemptEmailDeferred', expect.anything(), 1);
     sendMail.mockReturnValue(new Promise(() => undefined));
@@ -272,7 +287,9 @@ describe('sign-up', () => {
       }
       expect(outcomes[0]?.status).toBe(400);
       expect(outcomes[1]?.status).toBe(400);
-      expect(outcomes[0]?.details).toEqual({ issues: [{ path: ['password'], code: 'password_rule' }] });
+      expect(outcomes[0]?.details).toEqual({
+        issues: [{ path: ['password'], code: 'password_rule' }],
+      });
       expect(outcomes[1]?.details).toEqual(outcomes[0]?.details);
       for (const o of outcomes) expect(o.ms).toBeGreaterThanOrEqual(1000);
     },
@@ -286,12 +303,16 @@ describe('sign-up', () => {
     await assertion;
     const input = ddb.commandCalls(DeleteCommand)[0]?.args[0].input;
     expect(input?.ConditionExpression).toBe('nonce = :mine');
-    expect(input?.ExpressionAttributeValues).toEqual({ ':mine': (pendingPut() as { nonce: string }).nonce });
+    expect(input?.ExpressionAttributeValues).toEqual({
+      ':mine': (pendingPut() as { nonce: string }).nonce,
+    });
   });
 
   it('[FR-003] a lost nonce race on rollback is ignored (the other sign-up keeps its item)', async () => {
     cognito.on(SignUpCommand).rejects(new Error('boom'));
-    ddb.on(DeleteCommand).rejects(Object.assign(new Error('c'), { name: 'ConditionalCheckFailedException' }));
+    ddb
+      .on(DeleteCommand)
+      .rejects(Object.assign(new Error('c'), { name: 'ConditionalCheckFailedException' }));
     const p = signUpHandler(request());
     const assertion = expect(p).rejects.toThrow('boom');
     await vi.advanceTimersByTimeAsync(2000);

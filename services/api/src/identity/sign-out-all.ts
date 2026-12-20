@@ -25,17 +25,20 @@ const userPoolId = (): string => {
   return value;
 };
 
-export const postSignOutAll = route({ rateLimit: [SIGN_OUT_ALL_RATE_LIMIT] }, async ({ auth, correlationId }) => {
-  const { sub } = auth;
-  await adminUserGlobalSignOut(userPoolId(), sub);
-  await bumpTokensValidAfter(sub);
-  invalidateSession(sub);
-  await writeAudit({
-    action: AuditAction.SIGNOUT_ALL,
-    actorId: sub,
-    targetType: 'user',
-    targetId: sub,
-    correlationId: correlationId ?? '',
-  });
-  return noContent({ correlationId });
-});
+export const postSignOutAll = route(
+  { rateLimit: [SIGN_OUT_ALL_RATE_LIMIT] },
+  async ({ auth, correlationId }) => {
+    const { sub } = auth;
+    await adminUserGlobalSignOut(userPoolId(), sub);
+    await bumpTokensValidAfter(sub);
+    invalidateSession(sub);
+    await writeAudit({
+      action: AuditAction.SIGNOUT_ALL,
+      actorId: sub,
+      targetType: 'user',
+      targetId: sub,
+      correlationId: correlationId ?? '',
+    });
+    return noContent({ correlationId });
+  },
+);

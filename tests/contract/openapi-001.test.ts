@@ -464,8 +464,22 @@ describe('routes, security and public routes [FR-001] [FR-004] [FR-010] [FR-012]
     expect(statuses('/v1/me/language', 'put')).toEqual(['200', '400', '401', '409', '429', '500']);
     expect(statuses('/v1/me/password', 'post')).toEqual(['204', '400', '401', '409', '429', '500']);
     expect(statuses('/v1/me/sign-out-all', 'post')).toEqual(['204', '401', '409', '429', '500']);
-    expect(statuses('/v1/me/mfa/setup', 'post')).toEqual(['200', '400', '401', '409', '429', '500']);
-    expect(statuses('/v1/me/mfa/enable', 'post')).toEqual(['200', '400', '401', '409', '429', '500']);
+    expect(statuses('/v1/me/mfa/setup', 'post')).toEqual([
+      '200',
+      '400',
+      '401',
+      '409',
+      '429',
+      '500',
+    ]);
+    expect(statuses('/v1/me/mfa/enable', 'post')).toEqual([
+      '200',
+      '400',
+      '401',
+      '409',
+      '429',
+      '500',
+    ]);
     expect(statuses('/v1/me/consents', 'post')).toEqual(['200', '201', '400', '401', '429', '500']);
     expect(statuses('/v1/me/mfa/disable', 'post')).toEqual([
       '200',

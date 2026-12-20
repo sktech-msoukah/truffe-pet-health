@@ -3,7 +3,12 @@ import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUDIT_WRITE_FAILED_METRIC, AuditWriteError, writeAudit, type AuditInput } from './audit.js';
+import {
+  AUDIT_WRITE_FAILED_METRIC,
+  AuditWriteError,
+  writeAudit,
+  type AuditInput,
+} from './audit.js';
 
 const docClient = DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'eu-west-1' }));
 const ddb = mockClient(docClient);
@@ -63,19 +68,33 @@ describe('writeAudit', () => {
 
   it('[NFR-014] accepts the actor forms anon, sub and unknown:<hmac>', async () => {
     await writeAudit(
-      input({ actorId: 'anon', action: AuditAction.SIGNUP_REQUESTED, targetType: 'email', targetId: HMAC, sourceIpHash: HMAC }),
+      input({
+        actorId: 'anon',
+        action: AuditAction.SIGNUP_REQUESTED,
+        targetType: 'email',
+        targetId: HMAC,
+        sourceIpHash: HMAC,
+      }),
       {},
       deps(),
     );
-    await writeAudit(input({ actorId: `unknown:${HMAC}`, targetType: 'email', targetId: HMAC }), {}, deps());
+    await writeAudit(
+      input({ actorId: `unknown:${HMAC}`, targetType: 'email', targetId: HMAC }),
+      {},
+      deps(),
+    );
     await writeAudit(input(), {}, deps());
-    const actors = ddb.commandCalls(PutCommand).map((c) => (c.args[0].input.Item as Record<string, string>).GSI1PK);
+    const actors = ddb
+      .commandCalls(PutCommand)
+      .map((c) => (c.args[0].input.Item as Record<string, string>).GSI1PK);
     expect(actors).toEqual(['ACTOR#anon', `ACTOR#unknown:${HMAC}`, `ACTOR#${SUB}`]);
   });
 
   it('[NFR-014] rejects an actor that looks like an email or an IP address', async () => {
     for (const actorId of ['claire@example.com', '203.0.113.7', 'unknown:claire@example.com']) {
-      await expect(writeAudit(input({ actorId }), {}, deps())).rejects.toBeInstanceOf(AuditWriteError);
+      await expect(writeAudit(input({ actorId }), {}, deps())).rejects.toBeInstanceOf(
+        AuditWriteError,
+      );
     }
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
   });
@@ -98,7 +117,14 @@ describe('writeAudit', () => {
 
   it('[NFR-014] stores no email, IP address or token in the item', async () => {
     await writeAudit(
-      input({ actorId: 'anon', action: AuditAction.SIGNUP_REQUESTED, targetType: 'email', targetId: HMAC, sourceIpHash: HMAC, reason: 'sign-up' }),
+      input({
+        actorId: 'anon',
+        action: AuditAction.SIGNUP_REQUESTED,
+        targetType: 'email',
+        targetId: HMAC,
+        sourceIpHash: HMAC,
+        reason: 'sign-up',
+      }),
       {},
       deps(),
     );
@@ -129,7 +155,11 @@ describe('writeAudit', () => {
   it('[NFR-014] bestEffort also swallows validation failures', async () => {
     const log = { error: vi.fn() };
     const metrics = { addMetric: vi.fn() };
-    await writeAudit(input({ action: 'nope' as never }), { bestEffort: true }, deps({ logger: log, metrics }));
+    await writeAudit(
+      input({ action: 'nope' as never }),
+      { bestEffort: true },
+      deps({ logger: log, metrics }),
+    );
     expect(log.error).toHaveBeenCalledOnce();
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
   });
@@ -138,7 +168,9 @@ describe('writeAudit', () => {
     const saved = process.env.AUDIT_TABLE_NAME;
     delete process.env.AUDIT_TABLE_NAME;
     try {
-      await expect(writeAudit(input(), {}, { ...deps(), tableName: undefined as never })).rejects.toThrow('AUDIT_TABLE_NAME');
+      await expect(
+        writeAudit(input(), {}, { ...deps(), tableName: undefined as never }),
+      ).rejects.toThrow('AUDIT_TABLE_NAME');
     } finally {
       if (saved !== undefined) process.env.AUDIT_TABLE_NAME = saved;
     }

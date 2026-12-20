@@ -41,14 +41,21 @@ describe('MfaDisable', () => {
     await waitFor(() => expect(onDisabled).toHaveBeenCalled()); // the parent shows the message (m7)
     expect(api.apiRequest).toHaveBeenCalledWith(
       '/v1/me/mfa/disable',
-      expect.objectContaining({ method: 'POST', body: { password: 'Truffe2026abc', code: '123456' } }),
+      expect.objectContaining({
+        method: 'POST',
+        body: { password: 'Truffe2026abc', code: '123456' },
+      }),
     );
     expect(onDisabled).toHaveBeenCalled();
   });
 
   it('[US-006] [FR-015] wrong password or code shows one neutral error and keeps the form', async () => {
     api.apiRequest.mockRejectedValue(
-      new ApiClientError({ status: 400, code: 'INVALID_CREDENTIALS', messageKey: 'invalidCredentials' }),
+      new ApiClientError({
+        status: 400,
+        code: 'INVALID_CREDENTIALS',
+        messageKey: 'invalidCredentials',
+      }),
     );
     const user = userEvent.setup();
     await renderEn(<MfaDisable />);
@@ -68,7 +75,9 @@ describe('MfaDisable', () => {
     await openForm(user);
     await user.click(screen.getByRole('button', { name: 'Disable authentication' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Two-factor authentication is not enabled on this account.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Two-factor authentication is not enabled on this account.',
+    );
     expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['me', 'session'] });
   });
 

@@ -29,10 +29,22 @@ const make = (env = 'dev') => {
   const logger = { warn: vi.fn() };
   const metrics = { addMetric: vi.fn(), publishStoredMetrics: vi.fn() };
   const hmac = vi.fn().mockResolvedValue(HMAC);
-  const handler = createHandler({ client, tableName: 'main', now: () => NOW, audit, logger, metrics, hmac, env });
+  const handler = createHandler({
+    client,
+    tableName: 'main',
+    now: () => NOW,
+    audit,
+    logger,
+    metrics,
+    hmac,
+    env,
+  });
   return { handler, audit, logger, metrics, hmac };
 };
-const run = async (h: ReturnType<typeof make>['handler'], e: PreAuthenticationTriggerEvent): Promise<unknown> => (await h(e, ctx, () => undefined)) as unknown;
+const run = async (
+  h: ReturnType<typeof make>['handler'],
+  e: PreAuthenticationTriggerEvent,
+): Promise<unknown> => (await h(e, ctx, () => undefined)) as unknown;
 const keysUsed = () => ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input.Key);
 
 beforeEach(() => ddb.reset());
@@ -44,14 +56,23 @@ describe('pre-auth trigger', () => {
     expect(await run(t.handler, event(false))).toEqual(event(false));
     expect(keysUsed()[0]).toEqual({ PK: `USER#${SUB}`, SK: 'LOCKOUT' });
     expect(t.audit).toHaveBeenCalledWith(
-      { action: 'auth.signin.attempt', actorId: SUB, targetType: 'user', targetId: SUB, correlationId: 'req-1' },
+      {
+        action: 'auth.signin.attempt',
+        actorId: SUB,
+        targetType: 'user',
+        targetId: SUB,
+        correlationId: 'req-1',
+      },
       { bestEffort: true },
       expect.anything(),
     );
   });
 
   it('[US-003] the 5th attempt is allowed', async () => {
-    ddb.on(UpdateCommand).resolvesOnce({ Attributes: { failedAttempts: 5 } }).resolvesOnce({});
+    ddb
+      .on(UpdateCommand)
+      .resolvesOnce({ Attributes: { failedAttempts: 5 } })
+      .resolvesOnce({});
     await expect(run(make().handler, event(false))).resolves.toBeDefined();
   });
 
@@ -64,7 +85,10 @@ describe('pre-auth trigger', () => {
   });
 
   it('[FR-008] the 15-minute expiry restarts the count at 1 and allows the attempt', async () => {
-    ddb.on(UpdateCommand).rejectsOnce(condFail()).resolvesOnce({ Attributes: { failedAttempts: 1 } });
+    ddb
+      .on(UpdateCommand)
+      .rejectsOnce(condFail())
+      .resolvesOnce({ Attributes: { failedAttempts: 1 } });
     await expect(run(make().handler, event(false))).resolves.toBeDefined();
   });
 
@@ -79,7 +103,9 @@ describe('pre-auth trigger', () => {
       targetType: 'email',
       targetId: HMAC,
     });
-    expect(JSON.stringify(ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input))).not.toContain('ada@');
+    expect(
+      JSON.stringify(ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input)),
+    ).not.toContain('ada@');
   });
 
   it('[US-003] unknown user behaves identically: 5 allowed, 6th denied with the same error', async () => {

@@ -29,12 +29,18 @@ const derive = (root: Buffer, label: SubkeyLabel): Buffer =>
   Buffer.from(hkdfSync('sha256', root, Buffer.alloc(0), label, 32));
 
 const loadKeys = async (): Promise<CachedKeys> => {
-  const value = await getParameter(hmacKeyParameterName(), { decrypt: true, maxAge: KEY_CACHE_SECONDS });
+  const value = await getParameter(hmacKeyParameterName(), {
+    decrypt: true,
+    maxAge: KEY_CACHE_SECONDS,
+  });
   if (!value) throw new Error('email-hmac-key parameter is empty');
   const root = Buffer.from(value, 'utf8');
   return {
     expiresAt: Date.now() + KEY_CACHE_SECONDS * 1000,
-    keys: { 'email-lookup': derive(root, 'email-lookup'), 'rate-subject': derive(root, 'rate-subject') },
+    keys: {
+      'email-lookup': derive(root, 'email-lookup'),
+      'rate-subject': derive(root, 'rate-subject'),
+    },
   };
 };
 
@@ -61,7 +67,8 @@ export const resetSecretsCache = (): void => {
 };
 
 /** Trim, lower-case and NFC-normalise an email address. */
-export const normaliseEmail = (email: string): string => email.trim().toLowerCase().normalize('NFC');
+export const normaliseEmail = (email: string): string =>
+  email.trim().toLowerCase().normalize('NFC');
 
 /** Hex HMAC-SHA-256 of the normalised email with the `email-lookup` subkey (SIGNUP# key, PROFILE GSI2PK). */
 export const emailHmac = async (email: string): Promise<string> =>
@@ -89,7 +96,9 @@ const expandIpv6 = (ip: string): number[] => {
   const headParts = head ? head.split(':') : [];
   const restParts = rest === undefined ? [] : rest ? rest.split(':') : [];
   const missing = rest === undefined ? 0 : 8 - headParts.length - restParts.length;
-  return [...headParts, ...Array<string>(missing).fill('0'), ...restParts].map((g) => parseInt(g, 16));
+  return [...headParts, ...Array<string>(missing).fill('0'), ...restParts].map((g) =>
+    parseInt(g, 16),
+  );
 };
 
 /**

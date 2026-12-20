@@ -63,7 +63,9 @@ function write(key: string, data: Values): void {
   }
 }
 
-export function useFormDraft<T extends Values>(options: UseFormDraftOptions<T>): { clear: () => void } {
+export function useFormDraft<T extends Values>(
+  options: UseFormDraftOptions<T>,
+): { clear: () => void } {
   const { key, values, restore, sensitive = [] } = options;
   const latest = useRef({ values, sensitive, restore });
   // Read once during the first render so React strict-mode remounts still see it.

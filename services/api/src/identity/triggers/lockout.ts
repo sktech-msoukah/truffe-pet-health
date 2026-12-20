@@ -95,7 +95,12 @@ export async function registerAttempt(key: PrimaryKey, deps: LockoutDeps): Promi
           UpdateExpression:
             'SET failedAttempts = :one, lastAttemptAt = :now, expiresAt = :ttl REMOVE lockedUntil',
           ConditionExpression: 'lockedUntil <= :now OR expiresAt <= :nowSec',
-          ExpressionAttributeValues: { ':one': 1, ':now': nowIso, ':ttl': expiresAt, ':nowSec': nowSec },
+          ExpressionAttributeValues: {
+            ':one': 1,
+            ':now': nowIso,
+            ':ttl': expiresAt,
+            ':nowSec': nowSec,
+          },
         }),
       );
       state = toState(restarted.Attributes);
@@ -110,7 +115,9 @@ export async function registerAttempt(key: PrimaryKey, deps: LockoutDeps): Promi
 }
 
 const lockAccount = async (key: PrimaryKey, deps: LockoutDeps, now: Date): Promise<void> => {
-  const lockedUntil = new Date(now.getTime() + IDENTITY_LIMITS.lockout.windowSec * 1000).toISOString();
+  const lockedUntil = new Date(
+    now.getTime() + IDENTITY_LIMITS.lockout.windowSec * 1000,
+  ).toISOString();
   try {
     await deps.client.send(
       new UpdateCommand({
@@ -118,7 +125,10 @@ const lockAccount = async (key: PrimaryKey, deps: LockoutDeps, now: Date): Promi
         Key: key,
         UpdateExpression: 'SET lockedUntil = :until',
         ConditionExpression: 'failedAttempts >= :limit AND attribute_not_exists(lockedUntil)',
-        ExpressionAttributeValues: { ':until': lockedUntil, ':limit': IDENTITY_LIMITS.lockout.limit },
+        ExpressionAttributeValues: {
+          ':until': lockedUntil,
+          ':limit': IDENTITY_LIMITS.lockout.limit,
+        },
       }),
     );
   } catch (error) {

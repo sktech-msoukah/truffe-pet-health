@@ -58,7 +58,9 @@ describe('useOfflineAwareSubmit', () => {
     await userEvent.type(screen.getByLabelText('field'), 'hello');
     await userEvent.click(screen.getByRole('button', { name: 'go' }));
     expect(action).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('You are offline, try again when connected');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'You are offline, try again when connected',
+    );
     expect(screen.getByLabelText('field')).toHaveValue('hello');
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -84,7 +86,9 @@ describe('OfflineBanner', () => {
     act(() => {
       setOnline(false);
     });
-    expect(screen.getByRole('status')).toHaveTextContent('You are offline. Some actions are unavailable.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'You are offline. Some actions are unavailable.',
+    );
     expect(screen.getByRole('status')).toHaveTextContent('Your input has been kept.');
     expect(await axe(container)).toHaveNoViolations();
     vi.useFakeTimers();

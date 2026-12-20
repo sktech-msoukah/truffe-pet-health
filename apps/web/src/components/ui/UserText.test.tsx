@@ -21,7 +21,11 @@ describe('UserText', () => {
   });
 
   it('[FR-036] supports a custom element and class', () => {
-    render(<UserText as="p" className="x">Rex</UserText>);
+    render(
+      <UserText as="p" className="x">
+        Rex
+      </UserText>,
+    );
     const el = screen.getByText('Rex');
     expect(el.tagName).toBe('P');
     expect(el).toHaveClass('x');

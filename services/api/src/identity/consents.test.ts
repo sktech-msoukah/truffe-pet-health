@@ -24,7 +24,10 @@ import {
 } from '../platform/middleware/fixtures.test-helpers.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import { setDefaultRateLimitDeps } from '../platform/middleware/rate-limit.ts';
-import { clearSessionCache, setDefaultProfileReader } from '../platform/middleware/session-guard.ts';
+import {
+  clearSessionCache,
+  setDefaultProfileReader,
+} from '../platform/middleware/session-guard.ts';
 import * as secrets from '../platform/secrets.ts';
 import { consentsRouteOptions, postConsents } from './consents.ts';
 import { clearLegalVersionCache } from './legal-versions.ts';
@@ -81,7 +84,10 @@ beforeEach(() => {
 
 describe('postConsents', () => {
   it('[US-002] [FR-003] creates PROFILE + 3 first-sign-in consents without SIGNUP delete, audits, answers 201', async () => {
-    ddb.on(GetCommand).resolvesOnce({}).resolves({ Item: { ...PROFILE, mfaEnabled: true } });
+    ddb
+      .on(GetCommand)
+      .resolvesOnce({})
+      .resolves({ Item: { ...PROFILE, mfaEnabled: true } });
     const res = asStructured(await call());
     expect(res.statusCode).toBe(201);
     expect(bodyOf(res)).toMatchObject({ sub: SUB, language: 'fr', mfaEnabled: true });
@@ -92,10 +98,19 @@ describe('postConsents', () => {
     const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems ?? [];
     expect(items).toHaveLength(4);
     expect(items.some((i) => i.Delete !== undefined)).toBe(false);
-    expect(items[0]?.Put?.Item).toMatchObject({ mfaEnabled: true, emailVerified: true, GSI2PK: `EMAIL#${'a'.repeat(64)}` });
+    expect(items[0]?.Put?.Item).toMatchObject({
+      mfaEnabled: true,
+      emailVerified: true,
+      GSI2PK: `EMAIL#${'a'.repeat(64)}`,
+    });
     // m4: the caller's current token must stay valid after recovery.
     expect(items[0]?.Put?.Item).toMatchObject({ tokensValidAfter: '1970-01-01T00:00:00.000Z' });
-    expect(items[1]?.Put?.Item).toMatchObject({ docType: 'terms', seq: 3, versionLabel: '2026-12', source: 'first-sign-in' });
+    expect(items[1]?.Put?.Item).toMatchObject({
+      docType: 'terms',
+      seq: 3,
+      versionLabel: '2026-12',
+      source: 'first-sign-in',
+    });
     const audit = ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item);
     expect(audit.some((i) => JSON.stringify(i).includes('auth.consents.recorded'))).toBe(true);
   });
@@ -131,7 +146,13 @@ describe('postConsents', () => {
   });
 
   it.each([
-    ['unverified', [{ Name: 'email', Value: 'a@b.fr' }, { Name: 'email_verified', Value: 'false' }]],
+    [
+      'unverified',
+      [
+        { Name: 'email', Value: 'a@b.fr' },
+        { Name: 'email_verified', Value: 'false' },
+      ],
+    ],
     ['missing', []],
   ])('[NFR-015] answers 401 when the Cognito email is %s', async (_n, attrs) => {
     ddb.on(GetCommand).resolves({});

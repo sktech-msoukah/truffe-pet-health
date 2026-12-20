@@ -88,7 +88,9 @@ describe('MFA schemas', () => {
     expect(MfaSetupRequestSchema.safeParse({ password: 'p' }).success).toBe(true);
     expect(MfaSetupRequestSchema.safeParse({ password: '' }).success).toBe(false);
     expect(MfaSetupResponseSchema.safeParse({ secretCode: 'JBSWY3DPEHPK3PXP' }).success).toBe(true);
-    expect(MfaSetupResponseSchema.safeParse({ secretCode: 'jbswy3dpehpk3pxp' }).success).toBe(false);
+    expect(MfaSetupResponseSchema.safeParse({ secretCode: 'jbswy3dpehpk3pxp' }).success).toBe(
+      false,
+    );
     expect(MfaSetupResponseSchema.safeParse({ secretCode: 'ABC' }).success).toBe(false);
     expect(MfaEnableRequestSchema.safeParse({ password: 'p', code: '123456' }).success).toBe(true);
     expect(MfaEnableRequestSchema.safeParse({ password: 'p', code: '12345' }).success).toBe(false);

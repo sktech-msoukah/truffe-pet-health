@@ -98,7 +98,8 @@ export function createMailer(options: MailerOptions = {}): Mailer {
   /** Reads the Messaging SSM parameters once per execution environment. */
   const loadConfig = async (): Promise<SenderConfig> => {
     const names = [fromParam, setParam].filter((n): n is string => n !== undefined && n !== '');
-    if (fromParam === undefined || fromParam === '') return { fromEmail: undefined, configurationSet: undefined };
+    if (fromParam === undefined || fromParam === '')
+      return { fromEmail: undefined, configurationSet: undefined };
     ssm ??= new SSMClient({});
     const out = await ssm.send(new GetParametersCommand({ Names: names }));
     const byName = new Map((out.Parameters ?? []).map((p) => [p.Name, p.Value]));

@@ -2,7 +2,6 @@
 // Hub `tokenRefresh_failure` (refresh token expired or revoked) → signedOut + "session expired".
 // After sign-in, `GET /v1/me/session` gives the account language, which overrides the UI one.
 import { useQueryClient } from '@tanstack/react-query';
-import { Hub } from 'aws-amplify/utils';
 import {
   createContext,
   useCallback,
@@ -17,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { setConsentsRequiredHandler, setUnauthorizedHandler } from '../api/client.ts';
 import { queryKeys, useSession } from '../api/queries.ts';
 import { applyAccountLanguage } from '../i18n/index.ts';
-import { clearLocalSession, hasSession, signOutThisDevice } from './session-core.ts';
+import { clearLocalSession, ensureAmplify, hasSession, signOutThisDevice } from './session-core.ts';
 
 export type AuthStatus = 'unknown' | 'signedIn' | 'signedOut';
 
@@ -64,26 +63,36 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   useEffect(() => {
     let active = true;
     void hasSession().then((signedIn) => {
-      if (active) setStatus((current) => (current === 'unknown' ? (signedIn ? 'signedIn' : 'signedOut') : current));
+      if (active)
+        setStatus((current) =>
+          current === 'unknown' ? (signedIn ? 'signedIn' : 'signedOut') : current,
+        );
     });
-    const stop = Hub.listen('auth', ({ payload }) => {
-      switch (payload.event) {
-        case 'signedIn':
-          setSessionExpired(false);
-          setStatus('signedIn');
-          break;
-        case 'signedOut':
-          setConsentsRequired(false);
-          setStatus('signedOut');
-          queryClient.removeQueries({ queryKey: queryKeys.session });
-          break;
-        case 'tokenRefresh_failure':
-          expire();
-          break;
-        default:
-          break;
-      }
-    });
+    let stop: () => void = () => undefined;
+    // Hub lives in the lazily loaded Amplify core (entry chunk budget, NFR-002).
+    void ensureAmplify()
+      .then(() => import('aws-amplify/utils'))
+      .then(({ Hub }) => {
+        if (!active) return;
+        stop = Hub.listen('auth', ({ payload }) => {
+          switch (payload.event) {
+            case 'signedIn':
+              setSessionExpired(false);
+              setStatus('signedIn');
+              break;
+            case 'signedOut':
+              setConsentsRequired(false);
+              setStatus('signedOut');
+              queryClient.removeQueries({ queryKey: queryKeys.session });
+              break;
+            case 'tokenRefresh_failure':
+              expire();
+              break;
+            default:
+              break;
+          }
+        });
+      });
     setUnauthorizedHandler(expire);
     setConsentsRequiredHandler(() => setConsentsRequired(true));
     return () => {

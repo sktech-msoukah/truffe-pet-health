@@ -45,47 +45,47 @@ export function ForgotPassword(): ReactElement {
   const resetLink = { pathname: '/reset-password' };
 
   return (
-      <AuthCard
-        title={t('auth:forgot.title')}
-        intro={t('auth:forgot.body')}
-        footer={<Link to="/sign-in">{t('auth:forgot.backToSignIn')}</Link>}
-      >
-        <form onSubmit={(e) => void onSubmit(e)} noValidate className="auth-form">
-          <FormErrorSummary
-            title={t('errors:validation')}
-            focusSignal={focusSignal}
-            errors={fieldError ? [{ fieldId: 'forgot-email', message: fieldError }] : []}
-          />
-          <TextField
-            id="forgot-email"
-            name="email"
-            type="email"
-            label={t('auth:fields.email')}
-            autoComplete="email"
-            inputMode="email"
-            required
-            value={email}
-            error={fieldError}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <Button type="submit" loading={pending} loadingLabel={t('auth:forgot.submit')}>
-            {t('auth:forgot.submit')}
-          </Button>
-        </form>
-        <div aria-live="polite">
-          {outcome === 'sent' ? (
-            <Alert tone="success">
-              <p>{t('auth:forgot.sent')}</p>
-              <Link to={resetLink} state={{ email }}>
-                {t('auth:reset.title')}
-              </Link>
-            </Alert>
-          ) : null}
-          {outcome === 'unavailable' ? (
-            <Alert tone="danger">{t('errors:emailDeliveryUnavailable')}</Alert>
-          ) : null}
-          {outcome === 'network' ? <Alert tone="danger">{t('errors:network')}</Alert> : null}
-        </div>
-      </AuthCard>
+    <AuthCard
+      title={t('auth:forgot.title')}
+      intro={t('auth:forgot.body')}
+      footer={<Link to="/sign-in">{t('auth:forgot.backToSignIn')}</Link>}
+    >
+      <form onSubmit={(e) => void onSubmit(e)} noValidate className="auth-form">
+        <FormErrorSummary
+          title={t('errors:validation')}
+          focusSignal={focusSignal}
+          errors={fieldError ? [{ fieldId: 'forgot-email', message: fieldError }] : []}
+        />
+        <TextField
+          id="forgot-email"
+          name="email"
+          type="email"
+          label={t('auth:fields.email')}
+          autoComplete="email"
+          inputMode="email"
+          required
+          value={email}
+          error={fieldError}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <Button type="submit" loading={pending} loadingLabel={t('auth:forgot.submit')}>
+          {t('auth:forgot.submit')}
+        </Button>
+      </form>
+      <div aria-live="polite">
+        {outcome === 'sent' ? (
+          <Alert tone="success">
+            <p>{t('auth:forgot.sent')}</p>
+            <Link to={resetLink} state={{ email }}>
+              {t('auth:reset.title')}
+            </Link>
+          </Alert>
+        ) : null}
+        {outcome === 'unavailable' ? (
+          <Alert tone="danger">{t('errors:emailDeliveryUnavailable')}</Alert>
+        ) : null}
+        {outcome === 'network' ? <Alert tone="danger">{t('errors:network')}</Alert> : null}
+      </div>
+    </AuthCard>
   );
 }

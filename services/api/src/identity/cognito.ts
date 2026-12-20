@@ -12,11 +12,7 @@ import {
   SignUpCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import type { Lang } from '@truffe-pet-health/shared/model/keys';
-import {
-  InvalidCredentialsError,
-  RateLimitedError,
-  ValidationError,
-} from '../platform/errors.ts';
+import { InvalidCredentialsError, RateLimitedError, ValidationError } from '../platform/errors.ts';
 
 /** `UsernameExistsException`: the account already exists. Never shown to the client (FR-005 neutral path). */
 export class UsernameExistsError extends Error {
@@ -91,7 +87,11 @@ export const signUp = async (input: SignUpInput): Promise<{ sub: string }> => {
   return { sub: out.UserSub ?? '' };
 };
 
-export const confirmSignUp = async (clientId: string, email: string, code: string): Promise<void> => {
+export const confirmSignUp = async (
+  clientId: string,
+  email: string,
+  code: string,
+): Promise<void> => {
   await call(() =>
     cognitoClient.send(
       new ConfirmSignUpCommand({ ClientId: clientId, Username: email, ConfirmationCode: code }),
@@ -130,9 +130,14 @@ export const confirmForgotPassword = async (
 };
 
 /** Revokes every refresh token of the user (the pool id comes from the caller or the trigger event). */
-export const adminUserGlobalSignOut = async (userPoolId: string, username: string): Promise<void> => {
+export const adminUserGlobalSignOut = async (
+  userPoolId: string,
+  username: string,
+): Promise<void> => {
   await call(() =>
-    cognitoClient.send(new AdminUserGlobalSignOutCommand({ UserPoolId: userPoolId, Username: username })),
+    cognitoClient.send(
+      new AdminUserGlobalSignOutCommand({ UserPoolId: userPoolId, Username: username }),
+    ),
   );
 };
 

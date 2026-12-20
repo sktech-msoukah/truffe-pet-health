@@ -12,7 +12,9 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
   apiRequest: api.apiRequest,
 }));
 const auth = vi.hoisted(() => ({ signOut: vi.fn() }));
-vi.mock('../../auth/AuthProvider.tsx', () => ({ useAuth: () => ({ signOut: auth.signOut, status: 'signedIn' }) }));
+vi.mock('../../auth/AuthProvider.tsx', () => ({
+  useAuth: () => ({ signOut: auth.signOut, status: 'signedIn' }),
+}));
 vi.mock('aws-amplify/auth', () => ({ fetchAuthSession: vi.fn() }));
 const install = vi.hoisted(() => ({ mode: 'prompt', promptInstall: vi.fn() }));
 vi.mock('../../pwa/install.ts', () => ({
@@ -46,7 +48,10 @@ beforeEach(() => {
 
 const NEW_PW = 'Truffe2027xyzw';
 
-async function fillPassword(user: ReturnType<typeof userEvent.setup>, confirm = NEW_PW): Promise<void> {
+async function fillPassword(
+  user: ReturnType<typeof userEvent.setup>,
+  confirm = NEW_PW,
+): Promise<void> {
   await user.type(screen.getByLabelText('Current password'), 'Truffe2026abc');
   await user.type(screen.getByLabelText('New password'), NEW_PW);
   await user.type(screen.getByLabelText('Confirm new password'), confirm);
@@ -82,7 +87,13 @@ describe('SecuritySettings', () => {
     api.apiRequest.mockImplementation((path: string) =>
       path === '/v1/me/session'
         ? Promise.resolve(SESSION)
-        : Promise.reject(new ApiClientError({ status: 400, code: 'INVALID_CREDENTIALS', messageKey: 'invalidCredentials' })),
+        : Promise.reject(
+            new ApiClientError({
+              status: 400,
+              code: 'INVALID_CREDENTIALS',
+              messageKey: 'invalidCredentials',
+            }),
+          ),
     );
     const user = userEvent.setup();
     await renderEn(<SecuritySettings />);
@@ -94,7 +105,9 @@ describe('SecuritySettings', () => {
 
   it('[US-006] [FR-015] shows the lost-authenticator text with the support contact', async () => {
     await renderEn(<SecuritySettings />);
-    expect(await screen.findByText(/Lost your authenticator\?.*support@truffe\.example/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Lost your authenticator\?.*support@truffe\.example/),
+    ).toBeInTheDocument();
   });
 
   it('[US-006] [FR-013] shows Enable when MFA is off and Disable when it is on', async () => {
@@ -119,7 +132,10 @@ describe('SecuritySettings', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Sign out everywhere' }));
     await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
-    expect(api.apiRequest).toHaveBeenCalledWith('/v1/me/sign-out-all', expect.objectContaining({ method: 'POST' }));
+    expect(api.apiRequest).toHaveBeenCalledWith(
+      '/v1/me/sign-out-all',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 
   it('[US-005] [FR-010] [NFR-022] the confirmation is a native modal dialog (showModal)', async () => {
@@ -175,7 +191,9 @@ describe('SecuritySettings', () => {
     await user.click(screen.getByRole('button', { name: 'Sign out of all devices' }));
     await user.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
     await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText('Signing out of all devices failed. Try again.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Signing out of all devices failed. Try again.'),
+    ).not.toBeInTheDocument();
   });
 
   it('[US-006] [FR-013] the success message survives the Enable/Disable swap (m7)', async () => {
@@ -207,14 +225,18 @@ describe('SecuritySettings', () => {
     api.apiRequest.mockImplementation((path: string) =>
       path === '/v1/me/session'
         ? Promise.resolve(SESSION)
-        : Promise.reject(new ApiClientError({ status: 500, code: 'INTERNAL_ERROR', messageKey: 'internal' })),
+        : Promise.reject(
+            new ApiClientError({ status: 500, code: 'INTERNAL_ERROR', messageKey: 'internal' }),
+          ),
     );
     const user = userEvent.setup();
     await renderEn(<SecuritySettings />);
     await user.click(screen.getByRole('button', { name: 'Sign out of all devices' }));
     await user.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
 
-    expect(await screen.findByText('Signing out of all devices failed. Try again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Signing out of all devices failed. Try again.'),
+    ).toBeInTheDocument();
     expect(auth.signOut).not.toHaveBeenCalled();
   });
 
@@ -246,7 +268,9 @@ describe('SecuritySettings', () => {
   });
 
   it('[US-006] [NFR-022] shows an error with retry when the session cannot be loaded', async () => {
-    api.apiRequest.mockRejectedValue(new ApiClientError({ status: 500, code: 'INTERNAL_ERROR', messageKey: 'internal' }));
+    api.apiRequest.mockRejectedValue(
+      new ApiClientError({ status: 500, code: 'INTERNAL_ERROR', messageKey: 'internal' }),
+    );
     await renderEn(<SecuritySettings />);
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });

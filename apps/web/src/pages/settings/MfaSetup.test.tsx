@@ -16,19 +16,30 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
 
 const SECRET = 'JBSWY3DPEHPK3PXP';
 
-function apiError(status: number, code: ApiClientError['code'], messageKey: string): ApiClientError {
+function apiError(
+  status: number,
+  code: ApiClientError['code'],
+  messageKey: string,
+): ApiClientError {
   return new ApiClientError({ status, code, messageKey });
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
-  amplify.fetchAuthSession.mockResolvedValue({ tokens: { idToken: { payload: { email: 'a@b.fr' } } } });
+  amplify.fetchAuthSession.mockResolvedValue({
+    tokens: { idToken: { payload: { email: 'a@b.fr' } } },
+  });
   api.apiRequest.mockImplementation((path: string) =>
-    Promise.resolve(path === '/v1/me/mfa/setup' ? { secretCode: SECRET } : { mfaEnabled: true, changed: true }),
+    Promise.resolve(
+      path === '/v1/me/mfa/setup' ? { secretCode: SECRET } : { mfaEnabled: true, changed: true },
+    ),
   );
 });
 
-async function passwordStep(user: ReturnType<typeof userEvent.setup>, password = 'Truffe2026abc'): Promise<void> {
+async function passwordStep(
+  user: ReturnType<typeof userEvent.setup>,
+  password = 'Truffe2026abc',
+): Promise<void> {
   await user.type(screen.getByLabelText('Enter your password to start.'), password);
   await user.click(screen.getByRole('button', { name: 'Enable' }));
 }
@@ -59,7 +70,10 @@ describe('MfaSetup', () => {
     await vi.waitFor(() => expect(onEnabled).toHaveBeenCalled()); // the parent shows the message (m7)
     expect(api.apiRequest).toHaveBeenCalledWith(
       '/v1/me/mfa/enable',
-      expect.objectContaining({ method: 'POST', body: { password: 'Truffe2026abc', code: '123456' } }),
+      expect.objectContaining({
+        method: 'POST',
+        body: { password: 'Truffe2026abc', code: '123456' },
+      }),
     );
     expect(onEnabled).toHaveBeenCalled();
   });
@@ -83,7 +97,9 @@ describe('MfaSetup', () => {
     await user.type(screen.getByLabelText('Authenticator app code'), '000000');
     await user.click(screen.getByRole('button', { name: 'Verify and enable' }));
 
-    expect(await screen.findByText('Incorrect code. Try again with the current code.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Incorrect code. Try again with the current code.'),
+    ).toBeInTheDocument();
   });
 
   it('[US-006] [FR-013] 409 MFA_ALREADY_ENABLED shows the message and refreshes the session', async () => {
@@ -92,7 +108,9 @@ describe('MfaSetup', () => {
     await renderEn(<MfaSetup />);
     await passwordStep(user);
 
-    expect(await screen.findByText('Two-factor authentication is already enabled on this account.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Two-factor authentication is already enabled on this account.'),
+    ).toBeInTheDocument();
   });
 
   it('[US-006] [FR-013] rejects a malformed code before calling the API', async () => {

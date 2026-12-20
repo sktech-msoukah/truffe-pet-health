@@ -64,7 +64,9 @@ export const resendCodeHandler = async (request: ResendHttpRequest): Promise<Htt
     } catch (err) {
       if (err instanceof RateLimitedError && isCognitoError(err, 'LimitExceededException')) {
         await setEmailCap().catch((flagErr: unknown) => {
-          logger.error('EMAIL_CAP_FLAG_WRITE_FAILED', { errorName: flagErr instanceof Error ? flagErr.name : 'unknown' });
+          logger.error('EMAIL_CAP_FLAG_WRITE_FAILED', {
+            errorName: flagErr instanceof Error ? flagErr.name : 'unknown',
+          });
         });
         await waitForFloor(startedAt);
         throw new EmailDeliveryUnavailableError({ cause: err });

@@ -105,7 +105,10 @@ export function loadIdentityAcceptanceEnv(
   }
   if (rawSource === 'file' && codeFile === undefined) missing.push('ACCEPTANCE_CODE_FILE');
   if (missing.length > 0 || emailBase === undefined) {
-    throw new MissingEnvError(missing, 'See tests/acceptance/identity/helpers.ts for the contract.');
+    throw new MissingEnvError(
+      missing,
+      'See tests/acceptance/identity/helpers.ts for the contract.',
+    );
   }
   return {
     ...base,

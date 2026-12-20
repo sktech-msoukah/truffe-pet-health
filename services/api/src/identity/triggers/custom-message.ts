@@ -25,11 +25,18 @@ const TEMPLATE_BY_TRIGGER: Readonly<Record<string, EmailTemplateName>> = {
   CustomMessage_VerifyUserAttribute: 'attributeVerification',
 };
 
-const resolveLanguage = async (sub: string | undefined, locale: string | undefined): Promise<string> => {
+const resolveLanguage = async (
+  sub: string | undefined,
+  locale: string | undefined,
+): Promise<string> => {
   if (sub !== undefined && sub !== '') {
     try {
       const out = await getDocClient().send(
-        new GetCommand({ TableName: mainTableName(), Key: keys.userProfile(sub), ConsistentRead: true }),
+        new GetCommand({
+          TableName: mainTableName(),
+          Key: keys.userProfile(sub),
+          ConsistentRead: true,
+        }),
       );
       const language: unknown = out.Item?.language;
       if (typeof language === 'string' && isSupportedLang(language)) return language;

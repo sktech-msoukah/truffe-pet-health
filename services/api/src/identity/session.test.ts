@@ -12,7 +12,10 @@ import {
   lambdaContext,
 } from '../platform/middleware/fixtures.test-helpers.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
-import { clearSessionCache, setDefaultProfileReader } from '../platform/middleware/session-guard.ts';
+import {
+  clearSessionCache,
+  setDefaultProfileReader,
+} from '../platform/middleware/session-guard.ts';
 import { getSession } from './session.ts';
 
 const ddb = mockClient(DynamoDBDocumentClient);

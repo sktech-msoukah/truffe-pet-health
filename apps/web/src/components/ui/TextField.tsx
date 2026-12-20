@@ -22,10 +22,17 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
   const hintId = hint ? `${inputId}-hint` : null;
   const errorId = error ? `${inputId}-error` : null;
   return (
-    <div className={['ui-field', error ? 'ui-field--error' : '', className].filter(Boolean).join(' ')}>
+    <div
+      className={['ui-field', error ? 'ui-field--error' : '', className].filter(Boolean).join(' ')}
+    >
       <label htmlFor={inputId} className="ui-field__label">
         {label}
-        {requiredMarker ? <span className="ui-field__required" aria-hidden="true"> {requiredMarker}</span> : null}
+        {requiredMarker ? (
+          <span className="ui-field__required" aria-hidden="true">
+            {' '}
+            {requiredMarker}
+          </span>
+        ) : null}
       </label>
       {hint ? (
         <p id={hintId ?? undefined} className="ui-field__hint">

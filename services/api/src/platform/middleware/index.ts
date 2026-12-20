@@ -159,11 +159,13 @@ const routeChain = (
 ): PlatformHandler => {
   const chained = handler
     .use(authContext({ public: options.public === true }))
-    .use(sessionGuard({
+    .use(
+      sessionGuard({
         ...options.session,
         public: options.public === true,
         allowWithoutProfile: options.allowWithoutProfile === true,
-      }))
+      }),
+    )
     .use(validate(options.schemas ?? {}));
   const limits = options.rateLimit ?? [];
   return limits.length === 0 ? chained : chained.use(rateLimit(limits));

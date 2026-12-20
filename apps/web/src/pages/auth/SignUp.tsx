@@ -54,7 +54,13 @@ const FIELD_IDS: Record<FieldName, string> = {
   acceptPrivacy: 'signup-privacy',
   ageConfirmed: 'signup-age',
 };
-const FIELD_ORDER: FieldName[] = ['email', 'password', 'acceptTerms', 'acceptPrivacy', 'ageConfirmed'];
+const FIELD_ORDER: FieldName[] = [
+  'email',
+  'password',
+  'acceptTerms',
+  'acceptPrivacy',
+  'ageConfirmed',
+];
 
 function browserTimeZone(): string | undefined {
   try {
@@ -74,7 +80,9 @@ function fieldErrorKey(field: FieldName, value: string): FieldErrorKey {
       return value.trim() === '' ? 'field.required' : 'field.emailInvalid';
     case 'password':
       if (value === '') return 'field.required';
-      return codePoints(value) > PASSWORD_MAX_LENGTH ? 'field.passwordTooLong' : 'field.passwordRule';
+      return codePoints(value) > PASSWORD_MAX_LENGTH
+        ? 'field.passwordTooLong'
+        : 'field.passwordRule';
     case 'acceptTerms':
       return 'field.termsRequired';
     case 'acceptPrivacy':
@@ -156,7 +164,9 @@ export function SignUp(): ReactElement {
         setServerError(
           error.status === 503 || error.code === 'EMAIL_DELIVERY_UNAVAILABLE'
             ? t('errors:emailDeliveryUnavailable')
-            : t(`errors:${error.messageKey}` as 'errors:unknown', { defaultValue: t('errors:unknown') }),
+            : t(`errors:${error.messageKey}` as 'errors:unknown', {
+                defaultValue: t('errors:unknown'),
+              }),
         );
       } else {
         setServerError(t('errors:unknown'));
@@ -185,7 +195,11 @@ export function SignUp(): ReactElement {
   }));
 
   const rules = [
-    { id: 'length', label: t('auth:passwordRules.length'), met: codePoints(password) >= PASSWORD_MIN_LENGTH },
+    {
+      id: 'length',
+      label: t('auth:passwordRules.length'),
+      met: codePoints(password) >= PASSWORD_MIN_LENGTH,
+    },
     { id: 'letter', label: t('auth:passwordRules.letter'), met: /\p{L}/u.test(password) },
     { id: 'digit', label: t('auth:passwordRules.digit'), met: /[0-9]/.test(password) },
   ];
@@ -201,7 +215,11 @@ export function SignUp(): ReactElement {
       }
     >
       <form onSubmit={onSubmit} noValidate className="auth-form">
-        <FormErrorSummary title={t('errors:validation')} errors={summary} focusSignal={focusSignal} />
+        <FormErrorSummary
+          title={t('errors:validation')}
+          errors={summary}
+          focusSignal={focusSignal}
+        />
         {serverError ? <Alert tone="danger">{serverError}</Alert> : null}
         {offline.offlineMessage ? <Alert tone="warning">{offline.offlineMessage}</Alert> : null}
         <TextField

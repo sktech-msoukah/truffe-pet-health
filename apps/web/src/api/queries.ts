@@ -15,7 +15,8 @@ export function createQueryClient(): QueryClient {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
         retry: (count, error) =>
-          count < 2 && !(error instanceof ApiClientError && error.status >= 400 && error.status < 500),
+          count < 2 &&
+          !(error instanceof ApiClientError && error.status >= 400 && error.status < 500),
       },
     },
   });

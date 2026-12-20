@@ -303,7 +303,11 @@ function commonSuite(template: Template, env: Env): void {
       const props = r.Properties as Record<string, string[]>;
       expect(props.WriteAttributes).toEqual(['locale']);
       expect(props.WriteAttributes).not.toContain('email');
-      expect([...(props.ReadAttributes ?? [])].sort()).toEqual(['email', 'email_verified', 'locale']);
+      expect([...(props.ReadAttributes ?? [])].sort()).toEqual([
+        'email',
+        'email_verified',
+        'locale',
+      ]);
     }
   });
 

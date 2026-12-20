@@ -48,6 +48,43 @@
 }
 
 /*
+ * 320 px reflow (FR-037, NFR-024): forms and the MFA setup block fill the card (the section is a
+ * flex column with `align-items: flex-start`, so they would size to their content and push the
+ * page wider than the viewport), inputs may shrink, the secret key and the QR code wrap or scale.
+ */
+.settings-section > form,
+.settings-section .mfa-setup,
+.settings-section .mfa-setup > form {
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-section .ui-field,
+.settings-section .ui-field__control,
+.settings-section .ui-input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-section .ui-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.settings-section code,
+.settings-section p {
+  overflow-wrap: anywhere;
+}
+
+.settings-section img {
+  max-width: 100%;
+  height: auto;
+}
+
+/*
  * Confirm dialog: native <dialog> opened with showModal() (inert page behind, focus containment,
  * Escape through the `cancel` event, ::backdrop swallowing clicks).
  */

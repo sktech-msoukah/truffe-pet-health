@@ -21,7 +21,8 @@ function emit(): void {
 
 /** iPhone/iPad/iPod Safari (not Chrome/Firefox/Edge on iOS, which cannot add to home screen the same way). */
 export function isIosSafari(ua: string = navigator.userAgent): boolean {
-  const ios = /iPad|iPhone|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+  const ios =
+    /iPad|iPhone|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
   return ios && ua.includes('Safari') && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 }
 
@@ -30,7 +31,8 @@ export function isStandalone(): boolean {
   const nav = navigator as Navigator & { standalone?: boolean };
   return (
     nav.standalone === true ||
-    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches)
   );
 }
 

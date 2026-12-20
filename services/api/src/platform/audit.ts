@@ -60,7 +60,6 @@ export interface AuditDeps {
   metrics?: Pick<Metrics, 'addMetric'>;
 }
 
-
 /** Actor forms: `anon`, a Cognito sub (UUID), or `unknown:<hex hmac>`. */
 export const isValidAuditActor = (actorId: string): boolean =>
   actorId === ANON_ACTOR || SUB_PATTERN.test(actorId) || UNKNOWN_ACTOR_PATTERN.test(actorId);
@@ -141,7 +140,10 @@ export async function writeAudit(
     (deps.logger ?? defaultLogger).error('audit write failed (best effort)', {
       action: input.action,
       correlationId: input.correlationId,
-      errorName: error instanceof Error ? (error.cause as Error | undefined)?.name ?? error.name : 'unknown',
+      errorName:
+        error instanceof Error
+          ? ((error.cause as Error | undefined)?.name ?? error.name)
+          : 'unknown',
     });
     (deps.metrics ?? defaultMetrics).addMetric(AUDIT_WRITE_FAILED_METRIC, 'Count', 1);
   }

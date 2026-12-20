@@ -3,7 +3,12 @@ import {
   AdminUpdateUserAttributesCommand,
   CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -35,10 +40,7 @@ const profile = (language: string) => ({
 });
 
 const call = (body: unknown) =>
-  handler(
-    jwtEvent({ method: 'PUT', path: PATH, body: JSON.stringify(body) }),
-    lambdaContext(),
-  );
+  handler(jwtEvent({ method: 'PUT', path: PATH, body: JSON.stringify(body) }), lambdaContext());
 
 beforeEach(() => {
   ddb.reset();
@@ -90,8 +92,14 @@ describe('putLanguage', () => {
   it('[FR-033] drops the cached session so the next guarded request re-reads the profile', async () => {
     // Prime nothing: the call itself must not fail and must read the profile after the write.
     const order: string[] = [];
-    ddb.on(UpdateCommand).callsFake(() => { order.push('update'); return {}; });
-    ddb.on(GetCommand).callsFake(() => { order.push('get'); return { Item: profile('fr') }; });
+    ddb.on(UpdateCommand).callsFake(() => {
+      order.push('update');
+      return {};
+    });
+    ddb.on(GetCommand).callsFake(() => {
+      order.push('get');
+      return { Item: profile('fr') };
+    });
     const res = await call({ language: 'fr' });
     expect(bodyOf(res)).toMatchObject({ language: 'fr' });
     expect(order.indexOf('update')).toBeLessThan(order.lastIndexOf('get'));
@@ -118,7 +126,12 @@ describe('putLanguage', () => {
   it('[NFR-009] answers 401 without a valid access token and writes nothing', async () => {
     const res = asStructured(
       await handler(
-        jwtEvent({ method: 'PUT', path: PATH, body: '{"language":"en"}', claims: accessClaims({ token_use: 'id' }) }),
+        jwtEvent({
+          method: 'PUT',
+          path: PATH,
+          body: '{"language":"en"}',
+          claims: accessClaims({ token_use: 'id' }),
+        }),
         lambdaContext(),
       ),
     );

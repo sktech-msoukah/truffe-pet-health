@@ -17,7 +17,10 @@ const ddb = mockClient(DynamoDBDocumentClient);
 
 const contractRoutes = (): string[] => {
   const text = readFileSync(
-    new URL('../../../../specs/001-identity-access-i18n-pwa/contracts/openapi.yaml', import.meta.url),
+    new URL(
+      '../../../../specs/001-identity-access-i18n-pwa/contracts/openapi.yaml',
+      import.meta.url,
+    ),
     'utf8',
   );
   const out: string[] = [];
@@ -52,21 +55,26 @@ describe('identity router', () => {
   });
 
   it('[NFR-009] answers 405 on a known path with another method', async () => {
-    const res = asStructured(await handler(jwtEvent({ method: 'DELETE', path: '/v1/me/session' }), lambdaContext()));
+    const res = asStructured(
+      await handler(jwtEvent({ method: 'DELETE', path: '/v1/me/session' }), lambdaContext()),
+    );
     expect(res.statusCode).toBe(405);
     expect(bodyOf(res)).toMatchObject({ code: 'METHOD_NOT_ALLOWED' });
   });
 
-  it.each(['/v1/me/session', '/v1/me/sign-out-all', '/v1/me/mfa/setup', '/v1/me/mfa/enable', '/v1/me/consents'])(
-    '[US-003] [NFR-009] %s without an authorizer context is 401, no-store',
-    async (path) => {
-      const method = path === '/v1/me/session' ? 'GET' : 'POST';
-      const res = asStructured(await handler(publicEvent({ method, path }), lambdaContext()));
-      expect(res.statusCode).toBe(401);
-      expect(res.headers['cache-control']).toBe('no-store');
-      expect(ddb.commandCalls(GetCommand)).toHaveLength(0);
-    },
-  );
+  it.each([
+    '/v1/me/session',
+    '/v1/me/sign-out-all',
+    '/v1/me/mfa/setup',
+    '/v1/me/mfa/enable',
+    '/v1/me/consents',
+  ])('[US-003] [NFR-009] %s without an authorizer context is 401, no-store', async (path) => {
+    const method = path === '/v1/me/session' ? 'GET' : 'POST';
+    const res = asStructured(await handler(publicEvent({ method, path }), lambdaContext()));
+    expect(res.statusCode).toBe(401);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(ddb.commandCalls(GetCommand)).toHaveLength(0);
+  });
 
   it.each(['/v1/auth/sign-up', '/v1/auth/resend-code'])(
     '[US-001] [NFR-011] public route %s needs no auth context (an invalid body is a 400, not a 401)',

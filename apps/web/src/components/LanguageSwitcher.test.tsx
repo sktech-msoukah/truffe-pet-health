@@ -132,8 +132,13 @@ describe('LanguageSwitcher signed-in persistence (T044)', () => {
 
     await user.click(screen.getByRole('button', { name: 'English' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d’enregistrer la langue');
-    expect(screen.getByRole('button', { name: 'Français' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Impossible d’enregistrer la langue',
+    );
+    expect(screen.getByRole('button', { name: 'Français' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(screen.getByRole('group', { name: 'Choisir la langue' })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('fr');
     expect(

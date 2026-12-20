@@ -8,7 +8,11 @@ import type { Logger } from '@aws-lambda-powertools/logger';
 import type { Metrics } from '@aws-lambda-powertools/metrics';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { keys, type PrimaryKey } from '@truffe-pet-health/shared/model/keys';
-import type { Context, PreAuthenticationTriggerEvent, PreAuthenticationTriggerHandler } from 'aws-lambda';
+import type {
+  Context,
+  PreAuthenticationTriggerEvent,
+  PreAuthenticationTriggerHandler,
+} from 'aws-lambda';
 import { writeAudit, type AuditInput } from '../../platform/audit.ts';
 import { getDocClient, mainTableName } from '../../platform/ddb.ts';
 import { logger as defaultLogger, metrics as defaultMetrics } from '../../platform/logger.ts';
@@ -42,7 +46,10 @@ const resolveSubject = async (
 ): Promise<Subject> => {
   const sub = event.request.userAttributes?.sub;
   if (!event.request.userNotFound && sub) {
-    return { key: keys.signInLockout(sub), audit: { actorId: sub, targetType: 'user', targetId: sub } };
+    return {
+      key: keys.signInLockout(sub),
+      audit: { actorId: sub, targetType: 'user', targetId: sub },
+    };
   }
   // Unknown user: the typed username is the (normalised) email address the account would have.
   const hash = await hmac(event.request.userAttributes?.email ?? event.userName);
@@ -64,10 +71,14 @@ export const createHandler = (deps: PreAuthDeps = {}): PreAuthenticationTriggerH
       now,
     });
     const action = result.allowed ? AuditAction.SIGNIN_ATTEMPT : AuditAction.SIGNIN_LOCKED;
-    await audit({ action, ...subject.audit, correlationId }, { bestEffort: true }, {
-      ...(deps.client && { client: deps.client }),
-      now,
-    });
+    await audit(
+      { action, ...subject.audit, correlationId },
+      { bestEffort: true },
+      {
+        ...(deps.client && { client: deps.client }),
+        now,
+      },
+    );
     if (!result.allowed) {
       (deps.logger ?? defaultLogger).warn('sign-in denied: too many attempts', { correlationId });
       if ((deps.env ?? process.env.APP_ENV) === 'prod') {

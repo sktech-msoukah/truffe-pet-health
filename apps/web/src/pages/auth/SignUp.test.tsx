@@ -39,7 +39,10 @@ async function renderPage(lng: 'en' | 'fr' = 'en') {
 
 const PASSWORD = 'Truffe2026abc';
 
-async function fill(user: ReturnType<typeof userEvent.setup>, opts: { password?: string; boxes?: boolean } = {}) {
+async function fill(
+  user: ReturnType<typeof userEvent.setup>,
+  opts: { password?: string; boxes?: boolean } = {},
+) {
   await user.type(screen.getByLabelText(/Email address/), 'Claire@Example.com ');
   await user.type(screen.getByLabelText(/^Password/), opts.password ?? PASSWORD);
   if (opts.boxes !== false) {
@@ -69,7 +72,10 @@ describe('SignUp', () => {
     await user.click(screen.getByRole('button', { name: /Créer mon compte/ }));
     await waitFor(() => expect(screen.getByTestId('where')).toBeInTheDocument());
     expect(apiRequest).toHaveBeenCalledTimes(1);
-    const [path, options] = apiRequest.mock.calls[0] as [string, { method: string; body: Record<string, unknown>; anonymous: boolean }];
+    const [path, options] = apiRequest.mock.calls[0] as [
+      string,
+      { method: string; body: Record<string, unknown>; anonymous: boolean },
+    ];
     expect(path).toBe('/v1/auth/sign-up');
     expect(options.method).toBe('POST');
     expect(options.anonymous).toBe(true);
@@ -103,7 +109,8 @@ describe('SignUp', () => {
     await user.click(screen.getByRole('button', { name: 'Create my account' }));
     expect(apiRequest).not.toHaveBeenCalled();
     expect(
-      screen.getAllByText('The password needs at least 12 characters, one letter and one digit.').length,
+      screen.getAllByText('The password needs at least 12 characters, one letter and one digit.')
+        .length,
     ).toBeGreaterThan(0);
     expect(screen.getByLabelText(/^Password/)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('alert')).toHaveFocus();
@@ -121,7 +128,10 @@ describe('SignUp', () => {
   it('[US-001] [FR-002] [NFR-022] each rule has a translated screen-reader status (met / not met)', async () => {
     const user = userEvent.setup();
     await renderPage('en');
-    const srStatus = () => screen.getAllByRole('listitem').map((li) => li.querySelector('.visually-hidden')?.textContent);
+    const srStatus = () =>
+      screen
+        .getAllByRole('listitem')
+        .map((li) => li.querySelector('.visually-hidden')?.textContent);
     expect(srStatus()).toEqual(['not met', 'not met', 'not met']);
     await user.type(screen.getByLabelText(/^Password/), PASSWORD);
     expect(srStatus()).toEqual(['met', 'met', 'met']);
@@ -129,7 +139,9 @@ describe('SignUp', () => {
 
   it('[US-001] [FR-002] [NFR-022] screen-reader status is translated in French', async () => {
     await renderPage('fr');
-    const statuses = screen.getAllByRole('listitem').map((li) => li.querySelector('.visually-hidden')?.textContent);
+    const statuses = screen
+      .getAllByRole('listitem')
+      .map((li) => li.querySelector('.visually-hidden')?.textContent);
     expect(statuses).toEqual(['non respectée', 'non respectée', 'non respectée']);
   });
 
@@ -142,8 +154,13 @@ describe('SignUp', () => {
     await user.click(screen.getByRole('checkbox', { name: /15 or older/ }));
     await user.click(screen.getByRole('button', { name: 'Create my account' }));
     expect(apiRequest).not.toHaveBeenCalled();
-    expect(screen.getByRole('checkbox', { name: /Terms of Use/ })).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('checkbox', { name: /Privacy Policy/ })).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('checkbox', { name: /Terms of Use/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.getByRole('checkbox', { name: /Privacy Policy/ })).not.toHaveAttribute(
+      'aria-invalid',
+    );
   });
 
   it('[US-001] [FR-003] age declaration missing: flagged as required, no request', async () => {
@@ -155,14 +172,25 @@ describe('SignUp', () => {
     await user.click(screen.getByRole('checkbox', { name: /Privacy Policy/ }));
     await user.click(screen.getByRole('button', { name: 'Create my account' }));
     expect(apiRequest).not.toHaveBeenCalled();
-    expect(screen.getByRole('checkbox', { name: /15 or older/ })).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getAllByText('You must be 15 or older to create an account.').length).toBeGreaterThan(0);
+    expect(screen.getByRole('checkbox', { name: /15 or older/ })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(
+      screen.getAllByText('You must be 15 or older to create an account.').length,
+    ).toBeGreaterThan(0);
   });
 
   it('[US-001] [FR-003] terms and privacy labels link to the legal pages', async () => {
     await renderPage();
-    expect(screen.getByRole('link', { name: 'Terms of Use' })).toHaveAttribute('href', '/legal/terms');
-    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/legal/privacy');
+    expect(screen.getByRole('link', { name: 'Terms of Use' })).toHaveAttribute(
+      'href',
+      '/legal/terms',
+    );
+    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute(
+      'href',
+      '/legal/privacy',
+    );
   });
 
   it('[US-001] [FR-001] invalid email is rejected on the client', async () => {
@@ -185,13 +213,19 @@ describe('SignUp', () => {
 
   it('[US-001] [FR-001] 503 email delivery unavailable shows the service message and keeps the input', async () => {
     apiRequest.mockRejectedValueOnce(
-      new ApiClientError({ status: 503, code: 'EMAIL_DELIVERY_UNAVAILABLE', messageKey: 'emailDeliveryUnavailable' }),
+      new ApiClientError({
+        status: 503,
+        code: 'EMAIL_DELIVERY_UNAVAILABLE',
+        messageKey: 'emailDeliveryUnavailable',
+      }),
     );
     const user = userEvent.setup();
     await renderPage();
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Create my account' }));
-    expect(await screen.findByText('We cannot send the email right now, try again later.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('We cannot send the email right now, try again later.'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/Email address/)).toHaveValue('Claire@Example.com');
   });
 
@@ -202,7 +236,9 @@ describe('SignUp', () => {
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Create my account' }));
     expect(apiRequest).not.toHaveBeenCalled();
-    expect(await screen.findByText('You are offline, try again when connected')).toBeInTheDocument();
+    expect(
+      await screen.findByText('You are offline, try again when connected'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/Email address/)).toHaveValue('Claire@Example.com');
   });
 
@@ -230,7 +266,12 @@ describe('SignUp', () => {
   it('[FR-039] restores the stored draft on mount', async () => {
     window.sessionStorage.setItem(
       'truffe.draft.sign-up',
-      JSON.stringify({ email: 'back@example.com', acceptTerms: true, acceptPrivacy: false, ageConfirmed: false }),
+      JSON.stringify({
+        email: 'back@example.com',
+        acceptTerms: true,
+        acceptPrivacy: false,
+        ageConfirmed: false,
+      }),
     );
     await renderPage();
     expect(await screen.findByDisplayValue('back@example.com')).toBeInTheDocument();

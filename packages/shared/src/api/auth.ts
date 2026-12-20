@@ -24,12 +24,10 @@ const PASSWORD_PATTERN = new RegExp(
 );
 
 /** Never logged or echoed. Every rule failure yields the single issue message `password_rule`. */
-export const PasswordSchema = z
-  .string()
-  .refine((value) => PASSWORD_PATTERN.test(value), {
-    error: PASSWORD_RULE_ISSUE,
-    params: { code: PASSWORD_RULE_ISSUE },
-  });
+export const PasswordSchema = z.string().refine((value) => PASSWORD_PATTERN.test(value), {
+  error: PASSWORD_RULE_ISSUE,
+  params: { code: PASSWORD_RULE_ISSUE },
+});
 
 /** Trimmed and lower-cased (the server normalises again with NFC before hashing). */
 export const EmailSchema = z

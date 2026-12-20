@@ -4,7 +4,10 @@ import AxeBuilder from '@axe-core/playwright';
 import { installConsentsOverlay } from './fixtures/consents.ts';
 import { expect, test } from './fixtures/mock-cognito.ts';
 
-test('[FR-003] [US-002] [NFR-022] consents_missing routes to /consents, then continues to /app', async ({ page, backend }) => {
+test('[FR-003] [US-002] [NFR-022] consents_missing routes to /consents, then continues to /app', async ({
+  page,
+  backend,
+}) => {
   await page.addInitScript(() => window.localStorage.setItem('truffe.lang', 'en'));
   backend.addUser({ email: 'claire@example.com' });
   const consents = await installConsentsOverlay(page);
@@ -16,7 +19,9 @@ test('[FR-003] [US-002] [NFR-022] consents_missing routes to /consents, then con
 
   await page.waitForURL('**/consents');
   await expect(page.getByRole('heading', { name: 'Finish setting up your account' })).toBeVisible();
-  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  const axe = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
   expect(axe.violations).toEqual([]);
 
   await page.getByRole('checkbox', { name: /Terms of Use/ }).check();
@@ -26,5 +31,10 @@ test('[FR-003] [US-002] [NFR-022] consents_missing routes to /consents, then con
 
   await page.waitForURL('**/app');
   expect(consents.posts).toHaveLength(1);
-  expect(consents.posts[0]).toMatchObject({ acceptTerms: true, acceptPrivacy: true, ageConfirmed: true, locale: 'en' });
+  expect(consents.posts[0]).toMatchObject({
+    acceptTerms: true,
+    acceptPrivacy: true,
+    ageConfirmed: true,
+    locale: 'en',
+  });
 });

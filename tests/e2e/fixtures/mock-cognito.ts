@@ -228,7 +228,11 @@ export class MockBackend {
     const fail = (type: string, message = type): Promise<void> =>
       route.fulfill({
         status: 400,
-        headers: { ...cors, 'content-type': 'application/x-amz-json-1.1', 'x-amzn-errortype': type },
+        headers: {
+          ...cors,
+          'content-type': 'application/x-amz-json-1.1',
+          'x-amzn-errortype': type,
+        },
         body: JSON.stringify({ __type: type, message }),
       });
     const ok = (payload: Record<string, unknown> = {}): Promise<void> =>
@@ -245,7 +249,8 @@ export class MockBackend {
         if (body.AuthFlow === 'REFRESH_TOKEN_AUTH') {
           const sub = String(body.AuthParameters?.REFRESH_TOKEN ?? '').replace('refresh-', '');
           const user = [...this.users.values()].find((u) => u.sub === sub);
-          if (!user || user.revoked) return fail('NotAuthorizedException', 'Refresh Token has been revoked');
+          if (!user || user.revoked)
+            return fail('NotAuthorizedException', 'Refresh Token has been revoked');
           const { RefreshToken: _unused, ...result } = this.tokensFor(user);
           return ok({ AuthenticationResult: result });
         }
@@ -253,7 +258,10 @@ export class MockBackend {
         const user = lookup(username);
         // Pre-auth trigger (FR-008): locked accounts are refused before the SRP challenge.
         if (user && user.failures >= 5) {
-          return fail('UserLambdaValidationException', 'PreAuthentication failed with error TOO_MANY_ATTEMPTS.');
+          return fail(
+            'UserLambdaValidationException',
+            'PreAuthentication failed with error TOO_MANY_ATTEMPTS.',
+          );
         }
         const session = `session-${this.sessions.size + 1}`;
         this.sessions.set(session, username.toLowerCase());
@@ -270,7 +278,9 @@ export class MockBackend {
       }
       case 'RespondToAuthChallenge': {
         const responses = body.ChallengeResponses ?? {};
-        const username = String(responses.USERNAME ?? this.sessions.get(String(body.Session)) ?? '');
+        const username = String(
+          responses.USERNAME ?? this.sessions.get(String(body.Session)) ?? '',
+        );
         const user = lookup(username);
         if (body.ChallengeName === 'PASSWORD_VERIFIER') {
           if (!user || user.rejectPassword) {
@@ -296,7 +306,10 @@ export class MockBackend {
           }
           return ok({ AuthenticationResult: this.tokensFor(user) });
         }
-        return fail('InvalidParameterException', `unsupported challenge ${String(body.ChallengeName)}`);
+        return fail(
+          'InvalidParameterException',
+          `unsupported challenge ${String(body.ChallengeName)}`,
+        );
       }
       case 'ConfirmSignUp': {
         if (body.ConfirmationCode === EXPIRED_CODE) return fail('ExpiredCodeException');
@@ -309,7 +322,11 @@ export class MockBackend {
       case 'ForgotPassword':
         // Same answer for known and unknown e-mails (FR-009, prevent-user-existence-errors).
         return ok({
-          CodeDeliveryDetails: { Destination: 'c***@e***.com', DeliveryMedium: 'EMAIL', AttributeName: 'email' },
+          CodeDeliveryDetails: {
+            Destination: 'c***@e***.com',
+            DeliveryMedium: 'EMAIL',
+            AttributeName: 'email',
+          },
         });
       case 'ConfirmForgotPassword': {
         if (body.ConfirmationCode === EXPIRED_CODE) return fail('ExpiredCodeException');
@@ -392,16 +409,23 @@ export class MockBackend {
       const email = String(input.email ?? '').toLowerCase();
       // Neutral answer (FR-005): a new e-mail creates a pending account, an existing one changes nothing.
       if (!this.users.has(email)) {
-        this.addUser({ email, password: String(input.password), confirmed: false, language: input.locale! });
+        this.addUser({
+          email,
+          password: String(input.password),
+          confirmed: false,
+          language: input.locale!,
+        });
       }
       return json(202, { status: 'verification_pending' });
     }
     if (method === 'POST' && path === '/v1/auth/resend-code') {
       this.resendCount += 1;
-      if (this.resendCount > this.resendLimitAfter) return apiError(429, 'RATE_LIMITED', 'rateLimited');
+      if (this.resendCount > this.resendLimitAfter)
+        return apiError(429, 'RATE_LIMITED', 'rateLimited');
       return json(202, { status: 'code_sent_if_pending' });
     }
-    if (!caller) return route.fulfill({ status: 401, headers: cors, body: '{"message":"Unauthorized"}' });
+    if (!caller)
+      return route.fulfill({ status: 401, headers: cors, body: '{"message":"Unauthorized"}' });
     if (method === 'GET' && path === '/v1/me/session') {
       if (this.sessionUnauthorized) {
         return route.fulfill({ status: 401, headers: cors, body: '{"message":"Unauthorized"}' });
@@ -439,7 +463,8 @@ export class MockBackend {
     }
     if (method === 'POST' && path === '/v1/me/mfa/setup') {
       if (caller.mfaEnabled) return apiError(409, 'MFA_ALREADY_ENABLED', 'mfaAlreadyEnabled');
-      if (input.password !== caller.password) return apiError(400, 'INVALID_CREDENTIALS', 'invalidCredentials');
+      if (input.password !== caller.password)
+        return apiError(400, 'INVALID_CREDENTIALS', 'invalidCredentials');
       return json(200, { secretCode: TOTP_SECRET });
     }
     if (method === 'POST' && path === '/v1/me/mfa/enable') {
@@ -478,7 +503,11 @@ export const test = base.extend<Fixtures>({
 // ------------------------------------------------------------------ UI helpers
 
 /** Signs in through the real UI (Amplify SRP against the mock) and waits for `/app`. */
-export async function signInViaUi(page: Page, email: string, password = STRONG_PASSWORD): Promise<void> {
+export async function signInViaUi(
+  page: Page,
+  email: string,
+  password = STRONG_PASSWORD,
+): Promise<void> {
   await page.goto('/sign-in');
   await page.getByLabel(/^(Email address|Adresse e-mail)/).fill(email);
   await page.locator('#signin-password').fill(password);

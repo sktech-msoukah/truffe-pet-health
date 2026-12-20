@@ -178,8 +178,10 @@ function commonSuite(template: Template, env: Env): void {
   });
 
   it('[NFR-015] api-identity grants: Cognito admin actions on the pool ARN only, no wildcard resource', () => {
-    const policies = Object.values(template.findResources('AWS::IAM::Policy')).filter((p) =>
-      JSON.stringify(p).includes('api-identity') || JSON.stringify(p).includes('IdentityFunction'),
+    const policies = Object.values(template.findResources('AWS::IAM::Policy')).filter(
+      (p) =>
+        JSON.stringify(p).includes('api-identity') ||
+        JSON.stringify(p).includes('IdentityFunction'),
     );
     expect(policies.length).toBeGreaterThan(0);
     const statements = policies.flatMap(

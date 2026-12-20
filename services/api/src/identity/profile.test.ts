@@ -75,9 +75,17 @@ describe('createProfileWithConsents', () => {
       consents: { terms: { seq: 1, at: ACCEPTED }, privacy: { seq: 2, at: ACCEPTED } },
     });
     const consents = items.slice(1, 4).map((i) => i.Put?.Item);
-    expect(consents.map((c) => (c as { docType?: unknown } | undefined)?.docType)).toEqual(['terms', 'privacy', 'age15']);
+    expect(consents.map((c) => (c as { docType?: unknown } | undefined)?.docType)).toEqual([
+      'terms',
+      'privacy',
+      'age15',
+    ]);
     for (const c of consents) {
-      expect(c).toMatchObject({ source: 'sign-up', acceptedAt: ACCEPTED, entityType: 'ConsentRecord' });
+      expect(c).toMatchObject({
+        source: 'sign-up',
+        acceptedAt: ACCEPTED,
+        entityType: 'ConsentRecord',
+      });
     }
     expect(consents[2]?.SK).toBe(`CONSENT#age15#${ACCEPTED}`);
     expect(items[4]?.Delete?.Key).toEqual({ PK: `SIGNUP#${HMAC}`, SK: 'SIGNUP' });
@@ -105,7 +113,8 @@ describe('createProfileWithConsents', () => {
     ddb.on(TransactWriteCommand).resolves({});
     const { timeZone: _tz, ...rest } = pending;
     await createProfileWithConsents({ sub: SUB, emailHmac: HMAC, pending: rest, now: NOW });
-    const item = ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems?.[0]?.Put?.Item;
+    const item =
+      ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems?.[0]?.Put?.Item;
     expect(item?.timeZone).toBe('Europe/Paris');
   });
 
@@ -165,7 +174,9 @@ describe('reads', () => {
   });
 
   it('[FR-003] getPendingSignUp treats an item past expiresAt as absent (lazy TTL)', async () => {
-    ddb.on(GetCommand).resolves({ Item: { ...pending, expiresAt: Math.floor(Date.now() / 1000) - 10 } });
+    ddb
+      .on(GetCommand)
+      .resolves({ Item: { ...pending, expiresAt: Math.floor(Date.now() / 1000) - 10 } });
     expect(await getPendingSignUp(HMAC)).toBeUndefined();
     const future = { ...pending, expiresAt: Math.floor(Date.now() / 1000) + 600 };
     ddb.on(GetCommand).resolves({ Item: future });
@@ -199,7 +210,9 @@ describe('profile updates', () => {
   it('[FR-015] setMfaEnabled writes the flag', async () => {
     ddb.on(UpdateCommand).resolves({});
     await setMfaEnabled(SUB, true);
-    expect(ddb.commandCalls(UpdateCommand)[0]?.args[0].input.ExpressionAttributeValues?.[':m']).toBe(true);
+    expect(
+      ddb.commandCalls(UpdateCommand)[0]?.args[0].input.ExpressionAttributeValues?.[':m'],
+    ).toBe(true);
   });
 
   it('[FR-034] setLanguage updates PROFILE then the Cognito locale attribute', async () => {

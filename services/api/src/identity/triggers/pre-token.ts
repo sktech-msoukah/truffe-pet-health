@@ -23,10 +23,16 @@ const loadServerClientId = async (): Promise<string | undefined> => {
   if (!name) throw new Error('Missing environment variable SERVER_CLIENT_ID_PARAM');
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new LookupTimeoutError('SSM lookup timed out')), SSM_LOOKUP_TIMEOUT_MS);
+    timer = setTimeout(
+      () => reject(new LookupTimeoutError('SSM lookup timed out')),
+      SSM_LOOKUP_TIMEOUT_MS,
+    );
   });
   try {
-    const value = await Promise.race([getParameter(name, { maxAge: CLIENT_ID_CACHE_SECONDS }), timeout]);
+    const value = await Promise.race([
+      getParameter(name, { maxAge: CLIENT_ID_CACHE_SECONDS }),
+      timeout,
+    ]);
     return value === undefined || value === '' ? undefined : value;
   } finally {
     clearTimeout(timer);
@@ -40,10 +46,13 @@ export const handler = async (
   try {
     serverClientId = await loadServerClientId();
   } catch (error) {
-    logger.error('PreTokenLookupFailed', { errorName: error instanceof Error ? error.name : 'UnknownError' });
+    logger.error('PreTokenLookupFailed', {
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+    });
   }
 
-  if (serverClientId !== undefined && event.callerContext?.clientId === serverClientId) return event;
+  if (serverClientId !== undefined && event.callerContext?.clientId === serverClientId)
+    return event;
 
   const details = event.response?.claimsAndScopeOverrideDetails ?? {};
   event.response = {
@@ -52,7 +61,9 @@ export const handler = async (
       ...details,
       accessTokenGeneration: {
         ...details.accessTokenGeneration,
-        scopesToSuppress: [...new Set([...(details.accessTokenGeneration?.scopesToSuppress ?? []), ADMIN_SCOPE])],
+        scopesToSuppress: [
+          ...new Set([...(details.accessTokenGeneration?.scopesToSuppress ?? []), ADMIN_SCOPE]),
+        ],
       },
     },
   };

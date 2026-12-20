@@ -49,7 +49,8 @@ const errorName = (err: unknown): string | undefined =>
 
 /** Pre-authentication lockout (`TOO_MANY_ATTEMPTS`) and throttling give 429, wrong secrets 400. */
 export const mapReauthError = (err: unknown): unknown => {
-  const message = typeof err === 'object' && err !== null && 'message' in err ? String(err.message) : '';
+  const message =
+    typeof err === 'object' && err !== null && 'message' in err ? String(err.message) : '';
   if (errorName(err) === 'UserLambdaValidationException' && message.includes('TOO_MANY_ATTEMPTS')) {
     return new RateLimitedError({ cause: err });
   }

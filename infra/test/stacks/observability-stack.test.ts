@@ -136,7 +136,14 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     expect(body.match(/StackName":"TruffePetHealth-\w+-Api/g)).toHaveLength(1);
     expect(body.match(/StackName":"TruffePetHealth-\w+-Auth/g)).toHaveLength(6);
     expect(body).toContain('IdentityFunction');
-    for (const n of ['presignup', 'preauth', 'postauth', 'postconfirmation', 'custommessage', 'pretoken']) {
+    for (const n of [
+      'presignup',
+      'preauth',
+      'postauth',
+      'postconfirmation',
+      'custommessage',
+      'pretoken',
+    ]) {
       expect(body, n).toContain(`Fn${n}Function`);
     }
   });

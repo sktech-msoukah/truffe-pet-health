@@ -16,7 +16,6 @@ import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
 import { ShellRoute } from './ShellRoute.tsx';
 
-
 /** Loads the admin placeholder chunk on demand (separate bundle, PFR-020). */
 export async function loadAdminComponent(): Promise<ComponentType> {
   return (await import('../admin/AdminPlaceholder.tsx')).AdminPlaceholder;
@@ -60,7 +59,11 @@ export interface RoutesOptions {
  * `lazy` definitions once resolved, so each router (app, tests) needs its own objects.
  */
 export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
-  const authRoute = (path: string, name: keyof AuthPages, titleKey: RouteHandle['titleKey']): RouteObject => ({
+  const authRoute = (
+    path: string,
+    name: keyof AuthPages,
+    titleKey: RouteHandle['titleKey'],
+  ): RouteObject => ({
     path,
     handle: handle(titleKey),
     lazy: { Component: loadAuthPage(name) },

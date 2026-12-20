@@ -1,6 +1,11 @@
 // Transactional email templates (plan D9, CL-10): subject, plain text and minimal HTML rendered from the
 // shared `email` catalogue (ICU MessageFormat) in the recipient language. No images, no tracking, no links.
-import { DEFAULT_LANG, isSupportedLang, resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import {
+  DEFAULT_LANG,
+  isSupportedLang,
+  resources,
+  type SupportedLang,
+} from '@truffe-pet-health/shared/i18n';
 import { IntlMessageFormat } from 'intl-messageformat';
 
 const catalogue = resources.fr.email;
@@ -38,7 +43,8 @@ const HTML_ESCAPES: Readonly<Record<string, string>> = {
 };
 
 /** Escapes the five HTML-significant characters. */
-export const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
+export const escapeHtml = (value: string): string =>
+  value.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
 
 const format = (message: string, lang: SupportedLang, params: EmailParams): string =>
   String(new IntlMessageFormat(message, lang).format({ ...params }));
@@ -60,7 +66,14 @@ export function renderEmail(
   const paragraphs = [f(t.body), ...(t.action === undefined ? [] : [f(t.action)]), f(t.ignore)];
   const footer = [common.signature, common.automatic];
 
-  const text = [common.greeting, '', title, '', ...paragraphs.flatMap((p) => [p, '']), ...footer].join('\n');
+  const text = [
+    common.greeting,
+    '',
+    title,
+    '',
+    ...paragraphs.flatMap((p) => [p, '']),
+    ...footer,
+  ].join('\n');
 
   const html = [
     '<!DOCTYPE html>',

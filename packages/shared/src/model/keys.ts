@@ -156,7 +156,16 @@ export type LegalDocType = 'terms' | 'privacy' | 'ai-disclaimer' | 'legal-notice
 export type Lang = 'fr' | 'en';
 export type FeedbackStatus = 'open' | 'resolved';
 export type AuditTargetType =
-  'user' | 'pet' | 'import' | 'config' | 'rules' | 'feedback' | 'role' | 'export' | 'system' | 'email';
+  | 'user'
+  | 'pet'
+  | 'import'
+  | 'config'
+  | 'rules'
+  | 'feedback'
+  | 'role'
+  | 'export'
+  | 'system'
+  | 'email';
 
 // ---------------------------------------------------------------------------
 // Key shapes
@@ -902,7 +911,11 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
   },
   UserCounters: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   UserActivity: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
-  SignInLockout: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>; unknown-user variant LOCKOUT#<emailHmac>: TTL (24 h), hashed subject' },
+  SignInLockout: {
+    location: 'user-partition',
+    exported: false,
+    purge: 'Query USER#<sub>; unknown-user variant LOCKOUT#<emailHmac>: TTL (24 h), hashed subject',
+  },
   ConsentRecord: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
   Document: {
     location: 'user-partition',

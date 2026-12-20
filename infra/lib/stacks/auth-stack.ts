@@ -79,7 +79,9 @@ export const CLIENT_READ_ATTRIBUTES = new ClientAttributes().withStandardAttribu
   emailVerified: true,
   locale: true,
 });
-export const CLIENT_WRITE_ATTRIBUTES = new ClientAttributes().withStandardAttributes({ locale: true });
+export const CLIENT_WRITE_ATTRIBUTES = new ClientAttributes().withStandardAttributes({
+  locale: true,
+});
 
 /** Callback and logout URLs of the web client for a web origin (no trailing slash). */
 export function clientUrls(

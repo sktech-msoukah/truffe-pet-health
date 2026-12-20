@@ -1,7 +1,15 @@
 // Accessible app shell [PLT-03] [PFR-020] [NFR-022] [NFR-024]: landmarks (header, nav,
 // main, footer), skip link, language switcher, focus on the page heading after each route
 // change, and the document title of the active route.
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';

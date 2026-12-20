@@ -45,7 +45,12 @@ export function FilePicker({
   };
 
   return (
-    <div role="group" aria-label={groupLabel} aria-describedby={hint ? hintId : undefined} className="ui-filepicker">
+    <div
+      role="group"
+      aria-label={groupLabel}
+      aria-describedby={hint ? hintId : undefined}
+      className="ui-filepicker"
+    >
       <div className="ui-filepicker__actions">
         <Button
           variant="secondary"

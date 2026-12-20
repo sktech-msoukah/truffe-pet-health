@@ -87,7 +87,10 @@ describe('SignUpRequestSchema', () => {
   it.each(['acceptTerms', 'acceptPrivacy', 'ageConfirmed'] as const)(
     '[FR-003] rejects %s that is false or missing with issue required',
     (field) => {
-      for (const body of [{ ...valid, [field]: false }, { ...valid, [field]: undefined }]) {
+      for (const body of [
+        { ...valid, [field]: false },
+        { ...valid, [field]: undefined },
+      ]) {
         const result = SignUpRequestSchema.safeParse(body);
         expect(result.success).toBe(false);
         if (!result.success) {
@@ -116,7 +119,9 @@ describe('ResendCodeRequestSchema', () => {
   it('[US-002] [FR-004] accepts an email with an optional locale', () => {
     expect(ResendCodeRequestSchema.parse({ email: ' A@b.fr ' })).toEqual({ email: 'a@b.fr' });
     expect(ResendCodeRequestSchema.safeParse({ email: 'a@b.fr', locale: 'en' }).success).toBe(true);
-    expect(ResendCodeRequestSchema.safeParse({ email: 'a@b.fr', locale: 'xx' }).success).toBe(false);
+    expect(ResendCodeRequestSchema.safeParse({ email: 'a@b.fr', locale: 'xx' }).success).toBe(
+      false,
+    );
     expect(ResendCodeRequestSchema.safeParse({ locale: 'en' }).success).toBe(false);
   });
 });

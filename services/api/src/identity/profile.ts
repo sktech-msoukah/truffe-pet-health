@@ -7,13 +7,23 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { ATTR, gsi2, isExpired, keys, type Lang, type PrimaryKey } from '@truffe-pet-health/shared/model/keys';
+import {
+  ATTR,
+  gsi2,
+  isExpired,
+  keys,
+  type Lang,
+  type PrimaryKey,
+} from '@truffe-pet-health/shared/model/keys';
 import { NotFoundError } from '../platform/errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
 import { setCognitoLocale } from './cognito.ts';
 
-const doc = { send: (...args: Parameters<ReturnType<typeof getDocClient>['send']>) => getDocClient().send(...args) } as Pick<ReturnType<typeof getDocClient>, 'send'>;
+const doc = {
+  send: (...args: Parameters<ReturnType<typeof getDocClient>['send']>) =>
+    getDocClient().send(...args),
+} as Pick<ReturnType<typeof getDocClient>, 'send'>;
 
 const table = (): string => mainTableName();
 
@@ -69,9 +79,15 @@ export const getProfile = async (sub: string): Promise<UserProfileItem | undefin
 };
 
 /** Reads the pending sign-up (001-B / 001-C), consistently. */
-export const getPendingSignUp = async (emailHmac: string): Promise<PendingSignUpItem | undefined> => {
+export const getPendingSignUp = async (
+  emailHmac: string,
+): Promise<PendingSignUpItem | undefined> => {
   const out = await doc.send(
-    new GetCommand({ TableName: table(), Key: keys.pendingSignUp(emailHmac), ConsistentRead: true }),
+    new GetCommand({
+      TableName: table(),
+      Key: keys.pendingSignUp(emailHmac),
+      ConsistentRead: true,
+    }),
   );
   const item = out.Item as (PendingSignUpItem & { expiresAt?: number }) | undefined;
   // TTL deletion is lazy (data-model §8): an item past `expiresAt` is absent.
@@ -109,7 +125,8 @@ export const createProfileWithConsents = async (
 ): Promise<'created' | 'exists'> => {
   const { sub, emailHmac, pending } = input;
   const source = input.source ?? 'sign-up';
-  const pendingKey = input.pendingKey === undefined ? keys.pendingSignUp(emailHmac) : input.pendingKey;
+  const pendingKey =
+    input.pendingKey === undefined ? keys.pendingSignUp(emailHmac) : input.pendingKey;
   const now = input.now ?? new Date().toISOString();
   const { terms, privacy, age15 } = pending.consents;
   const at = pending.acceptedAt;
@@ -240,11 +257,19 @@ export const deletePendingSignUp = async (emailHmac: string, nonce?: string): Pr
         Key: keys.pendingSignUp(emailHmac),
         ...(nonce === undefined
           ? {}
-          : { ConditionExpression: 'nonce = :mine', ExpressionAttributeValues: { ':mine': nonce } }),
+          : {
+              ConditionExpression: 'nonce = :mine',
+              ExpressionAttributeValues: { ':mine': nonce },
+            }),
       }),
     );
   } catch (err) {
-    if (nonce !== undefined && err instanceof Error && err.name === 'ConditionalCheckFailedException') return;
+    if (
+      nonce !== undefined &&
+      err instanceof Error &&
+      err.name === 'ConditionalCheckFailedException'
+    )
+      return;
     throw err;
   }
 };

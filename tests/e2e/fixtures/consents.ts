@@ -9,7 +9,10 @@ export interface ConsentsOverlay {
   posts: unknown[];
 }
 
-export async function installConsentsOverlay(page: Page, initiallyMissing = true): Promise<ConsentsOverlay> {
+export async function installConsentsOverlay(
+  page: Page,
+  initiallyMissing = true,
+): Promise<ConsentsOverlay> {
   const state: ConsentsOverlay = { missing: initiallyMissing, posts: [] };
   await page.route(`${API_ORIGIN}/v1/me/**`, async (route) => {
     const request = route.request();

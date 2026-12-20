@@ -66,7 +66,11 @@ describe('SignInMfa', () => {
 
   it('[FR-013] [US-006] a wrong code is refused and the user stays on the step', async () => {
     session.confirmTotpSignIn.mockRejectedValue(
-      new AuthFlowError({ code: 'CODE_MISMATCH', messageKey: 'codeMismatch', needsVerification: false }),
+      new AuthFlowError({
+        code: 'CODE_MISMATCH',
+        messageKey: 'codeMismatch',
+        needsVerification: false,
+      }),
     );
     const { router, user } = await setup();
     await submit(user);
@@ -76,7 +80,11 @@ describe('SignInMfa', () => {
 
   it('[FR-013] [FR-007] an expired challenge restarts sign-in with the expired notice', async () => {
     session.confirmTotpSignIn.mockRejectedValue(
-      new AuthFlowError({ code: 'INVALID_CREDENTIALS', messageKey: 'invalidCredentials', needsVerification: false }),
+      new AuthFlowError({
+        code: 'INVALID_CREDENTIALS',
+        messageKey: 'invalidCredentials',
+        needsVerification: false,
+      }),
     );
     const { router, user } = await setup();
     await submit(user);

@@ -13,7 +13,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 /** Button [T008] [FR-037] [NFR-022]: variants, loading state, 44 px target. Text comes from the caller. */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'primary', loading = false, loadingLabel, type = 'button', className, onClick, children, ...rest },
+  {
+    variant = 'primary',
+    loading = false,
+    loadingLabel,
+    type = 'button',
+    className,
+    onClick,
+    children,
+    ...rest
+  },
   ref,
 ) {
   const classes = ['ui-button', `ui-button--${variant}`, className].filter(Boolean).join(' ');

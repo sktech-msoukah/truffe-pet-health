@@ -52,7 +52,8 @@ export function VerifyEmail(): ReactElement {
         if (error.code === 'CODE_MISMATCH') setCodeError(t(`errors:${error.messageKey}`));
         else {
           setNotice({ tone: 'danger', text: t(`errors:${error.messageKey}`) });
-          if (error.code === 'CODE_EXPIRED' || error.code === 'INVALID_CREDENTIALS') setSignUpAgain(true);
+          if (error.code === 'CODE_EXPIRED' || error.code === 'INVALID_CREDENTIALS')
+            setSignUpAgain(true);
         }
       } else {
         setNotice({ tone: 'danger', text: t('errors:unknown') });
@@ -74,7 +75,10 @@ export function VerifyEmail(): ReactElement {
       });
       setNotice({ tone: 'success', text: t('auth:verify.resent') });
     } catch (error) {
-      if (error instanceof ApiClientError && (error.status === 429 || error.code === 'RATE_LIMITED')) {
+      if (
+        error instanceof ApiClientError &&
+        (error.status === 429 || error.code === 'RATE_LIMITED')
+      ) {
         setNotice({ tone: 'warning', text: t('auth:verify.resendLimit') });
       } else if (error instanceof ApiClientError && error.status === 503) {
         setNotice({ tone: 'danger', text: t('errors:emailDeliveryUnavailable') });
@@ -104,7 +108,7 @@ export function VerifyEmail(): ReactElement {
       <form onSubmit={onSubmit} noValidate className="auth-form">
         {fromSignUp ? <Alert tone="info">{t('auth:signUp.neutral')}</Alert> : null}
         {notice ? <Alert tone={notice.tone}>{notice.text}</Alert> : null}
-        {verifySubmit.offlineMessage ?? resendSubmit.offlineMessage ? (
+        {(verifySubmit.offlineMessage ?? resendSubmit.offlineMessage) ? (
           <Alert tone="warning">{verifySubmit.offlineMessage ?? resendSubmit.offlineMessage}</Alert>
         ) : null}
         <OtpInput

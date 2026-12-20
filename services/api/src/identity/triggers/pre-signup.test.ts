@@ -15,24 +15,32 @@ import { handler, REJECT_MESSAGE } from './pre-signup.ts';
 const ddb = mockClient(DynamoDBDocumentClient);
 const NOW = new Date('2026-12-20T09:03:00.000Z');
 
-const makeEvent = (over: Partial<PreSignUpTriggerEvent> = {}, nonce: string | null = 'nonce-ok'): PreSignUpTriggerEvent =>
-  ({
-    version: '1',
-    region: 'eu-west-1',
-    userPoolId: 'pool',
-    userName: 'u',
-    callerContext: { awsSdkVersion: '3', clientId: 'c' },
-    triggerSource: 'PreSignUp_SignUp',
-    request: {
-      userAttributes: { email: 'Alice@Example.com' },
-      clientMetadata: nonce === null ? {} : { nonce },
-    },
-    response: { autoConfirmUser: false, autoVerifyEmail: false, autoVerifyPhone: false },
-    ...over,
-  });
+const makeEvent = (
+  over: Partial<PreSignUpTriggerEvent> = {},
+  nonce: string | null = 'nonce-ok',
+): PreSignUpTriggerEvent => ({
+  version: '1',
+  region: 'eu-west-1',
+  userPoolId: 'pool',
+  userName: 'u',
+  callerContext: { awsSdkVersion: '3', clientId: 'c' },
+  triggerSource: 'PreSignUp_SignUp',
+  request: {
+    userAttributes: { email: 'Alice@Example.com' },
+    clientMetadata: nonce === null ? {} : { nonce },
+  },
+  response: { autoConfirmUser: false, autoVerifyEmail: false, autoVerifyPhone: false },
+  ...over,
+});
 
 const pending = (over: Record<string, unknown> = {}) => ({
-  Item: { PK: 'SIGNUP#abc123', SK: 'SIGNUP', nonce: 'nonce-ok', nonceIssuedAt: '2026-12-20T09:00:00.000Z', ...over },
+  Item: {
+    PK: 'SIGNUP#abc123',
+    SK: 'SIGNUP',
+    nonce: 'nonce-ok',
+    nonceIssuedAt: '2026-12-20T09:00:00.000Z',
+    ...over,
+  },
 });
 
 beforeEach(() => {
@@ -72,12 +80,18 @@ describe('pre-signup trigger', () => {
   });
 
   it('[US-001] [FR-003] rejects PreSignUp_AdminCreateUser', async () => {
-    await expectRejected(makeEvent({ triggerSource: 'PreSignUp_AdminCreateUser' }), 'TRIGGER_SOURCE');
+    await expectRejected(
+      makeEvent({ triggerSource: 'PreSignUp_AdminCreateUser' }),
+      'TRIGGER_SOURCE',
+    );
     expect(ddb.commandCalls(GetCommand)).toHaveLength(0);
   });
 
   it('[US-001] [FR-003] rejects PreSignUp_ExternalProvider', async () => {
-    await expectRejected(makeEvent({ triggerSource: 'PreSignUp_ExternalProvider' }), 'TRIGGER_SOURCE');
+    await expectRejected(
+      makeEvent({ triggerSource: 'PreSignUp_ExternalProvider' }),
+      'TRIGGER_SOURCE',
+    );
   });
 
   it('[US-001] [NFR-011] rejects a missing nonce', async () => {

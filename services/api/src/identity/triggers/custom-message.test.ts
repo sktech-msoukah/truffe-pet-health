@@ -55,12 +55,15 @@ describe('custom-message trigger', () => {
     ['CustomMessage_ForgotPassword', 'Réinitialisation de votre mot de passe Truffe'],
     ['CustomMessage_UpdateUserAttribute', 'Confirmez la modification de votre compte Truffe'],
     ['CustomMessage_VerifyUserAttribute', 'Confirmez la modification de votre compte Truffe'],
-  ])('[FR-004] [FR-009] %s renders the French template with {####} exactly once', async (source, subject) => {
-    const out = await run(makeEvent(source, { sub: SUB, locale: 'fr' }));
-    expect(out.response.emailSubject).toBe(subject);
-    expect(count(out.response.emailMessage ?? '', CODE)).toBe(1);
-    expect(out.response.emailMessage).not.toContain('http');
-  });
+  ])(
+    '[FR-004] [FR-009] %s renders the French template with {####} exactly once',
+    async (source, subject) => {
+      const out = await run(makeEvent(source, { sub: SUB, locale: 'fr' }));
+      expect(out.response.emailSubject).toBe(subject);
+      expect(count(out.response.emailMessage ?? '', CODE)).toBe(1);
+      expect(out.response.emailMessage).not.toContain('http');
+    },
+  );
 
   it('[FR-032] [FR-034] renders English from PROFILE.language when the profile exists (over the locale attribute)', async () => {
     ddbMock.on(GetCommand).resolves({ Item: { language: 'en' } });
@@ -104,7 +107,9 @@ describe('custom-message trigger', () => {
 
   it('[FR-004] CustomMessage_ResendCode throws above 5 per hour', async () => {
     ddbMock.on(UpdateCommand).resolves({ Attributes: { count: 6 } });
-    await expect(run(makeEvent('CustomMessage_ResendCode'))).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    await expect(run(makeEvent('CustomMessage_ResendCode'))).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+    });
   });
 
   it('[FR-004] the other sources do not consume the resend window', async () => {

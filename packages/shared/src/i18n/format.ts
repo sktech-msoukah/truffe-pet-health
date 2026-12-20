@@ -33,7 +33,7 @@ export type DateInput = string | Date;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 function formatFor(lang: string): LocaleFormat {
-  return LOCALE_FORMATS[lang] ?? (LOCALE_FORMATS[FALLBACK_LANG]!);
+  return LOCALE_FORMATS[lang] ?? LOCALE_FORMATS[FALLBACK_LANG]!;
 }
 
 /** Date-only strings are calendar dates: no zone conversion. Others are instants. */
@@ -53,7 +53,9 @@ function parts(
   options: Intl.DateTimeFormatOptions,
 ): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const p of new Intl.DateTimeFormat(locale, { ...options, timeZone: zone }).formatToParts(date)) {
+  for (const p of new Intl.DateTimeFormat(locale, { ...options, timeZone: zone }).formatToParts(
+    date,
+  )) {
     out[p.type] = p.value;
   }
   return out;
@@ -86,7 +88,11 @@ export function formatDateTime(input: DateInput, lang: string, options: FormatOp
 }
 
 /** Number with the locale decimal separator (`23,4` / `23.4`). */
-export function formatNumber(value: number, lang: string, options?: Intl.NumberFormatOptions): string {
+export function formatNumber(
+  value: number,
+  lang: string,
+  options?: Intl.NumberFormatOptions,
+): string {
   return new Intl.NumberFormat(formatFor(lang).locale, options).format(value);
 }
 

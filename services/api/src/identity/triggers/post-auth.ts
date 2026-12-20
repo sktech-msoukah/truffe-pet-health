@@ -32,7 +32,8 @@ const touchActivity = async (sub: string, now: Date): Promise<void> => {
     new UpdateCommand({
       TableName: mainTableName(),
       Key: { PK: key.PK, SK: key.SK },
-      UpdateExpression: 'SET #et = :et, lastSignInAt = :now, #gsi2pk = :gsi2pk, #gsi2sk = :gsi2sk, #updatedAt = :now',
+      UpdateExpression:
+        'SET #et = :et, lastSignInAt = :now, #gsi2pk = :gsi2pk, #gsi2sk = :gsi2sk, #updatedAt = :now',
       ExpressionAttributeNames: {
         '#et': ATTR.ENTITY_TYPE,
         '#gsi2pk': ATTR.GSI2PK,
@@ -85,7 +86,10 @@ const loadServerClientId = async (): Promise<string | undefined> => {
   if (!name) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new LookupTimeoutError('SSM lookup timed out')), SSM_LOOKUP_TIMEOUT_MS);
+    timer = setTimeout(
+      () => reject(new LookupTimeoutError('SSM lookup timed out')),
+      SSM_LOOKUP_TIMEOUT_MS,
+    );
   });
   try {
     const value = await Promise.race([getParameter(name, { maxAge: 300 }), timeout]);

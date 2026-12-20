@@ -68,7 +68,9 @@ export async function resolveRuntime(env: IdentityAcceptanceEnv): Promise<Identi
     tableName: env.tableName ?? `truffe-pet-health-${envName}-main`,
     auditTableName:
       process.env.ACCEPTANCE_AUDIT_TABLE_NAME ??
-      (env.tableName !== undefined ? env.tableName.replace(/-main$/, '-audit') : `truffe-pet-health-${envName}-audit`),
+      (env.tableName !== undefined
+        ? env.tableName.replace(/-main$/, '-audit')
+        : `truffe-pet-health-${envName}-audit`),
     cognito: new CognitoIdentityProviderClient({ region: env.region }),
     ddb: DynamoDBDocumentClient.from(new DynamoDBClient({ region: env.region })),
   };
@@ -180,7 +182,9 @@ export class FileCodeSource implements CodeSource {
     for (;;) {
       try {
         const map = JSON.parse(await readFile(this.file, 'utf8')) as Record<string, string>;
-        const code = Object.entries(map).find(([k]) => k.toLowerCase() === email.toLowerCase())?.[1];
+        const code = Object.entries(map).find(
+          ([k]) => k.toLowerCase() === email.toLowerCase(),
+        )?.[1];
         if (code !== undefined && /^\d{6}$/.test(code)) {
           await this.rt.cognito.send(
             new ConfirmSignUpCommand({
@@ -194,7 +198,8 @@ export class FileCodeSource implements CodeSource {
       } catch {
         // file not there yet or not valid JSON yet: keep polling
       }
-      if (Date.now() > deadline) throw new Error(`No verification code supplied for ${email} in time.`);
+      if (Date.now() > deadline)
+        throw new Error(`No verification code supplied for ${email} in time.`);
       await sleep(5_000);
     }
   }
@@ -266,7 +271,10 @@ const toError = (e: { code?: string; name?: string; message?: string }): SignInO
 });
 const toTokens = (s: SrpSession): SignInOutcome => ({
   kind: 'tokens',
-  tokens: { accessToken: s.getAccessToken().getJwtToken(), refreshToken: s.getRefreshToken().getToken() },
+  tokens: {
+    accessToken: s.getAccessToken().getJwtToken(),
+    refreshToken: s.getRefreshToken().getToken(),
+  },
 });
 
 /** SRP sign-in against the web client. Resolves with the outcome instead of throwing. */
@@ -295,18 +303,24 @@ export async function srpSignIn(
               ),
             ),
         }),
-      mfaRequired: () => resolve({ kind: 'error', code: 'UnexpectedMfaType', message: 'SMS MFA offered' }),
+      mfaRequired: () =>
+        resolve({ kind: 'error', code: 'UnexpectedMfaType', message: 'SMS MFA offered' }),
     });
   });
 }
 
 export function expectTokens(outcome: SignInOutcome): Tokens {
-  if (outcome.kind !== 'tokens') throw new Error(`Expected tokens, got ${JSON.stringify(outcome.kind)}`);
+  if (outcome.kind !== 'tokens')
+    throw new Error(`Expected tokens, got ${JSON.stringify(outcome.kind)}`);
   return outcome.tokens;
 }
 
 /** Direct Cognito SignUp on the public web client, bypassing the API (must be rejected, FR-003). */
-export async function directCognitoSignUp(rt: IdentityRuntime, email: string, password: string): Promise<string> {
+export async function directCognitoSignUp(
+  rt: IdentityRuntime,
+  email: string,
+  password: string,
+): Promise<string> {
   try {
     await rt.cognito.send(
       new SignUpCommand({ ClientId: rt.webClientId, Username: email, Password: password }),
@@ -420,7 +434,9 @@ export async function cleanupUser(rt: IdentityRuntime, user: AcceptanceUser): Pr
     }
   }
   try {
-    await rt.cognito.send(new AdminDeleteUserCommand({ UserPoolId: rt.userPoolId, Username: user.email }));
+    await rt.cognito.send(
+      new AdminDeleteUserCommand({ UserPoolId: rt.userPoolId, Username: user.email }),
+    );
   } catch (e) {
     if ((e as { name?: string }).name !== 'UserNotFoundException') throw e;
   }
@@ -436,10 +452,14 @@ export function jwtPayload(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
 }
 
-export const tokenScopes = (token: string): string[] => String((jwtPayload(token).scope as string | undefined) ?? '').split(' ');
+export const tokenScopes = (token: string): string[] =>
+  String((jwtPayload(token).scope as string | undefined) ?? '').split(' ');
 
 /** Forced refresh on the web client: returns the new access token. */
-export async function refreshAccessToken(rt: IdentityRuntime, refreshToken: string): Promise<string> {
+export async function refreshAccessToken(
+  rt: IdentityRuntime,
+  refreshToken: string,
+): Promise<string> {
   const res = await rt.cognito.send(
     new InitiateAuthCommand({
       ClientId: rt.webClientId,
@@ -476,7 +496,12 @@ export async function auditActions(rt: IdentityRuntime, sub: string): Promise<st
 }
 
 /** Polls until `action` is in the actor's audit trail (audit writes are synchronous but the GSI is eventual). */
-export async function waitForAudit(rt: IdentityRuntime, sub: string, action: string, ms = 30_000): Promise<boolean> {
+export async function waitForAudit(
+  rt: IdentityRuntime,
+  sub: string,
+  action: string,
+  ms = 30_000,
+): Promise<boolean> {
   const deadline = Date.now() + ms;
   for (;;) {
     if ((await auditActions(rt, sub)).includes(action)) return true;
@@ -486,7 +511,11 @@ export async function waitForAudit(rt: IdentityRuntime, sub: string, action: str
 }
 
 /** Sign-up through the API (never Cognito directly) with the three consents; returns the 202 status. */
-export async function apiSignUp(rt: IdentityRuntime, user: AcceptanceUser, locale = 'fr'): Promise<number> {
+export async function apiSignUp(
+  rt: IdentityRuntime,
+  user: AcceptanceUser,
+  locale = 'fr',
+): Promise<number> {
   const res = await api(rt, 'POST', '/v1/auth/sign-up', {
     body: {
       email: user.email,
@@ -512,7 +541,9 @@ export async function dropProfileAndConsents(rt: IdentityRuntime, sub: string): 
   for (const item of await userItems(rt, sub)) {
     const sk = String(item.SK);
     if (sk === 'PROFILE' || sk.startsWith('CONSENT#')) {
-      await rt.ddb.send(new DeleteCommand({ TableName: rt.tableName, Key: { PK: item.PK, SK: item.SK } }));
+      await rt.ddb.send(
+        new DeleteCommand({ TableName: rt.tableName, Key: { PK: item.PK, SK: item.SK } }),
+      );
       n += 1;
     }
   }

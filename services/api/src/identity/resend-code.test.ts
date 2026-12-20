@@ -3,7 +3,12 @@ import {
   CognitoIdentityProviderClient,
   ResendConfirmationCodeCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailDeliveryUnavailableError } from '../platform/errors.ts';
@@ -59,9 +64,11 @@ afterEach(() => {
 });
 
 const withPending = (): void => {
-  ddb.on(GetCommand).callsFake((input: { Key: { PK: string } }) =>
-    input.Key.PK.startsWith('SIGNUP#') ? { Item: { language: 'fr' } } : {},
-  );
+  ddb
+    .on(GetCommand)
+    .callsFake((input: { Key: { PK: string } }) =>
+      input.Key.PK.startsWith('SIGNUP#') ? { Item: { language: 'fr' } } : {},
+    );
 };
 
 describe('resend-code', () => {
@@ -82,7 +89,9 @@ describe('resend-code', () => {
   });
 
   it('[FR-004] [CL-06] an expired pending item is absent and never revived; the refresh is conditional on expiry', async () => {
-    ddb.on(GetCommand).resolves({ Item: { language: 'fr', expiresAt: Math.floor(Date.now() / 1000) - 5 } });
+    ddb
+      .on(GetCommand)
+      .resolves({ Item: { language: 'fr', expiresAt: Math.floor(Date.now() / 1000) - 5 } });
     const res = await run();
     expect(res.statusCode).toBe(202);
     expect(cognito.commandCalls(ResendConfirmationCodeCommand)).toHaveLength(0);
@@ -148,12 +157,18 @@ describe('resend-code', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await assertion;
     const put = ddb.commandCalls(PutCommand)[0]?.args[0].input.Item;
-    expect(put).toMatchObject({ PK: 'SYSTEM#EMAIL_CAP', SK: 'EMAIL_CAP', entityType: 'EmailCapFlag' });
+    expect(put).toMatchObject({
+      PK: 'SYSTEM#EMAIL_CAP',
+      SK: 'EMAIL_CAP',
+      entityType: 'EmailCapFlag',
+    });
   });
 
   it('[NFR-011] [FR-004] declares the resend-ip and resend-email limits on a public route', () => {
     expect(resendCodeRouteOptions.public).toBe(true);
-    expect(resendCodeRouteOptions.rateLimit?.map((l) => [l.scope, l.key, l.limit, l.windowSec])).toEqual([
+    expect(
+      resendCodeRouteOptions.rateLimit?.map((l) => [l.scope, l.key, l.limit, l.windowSec]),
+    ).toEqual([
       ['resend-ip', 'ip', 20, 3600],
       ['resend-email', 'email', 5, 3600],
     ]);

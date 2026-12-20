@@ -143,6 +143,9 @@ test.describe('[US-017] [FR-039] offline behaviour', () => {
     await expect(page.locator('#signup-terms')).toBeChecked();
     await expect(page.locator('#signup-password')).toHaveValue('');
 
+    // Below 48rem the navigation is collapsed behind the "Menu" button (001).
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    if (await menu.isVisible()) await menu.click();
     await page.getByRole('link', { name: 'Home' }).first().click();
     await expect(page.locator('#signup-email')).toHaveCount(0);
     expect(await page.evaluate((key) => window.sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();

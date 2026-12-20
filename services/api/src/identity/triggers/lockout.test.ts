@@ -18,7 +18,8 @@ beforeEach(() => ddb.reset());
 
 describe('decideLockout', () => {
   it('[FR-008] allows attempts 1 to 4 without locking', () => {
-    for (const n of [1, 2, 3, 4]) expect(decideLockout({ failedAttempts: n }, NOW)).toEqual({ allow: true, lock: false });
+    for (const n of [1, 2, 3, 4])
+      expect(decideLockout({ failedAttempts: n }, NOW)).toEqual({ allow: true, lock: false });
   });
   it('[FR-008] allows the 5th attempt and locks', () => {
     expect(decideLockout({ failedAttempts: 5 }, NOW)).toEqual({ allow: true, lock: true });
@@ -30,7 +31,9 @@ describe('decideLockout', () => {
     expect(isLocked('2026-12-20T09:25:00.000Z', NOW)).toBe(true);
     expect(isLocked('2026-12-20T09:10:00.000Z', NOW)).toBe(false);
     expect(isLocked(undefined, NOW)).toBe(false);
-    expect(decideLockout({ failedAttempts: 5, lockedUntil: '2026-12-20T09:25:00.000Z' }, NOW).allow).toBe(false);
+    expect(
+      decideLockout({ failedAttempts: 5, lockedUntil: '2026-12-20T09:25:00.000Z' }, NOW).allow,
+    ).toBe(false);
   });
 });
 
@@ -48,7 +51,10 @@ describe('registerAttempt', () => {
   });
 
   it('[US-003] allows the 5th attempt and sets lockedUntil = now + 15 min', async () => {
-    ddb.on(UpdateCommand).resolvesOnce({ Attributes: { failedAttempts: 5 } }).resolvesOnce({});
+    ddb
+      .on(UpdateCommand)
+      .resolvesOnce({ Attributes: { failedAttempts: 5 } })
+      .resolvesOnce({});
     expect((await registerAttempt(KEY, deps)).allowed).toBe(true);
     expect(inputs()).toHaveLength(2);
     expect(inputs()[1]).toMatchObject({
@@ -64,7 +70,10 @@ describe('registerAttempt', () => {
   });
 
   it('[FR-008] restarts at 1 when the 15-minute lock has expired', async () => {
-    ddb.on(UpdateCommand).rejectsOnce(condFail()).resolvesOnce({ Attributes: { failedAttempts: 1 } });
+    ddb
+      .on(UpdateCommand)
+      .rejectsOnce(condFail())
+      .resolvesOnce({ Attributes: { failedAttempts: 1 } });
     expect(await registerAttempt(KEY, deps)).toEqual({ allowed: true, failedAttempts: 1 });
     expect(inputs()[1]).toMatchObject({
       UpdateExpression: expect.stringContaining('REMOVE lockedUntil') as string,
@@ -74,7 +83,10 @@ describe('registerAttempt', () => {
 
   it('[FR-008] [US-003] an item whose TTL passed restarts at 1 instead of keeping 4 old failures', async () => {
     const nowSec = Math.floor(NOW.getTime() / 1000);
-    ddb.on(UpdateCommand).rejectsOnce(condFail()).resolvesOnce({ Attributes: { failedAttempts: 1 } });
+    ddb
+      .on(UpdateCommand)
+      .rejectsOnce(condFail())
+      .resolvesOnce({ Attributes: { failedAttempts: 1 } });
     expect(await registerAttempt(KEY, deps)).toEqual({ allowed: true, failedAttempts: 1 });
     expect(inputs()).toHaveLength(2); // no lock written
     expect(inputs()[0]?.ExpressionAttributeValues).toMatchObject({ ':nowSec': nowSec });
@@ -85,15 +97,22 @@ describe('registerAttempt', () => {
   });
 
   it('[NFR-011] concurrent attempts counted above the limit are denied and still lock', async () => {
-    ddb.on(UpdateCommand).resolvesOnce({ Attributes: { failedAttempts: 6 } }).rejectsOnce(condFail());
+    ddb
+      .on(UpdateCommand)
+      .resolvesOnce({ Attributes: { failedAttempts: 6 } })
+      .rejectsOnce(condFail());
     expect((await registerAttempt(KEY, deps)).allowed).toBe(false); // lost race on lockedUntil is ignored
   });
 
   it('[NFR-011] concurrent attempts: exactly one is the 5th', async () => {
     let n = 0;
-    ddb.on(UpdateCommand).callsFake((input: { ExpressionAttributeValues: Record<string, unknown> }) =>
-      input.ExpressionAttributeValues[':one'] === 1 ? Promise.resolve({ Attributes: { failedAttempts: ++n } }) : Promise.resolve({}),
-    );
+    ddb
+      .on(UpdateCommand)
+      .callsFake((input: { ExpressionAttributeValues: Record<string, unknown> }) =>
+        input.ExpressionAttributeValues[':one'] === 1
+          ? Promise.resolve({ Attributes: { failedAttempts: ++n } })
+          : Promise.resolve({}),
+      );
     const results = await Promise.all(Array.from({ length: 6 }, () => registerAttempt(KEY, deps)));
     expect(results.filter((r) => r.allowed)).toHaveLength(5);
     expect(results.filter((r) => !r.allowed)).toHaveLength(1);

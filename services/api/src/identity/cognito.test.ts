@@ -11,11 +11,7 @@ import {
 } from '@aws-sdk/client-cognito-identity-provider';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  InvalidCredentialsError,
-  RateLimitedError,
-  ValidationError,
-} from '../platform/errors.ts';
+import { InvalidCredentialsError, RateLimitedError, ValidationError } from '../platform/errors.ts';
 import {
   UsernameExistsError,
   adminUserGlobalSignOut,
@@ -39,7 +35,9 @@ describe('mapCognitoError', () => {
     expect(mapCognitoError(named('UsernameExistsException'))).toBeInstanceOf(UsernameExistsError);
   });
   it('[FR-003] maps NotAuthorizedException to InvalidCredentialsError', () => {
-    expect(mapCognitoError(named('NotAuthorizedException'))).toBeInstanceOf(InvalidCredentialsError);
+    expect(mapCognitoError(named('NotAuthorizedException'))).toBeInstanceOf(
+      InvalidCredentialsError,
+    );
   });
   it('[FR-003] maps CodeMismatchException and ExpiredCodeException to ValidationError with a reason', () => {
     const a = mapCognitoError(named('CodeMismatchException')) as ValidationError;
@@ -141,8 +139,8 @@ describe('commands', () => {
   it('[FR-034] setCognitoLocale writes the locale attribute', async () => {
     cognito.on(AdminUpdateUserAttributesCommand).resolves({});
     await setCognitoLocale('pool', 'sub', 'fr');
-    expect(cognito.commandCalls(AdminUpdateUserAttributesCommand)[0]?.args[0].input.UserAttributes).toEqual([
-      { Name: 'locale', Value: 'fr' },
-    ]);
+    expect(
+      cognito.commandCalls(AdminUpdateUserAttributesCommand)[0]?.args[0].input.UserAttributes,
+    ).toEqual([{ Name: 'locale', Value: 'fr' }]);
   });
 });

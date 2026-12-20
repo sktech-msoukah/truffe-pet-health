@@ -31,11 +31,7 @@ import { logger, metrics } from '../platform/logger.ts';
 import type { HttpRequest, RouteOptions } from '../platform/middleware/index.ts';
 import { rateLimitSubjectHash } from '../platform/rate-limit-deps.ts';
 import { emailHmac, normaliseEmail } from '../platform/secrets.ts';
-import {
-  cognitoClient,
-  signUp,
-  UsernameExistsError,
-} from './cognito.ts';
+import { cognitoClient, signUp, UsernameExistsError } from './cognito.ts';
 import { assertEmailCapNotSet, setEmailCap } from './email-cap.ts';
 import { getCurrentLegalVersions } from './legal-versions.ts';
 import { getMailer } from './mail/mailer.ts';
@@ -79,7 +75,8 @@ export const mapEmailCap = (err: unknown): unknown =>
  * Applied before the latency floor wait, so the answer is as slow as an accepted sign-up (no enumeration).
  */
 export const mapSignUpError = (err: unknown): unknown =>
-  isCognitoError(err, 'InvalidPasswordException') || isCognitoError(err, 'InvalidParameterException')
+  isCognitoError(err, 'InvalidPasswordException') ||
+  isCognitoError(err, 'InvalidParameterException')
     ? new ValidationError({
         details: { issues: [{ path: ['password'], code: 'password_rule' }] },
         cause: err,
@@ -89,8 +86,10 @@ export const mapSignUpError = (err: unknown): unknown =>
 export const acceptedResponse = (body: unknown, correlationId?: string): HttpResponse =>
   json(202, body, correlationId === undefined ? {} : { correlationId });
 
-const correlationOf = (request: { correlationId: string | undefined; context: { awsRequestId: string } }): string =>
-  request.correlationId ?? request.context.awsRequestId;
+const correlationOf = (request: {
+  correlationId: string | undefined;
+  context: { awsRequestId: string };
+}): string => request.correlationId ?? request.context.awsRequestId;
 
 const sourceIp = (request: HttpRequest<undefined, undefined, unknown, true>): string | undefined =>
   (request.event.requestContext as { http?: { sourceIp?: string } }).http?.sourceIp;
@@ -215,7 +214,9 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
     const mapped = mapSignUpError(mapEmailCap(err));
     if (mapped instanceof EmailDeliveryUnavailableError) {
       await setEmailCap().catch((flagErr: unknown) => {
-        logger.error('EMAIL_CAP_FLAG_WRITE_FAILED', { errorName: flagErr instanceof Error ? flagErr.name : 'unknown' });
+        logger.error('EMAIL_CAP_FLAG_WRITE_FAILED', {
+          errorName: flagErr instanceof Error ? flagErr.name : 'unknown',
+        });
       });
     }
     // Every error path honours the floor (CL-04) so a rejection cannot be timed apart from an accepted sign-up.
@@ -239,4 +240,3 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
   await waitForFloor(startedAt);
   return acceptedResponse({ status: SIGN_UP_PENDING_STATUS }, request.correlationId);
 };
-

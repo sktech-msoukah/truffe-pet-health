@@ -27,7 +27,15 @@ async function setup(path = '/sign-in', state?: unknown) {
       { path: '/sign-in', element: <SignIn /> },
       { path: '*', element: <Where /> },
     ],
-    { initialEntries: [{ pathname: path.split('?')[0]!, search: path.includes('?') ? `?${path.split('?')[1]}` : '', state }] },
+    {
+      initialEntries: [
+        {
+          pathname: path.split('?')[0]!,
+          search: path.includes('?') ? `?${path.split('?')[1]}` : '',
+          state,
+        },
+      ],
+    },
   );
   const view = render(
     <I18nextProvider i18n={i18n}>
@@ -54,7 +62,10 @@ describe('SignIn', () => {
     const { router, user } = await setup();
     await fill(user);
     await waitFor(() => expect(router.state.location.pathname).toBe('/app'));
-    expect(session.signInWithPassword).toHaveBeenCalledWith('claire@example.com', 'whatever-pass-1');
+    expect(session.signInWithPassword).toHaveBeenCalledWith(
+      'claire@example.com',
+      'whatever-pass-1',
+    );
     expect(auth.refresh).toHaveBeenCalled();
   });
 
@@ -75,7 +86,11 @@ describe('SignIn', () => {
 
   it('[FR-007] [US-003] wrong credentials show the generic message (same for every cause)', async () => {
     session.signInWithPassword.mockRejectedValue(
-      new AuthFlowError({ code: 'INVALID_CREDENTIALS', messageKey: 'invalidCredentials', needsVerification: false }),
+      new AuthFlowError({
+        code: 'INVALID_CREDENTIALS',
+        messageKey: 'invalidCredentials',
+        needsVerification: false,
+      }),
     );
     const { user } = await setup();
     await fill(user);
@@ -84,16 +99,26 @@ describe('SignIn', () => {
 
   it('[FR-008] [US-003] lockout shows "Too many attempts. Try again in 15 minutes."', async () => {
     session.signInWithPassword.mockRejectedValue(
-      new AuthFlowError({ code: 'TOO_MANY_ATTEMPTS', messageKey: 'tooManyAttempts', needsVerification: false }),
+      new AuthFlowError({
+        code: 'TOO_MANY_ATTEMPTS',
+        messageKey: 'tooManyAttempts',
+        needsVerification: false,
+      }),
     );
     const { user } = await setup();
     await fill(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again in 15 minutes.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts. Try again in 15 minutes.',
+    );
   });
 
   it('[FR-004] [US-002] unconfirmed account → verify page with the email', async () => {
     session.signInWithPassword.mockRejectedValue(
-      new AuthFlowError({ code: 'USER_NOT_CONFIRMED', messageKey: 'userNotConfirmed', needsVerification: true }),
+      new AuthFlowError({
+        code: 'USER_NOT_CONFIRMED',
+        messageKey: 'userNotConfirmed',
+        needsVerification: true,
+      }),
     );
     const { router, user } = await setup();
     await fill(user);
@@ -126,10 +151,14 @@ describe('SignIn', () => {
 
   it('[FR-004] [US-002] shows the verified, expired and reset notices', async () => {
     const a = await setup('/sign-in?verified=1');
-    expect(screen.getByRole('status')).toHaveTextContent('Your email address is verified. Sign in to continue.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your email address is verified. Sign in to continue.',
+    );
     a.view.unmount();
     const b = await setup('/sign-in?expired=1');
-    expect(screen.getByRole('status')).toHaveTextContent('Your session has expired. Sign in again.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your session has expired. Sign in again.',
+    );
     b.view.unmount();
   });
 
