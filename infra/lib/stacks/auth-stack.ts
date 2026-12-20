@@ -69,10 +69,12 @@ export const TOKEN_VALIDITY = {
 } as const;
 
 /**
- * Attributes an app client may read/write (ASVS F-1). Without `writeAttributes` Cognito lets an access
- * token call UpdateUserAttributes on every writable attribute, including `email` (account takeover via
- * password reset). The app never writes attributes from the browser: `locale` is the only harmless one
- * (nothing trusts it for security; PROFILE.language wins), email/`email_verified` are never writable.
+ * Attributes an app client may read/write (ASVS F-1). Cognito requires every app client to have write
+ * access to the pool's required attributes ("Invalid write attributes specified while creating a client"),
+ * so `email` must stay writable. Self-service UpdateUserAttributes is still impossible: the pre-token V2
+ * trigger removes `aws.cognito.signin.user.admin` from every access token except the server client's (F-2,
+ * ADR-0010 amendment 2), and the server client's tokens are revoked right after use. `email_verified` is
+ * never writable; nothing trusts `locale` for security (PROFILE.language wins).
  */
 export const CLIENT_READ_ATTRIBUTES = new ClientAttributes().withStandardAttributes({
   email: true,
@@ -80,6 +82,7 @@ export const CLIENT_READ_ATTRIBUTES = new ClientAttributes().withStandardAttribu
   locale: true,
 });
 export const CLIENT_WRITE_ATTRIBUTES = new ClientAttributes().withStandardAttributes({
+  email: true,
   locale: true,
 });
 

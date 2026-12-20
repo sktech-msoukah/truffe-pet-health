@@ -298,11 +298,13 @@ function commonSuite(template: Template, env: Env): void {
     expect(props.CallbackURLs).toBeUndefined();
   });
 
-  it('[NFR-009] [FR-003] ASVS F-1: no client can write email; write set is locale only, read set is minimal', () => {
+  it('[NFR-009] [FR-003] ASVS F-1: write set is the required email plus locale (Cognito rule), never email_verified; read set is minimal', () => {
     for (const r of Object.values(template.findResources('AWS::Cognito::UserPoolClient'))) {
       const props = r.Properties as Record<string, string[]>;
-      expect(props.WriteAttributes).toEqual(['locale']);
-      expect(props.WriteAttributes).not.toContain('email');
+      // Cognito rejects a client that cannot write a required attribute; self-service writes are blocked by the
+      // pre-token V2 scope-down instead (F-2).
+      expect([...(props.WriteAttributes ?? [])].sort()).toEqual(['email', 'locale']);
+      expect(props.WriteAttributes).not.toContain('email_verified');
       expect([...(props.ReadAttributes ?? [])].sort()).toEqual([
         'email',
         'email_verified',

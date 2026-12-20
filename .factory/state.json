@@ -63,7 +63,7 @@
       "reports": [],
       "branch": "001-identity-access-i18n-pwa",
       "startedAt": "2026-12-19",
-      "progress": "implementation + review loop done (code review APPROVED at iteration 2, spec compliance APPROVED at 1); commit 7565f59, 2065 tests green; branch pushed. Waiting for owner SSO login -> Access Analyzer + apply-iam.sh (boundary AdminSetUserPassword) -> PR -> merge (dev deploy) -> T061-T064, T085-T086",
+      "progress": "reviews APPROVED; PR #15 CI all green at e18153f. Blocked on owner SSO login -> Access Analyzer + apply-iam.sh -> merge PR #15 (dev deploy) -> T061-T064, T085-T086",
       "openQuestions": [
         "OQ-1 dev app-email sender (fallbackFromEmail)",
         "OQ-2 QA mailbox / ACCEPTANCE_EMAIL_BASE",
