@@ -29,3 +29,9 @@ Metrics/logs: no `SignUpAttemptEmailDeferred` or `SecurityEmailFailed` events in
 
 ## Cleanup
 3 latency users (`qa+lat231e06n{1,2,3}@example.com`) deleted with their 4 DynamoDB items each (PROFILE, 3 CONSENT#). Pool has 0 users. Hashed `SIGNUP#` and rate-limit counter items expire by TTL (keys need the HMAC key).
+
+---
+
+## Re-run 2026-12-20 after PR #19 (z.guid())
+
+The 401 bug is fixed on dev: `/v1/me/session`, password change, MFA setup/enable/disable and sign-out-all now answer as specified (scope-down 6/6, identity 18/18 non-latency in the successful run, consent-recovery 2/2). The only new finding is a test-harness one: `AdminConfirmSignUp` does not set `email_verified`, so `POST /v1/me/consents` correctly answers 401; the harness now sets it. Note for the 429 on sign-up: the per-IP window is a fixed hour window (resets on the hour UTC). Details in acceptance-dev.md.

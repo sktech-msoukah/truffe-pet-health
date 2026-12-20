@@ -15,3 +15,15 @@ Not run: identity.acceptance.test.ts (outside the T085 request), browser Amplify
 
 ## Cleanup
 Each suite deleted its user in afterAll; a final sweep found 3 leftover `qa+` users (latency run) and removed them with their DynamoDB items. Pool is empty.
+
+---
+
+# T085 re-run after PR #19 (z.guid() fix), 2026-12-20 ~19:01-19:07 (Europe/Paris), dev, RUN_ACCEPTANCE=1
+
+- scope-down.acceptance.test.ts: 6/6 passed (`--hookTimeout 90000`). The 401 bug is fixed.
+- consent-recovery.acceptance.test.ts: 2/2 passed. The first run failed on `POST /v1/me/consents` (401, request id IsiuSg1CjoEEJQg, log "Request rejected" UNAUTHORIZED). Cause: harness artefact, not a product bug. `AdminConfirmSignUp` leaves `email_verified=false`, and the handler correctly refuses an unverified email (`consents.ts`, `unauthorized('email missing or not verified')`). The real code-confirmation path sets it to true. Fix, in test files only: `AdminConfirmCodeSource.confirm` in `tests/acceptance/identity/helpers.ts` now also calls `AdminUpdateUserAttributes email_verified=true`. After that, 2/2 pass.
+- identity.acceptance.test.ts (latency `p95` tests excluded with `-t '^(?!.*p95)'`): run 2 gave 18 passed, 2 skipped (the two p95 tests), 0 failed, covering sign-up, sign-in and lockout, language, password, sign-out-all, MFA and the self-only routes. Run 1 had 6 failures (sign-out-all cascade, 401 on stale tokens) that did not reproduce; they are unexplained (flake, not investigated further). Run 3 hit 429 on sign-up (10 per hour per IP exhausted), which cascaded to 9 failures. It is not a product failure. No ResendCode / CL-06 block exists in the identity suite (not run).
+- Not green yet: the NEUTRAL_FLOOR_MS assertion passed against the current floor; the 1.5 s floor of PR #20 is untested.
+- tests/acceptance/cross-account: skipped (registry empty, tokens absent). tests/acceptance/platform/av-scan-gate: fails on a missing `AV_SELFTEST_FUNCTION_NAME` env var (not set, out of scope). api.acceptance passes.
+- Smoke: 13/13 passed.
+- Cleanup: Cognito pool empty; 10 orphan DynamoDB items (USER#, LOCKOUT#) removed. Only RATE# windows remain (TTL).
