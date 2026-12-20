@@ -1,12 +1,14 @@
-// Enable TOTP MFA [US-006] [FR-013] [FR-015] [NFR-021]: setUpTOTP → local QR → verifyTOTPSetup →
-// updateMFAPreference → `POST /v1/me/mfa/sync`.
-import { useState, type FormEvent, type ReactElement } from 'react';
+// Enable TOTP MFA [US-006] [FR-013] [FR-015] [NFR-021] [CL-09] [CL-20]: password → `POST /v1/me/mfa/setup`
+// → local QR + secret → code → `POST /v1/me/mfa/enable` (password + code). The password lives in
+// component state only and is cleared on success and on unmount.
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Button, OtpInput } from '../../components/ui/index.ts';
-import { AuthFlowError } from '../../auth/errors.ts';
-import { syncMfa } from './api.ts';
+import { ApiClientError } from '../../api/client.ts';
+import { queryKeys } from '../../api/queries.ts';
+import { Alert, Button, OtpInput, PasswordField } from '../../components/ui/index.ts';
 import { errorText } from './messages.ts';
-import { beginTotpSetup, finishTotpSetup, totpIssuer, type TotpSetup } from './totp.ts';
+import { enable, startSetup, totpIssuer, type TotpSetup } from './totp.ts';
 
 export interface MfaSetupProps {
   /** Deployment environment: selects the issuer shown in the authenticator (`Truffe dev`). */
@@ -17,6 +19,9 @@ export interface MfaSetupProps {
 
 export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
   const { t } = useTranslation(['settings', 'auth', 'errors', 'common']);
+  const queryClient = useQueryClient();
+  const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -25,13 +30,33 @@ export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
-  async function start(): Promise<void> {
-    setBusy(true);
+  // Never keep the password once the component is gone.
+  useEffect(() => () => setPassword(''), []);
+
+  function alreadyEnabled(e: unknown): boolean {
+    if (e instanceof ApiClientError && e.code === 'MFA_ALREADY_ENABLED') {
+      setError(t('errors:mfaAlreadyEnabled'));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+      return true;
+    }
+    return false;
+  }
+
+  async function start(event: FormEvent): Promise<void> {
+    event.preventDefault();
     setError(null);
+    setPasswordError(null);
+    if (password.length === 0) {
+      setPasswordError(t('errors:field.required'));
+      return;
+    }
+    setBusy(true);
     try {
-      setSetup(await beginTotpSetup(totpIssuer(env)));
+      setSetup(await startSetup(password, totpIssuer(env)));
     } catch (e) {
-      setError(errorText(t, e));
+      if (alreadyEnabled(e)) return;
+      if (e instanceof ApiClientError && e.code === 'INVALID_CREDENTIALS') setPasswordError(t('settings:mfa.passwordIncorrect'));
+      else setError(errorText(t, e));
     } finally {
       setBusy(false);
     }
@@ -57,14 +82,15 @@ export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
     }
     setBusy(true);
     try {
-      await finishTotpSetup(code);
-      await syncMfa();
+      await enable(password, code);
       setSetup(null);
       setCode('');
+      setPassword('');
       setDone(true);
       onEnabled?.();
     } catch (e) {
-      if (e instanceof AuthFlowError && e.code === 'CODE_MISMATCH') setCodeError(t('settings:mfa.invalidCode'));
+      if (alreadyEnabled(e)) return;
+      if (e instanceof ApiClientError && e.code === 'INVALID_CREDENTIALS') setCodeError(t('settings:mfa.invalidCode'));
       else setError(errorText(t, e));
     } finally {
       setBusy(false);
@@ -102,9 +128,21 @@ export function MfaSetup({ env, onEnabled }: MfaSetupProps): ReactElement {
           </Button>
         </form>
       ) : (
-        <Button loading={busy} loadingLabel={t('common:status.loading')} onClick={() => void start()}>
-          {t('settings:mfa.enable')}
-        </Button>
+        <form onSubmit={(e) => void start(e)} noValidate>
+          <PasswordField
+            id="mfa-password"
+            label={t('settings:mfa.passwordStart')}
+            autoComplete="current-password"
+            showLabel={t('auth:fields.showPassword')}
+            hideLabel={t('auth:fields.hidePassword')}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            error={passwordError}
+          />
+          <Button type="submit" loading={busy} loadingLabel={t('common:status.loading')}>
+            {t('settings:mfa.enable')}
+          </Button>
+        </form>
       )}
     </div>
   );

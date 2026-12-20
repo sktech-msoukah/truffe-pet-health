@@ -13,6 +13,24 @@ const TS_FILES = ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'];
 const JS_FILES = ['**/*.js', '**/*.mjs', '**/*.cjs'];
 const WEB_FILES = ['apps/web/**/*.ts', 'apps/web/**/*.tsx'];
 
+// Amplify calls that need the admin scope or bypass the server (CL-09, CL-20, A6): use the API endpoints.
+const BANNED_AMPLIFY_AUTH = [
+  'fetchUserAttributes',
+  'updateUserAttributes',
+  'updateUserAttribute',
+  'setUpTOTP',
+  'verifyTOTPSetup',
+  'updateMFAPreference',
+  'fetchMFAPreference',
+  'updatePassword',
+  'deleteUser',
+];
+const NO_GLOBAL_SIGN_OUT = {
+  selector:
+    "CallExpression[callee.name=/^(signOut|amplifySignOut)$/] > ObjectExpression > Property[key.name='global']",
+  message: 'signOut({ global: true }) needs the admin scope: use POST /v1/me/sign-out-all (CL-17).',
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -82,6 +100,21 @@ export default tseslint.config(
       globals: { ...globals.browser },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'aws-amplify/auth',
+              importNames: BANNED_AMPLIFY_AUTH,
+              message: 'Use the server endpoints (/v1/me/*): these Amplify calls need the admin scope (CL-09, CL-20).',
+            },
+          ],
+        },
+      ],
+      'no-restricted-syntax': ['error', NO_GLOBAL_SIGN_OUT],
+    },
   },
 
   // User-facing strings must go through i18n (FR-032, NFR-023): no literal JSX
@@ -113,6 +146,7 @@ export default tseslint.config(
             "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'][value.value='file']",
           message: 'Use components/ui/FilePicker (CL-16): raw <input type="file"> is forbidden.',
         },
+        NO_GLOBAL_SIGN_OUT,
       ],
     },
   },

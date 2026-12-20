@@ -34,6 +34,7 @@ export interface IdentityRuntime {
   readonly userPoolId: string;
   readonly webClientId: string;
   readonly tableName: string;
+  readonly auditTableName: string;
   readonly cognito: CognitoIdentityProviderClient;
   readonly ddb: DynamoDBDocumentClient;
 }
@@ -65,6 +66,9 @@ export async function resolveRuntime(env: IdentityAcceptanceEnv): Promise<Identi
     userPoolId,
     webClientId,
     tableName: env.tableName ?? `truffe-pet-health-${envName}-main`,
+    auditTableName:
+      process.env.ACCEPTANCE_AUDIT_TABLE_NAME ??
+      (env.tableName !== undefined ? env.tableName.replace(/-main$/, '-audit') : `truffe-pet-health-${envName}-audit`),
     cognito: new CognitoIdentityProviderClient({ region: env.region }),
     ddb: DynamoDBDocumentClient.from(new DynamoDBClient({ region: env.region })),
   };
@@ -420,4 +424,102 @@ export async function cleanupUser(rt: IdentityRuntime, user: AcceptanceUser): Pr
   } catch (e) {
     if ((e as { name?: string }).name !== 'UserNotFoundException') throw e;
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 5b additions (T084): token scope, refresh, audit lookup, API sign-up, consent-loss simulation
+// ---------------------------------------------------------------------------------------------------------
+
+/** Decoded (unverified) JWT payload: enough to read `scope`. */
+export function jwtPayload(token: string): Record<string, unknown> {
+  const part = token.split('.')[1] ?? '';
+  return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')) as Record<string, unknown>;
+}
+
+export const tokenScopes = (token: string): string[] => String((jwtPayload(token).scope as string | undefined) ?? '').split(' ');
+
+/** Forced refresh on the web client: returns the new access token. */
+export async function refreshAccessToken(rt: IdentityRuntime, refreshToken: string): Promise<string> {
+  const res = await rt.cognito.send(
+    new InitiateAuthCommand({
+      ClientId: rt.webClientId,
+      AuthFlow: 'REFRESH_TOKEN_AUTH',
+      AuthParameters: { REFRESH_TOKEN: refreshToken },
+    }),
+  );
+  const token = res.AuthenticationResult?.AccessToken;
+  if (token === undefined) throw new Error('Refresh returned no access token');
+  return token;
+}
+
+/** Error name of a Cognito self-service call (undefined when it unexpectedly succeeded). */
+export async function cognitoErrorName(call: () => Promise<unknown>): Promise<string | undefined> {
+  try {
+    await call();
+    return undefined;
+  } catch (e) {
+    return (e as { name?: string }).name ?? 'Error';
+  }
+}
+
+/** Audit actions of an actor (audit table, GSI1 by actor, consistent enough after a short poll). */
+export async function auditActions(rt: IdentityRuntime, sub: string): Promise<string[]> {
+  const res = await rt.ddb.send(
+    new QueryCommand({
+      TableName: rt.auditTableName,
+      IndexName: 'GSI1',
+      KeyConditionExpression: 'GSI1PK = :pk',
+      ExpressionAttributeValues: { ':pk': `ACTOR#${sub}` },
+    }),
+  );
+  return (res.Items ?? []).map((i) => String(i.action));
+}
+
+/** Polls until `action` is in the actor's audit trail (audit writes are synchronous but the GSI is eventual). */
+export async function waitForAudit(rt: IdentityRuntime, sub: string, action: string, ms = 30_000): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if ((await auditActions(rt, sub)).includes(action)) return true;
+    if (Date.now() > deadline) return false;
+    await sleep(2_000);
+  }
+}
+
+/** Sign-up through the API (never Cognito directly) with the three consents; returns the 202 status. */
+export async function apiSignUp(rt: IdentityRuntime, user: AcceptanceUser, locale = 'fr'): Promise<number> {
+  const res = await api(rt, 'POST', '/v1/auth/sign-up', {
+    body: {
+      email: user.email,
+      password: user.password,
+      acceptTerms: true,
+      acceptPrivacy: true,
+      ageConfirmed: true,
+      locale,
+      timeZone: 'Europe/Paris',
+    },
+  });
+  return res.status;
+}
+
+/**
+ * Simulates the "consents lost" state (CL-19): a confirmed account without PROFILE / CONSENT#. The SIGNUP# item is
+ * keyed by the email HMAC, whose key the suite does not hold, so deleting it BEFORE confirmation is infeasible.
+ * Closest equivalent: confirm normally (the trigger writes PROFILE + 3 CONSENT#, deletes SIGNUP#), then delete
+ * every PROFILE / CONSENT# item of the user: same end state (confirmed Cognito user, no PROFILE).
+ */
+export async function dropProfileAndConsents(rt: IdentityRuntime, sub: string): Promise<number> {
+  let n = 0;
+  for (const item of await userItems(rt, sub)) {
+    const sk = String(item.SK);
+    if (sk === 'PROFILE' || sk.startsWith('CONSENT#')) {
+      await rt.ddb.send(new DeleteCommand({ TableName: rt.tableName, Key: { PK: item.PK, SK: item.SK } }));
+      n += 1;
+    }
+  }
+  return n;
+}
+
+/** Cognito `sub` of an account via AdminGetUser. */
+export async function subOf(rt: IdentityRuntime, email: string): Promise<string> {
+  return (await adminAttributes(rt, email)).sub ?? '';
 }

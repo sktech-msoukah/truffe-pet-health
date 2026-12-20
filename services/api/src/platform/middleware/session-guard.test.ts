@@ -85,9 +85,27 @@ describe('session guard', () => {
     expect(err).toMatchObject({ statusCode: 401, messageKey: SESSION_EXPIRED_KEY });
   });
 
-  it('[NFR-015] 401 when the profile does not exist', async () => {
-    const err = await rejection(call(chain({ readProfile: reader(undefined) })));
-    expect(err).toMatchObject({ statusCode: 401, messageKey: SESSION_EXPIRED_KEY });
+  it('[FR-003] [NFR-015] 409 TERMS_ACCEPTANCE_REQUIRED (consents_missing) when the profile does not exist', async () => {
+    const err = (await rejection(call(chain({ readProfile: reader(undefined) })))) as
+      | { statusCode?: number; code?: string; details?: unknown }
+      | undefined;
+    expect(err).toMatchObject({
+      statusCode: 409,
+      code: 'TERMS_ACCEPTANCE_REQUIRED',
+      details: { reason: 'consents_missing' },
+    });
+  });
+
+  it('[FR-003] allowWithoutProfile lets a missing profile through (POST /v1/me/consents only)', async () => {
+    const res = await call(chain({ readProfile: reader(undefined), allowWithoutProfile: true }));
+    expect(res).toEqual({ statusCode: 200 });
+  });
+
+  it('[NFR-015] allowWithoutProfile still answers 401 for a non-active profile', async () => {
+    const err = await rejection(
+      call(chain({ readProfile: reader({ status: 'deleting', tokensValidAfter: VALID_AFTER }), allowWithoutProfile: true })),
+    );
+    expect(err).toMatchObject({ statusCode: 401 });
   });
 
   it.each(['deleting', 'suspended', ''])('[NFR-015] 401 when status is "%s"', async (status) => {
@@ -163,7 +181,7 @@ describe('session guard', () => {
         .mockResolvedValueOnce(undefined)
         .mockResolvedValueOnce(ACTIVE);
       const handler = chain({ readProfile });
-      await rejection(call(handler));
+      expect(await rejection(call(handler))).toMatchObject({ statusCode: 409 });
       await expect(call(handler)).resolves.toEqual({ statusCode: 200 });
     });
 

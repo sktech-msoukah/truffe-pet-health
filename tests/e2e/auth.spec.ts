@@ -407,6 +407,7 @@ test.describe('US-006 two-factor authentication', () => {
     const user = backend.addUser({ email: 'ada@example.com' });
     await signInViaUi(page, 'ada@example.com');
     await page.goto('/app/settings/security');
+    await page.getByLabel('Enter your password to start.').fill(user.password);
     await page.getByRole('button', { name: 'Enable', exact: true }).click();
     await expect(page.getByRole('img', { name: 'QR code to scan with your authenticator app' })).toBeVisible();
     await expect(page.getByText(TOTP_SECRET)).toBeVisible();
@@ -419,7 +420,7 @@ test.describe('US-006 two-factor authentication', () => {
     await expect(page.getByText('Enabled', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
     expect(user.mfaEnabled).toBe(true);
-    expect(backend.api('POST', '/v1/me/mfa/sync')).toHaveLength(1);
+    expect(backend.api('POST', '/v1/me/mfa/enable')).toHaveLength(2);
     await page.getByRole('button', { name: 'Sign out of this device' }).click();
     await expect(page).toHaveURL(/\/sign-in/);
     await signInWithMfa(page, 'ada@example.com', VALID_CODE);

@@ -1,5 +1,6 @@
 // API client [D13] [FR-007] [FR-011]: bearer from Amplify, `x-correlation-id`, application
-// error model `{ code, message }` (message is an i18n key), 401 → refresh once, then sign-in.
+// error model `{ code, message }` (message is an i18n key), 401 → refresh once, then sign-in,
+// 409 TERMS_ACCEPTANCE_REQUIRED (consents_missing) → consent recovery [FR-003] [CL-19].
 import { ApiErrorSchema, type ErrorCode } from '@truffe-pet-health/shared/errors';
 import { type ZodType } from 'zod';
 import { getAccessToken } from '../auth/session.ts';
@@ -33,6 +34,27 @@ export class ApiClientError extends Error {
 
 let baseUrl = '';
 let unauthorizedHandler: (() => void) | null = null;
+let consentsRequiredHandler: (() => void) | null = null;
+
+/** True for `409 TERMS_ACCEPTANCE_REQUIRED` with `details.reason = 'consents_missing'` (CL-19). */
+export function isConsentsMissing(error: unknown): boolean {
+  return (
+    error instanceof ApiClientError &&
+    error.status === 409 &&
+    error.code === 'TERMS_ACCEPTANCE_REQUIRED' &&
+    error.details?.reason === 'consents_missing'
+  );
+}
+
+/** Registered by `AuthProvider`: called when any API call answers consents_missing (CL-19). */
+export function setConsentsRequiredHandler(handler: (() => void) | null): void {
+  consentsRequiredHandler = handler;
+}
+
+/** Fires the registered consents handler (used by the client and by tests). */
+export function notifyConsentsRequired(): void {
+  consentsRequiredHandler?.();
+}
 
 /** Sets the API origin from the runtime config (no trailing slash). */
 export function setApiBaseUrl(url: string): void {
@@ -141,7 +163,11 @@ export async function apiRequest<T = unknown>(
       unauthorizedHandler?.();
     }
   }
-  if (!response.ok) throw await toError(response, correlationId);
+  if (!response.ok) {
+    const error = await toError(response, correlationId);
+    if (isConsentsMissing(error)) notifyConsentsRequired();
+    throw error;
+  }
   if (response.status === 204) return undefined as T;
   const json: unknown = await response.json();
   return options.schema ? options.schema.parse(json) : (json as T);

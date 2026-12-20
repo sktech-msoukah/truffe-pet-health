@@ -447,15 +447,21 @@ describe.each(MODES)('invariants: $name', ({ name, env, options }) => {
     }
   });
 
-  it('[NFR-009] [NFR-013] [PFR-016] every Cognito user pool: LITE tier, MFA OPTIONAL with TOTP only, no SMS, no advanced security add-on', () => {
+  it('[NFR-009] [NFR-013] [PFR-016] every Cognito user pool: ESSENTIALS tier (V2 pre-token trigger), MFA OPTIONAL with TOTP only, no SMS, no advanced security add-on', () => {
     const pools = ofType(entries, 'AWS::Cognito::UserPool');
     if (env === 'dev') expect(pools.length).toBeGreaterThan(0);
     for (const p of pools) {
-      expect(prop(p, 'UserPoolTier'), where(p)).toBe('LITE');
+      expect(prop(p, 'UserPoolTier'), where(p)).toBe('ESSENTIALS');
       expect(prop(p, 'MfaConfiguration'), where(p)).toBe('OPTIONAL');
       expect(prop(p, 'EnabledMfas') ?? [], where(p)).toEqual(['SOFTWARE_TOKEN_MFA']);
       expect(prop(p, 'SmsConfiguration'), where(p)).toBeUndefined();
+      // Advanced security / threat protection (Plus) would cost per MAU: never.
       expect(prop(p, 'UserPoolAddOns'), where(p)).toBeUndefined();
+      const lc = prop(p, 'LambdaConfig') as Record<string, unknown> | undefined;
+      expect(
+        (lc?.PreTokenGenerationConfig as { LambdaVersion?: string } | undefined)?.LambdaVersion,
+        where(p),
+      ).toBe('V2_0');
     }
   });
 

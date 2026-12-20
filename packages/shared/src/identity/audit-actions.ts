@@ -12,6 +12,7 @@ export const AuditAction = {
   MFA_ENABLED: 'auth.mfa.enabled',
   MFA_DISABLED: 'auth.mfa.disabled',
   MFA_DISABLE_FAILED: 'auth.mfa.disable.failed',
+  CONSENTS_RECORDED: 'auth.consents.recorded',
   LANGUAGE_CHANGED: 'account.language.changed',
 } as const;
 

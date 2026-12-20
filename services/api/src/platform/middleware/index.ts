@@ -65,6 +65,8 @@ export interface RouteOptions<
   rateLimit?: readonly RateLimitOptions[];
   /** Session guard overrides (profile reader, clock); tests only. Every non-public route is guarded (D6). */
   session?: Pick<SessionGuardOptions, 'readProfile' | 'now'>;
+  /** Works without a PROFILE (only `POST /v1/me/consents`, CL-19): the guard then lets a missing profile through. */
+  allowWithoutProfile?: boolean;
 }
 
 export interface PlatformOptions {
@@ -157,7 +159,11 @@ const routeChain = (
 ): PlatformHandler => {
   const chained = handler
     .use(authContext({ public: options.public === true }))
-    .use(sessionGuard({ ...options.session, public: options.public === true }))
+    .use(sessionGuard({
+        ...options.session,
+        public: options.public === true,
+        allowWithoutProfile: options.allowWithoutProfile === true,
+      }))
     .use(validate(options.schemas ?? {}));
   const limits = options.rateLimit ?? [];
   return limits.length === 0 ? chained : chained.use(rateLimit(limits));

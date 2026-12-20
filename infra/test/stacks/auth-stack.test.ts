@@ -63,11 +63,11 @@ function outputValue(template: Template, id: string): unknown {
 
 /** Shared PFR-016 assertions, run for every env and mode. */
 function commonSuite(template: Template, env: Env): void {
-  it('[PFR-016] [NFR-009] names the pool truffe-pet-health-<env>-users on the Lite plan (001 D1)', () => {
+  it('[PFR-016] [NFR-009] names the pool truffe-pet-health-<env>-users on the Essentials plan (001 D1, T082)', () => {
     template.resourceCountIs('AWS::Cognito::UserPool', 1);
     template.hasResourceProperties('AWS::Cognito::UserPool', {
       UserPoolName: `truffe-pet-health-${env}-users`,
-      UserPoolTier: 'LITE',
+      UserPoolTier: 'ESSENTIALS',
     });
   });
 
@@ -128,7 +128,7 @@ function commonSuite(template: Template, env: Env): void {
     expect(props.DeviceConfiguration).toBeUndefined();
   });
 
-  it('[FR-003] [FR-008] [FR-009] [NFR-009] attaches the 5 identity triggers on the Lite pool', () => {
+  it('[FR-003] [FR-008] [FR-009] [NFR-009] attaches the 6 identity triggers (pre-token V2) on the Essentials pool', () => {
     const config = userPoolProps(template).LambdaConfig as Record<string, unknown>;
     expect(Object.keys(config).sort()).toEqual([
       'CustomMessage',
@@ -136,16 +136,20 @@ function commonSuite(template: Template, env: Env): void {
       'PostConfirmation',
       'PreAuthentication',
       'PreSignUp',
+      'PreTokenGenerationConfig',
     ]);
+    const preToken = config.PreTokenGenerationConfig as Record<string, unknown>;
+    expect(preToken.LambdaVersion).toBe('V2_0');
+    expect(text(preToken.LambdaArn)).toContain('Fnpretoken');
     const fnArns = Object.values(config).map((v) => text(v));
     for (const name of TRIGGER_NAMES) {
       expect(fnArns.some((a) => a.includes(`Fn${name.replace(/-/g, '')}`))).toBe(true);
     }
-    template.resourceCountIs('AWS::Lambda::Function', 5 + customResourceFunctions(template));
+    template.resourceCountIs('AWS::Lambda::Function', 6 + customResourceFunctions(template));
     for (const name of TRIGGER_NAMES) {
       template.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: `truffe-pet-health-${env}-cognito-${name}`,
-        MemorySize: 512,
+        MemorySize: name === 'pre-token' ? 256 : 512,
         Timeout: 5,
         Architectures: ['arm64'],
         Runtime: 'nodejs22.x',
@@ -161,7 +165,7 @@ function commonSuite(template: Template, env: Env): void {
     const perms = Object.values(template.findResources('AWS::Lambda::Permission')).filter(
       (r) => (r.Properties as Json).Principal === 'cognito-idp.amazonaws.com',
     );
-    expect(perms).toHaveLength(5);
+    expect(perms).toHaveLength(6);
     for (const perm of perms) {
       const p = perm.Properties as Json;
       expect(p.Action).toBe('lambda:InvokeFunction');
@@ -171,7 +175,7 @@ function commonSuite(template: Template, env: Env): void {
 
   it('[NFR-013] gives every trigger role the permissions boundary', () => {
     const roles = Object.values(template.findResources('AWS::IAM::Role'));
-    expect(roles.length).toBeGreaterThanOrEqual(5);
+    expect(roles.length).toBeGreaterThanOrEqual(6);
     for (const role of roles) expect((role.Properties as Json).PermissionsBoundary).toBeDefined();
   });
 
@@ -198,10 +202,15 @@ function commonSuite(template: Template, env: Env): void {
     const fns = Object.values(template.findResources('AWS::Lambda::Function')).filter((r) =>
       JSON.stringify((r.Properties as Json).FunctionName ?? '').includes('-cognito-'),
     );
-    expect(fns).toHaveLength(5);
+    expect(fns).toHaveLength(6);
     for (const fn of fns) {
       const vars = (((fn.Properties as Json).Environment as Json).Variables ?? {}) as Json;
-      expect(vars.MAIN_TABLE_NAME).toBeDefined();
+      if (String((fn.Properties as Json).FunctionName).endsWith('pre-token')) {
+        expect(vars.SERVER_CLIENT_ID_PARAM).toBe(`/truffe-pet-health/${env}/auth/server-client-id`);
+        expect(vars.MAIN_TABLE_NAME).toBeUndefined();
+      } else {
+        expect(vars.MAIN_TABLE_NAME).toBeDefined();
+      }
       expect(vars.USER_POOL_ID).toBeUndefined();
     }
     const pc = fns.find((r) =>
@@ -213,6 +222,44 @@ function commonSuite(template: Template, env: Env): void {
     expect(vars.MESSAGING_CONFIGURATION_SET_PARAM).toBe(
       `/truffe-pet-health/${env}/messaging/configuration-set-name`,
     );
+  });
+
+  it('[FR-013] [NFR-015] stores the server client id in a String SSM parameter (no KMS), read by pre-token only', () => {
+    const name = `/truffe-pet-health/${env}/auth/server-client-id`;
+    template.hasResourceProperties('AWS::SSM::Parameter', {
+      Name: name,
+      Type: 'String',
+      Value: { Ref: Match.stringLikeRegexp('ServerClient') },
+    });
+    const server = outputValue(template, 'ServerClientId') as { Ref: string };
+    const param = Object.values(template.findResources('AWS::SSM::Parameter')).find(
+      (r) => (r.Properties as Json).Name === name,
+    )!;
+    expect(((param.Properties as Json).Value as { Ref: string }).Ref).toBe(server.Ref);
+    const readers = Object.values(template.findResources('AWS::IAM::Policy')).filter((r) =>
+      text(r).includes('auth/server-client-id'),
+    );
+    expect(readers).toHaveLength(1);
+    expect(text(readers[0]!.Properties)).toContain('Fnpretoken');
+    expect(text(readers[0]!.Properties)).toContain('ssm:GetParameter');
+    expect(text(readers[0]!.Properties)).not.toContain('dynamodb');
+  });
+
+  it('[FR-003] [T082] post-confirmation has GetItem/PutItem but no TransactWriteItems (not an IAM action)', () => {
+    const all = JSON.stringify(template.toJSON());
+    expect(all).not.toContain('TransactWriteItems');
+    const pc = Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+      id.includes('Fnpostconfirmation'),
+    );
+    expect(pc.length).toBeGreaterThan(0);
+    expect(pc.map(([, r]) => text(r)).join(' ')).toContain('dynamodb:GetItem');
+  });
+
+  it('[NFR-031] no Cognito add-on or threat protection (extra cost): Essentials only', () => {
+    const props = userPoolProps(template);
+    expect(props.UserPoolTier).toBe('ESSENTIALS');
+    expect(props.UserPoolAddOns).toBeUndefined();
+    template.resourceCountIs('AWS::Cognito::UserPoolRiskConfigurationAttachment', 0);
   });
 
   it('[NFR-009] [NFR-015] has a server client with ADMIN_USER_PASSWORD_AUTH only, no secret, no OAuth', () => {

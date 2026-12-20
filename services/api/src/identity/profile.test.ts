@@ -83,6 +83,24 @@ describe('createProfileWithConsents', () => {
     expect(items[4]?.Delete?.Key).toEqual({ PK: `SIGNUP#${HMAC}`, SK: 'SIGNUP' });
   });
 
+  it('[FR-003] [CL-19] first-sign-in: source recorded, no SIGNUP delete, mfaEnabled from Cognito', async () => {
+    ddb.on(TransactWriteCommand).resolves({});
+    await createProfileWithConsents({
+      sub: SUB,
+      emailHmac: HMAC,
+      pending,
+      now: NOW,
+      source: 'first-sign-in',
+      pendingKey: null,
+      mfaEnabled: true,
+    });
+    const items = ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems ?? [];
+    expect(items).toHaveLength(4);
+    expect(items.some((i) => i.Delete !== undefined)).toBe(false);
+    expect(items[0]?.Put?.Item).toMatchObject({ mfaEnabled: true });
+    for (const i of items.slice(1)) expect(i.Put?.Item).toMatchObject({ source: 'first-sign-in' });
+  });
+
   it('[FR-003] defaults the time zone to Europe/Paris', async () => {
     ddb.on(TransactWriteCommand).resolves({});
     const { timeZone: _tz, ...rest } = pending;

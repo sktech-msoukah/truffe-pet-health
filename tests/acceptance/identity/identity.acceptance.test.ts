@@ -1,9 +1,5 @@
 import {
-  AssociateSoftwareTokenCommand,
-  SetUserMFAPreferenceCommand,
-  VerifySoftwareTokenCommand,
-} from '@aws-sdk/client-cognito-identity-provider';
-import {
+  MfaSetupResponseSchema,
   MfaStateResponseSchema,
   SessionResponseSchema,
 } from '@truffe-pet-health/shared/api/me';
@@ -267,26 +263,26 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
     let secret = '';
     let lastCode = '';
 
-    it('[FR-013] enable: associate + verify + preference through Cognito, then /mfa/sync records it', async () => {
-      const assoc = await rt.cognito.send(new AssociateSoftwareTokenCommand({ AccessToken: tokenA }));
-      secret = assoc.SecretCode ?? '';
-      expect(secret).not.toBe('');
+    it('[FR-013] enable: POST /v1/me/mfa/setup returns the secret, /mfa/enable verifies the first code', async () => {
+      const setup = await api(rt, 'POST', '/v1/me/mfa/setup', {
+        token: tokenA,
+        body: { password: userA.password },
+      });
+      expect(setup.status).toBe(200);
+      secret = MfaSetupResponseSchema.parse(setup.body).secretCode;
       lastCode = await freshTotp(secret);
-      const verify = await rt.cognito.send(
-        new VerifySoftwareTokenCommand({ AccessToken: tokenA, UserCode: lastCode }),
-      );
-      expect(verify.Status).toBe('SUCCESS');
-      await rt.cognito.send(
-        new SetUserMFAPreferenceCommand({
-          AccessToken: tokenA,
-          SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
-        }),
-      );
-      const sync = await api(rt, 'POST', '/v1/me/mfa/sync', { token: tokenA });
-      expect(sync.status).toBe(200);
-      expect(MfaStateResponseSchema.parse(sync.body)).toEqual({ mfaEnabled: true, changed: true });
-      const again = await api(rt, 'POST', '/v1/me/mfa/sync', { token: tokenA });
-      expect(MfaStateResponseSchema.parse(again.body)).toEqual({ mfaEnabled: true, changed: false });
+      const enable = await api(rt, 'POST', '/v1/me/mfa/enable', {
+        token: tokenA,
+        body: { password: userA.password, code: lastCode },
+      });
+      expect(enable.status).toBe(200);
+      expect(MfaStateResponseSchema.parse(enable.body)).toEqual({ mfaEnabled: true, changed: true });
+      const again = await api<{ code?: string }>(rt, 'POST', '/v1/me/mfa/setup', {
+        token: tokenA,
+        body: { password: userA.password },
+      });
+      expect(again.status).toBe(409);
+      expect(again.body.code).toBe('MFA_ALREADY_ENABLED');
     });
 
     it('[FR-013] sign-in now requires a code; a wrong code is refused; a valid code succeeds', async () => {
@@ -315,8 +311,7 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
       });
       expect(wrong.status).toBe(400);
       expect(wrong.body.code).toBe('INVALID_CREDENTIALS');
-      const state = await api(rt, 'POST', '/v1/me/mfa/sync', { token: tokenA });
-      expect(MfaStateResponseSchema.parse(state.body).mfaEnabled).toBe(true);
+      expect((await srpSignIn(rt, userA.email, userA.password)).kind).toBe('totp'); // still enforced
     });
 
     it('[FR-015] disable with password + current code succeeds', async () => {

@@ -1,7 +1,7 @@
 // Authenticated account routes (001) [US-003] [US-005] [US-006] [US-015] [FR-012] [FR-015] [FR-033].
 // Mirrors components.schemas of specs/001-identity-access-i18n-pwa/contracts/openapi.yaml.
 import { z } from 'zod';
-import { LangSchema, PasswordSchema, TimeZoneSchema } from './auth.ts';
+import { LangSchema, PasswordSchema, TimeZoneSchema, mustBeTrue } from './auth.ts';
 
 export const ACCOUNT_STATUS_ACTIVE = 'active';
 
@@ -39,3 +39,32 @@ export const MfaDisableRequestSchema = z.strictObject({
   code: TotpCodeSchema,
 });
 export type MfaDisableRequest = z.infer<typeof MfaDisableRequestSchema>;
+
+/** POST /v1/me/mfa/setup body (0.3.0): password re-authenticates on the server client. */
+export const MfaSetupRequestSchema = z.strictObject({
+  password: z.string().min(1).max(256),
+});
+export type MfaSetupRequest = z.infer<typeof MfaSetupRequestSchema>;
+
+/** Base32 TOTP secret from AssociateSoftwareToken. Never logged or stored. */
+export const MfaSetupResponseSchema = z.strictObject({
+  secretCode: z.string().regex(/^[A-Z2-7]{16,128}$/),
+});
+export type MfaSetupResponse = z.infer<typeof MfaSetupResponseSchema>;
+
+/** POST /v1/me/mfa/enable body (0.3.0). */
+export const MfaEnableRequestSchema = z.strictObject({
+  password: z.string().min(1).max(256),
+  code: TotpCodeSchema,
+});
+export type MfaEnableRequest = z.infer<typeof MfaEnableRequestSchema>;
+
+/** POST /v1/me/consents body (0.3.0): same consent rules as sign-up (issue code `required`). */
+export const ConsentsRequestSchema = z.strictObject({
+  acceptTerms: mustBeTrue,
+  acceptPrivacy: mustBeTrue,
+  ageConfirmed: mustBeTrue,
+  locale: LangSchema,
+  timeZone: TimeZoneSchema.optional(),
+});
+export type ConsentsRequest = z.infer<typeof ConsentsRequestSchema>;

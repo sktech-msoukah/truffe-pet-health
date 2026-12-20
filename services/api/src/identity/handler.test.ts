@@ -38,9 +38,9 @@ beforeEach(() => {
 });
 
 describe('identity router', () => {
-  it('[NFR-009] declares exactly the 8 routes of the contract', () => {
+  it('[NFR-009] declares exactly the 10 routes of the contract (0.3.0)', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`).sort();
-    expect(table).toHaveLength(8);
+    expect(table).toHaveLength(10);
     expect(table).toEqual(contractRoutes());
   });
 
@@ -57,7 +57,7 @@ describe('identity router', () => {
     expect(bodyOf(res)).toMatchObject({ code: 'METHOD_NOT_ALLOWED' });
   });
 
-  it.each(['/v1/me/session', '/v1/me/sign-out-all', '/v1/me/mfa/sync'])(
+  it.each(['/v1/me/session', '/v1/me/sign-out-all', '/v1/me/mfa/setup', '/v1/me/mfa/enable', '/v1/me/consents'])(
     '[US-003] [NFR-009] %s without an authorizer context is 401, no-store',
     async (path) => {
       const method = path === '/v1/me/session' ? 'GET' : 'POST';

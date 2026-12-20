@@ -43,11 +43,16 @@ const audit = (action: AuditAction, sub: string, correlationId: string): Promise
   );
 
 const confirmSignUp = async (sub: string, email: string, correlationId: string): Promise<void> => {
+  if ((await getProfile(sub)) !== undefined) {
+    // N1-a: already created on an earlier invocation (retry) or by the consent recovery path.
+    logger.info('ProfileAlreadyExists', { correlationId });
+    return;
+  }
   const hmac = await emailHmac(normaliseEmail(email));
   const pending = await getPendingSignUp(hmac);
   if (pending === undefined) {
     // Already confirmed on an earlier invocation, or the record expired: never block the confirmation.
-    logger.error('SIGNUP_RECORD_MISSING', { correlationId });
+    logger.warn('SIGNUP_RECORD_MISSING', { correlationId });
     return;
   }
   const result = await createProfileWithConsents({ sub, emailHmac: hmac, pending });

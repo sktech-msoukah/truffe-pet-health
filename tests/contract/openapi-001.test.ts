@@ -14,7 +14,11 @@ import {
   GatewayErrorSchema,
   LangSchema,
   LanguageRequestSchema,
+  ConsentsRequestSchema,
   MfaDisableRequestSchema,
+  MfaEnableRequestSchema,
+  MfaSetupRequestSchema,
+  MfaSetupResponseSchema,
   MfaStateResponseSchema,
   PasswordSchema,
   ResendAcceptedSchema,
@@ -65,6 +69,10 @@ const ZOD_BY_SCHEMA: Record<string, z.ZodType> = {
   ChangePasswordRequest: ChangePasswordRequestSchema,
   MfaStateResponse: MfaStateResponseSchema,
   MfaDisableRequest: MfaDisableRequestSchema,
+  MfaSetupRequest: MfaSetupRequestSchema,
+  MfaSetupResponse: MfaSetupResponseSchema,
+  MfaEnableRequest: MfaEnableRequestSchema,
+  ConsentsRequest: ConsentsRequestSchema,
   ErrorCode: ErrorCodeSchema,
   ApiError: ApiErrorSchema,
   GatewayError: GatewayErrorSchema,
@@ -422,8 +430,10 @@ describe('routes, security and public routes [FR-001] [FR-004] [FR-010] [FR-012]
         '/v1/auth/resend-code',
         '/v1/auth/sign-up',
         '/v1/me/language',
+        '/v1/me/consents',
         '/v1/me/mfa/disable',
-        '/v1/me/mfa/sync',
+        '/v1/me/mfa/enable',
+        '/v1/me/mfa/setup',
         '/v1/me/password',
         '/v1/me/session',
         '/v1/me/sign-out-all',
@@ -449,9 +459,11 @@ describe('routes, security and public routes [FR-001] [FR-004] [FR-010] [FR-012]
     expect(statuses('/v1/auth/resend-code', 'post')).toEqual(['202', '400', '429', '500', '503']);
     expect(statuses('/v1/me/session', 'get')).toEqual(['200', '401', '429', '500']);
     expect(statuses('/v1/me/language', 'put')).toEqual(['200', '400', '401', '429', '500']);
-    expect(statuses('/v1/me/password', 'post')).toEqual(['204', '400', '401', '429', '500']);
+    expect(statuses('/v1/me/password', 'post')).toEqual(['204', '400', '401', '409', '429', '500']);
     expect(statuses('/v1/me/sign-out-all', 'post')).toEqual(['204', '401', '429', '500']);
-    expect(statuses('/v1/me/mfa/sync', 'post')).toEqual(['200', '401', '429', '500']);
+    expect(statuses('/v1/me/mfa/setup', 'post')).toEqual(['200', '400', '401', '409', '429', '500']);
+    expect(statuses('/v1/me/mfa/enable', 'post')).toEqual(['200', '400', '401', '409', '429', '500']);
+    expect(statuses('/v1/me/consents', 'post')).toEqual(['200', '201', '400', '401', '429', '500']);
     expect(statuses('/v1/me/mfa/disable', 'post')).toEqual([
       '200',
       '400',
@@ -472,6 +484,9 @@ describe('routes, security and public routes [FR-001] [FR-004] [FR-010] [FR-012]
     expect(body('/v1/me/language', 'put')).toBe('LanguageRequest');
     expect(body('/v1/me/password', 'post')).toBe('ChangePasswordRequest');
     expect(body('/v1/me/mfa/disable', 'post')).toBe('MfaDisableRequest');
+    expect(body('/v1/me/mfa/setup', 'post')).toBe('MfaSetupRequest');
+    expect(body('/v1/me/mfa/enable', 'post')).toBe('MfaEnableRequest');
+    expect(body('/v1/me/consents', 'post')).toBe('ConsentsRequest');
   });
 
   it('[FR-012] [FR-015] the INVALID_CREDENTIALS and MFA_NOT_ENABLED examples are valid ApiError bodies', () => {

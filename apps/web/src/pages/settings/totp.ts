@@ -1,8 +1,13 @@
-// Amplify v6 TOTP enrolment wrappers [US-006] [FR-013] [NFR-021]. The QR code is rendered locally
-// (no network call, CSP `img-src data:`); the secret never leaves the browser except to Cognito.
-import { fetchUserAttributes, setUpTOTP, updateMFAPreference, verifyTOTPSetup } from 'aws-amplify/auth';
+// TOTP enrolment on the server endpoints [US-006] [FR-013] [NFR-021] [CL-09] [CL-20]. The QR code is
+// rendered locally (no network call, CSP `img-src data:`); the secret comes from `POST /v1/me/mfa/setup`.
+import {
+  MfaSetupResponseSchema,
+  MfaStateResponseSchema,
+  type MfaStateResponse,
+} from '@truffe-pet-health/shared/api/me';
+import { fetchAuthSession } from 'aws-amplify/auth';
 import QRCode from 'qrcode';
-import { AuthFlowError, mapAuthError } from '../../auth/errors.ts';
+import { apiRequest } from '../../api/client.ts';
 
 export interface TotpSetup {
   /** Base32 secret for manual entry. */
@@ -16,31 +21,38 @@ export function totpIssuer(env: 'dev' | 'prod' | undefined): string {
   return env === 'dev' ? 'Truffe dev' : 'Truffe';
 }
 
-/** Starts enrolment: `setUpTOTP`, then a local SVG QR of `getSetupUri(issuer, email)`. */
-export async function beginTotpSetup(issuer: string): Promise<TotpSetup> {
+/** `otpauth://totp/<issuer>:<email>?secret=<secret>&issuer=<issuer>`, built locally. */
+export function buildOtpauthUri(issuer: string, email: string | undefined, secret: string): string {
+  const label = email ? `${encodeURIComponent(issuer)}:${encodeURIComponent(email)}` : encodeURIComponent(issuer);
+  return `otpauth://totp/${label}?secret=${encodeURIComponent(secret)}&issuer=${encodeURIComponent(issuer)}`;
+}
+
+async function emailFromIdToken(): Promise<string | undefined> {
   try {
-    const details = await setUpTOTP();
-    let email: string | undefined;
-    try {
-      email = (await fetchUserAttributes()).email;
-    } catch {
-      email = undefined;
-    }
-    const uri = details.getSetupUri(issuer, email).toString();
-    const svg = await QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
-    return { secret: details.sharedSecret, qrDataUrl: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` };
-  } catch (error) {
-    throw new AuthFlowError(mapAuthError(error));
+    const email = (await fetchAuthSession()).tokens?.idToken?.payload.email;
+    return typeof email === 'string' ? email : undefined;
+  } catch {
+    return undefined;
   }
 }
 
-/** Verifies the first code, then makes TOTP the preferred MFA method. */
-export async function finishTotpSetup(code: string): Promise<void> {
-  try {
-    await verifyTOTPSetup({ code });
-    await updateMFAPreference({ totp: 'PREFERRED' });
-  } catch (error) {
-    const wrongCode = error instanceof Error && error.name === 'EnableSoftwareTokenMFAException';
-    throw new AuthFlowError(wrongCode ? mapAuthError(Object.assign(new Error('code'), { name: 'CodeMismatchException' })) : mapAuthError(error));
-  }
+/** `POST /v1/me/mfa/setup` (password step) then a local SVG QR of the otpauth URI. */
+export async function startSetup(password: string, issuer: string): Promise<TotpSetup> {
+  const { secretCode } = await apiRequest('/v1/me/mfa/setup', {
+    method: 'POST',
+    body: { password },
+    schema: MfaSetupResponseSchema,
+  });
+  const uri = buildOtpauthUri(issuer, await emailFromIdToken(), secretCode);
+  const svg = await QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  return { secret: secretCode, qrDataUrl: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` };
+}
+
+/** `POST /v1/me/mfa/enable`: verifies the first code and enables MFA server side. */
+export function enable(password: string, code: string): Promise<MfaStateResponse> {
+  return apiRequest('/v1/me/mfa/enable', {
+    method: 'POST',
+    body: { password, code },
+    schema: MfaStateResponseSchema,
+  });
 }

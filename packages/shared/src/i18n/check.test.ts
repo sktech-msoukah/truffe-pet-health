@@ -237,6 +237,7 @@ const ERROR_KEYS: Record<(typeof ERROR_CODES)[number], string> = {
   INVALID_CREDENTIALS: 'invalidCredentials',
   MFA_NOT_ENABLED: 'mfaNotEnabled',
   EMAIL_DELIVERY_UNAVAILABLE: 'emailDeliveryUnavailable',
+  MFA_ALREADY_ENABLED: 'mfaAlreadyEnabled',
 };
 
 describe('001 catalogues', () => {

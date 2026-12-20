@@ -7,7 +7,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { ATTR, gsi2, isExpired, keys, type Lang } from '@truffe-pet-health/shared/model/keys';
+import { ATTR, gsi2, isExpired, keys, type Lang, type PrimaryKey } from '@truffe-pet-health/shared/model/keys';
 import { NotFoundError } from '../platform/errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
@@ -85,6 +85,12 @@ export interface CreateProfileInput {
   pending: PendingSignUpItem;
   /** Confirmation instant (ISO); defaults to now. */
   now?: string;
+  /** Origin of the consent records (data-model 2.4); default `sign-up`. */
+  source?: 'sign-up' | 'first-sign-in';
+  /** Pending item deleted in the transaction; default `SIGNUP#<emailHmac>`, `null` = none (consent recovery). */
+  pendingKey?: PrimaryKey | null;
+  /** `PROFILE.mfaEnabled` at creation (consent recovery reads it from Cognito); default false. */
+  mfaEnabled?: boolean;
 }
 
 const isConditionFailure = (err: unknown): boolean => {
@@ -100,6 +106,8 @@ export const createProfileWithConsents = async (
   input: CreateProfileInput,
 ): Promise<'created' | 'exists'> => {
   const { sub, emailHmac, pending } = input;
+  const source = input.source ?? 'sign-up';
+  const pendingKey = input.pendingKey === undefined ? keys.pendingSignUp(emailHmac) : input.pendingKey;
   const now = input.now ?? new Date().toISOString();
   const { terms, privacy, age15 } = pending.consents;
   const at = pending.acceptedAt;
@@ -119,7 +127,7 @@ export const createProfileWithConsents = async (
         seq,
         versionLabel,
         lang: consentLang,
-        source: 'sign-up',
+        source,
         acceptedAt: at,
       },
     },
@@ -145,7 +153,7 @@ export const createProfileWithConsents = async (
                   privacy: { seq: privacy.seq, at },
                 },
                 tokensValidAfter: now,
-                mfaEnabled: false,
+                mfaEnabled: input.mfaEnabled ?? false,
                 [ATTR.CREATED_AT]: now,
                 [ATTR.UPDATED_AT]: now,
                 [ATTR.VERSION]: 1,
@@ -156,7 +164,7 @@ export const createProfileWithConsents = async (
           consent('terms', terms.seq, terms.versionLabel, terms.lang),
           consent('privacy', privacy.seq, privacy.versionLabel, privacy.lang),
           consent('age15', age15.seq, String(age15.seq), lang),
-          { Delete: { TableName: table(), Key: keys.pendingSignUp(emailHmac) } },
+          ...(pendingKey === null ? [] : [{ Delete: { TableName: table(), Key: pendingKey } }]),
         ],
       }),
     );

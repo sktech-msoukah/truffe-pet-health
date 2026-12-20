@@ -1,8 +1,11 @@
 // Tests of POST /v1/me/password [US-005] [FR-012] [FR-002] [NFR-014].
 import {
   AdminGetUserCommand,
+  AdminInitiateAuthCommand,
+  AdminSetUserPasswordCommand,
   ChangePasswordCommand,
   CognitoIdentityProviderClient,
+  RevokeTokenCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
@@ -12,7 +15,6 @@ import { withPlatform } from '../platform/middleware/index.ts';
 import { clearSessionCache, setDefaultProfileReader } from '../platform/middleware/session-guard.ts';
 import { setDefaultRateLimitDeps } from '../platform/middleware/rate-limit.ts';
 import {
-  BEARER,
   SUB,
   accessClaims,
   asStructured,
@@ -57,6 +59,7 @@ beforeEach(() => {
   process.env.MAIN_TABLE_NAME = 'main';
   process.env.AUDIT_TABLE_NAME = 'audit';
   process.env.USER_POOL_ID = 'eu-west-1_Pool';
+  process.env.SERVER_CLIENT_ID = 'serverclient';
   setDefaultRateLimitDeps(() => ({
     client: DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'eu-west-1' })),
     tableName: 'main',
@@ -65,25 +68,54 @@ beforeEach(() => {
   ddb.on(GetCommand).resolves({ Item: profile });
   ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
   ddb.on(PutCommand).resolves({});
-  cognito.on(ChangePasswordCommand).resolves({});
+  cognito.on(AdminInitiateAuthCommand).resolves({ AuthenticationResult: { AccessToken: 'a', RefreshToken: 'r' } });
+  cognito.on(RevokeTokenCommand).resolves({});
+  cognito.on(AdminSetUserPasswordCommand).resolves({});
   cognito.on(AdminGetUserCommand).resolves({ UserAttributes: [{ Name: 'email', Value: 'jane@example.org' }] });
 });
 
 describe('postPassword', () => {
-  it('[US-005] [FR-012] changes the password with the raw access token, emails, audits and answers 204', async () => {
+  it('[US-005] [FR-012] re-authenticates, sets the password, revokes, emails, audits and answers 204', async () => {
     const res = asStructured(await call());
     expect(res.statusCode).toBe(204);
-    expect(cognito.commandCalls(ChangePasswordCommand)[0]!.args[0].input).toEqual({
-      AccessToken: BEARER.replace('Bearer ', ''),
-      PreviousPassword: body.currentPassword,
-      ProposedPassword: body.newPassword,
+    expect(cognito.commandCalls(AdminInitiateAuthCommand)[0]!.args[0].input).toMatchObject({
+      ClientId: 'serverclient',
+      AuthFlow: 'ADMIN_USER_PASSWORD_AUTH',
+      AuthParameters: { USERNAME: 'jane@example.org', PASSWORD: body.currentPassword },
     });
+    expect(cognito.commandCalls(AdminSetUserPasswordCommand)[0]!.args[0].input).toEqual({
+      UserPoolId: 'eu-west-1_Pool',
+      Username: SUB,
+      Password: body.newPassword,
+      Permanent: true,
+    });
+    expect(cognito.commandCalls(RevokeTokenCommand)[0]!.args[0].input).toEqual({ ClientId: 'serverclient', Token: 'r' });
+    expect(cognito.commandCalls(ChangePasswordCommand)).toHaveLength(0);
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ to: 'jane@example.org', template: 'passwordChanged', lang: 'en' }),
     );
     const audit = ddb.commandCalls(PutCommand)[0]!.args[0].input.Item!;
     expect(audit).toMatchObject({ action: 'auth.password.changed', actorId: SUB, targetId: SUB });
     expect(JSON.stringify(audit)).not.toContain('Truffe2027xyzw');
+  });
+
+  it('[US-005] [FR-012] an MFA challenge also proves the password and is abandoned', async () => {
+    cognito.on(AdminInitiateAuthCommand).resolves({ ChallengeName: 'SOFTWARE_TOKEN_MFA', Session: 's' });
+    expect(asStructured(await call()).statusCode).toBe(204);
+    expect(cognito.commandCalls(AdminSetUserPasswordCommand)).toHaveLength(1);
+    expect(cognito.commandCalls(RevokeTokenCommand)).toHaveLength(0);
+  });
+
+  it('[FR-002] answers 400 VALIDATION_FAILED when Cognito rejects the new password (InvalidPasswordException)', async () => {
+    cognito.on(AdminSetUserPasswordCommand).rejects(Object.assign(new Error('x'), { name: 'InvalidPasswordException' }));
+    const res = asStructured(await call());
+    expect(res.statusCode).toBe(400);
+    expect(bodyOf(res)).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ path: ['newPassword'], code: 'password_rule' }] },
+    });
+    expect(cognito.commandCalls(RevokeTokenCommand)).toHaveLength(1);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('[FR-012] [NFR-011] applies the password-sub limit of 5 per 15 minutes', () => {
@@ -93,20 +125,29 @@ describe('postPassword', () => {
   it('[NFR-011] answers 429 when the per-account limit is exceeded, without calling Cognito', async () => {
     ddb.on(UpdateCommand).resolves({ Attributes: { count: 6 } });
     expect(await rejection(call())).toMatchObject({ statusCode: 429, code: 'RATE_LIMITED' });
-    expect(cognito.commandCalls(ChangePasswordCommand)).toHaveLength(0);
+    expect(cognito.commandCalls(AdminSetUserPasswordCommand)).toHaveLength(0);
   });
 
   it('[FR-012] answers 400 INVALID_CREDENTIALS on a wrong current password and writes no audit or email', async () => {
-    cognito.on(ChangePasswordCommand).rejects(Object.assign(new Error('x'), { name: 'NotAuthorizedException' }));
+    cognito.on(AdminInitiateAuthCommand).rejects(Object.assign(new Error('x'), { name: 'NotAuthorizedException' }));
     expect(await rejection(call())).toMatchObject({ statusCode: 400, code: 'INVALID_CREDENTIALS' });
     expect(send).not.toHaveBeenCalled();
+    expect(cognito.commandCalls(AdminSetUserPasswordCommand)).toHaveLength(0);
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  it('[NFR-011] answers 429 when the account is locked by the pre-authentication trigger', async () => {
+    cognito.on(AdminInitiateAuthCommand).rejects(
+      Object.assign(new Error('PreAuthentication failed with error TOO_MANY_ATTEMPTS.'), { name: 'UserLambdaValidationException' }),
+    );
+    expect(await rejection(call())).toMatchObject({ statusCode: 429, code: 'RATE_LIMITED' });
+    expect(cognito.commandCalls(AdminSetUserPasswordCommand)).toHaveLength(0);
   });
 
   it('[FR-002] answers 400 VALIDATION_FAILED for a weak new password', async () => {
     const err = await rejection(call({ body: JSON.stringify({ ...body, newPassword: 'short' }) }));
     expect(err).toMatchObject({ statusCode: 400, code: 'VALIDATION_FAILED' });
-    expect(cognito.commandCalls(ChangePasswordCommand)).toHaveLength(0);
+    expect(cognito.commandCalls(AdminSetUserPasswordCommand)).toHaveLength(0);
   });
 
   it('[NFR-009] answers 401 for an ID token', async () => {
@@ -120,20 +161,16 @@ describe('postPassword', () => {
     expect(await rejection(call())).toMatchObject({ statusCode: 401 });
   });
 
-  it('[FR-012] answers 401 when the Authorization header carries no bearer token', async () => {
-    expect(await rejection(call({ headers: { authorization: 'Basic abc' } }))).toMatchObject({ statusCode: 401 });
-  });
-
   it('[FR-012] still succeeds when the security email cannot be sent', async () => {
     send.mockRejectedValue(new Error('ses down'));
     expect(asStructured(await call()).statusCode).toBe(204);
     expect(ddb.commandCalls(PutCommand)).toHaveLength(1);
   });
 
-  it('[FR-012] still succeeds when the email address cannot be read', async () => {
-    cognito.on(AdminGetUserCommand).rejects(new Error('nope'));
-    expect(asStructured(await call()).statusCode).toBe(204);
-    expect(send).not.toHaveBeenCalled();
+  it('[FR-012] answers 400 INVALID_CREDENTIALS when the account email cannot be determined', async () => {
+    cognito.on(AdminGetUserCommand).resolves({ UserAttributes: [] });
+    expect(await rejection(call())).toMatchObject({ statusCode: 400, code: 'INVALID_CREDENTIALS' });
+    expect(cognito.commandCalls(AdminSetUserPasswordCommand)).toHaveLength(0);
   });
 
   it('[NFR-014] returns an empty body', async () => {

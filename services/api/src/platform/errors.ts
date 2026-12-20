@@ -23,6 +23,7 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   INVALID_CREDENTIALS: 400,
   MFA_NOT_ENABLED: 409,
   EMAIL_DELIVERY_UNAVAILABLE: 503,
+  MFA_ALREADY_ENABLED: 409,
 };
 
 /** Default i18n message key of every error code (resolved by the client, `errors.*`). */
@@ -42,6 +43,7 @@ export const ERROR_MESSAGE_KEY: Readonly<Record<ErrorCode, string>> = {
   INVALID_CREDENTIALS: 'errors.invalidCredentials',
   MFA_NOT_ENABLED: 'errors.mfaNotEnabled',
   EMAIL_DELIVERY_UNAVAILABLE: 'errors.emailDeliveryUnavailable',
+  MFA_ALREADY_ENABLED: 'errors.mfaAlreadyEnabled',
 };
 
 export interface AppErrorOptions {
@@ -161,6 +163,12 @@ export class InvalidCredentialsError extends AppError {
 export class MfaNotEnabledError extends AppError {
   constructor(options: AppErrorOptions = {}) {
     super(ErrorCode.MFA_NOT_ENABLED, options);
+  }
+}
+
+export class MfaAlreadyEnabledError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.MFA_ALREADY_ENABLED, options);
   }
 }
 

@@ -7,9 +7,10 @@ import { Navigate, useLocation } from 'react-router';
 import { useAuth } from './AuthProvider.tsx';
 
 export const SIGN_IN_PATH = '/sign-in';
+export const CONSENTS_PATH = '/consents';
 
 export function RequireAuth({ children }: { children: ReactNode }): ReactElement {
-  const { status, sessionExpired } = useAuth();
+  const { status, sessionExpired, consentsRequired } = useAuth();
   const location = useLocation();
   const { t } = useTranslation();
 
@@ -23,6 +24,10 @@ export function RequireAuth({ children }: { children: ReactNode }): ReactElement
   if (status === 'signedOut') {
     const to = sessionExpired ? `${SIGN_IN_PATH}?expired=1` : SIGN_IN_PATH;
     return <Navigate to={to} replace state={{ from: location }} />;
+  }
+  if (consentsRequired) {
+    // CL-19: the account lacks its legal acceptances; record them, then come back here.
+    return <Navigate to={CONSENTS_PATH} replace state={{ from: location }} />;
   }
   return <>{children}</>;
 }

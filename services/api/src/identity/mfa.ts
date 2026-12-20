@@ -1,6 +1,7 @@
 // MFA handlers [US-006] [FR-013] [FR-015] [NFR-009] [NFR-014] (CL-09, server-authoritative).
-//  - POST /v1/me/mfa/sync: reads the real TOTP state with `AdminGetUser` (`UserMFASettingList`); when it differs from
-//    PROFILE.mfaEnabled the profile is updated, the change audited and a security email sent. Idempotent.
+//  - POST /v1/me/mfa/setup: 409 when TOTP is on; password proof on the server client; AssociateSoftwareToken; returns
+//    the secret (never logged). POST /v1/me/mfa/enable: password proof, VerifySoftwareToken, TOTP enabled + preferred,
+//    profile, audit, email. Both share the limit `mfa-enable-sub`.
 //  - POST /v1/me/mfa/disable: per-account limit `mfa-disable-sub`; re-authenticates through the server app client
 //    (`ADMIN_USER_PASSWORD_AUTH` then the `SOFTWARE_TOKEN_MFA` challenge), revokes the refresh token it obtained,
 //    then `AdminSetUserMFAPreference` (TOTP disabled, not preferred). Wrong password or code: 400
@@ -8,14 +9,18 @@
 // No password, code, token or email address is logged or audited.
 import {
   AdminGetUserCommand,
-  AdminInitiateAuthCommand,
-  AdminRespondToAuthChallengeCommand,
+  AssociateSoftwareTokenCommand,
+  VerifySoftwareTokenCommand,
   AdminSetUserMFAPreferenceCommand,
-  RevokeTokenCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import {
   MfaDisableRequestSchema,
+  MfaEnableRequestSchema,
+  MfaSetupRequestSchema,
   type MfaDisableRequest,
+  type MfaEnableRequest,
+  type MfaSetupRequest,
+  type MfaSetupResponse,
   type MfaStateResponse,
 } from '@truffe-pet-health/shared/api/me';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
@@ -23,17 +28,25 @@ import { IDENTITY_LIMITS } from '@truffe-pet-health/shared/identity/limits';
 import { writeAudit } from '../platform/audit.ts';
 import {
   InvalidCredentialsError,
+  MfaAlreadyEnabledError,
   MfaNotEnabledError,
-  RateLimitedError,
   UnauthorizedError,
 } from '../platform/errors.ts';
 import { ok } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
 import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
+import { invalidateSession } from '../platform/middleware/session-guard.ts';
 import { cognitoClient, mapCognitoError } from './cognito.ts';
 import { getMailer } from './mail/mailer.ts';
 import { getProfile, setMfaEnabled } from './profile.ts';
+import {
+  SOFTWARE_TOKEN_MFA,
+  refreshTokenOf,
+  reauthenticate,
+  revoke,
+  type ReauthResult,
+} from './reauth.ts';
 
 /** Per-account limit of `POST /v1/me/mfa/disable` (data-model 2.6, scope `mfa-disable-sub`). */
 export const MFA_DISABLE_RATE_LIMIT: RateLimitOptions = {
@@ -42,7 +55,14 @@ export const MFA_DISABLE_RATE_LIMIT: RateLimitOptions = {
   ...IDENTITY_LIMITS.mfaDisable,
 };
 
-export const SOFTWARE_TOKEN_MFA = 'SOFTWARE_TOKEN_MFA';
+/** Shared per-account limit of setup and enable (data-model 2.6, scope `mfa-enable-sub`). */
+export const MFA_ENABLE_RATE_LIMIT: RateLimitOptions = {
+  scope: 'mfa-enable-sub',
+  key: 'sub',
+  ...IDENTITY_LIMITS.mfaEnable,
+};
+
+export { SOFTWARE_TOKEN_MFA };
 
 const requireEnv = (name: string): string => {
   const value = process.env[name];
@@ -114,99 +134,84 @@ const audit = (
     { bestEffort },
   );
 
-/** `POST /v1/me/mfa/sync`: records the MFA state the client set with Cognito. Idempotent. */
-export const syncMfaState = async (
+/** Password proof for setup/enable: MFA is off, so Cognito must answer with tokens (an MFA challenge means it is on). */
+const reauthWithoutMfa = async (email: string, password: string): Promise<ReauthResult> => {
+  const result = await reauthenticate({ username: email, password });
+  if (result.kind !== 'tokens' || result.accessToken === undefined) {
+    throw new MfaAlreadyEnabledError();
+  }
+  return result;
+};
+
+const mapTotpError = (error: unknown): unknown => {
+  const name = typeof error === 'object' && error !== null && 'name' in error ? error.name : undefined;
+  if (name === 'EnableSoftwareTokenMFAException' || name === 'CodeMismatchException') {
+    return new InvalidCredentialsError({ cause: error });
+  }
+  return mapCognitoError(error);
+};
+
+/** `POST /v1/me/mfa/setup` service: returns a fresh TOTP secret (never logged, never stored). */
+export const setupMfa = async (sub: string, input: MfaSetupRequest): Promise<MfaSetupResponse> => {
+  const account = await readAccount(sub);
+  if (account.totpEnabled) throw new MfaAlreadyEnabledError();
+  if (account.email === undefined) throw new InvalidCredentialsError();
+  let refreshToken: string | undefined;
+  try {
+    const auth = await reauthWithoutMfa(account.email, input.password);
+    refreshToken = refreshTokenOf(auth);
+    const out = await cognitoClient
+      .send(new AssociateSoftwareTokenCommand({ AccessToken: auth.kind === 'tokens' ? auth.accessToken : undefined }))
+      .catch((error: unknown) => {
+        throw mapTotpError(error);
+      });
+    if (out.SecretCode === undefined) throw new InvalidCredentialsError();
+    return { secretCode: out.SecretCode };
+  } finally {
+    await revoke(refreshToken);
+  }
+};
+
+/** `POST /v1/me/mfa/enable` service. */
+export const enableMfa = async (
   sub: string,
+  input: MfaEnableRequest,
   correlationId: string | undefined,
 ): Promise<MfaStateResponse> => {
-  const [account, profile] = await Promise.all([readAccount(sub), getProfile(sub)]);
-  if (profile === undefined) throw new UnauthorizedError();
-  const mfaEnabled = account.totpEnabled;
-  if (profile.mfaEnabled === mfaEnabled) return { mfaEnabled, changed: false };
-  await setMfaEnabled(sub, mfaEnabled);
-  await audit(mfaEnabled ? AuditAction.MFA_ENABLED : AuditAction.MFA_DISABLED, sub, correlationId);
-  await notifyMfaChange(sub, account.email, mfaEnabled ? 'mfaEnabled' : 'mfaDisabled', new Date());
-  return { mfaEnabled, changed: true };
-};
-
-const errorName = (err: unknown): string | undefined =>
-  typeof err === 'object' && err !== null && 'name' in err && typeof err.name === 'string'
-    ? err.name
-    : undefined;
-
-/** Pre-authentication trigger lockout (`TOO_MANY_ATTEMPTS`) and Cognito throttling give 429, wrong secrets 400. */
-const mapReauthError = (err: unknown): unknown => {
-  const message = typeof err === 'object' && err !== null && 'message' in err ? String(err.message) : '';
-  if (errorName(err) === 'UserLambdaValidationException' && message.includes('TOO_MANY_ATTEMPTS')) {
-    return new RateLimitedError({ cause: err });
-  }
-  switch (errorName(err)) {
-    case 'NotAuthorizedException':
-    case 'UserNotFoundException':
-    case 'CodeMismatchException':
-    case 'ExpiredCodeException':
-      return new InvalidCredentialsError({ cause: err });
-    default:
-      return mapCognitoError(err);
-  }
-};
-
-const reauth = async <T>(run: () => Promise<T>): Promise<T> => {
+  const account = await readAccount(sub);
+  if (account.totpEnabled) throw new MfaAlreadyEnabledError();
+  if (account.email === undefined) throw new InvalidCredentialsError();
+  let refreshToken: string | undefined;
   try {
-    return await run();
-  } catch (err) {
-    throw mapReauthError(err);
-  }
-};
-
-const revokeRefreshToken = async (clientId: string, token: string | undefined): Promise<void> => {
-  if (token === undefined) return;
-  try {
-    await cognitoClient.send(new RevokeTokenCommand({ ClientId: clientId, Token: token }));
-  } catch (error) {
-    // The re-authentication tokens are short lived and never leave the server; log and continue.
-    logger.warn('MfaReauthRevokeFailed', {
-      event: 'MfaReauthRevokeFailed',
-      errorName: error instanceof Error ? error.name : 'unknown',
-    });
-  }
-};
-
-/** Re-authenticates with password + TOTP code on the server client. Returns the refresh token to revoke. */
-const reauthenticate = async (
-  clientId: string,
-  email: string,
-  input: MfaDisableRequest,
-): Promise<{ refreshToken: string | undefined }> => {
-  const poolId = requireEnv('USER_POOL_ID');
-  const first = await reauth(() =>
-    cognitoClient.send(
-      new AdminInitiateAuthCommand({
-        UserPoolId: poolId,
-        ClientId: clientId,
-        AuthFlow: 'ADMIN_USER_PASSWORD_AUTH',
-        AuthParameters: { USERNAME: email, PASSWORD: input.password },
+    const auth = await reauthWithoutMfa(account.email, input.password);
+    refreshToken = refreshTokenOf(auth);
+    const verified = await cognitoClient
+      .send(
+        new VerifySoftwareTokenCommand({
+          AccessToken: auth.kind === 'tokens' ? auth.accessToken : undefined,
+          UserCode: input.code,
+          FriendlyDeviceName: 'Truffe',
+        }),
+      )
+      .catch((error: unknown) => {
+        throw mapTotpError(error);
+      });
+    if (verified.Status !== 'SUCCESS') throw new InvalidCredentialsError();
+    await cognitoClient.send(
+      new AdminSetUserMFAPreferenceCommand({
+        UserPoolId: requireEnv('USER_POOL_ID'),
+        Username: sub,
+        SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
       }),
-    ),
-  );
-  if (first.ChallengeName !== SOFTWARE_TOKEN_MFA || first.Session === undefined) {
-    // No TOTP challenge: Cognito has no MFA for this user (profile out of date) or another challenge is pending.
-    await revokeRefreshToken(clientId, first.AuthenticationResult?.RefreshToken);
-    if (first.AuthenticationResult !== undefined) throw new MfaNotEnabledError();
-    throw new InvalidCredentialsError();
+    );
+  } finally {
+    await revoke(refreshToken);
   }
-  const second = await reauth(() =>
-    cognitoClient.send(
-      new AdminRespondToAuthChallengeCommand({
-        UserPoolId: poolId,
-        ClientId: clientId,
-        ChallengeName: SOFTWARE_TOKEN_MFA,
-        Session: first.Session,
-        ChallengeResponses: { USERNAME: email, SOFTWARE_TOKEN_MFA_CODE: input.code },
-      }),
-    ),
-  );
-  return { refreshToken: second.AuthenticationResult?.RefreshToken };
+  await setMfaEnabled(sub, true);
+  invalidateSession(sub);
+  await audit(AuditAction.MFA_ENABLED, sub, correlationId);
+  await notifyMfaChange(sub, account.email, 'mfaEnabled', new Date());
+  return { mfaEnabled: true, changed: true };
 };
 
 /** `POST /v1/me/mfa/disable` service. */
@@ -218,19 +223,26 @@ export const disableMfa = async (
   const profile = await getProfile(sub);
   if (profile === undefined) throw new UnauthorizedError();
   if (!profile.mfaEnabled) throw new MfaNotEnabledError();
-  const clientId = requireEnv('SERVER_CLIENT_ID');
   const account = await readAccount(sub);
   if (account.email === undefined) throw new InvalidCredentialsError();
   let refreshToken: string | undefined;
   try {
-    ({ refreshToken } = await reauthenticate(clientId, account.email, input));
+    const result = await reauthenticate({
+      username: account.email,
+      password: input.password,
+      code: input.code,
+    });
+    refreshToken = refreshTokenOf(result);
+    // Tokens without a TOTP challenge: Cognito has no MFA for this user (profile out of date).
+    if (result.kind !== 'tokens' || !result.viaMfa) throw new MfaNotEnabledError();
   } catch (error) {
     if (error instanceof InvalidCredentialsError) {
       await audit(AuditAction.MFA_DISABLE_FAILED, sub, correlationId, true);
     }
     throw error;
+  } finally {
+    await revoke(refreshToken);
   }
-  await revokeRefreshToken(clientId, refreshToken);
   await cognitoClient.send(
     new AdminSetUserMFAPreferenceCommand({
       UserPoolId: requireEnv('USER_POOL_ID'),
@@ -244,9 +256,25 @@ export const disableMfa = async (
   return { mfaEnabled: false, changed: true };
 };
 
-/** Protected route, no body. */
-export const postMfaSync = route({}, async ({ auth, correlationId }) =>
-  ok(await syncMfaState(auth.sub, correlationId), { correlationId }),
+/** Protected route; body validated with `MfaSetupRequestSchema`. */
+export const mfaSetupRouteOptions = {
+  schemas: { body: MfaSetupRequestSchema },
+  rateLimit: [MFA_ENABLE_RATE_LIMIT],
+};
+export const postMfaSetup = route<undefined, undefined, MfaSetupRequest>(
+  mfaSetupRouteOptions,
+  async ({ auth, body, correlationId }) => ok(await setupMfa(auth.sub, body), { correlationId }),
+);
+
+/** Protected route; body validated with `MfaEnableRequestSchema`. */
+export const mfaEnableRouteOptions = {
+  schemas: { body: MfaEnableRequestSchema },
+  rateLimit: [MFA_ENABLE_RATE_LIMIT],
+};
+export const postMfaEnable = route<undefined, undefined, MfaEnableRequest>(
+  mfaEnableRouteOptions,
+  async ({ auth, body, correlationId }) =>
+    ok(await enableMfa(auth.sub, body, correlationId), { correlationId }),
 );
 
 /** Protected route; body validated with `MfaDisableRequestSchema`. */

@@ -8,6 +8,7 @@ import {
   ForbiddenError,
   InternalError,
   InvalidCredentialsError,
+  MfaAlreadyEnabledError,
   MfaNotEnabledError,
   EmailDeliveryUnavailableError,
   InvalidCursorError,
@@ -39,6 +40,7 @@ const SUBCLASSES: [new () => AppError, ErrorCode, number][] = [
   [InvalidCredentialsError, ErrorCode.INVALID_CREDENTIALS, 400],
   [MfaNotEnabledError, ErrorCode.MFA_NOT_ENABLED, 409],
   [EmailDeliveryUnavailableError, ErrorCode.EMAIL_DELIVERY_UNAVAILABLE, 503],
+  [MfaAlreadyEnabledError, ErrorCode.MFA_ALREADY_ENABLED, 409],
 ];
 
 const httpError = (statusCode: number): Error =>

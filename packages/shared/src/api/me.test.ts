@@ -4,7 +4,11 @@ import { IDENTITY_LIMITS, NEUTRAL_RESPONSE_FLOOR_MS } from '../identity/limits.t
 import {
   ChangePasswordRequestSchema,
   LanguageRequestSchema,
+  ConsentsRequestSchema,
   MfaDisableRequestSchema,
+  MfaEnableRequestSchema,
+  MfaSetupRequestSchema,
+  MfaSetupResponseSchema,
   MfaStateResponseSchema,
   SessionResponseSchema,
   TotpCodeSchema,
@@ -80,6 +84,24 @@ describe('MFA schemas', () => {
     expect(MfaDisableRequestSchema.safeParse({ password: '', code: '123456' }).success).toBe(false);
     expect(MfaDisableRequestSchema.safeParse({ password: 'p' }).success).toBe(false);
   });
+  it('[US-006] [FR-015] MFA setup and enable schemas', () => {
+    expect(MfaSetupRequestSchema.safeParse({ password: 'p' }).success).toBe(true);
+    expect(MfaSetupRequestSchema.safeParse({ password: '' }).success).toBe(false);
+    expect(MfaSetupResponseSchema.safeParse({ secretCode: 'JBSWY3DPEHPK3PXP' }).success).toBe(true);
+    expect(MfaSetupResponseSchema.safeParse({ secretCode: 'jbswy3dpehpk3pxp' }).success).toBe(false);
+    expect(MfaSetupResponseSchema.safeParse({ secretCode: 'ABC' }).success).toBe(false);
+    expect(MfaEnableRequestSchema.safeParse({ password: 'p', code: '123456' }).success).toBe(true);
+    expect(MfaEnableRequestSchema.safeParse({ password: 'p', code: '12345' }).success).toBe(false);
+  });
+  it('[US-002] [FR-003] ConsentsRequestSchema reuses the sign-up consent rules', () => {
+    const ok = { acceptTerms: true, acceptPrivacy: true, ageConfirmed: true, locale: 'fr' };
+    expect(ConsentsRequestSchema.safeParse(ok).success).toBe(true);
+    expect(ConsentsRequestSchema.safeParse({ ...ok, timeZone: 'Europe/Paris' }).success).toBe(true);
+    expect(ConsentsRequestSchema.safeParse({ ...ok, timeZone: 'Nope/Zone' }).success).toBe(false);
+    const bad = ConsentsRequestSchema.safeParse({ ...ok, acceptTerms: false });
+    expect(bad.success ? '' : bad.error.issues[0]?.message).toBe('required');
+    expect(ConsentsRequestSchema.safeParse({ ...ok, email: 'a@b.fr' }).success).toBe(false);
+  });
   it('[US-006] MfaStateResponseSchema parses the state', () => {
     expect(MfaStateResponseSchema.parse({ mfaEnabled: true, changed: false })).toEqual({
       mfaEnabled: true,
@@ -98,12 +120,14 @@ describe('identity constants', () => {
     expect(IDENTITY_LIMITS.changePassword).toEqual({ limit: 5, windowSec: 900 });
     expect(IDENTITY_LIMITS.mfaDisable).toEqual({ limit: 5, windowSec: 900 });
     expect(IDENTITY_LIMITS.signOutAll).toEqual({ limit: 10, windowSec: 3600 });
+    expect(IDENTITY_LIMITS.mfaEnable).toEqual({ limit: 5, windowSec: 900 });
+    expect(IDENTITY_LIMITS.consents).toEqual({ limit: 5, windowSec: 900 });
     expect(NEUTRAL_RESPONSE_FLOOR_MS).toBe(1000);
   });
-  it('[NFR-014] audit actions are the 13 of data-model §2.7', () => {
-    expect(AUDIT_ACTIONS).toHaveLength(13);
+  it('[NFR-014] audit actions are the 14 of data-model §2.7', () => {
+    expect(AUDIT_ACTIONS).toHaveLength(14);
     expect(isAuditAction('auth.signin.locked')).toBe(true);
     expect(isAuditAction('auth.unknown')).toBe(false);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(13);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(14);
   });
 });

@@ -68,7 +68,7 @@ beforeEach(() => {
 
 describe('PostConfirmation_ConfirmSignUp', () => {
   it('[FR-003] [FR-006] creates the profile and consents from the pending item and audits auth.email.verified', async () => {
-    ddb.on(GetCommand).resolves({ Item: pending });
+    ddb.on(GetCommand).resolvesOnce({}).resolvesOnce({ Item: pending });
     ddb.on(TransactWriteCommand).resolves({});
     const out: unknown = await run('PostConfirmation_ConfirmSignUp');
     expect(out).toBeDefined();
@@ -86,7 +86,7 @@ describe('PostConfirmation_ConfirmSignUp', () => {
   });
 
   it('[FR-003] is idempotent when the profile already exists (retried invocation)', async () => {
-    ddb.on(GetCommand).resolves({ Item: pending });
+    ddb.on(GetCommand).resolvesOnce({}).resolvesOnce({ Item: pending });
     ddb
       .on(TransactWriteCommand)
       .rejects(
@@ -100,6 +100,14 @@ describe('PostConfirmation_ConfirmSignUp', () => {
     expect(writeAudit).toHaveBeenCalledTimes(1);
   });
 
+  it('[FR-003] [NFR-014] profile already exists: info log, no write, no audit', async () => {
+    ddb.on(GetCommand).resolvesOnce({ Item: { PK: 'USER#x', language: 'en' } });
+    await expect(run('PostConfirmation_ConfirmSignUp')).resolves.toBeDefined();
+    expect(ddb.commandCalls(GetCommand)).toHaveLength(1);
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(writeAudit).not.toHaveBeenCalled();
+  });
+
   it('[FR-003] missing pending item: no profile, no audit, no throw', async () => {
     ddb.on(GetCommand).resolves({});
     await expect(run('PostConfirmation_ConfirmSignUp')).resolves.toBeDefined();
@@ -108,7 +116,7 @@ describe('PostConfirmation_ConfirmSignUp', () => {
   });
 
   it('[NFR-014] does not send an email on sign-up confirmation', async () => {
-    ddb.on(GetCommand).resolves({ Item: pending });
+    ddb.on(GetCommand).resolvesOnce({}).resolvesOnce({ Item: pending });
     ddb.on(TransactWriteCommand).resolves({});
     await run('PostConfirmation_ConfirmSignUp');
     expect(send).not.toHaveBeenCalled();

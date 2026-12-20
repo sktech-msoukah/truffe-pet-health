@@ -17,11 +17,6 @@ export function signOutAllDevices(): Promise<void> {
   return apiRequest<void>('/v1/me/sign-out-all', { method: 'POST' });
 }
 
-/** `POST /v1/me/mfa/sync`: records the state Cognito now holds (enable flow). */
-export function syncMfa(): Promise<MfaStateResponse> {
-  return apiRequest('/v1/me/mfa/sync', { method: 'POST', schema: MfaStateResponseSchema });
-}
-
 /** `POST /v1/me/mfa/disable`: password + current code. */
 export function disableMfa(body: MfaDisableRequest): Promise<MfaStateResponse> {
   return apiRequest('/v1/me/mfa/disable', { method: 'POST', body, schema: MfaStateResponseSchema });

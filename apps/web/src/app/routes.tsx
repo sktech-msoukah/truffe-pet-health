@@ -84,6 +84,7 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
             authRoute('sign-in/mfa', 'SignInMfa', 'auth:mfaChallenge.title'),
             authRoute('forgot-password', 'ForgotPassword', 'auth:forgot.title'),
             authRoute('reset-password', 'ResetPassword', 'auth:reset.title'),
+            authRoute('consents', 'ConsentRecovery', 'auth:consentRecovery.title'),
             {
               id: 'app',
               path: 'app',

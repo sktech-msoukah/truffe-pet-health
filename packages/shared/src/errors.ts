@@ -21,6 +21,7 @@ export const ErrorCode = {
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
   MFA_NOT_ENABLED: 'MFA_NOT_ENABLED',
   EMAIL_DELIVERY_UNAVAILABLE: 'EMAIL_DELIVERY_UNAVAILABLE',
+  MFA_ALREADY_ENABLED: 'MFA_ALREADY_ENABLED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

@@ -2,7 +2,6 @@
 import {
   AdminUpdateUserAttributesCommand,
   AdminUserGlobalSignOutCommand,
-  ChangePasswordCommand,
   CognitoIdentityProviderClient,
   ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
@@ -20,7 +19,6 @@ import {
 import {
   UsernameExistsError,
   adminUserGlobalSignOut,
-  changePassword,
   confirmForgotPassword,
   confirmSignUp,
   forgotPassword,
@@ -129,21 +127,6 @@ describe('commands', () => {
   it('[FR-004] a wrong code is mapped on confirmSignUp', async () => {
     cognito.on(ConfirmSignUpCommand).rejects(named('CodeMismatchException'));
     await expect(confirmSignUp('c', 'e', '0')).rejects.toBeInstanceOf(ValidationError);
-  });
-
-  it('[FR-012] changePassword maps a wrong current password to InvalidCredentialsError', async () => {
-    cognito.on(ChangePasswordCommand).rejects(named('NotAuthorizedException'));
-    await expect(changePassword('tok', 'old', 'new')).rejects.toBeInstanceOf(InvalidCredentialsError);
-  });
-
-  it('[FR-012] changePassword sends the three values', async () => {
-    cognito.on(ChangePasswordCommand).resolves({});
-    await changePassword('tok', 'old', 'new');
-    expect(cognito.commandCalls(ChangePasswordCommand)[0]?.args[0].input).toEqual({
-      AccessToken: 'tok',
-      PreviousPassword: 'old',
-      ProposedPassword: 'new',
-    });
   });
 
   it('[FR-009] adminUserGlobalSignOut targets the pool and user', async () => {

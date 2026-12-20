@@ -14,6 +14,7 @@ export type PageTitleKey =
   | 'auth:mfaChallenge.title'
   | 'auth:forgot.title'
   | 'auth:reset.title'
+  | 'auth:consentRecovery.title'
   | 'settings:security.title'
   | 'placeholders.legal.terms.title'
   | 'placeholders.legal.privacy.title'

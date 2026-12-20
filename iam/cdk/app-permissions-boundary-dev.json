@@ -194,6 +194,7 @@
         "cognito-idp:AdminGetUser",
         "cognito-idp:AdminUserGlobalSignOut",
         "cognito-idp:AdminSetUserMFAPreference",
+        "cognito-idp:AdminSetUserPassword",
         "cognito-idp:Admin*Auth*",
         "cognito-idp:AdminUpdateUserAttributes",
         "cognito-idp:Admin*ableUser",

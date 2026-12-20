@@ -70,7 +70,7 @@ export const TimeZoneSchema = z
   .max(TIME_ZONE_MAX_LENGTH)
   .refine(isValidTimeZone, { error: 'invalid_time_zone' });
 
-const mustBeTrue = z.literal(true, { error: REQUIRED_ISSUE });
+export const mustBeTrue = z.literal(true, { error: REQUIRED_ISSUE });
 
 /** POST /v1/auth/sign-up body. */
 export const SignUpRequestSchema = z.strictObject({

@@ -1,19 +1,23 @@
 // Session guard middleware [FR-010] [FR-011] [NFR-015] (plan D6, spec CL-08).
 // Runs after `authContext` on every protected route. It reads `USER#<sub> / PROFILE` (AP-01, eventually
 // consistent, 30-s in-memory cache keyed by `sub`) and answers 401 `UNAUTHORIZED` (`errors.sessionExpired`)
-// when the profile is missing, `status !== 'active'`, or the token was issued before
+// when `status !== 'active'`, or the token was issued before
 // `tokensValidAfter` (`iat < floor(Date.parse(tokensValidAfter) / 1000)`, second precision because the JWT `iat` is in whole seconds). Sign-out-all, password reset and the
 // deletion flow of 002 bump `tokensValidAfter`; handlers of the same Lambda call `invalidateSession(sub)` so
 // the change is seen at once (other Lambda instances see it within the 30-s TTL).
-// A DynamoDB failure is fail-closed (503); nothing about the profile or the token reaches logs or responses.
+// A missing profile gives 409 `TERMS_ACCEPTANCE_REQUIRED` (`details.reason = 'consents_missing'`), except on a route
+// flagged `allowWithoutProfile`. A DynamoDB failure is fail-closed (503); nothing about the profile or the token reaches logs or responses.
 import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from '../ddb.ts';
-import { ServiceUnavailableError, UnauthorizedError } from '../errors.ts';
+import { ServiceUnavailableError, TermsAcceptanceRequiredError, UnauthorizedError } from '../errors.ts';
 import type { PlatformMiddleware } from './types.ts';
 
 /** i18n key of the 401 returned by the guard (the client signs the user out and shows it). */
 export const SESSION_EXPIRED_KEY = 'errors.sessionExpired';
+
+/** `details.reason` of the 409 `TERMS_ACCEPTANCE_REQUIRED` returned when the profile is missing. */
+export const CONSENTS_MISSING_REASON = 'consents_missing';
 
 /** Lifetime of a cached profile summary. */
 export const SESSION_CACHE_TTL_MS = 30_000;
@@ -29,6 +33,8 @@ export type ProfileReader = (sub: string) => Promise<SessionProfile | undefined>
 export interface SessionGuardOptions {
   /** Public route: the guard does nothing. */
   public?: boolean;
+  /** Route that works without a PROFILE (only `POST /v1/me/consents`, CL-19): a missing profile lets the request through. */
+  allowWithoutProfile?: boolean;
   /** Profile reader (default: DynamoDB `GetItem` on `MAIN_TABLE_NAME`). */
   readProfile?: ProfileReader;
   /** Clock in epoch ms (tests). */
@@ -108,7 +114,11 @@ export const sessionGuard = (options: SessionGuardOptions = {}): PlatformMiddlew
         } catch (cause) {
           throw new ServiceUnavailableError({ cause });
         }
-        if (profile === undefined) throw sessionExpired('profile not found');
+        if (profile === undefined) {
+          // CL-08/CL-19: valid token but no PROFILE = consents never recorded; the client shows the recovery screen.
+          if (options.allowWithoutProfile === true) return;
+          throw new TermsAcceptanceRequiredError({ details: { reason: CONSENTS_MISSING_REASON } });
+        }
         entry = { profile, expiresAt: nowMs + SESSION_CACHE_TTL_MS };
         cache.set(auth.sub, entry);
       }

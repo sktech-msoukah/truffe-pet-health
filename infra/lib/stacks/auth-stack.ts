@@ -27,9 +27,10 @@ import {
   type UserPoolGroup,
   VerificationEmailStyle,
 } from 'aws-cdk-lib/aws-cognito';
+import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import type { ResolvedConfig } from '../../config/index.ts';
-import { resourceName } from '../naming.ts';
+import { resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import { IdentityTriggers } from '../constructs/identity-triggers.ts';
 import type { DataStack } from './data-stack.ts';
@@ -102,7 +103,9 @@ export class AuthStack extends AppStack {
   public readonly webClient: UserPoolClient;
   /** Server-side client `truffe-pet-health-<env>-server` (api-identity only, never in config.json). */
   public readonly serverClient: UserPoolClient;
-  /** The five Cognito triggers (001). */
+  /** SSM parameter holding the server client id (read by the pre-token trigger). */
+  public readonly serverClientIdParameter: StringParameter;
+  /** The six Cognito triggers (001). */
   public readonly triggers: IdentityTriggers;
   public readonly groups: Readonly<Record<UserGroup, UserPoolGroup>>;
   /** True when Cognito sends through SES (domain mode). */
@@ -121,8 +124,9 @@ export class AuthStack extends AppStack {
     // --- User pool (PFR-016, architecture §6.1) -------------------------------------------
     this.userPool = new UserPool(this, 'UserPool', {
       userPoolName: resourceName(config, 'users'),
-      // Lite (001 plan D1): in-place update of the 000 Essentials pool, no replacement.
-      featurePlan: FeaturePlan.LITE,
+      // Essentials (001 plan D1, amendment 2): the pre-token V2 trigger needs it; in-place, no
+      // replacement. No threat protection / advanced security add-on (extra cost).
+      featurePlan: FeaturePlan.ESSENTIALS,
       signInAliases: { email: true },
       signInCaseSensitive: false,
       standardAttributes: { email: { required: true, mutable: true } },
@@ -203,6 +207,15 @@ export class AuthStack extends AppStack {
       auditTable: props.data.tables.audit,
       sesIdentityArn: props.messaging.emailIdentity?.emailIdentityArn,
       configurationSetName: props.messaging.configurationSetName,
+    });
+
+    // --- Server client id for the pre-token trigger (T082) -------------------------------------
+    // The trigger reads it by name at runtime (SSM): pool -> function, so the function cannot hold the
+    // client id itself without a pool -> function -> client -> pool cycle. Plain String, no KMS.
+    this.serverClientIdParameter = new StringParameter(this, 'ServerClientIdParameter', {
+      parameterName: ssmPath(config, 'auth', 'server-client-id'),
+      stringValue: this.serverClient.userPoolClientId,
+      description: 'Server app client id read by the pre-token-generation trigger (scope-down).',
     });
 
     // --- Outputs (runtime config of apps/web, Api stack) --------------------------------------

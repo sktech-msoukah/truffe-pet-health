@@ -1,8 +1,8 @@
-// Identity triggers construct (T041, plan D1, D7, D8): the five Cognito Lambda triggers of 001 and
+// Identity triggers construct (T041, plan D1, D7, D8): the six Cognito Lambda triggers of 001 and
 // their least-privilege grants. [FR-003] [FR-008] [FR-009] [FR-011] [FR-013] [NFR-009] [NFR-015]
 //
 // - Functions `truffe-pet-health-<env>-cognito-{pre-signup,pre-auth,post-auth,post-confirmation,
-//   custom-message}`: `AppFunction`, 512 MB / 5 s, arm64, explicit 30-day log group.
+//   custom-message}` (512 MB) and `cognito-pre-token` (256 MB): `AppFunction` / 5 s, arm64, explicit 30-day log group.
 // - Grants only through `Table.grant` / `grantPrincipal`-style calls plus explicit ARNs (SSM, SES).
 // - Cycle avoidance (plan D7): `UserPool.addTrigger` makes pool -> function. Nothing a function
 //   depends on references the pool: the post-confirmation `AdminUserGlobalSignOut` permission is a
@@ -11,7 +11,7 @@
 import { Duration, Stack } from 'aws-cdk-lib';
 import { type Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Effect, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { type UserPool, UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
+import { LambdaVersion, type UserPool, UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
 import { Construct } from 'constructs';
 import type { ResolvedConfig } from '../../config/index.ts';
 import { ssmPath } from '../naming.ts';
@@ -23,10 +23,13 @@ export const TRIGGER_NAMES = [
   'post-auth',
   'post-confirmation',
   'custom-message',
+  'pre-token',
 ] as const;
 export type TriggerName = (typeof TRIGGER_NAMES)[number];
 
 export const TRIGGER_MEMORY_MB = 512;
+/** The pre-token trigger only reads one SSM parameter: 256 MB (T082). */
+export const PRE_TOKEN_MEMORY_MB = 256;
 export const TRIGGER_TIMEOUT = Duration.seconds(5);
 
 const OPERATIONS: Readonly<Record<TriggerName, UserPoolOperation>> = {
@@ -35,6 +38,7 @@ const OPERATIONS: Readonly<Record<TriggerName, UserPoolOperation>> = {
   'post-auth': UserPoolOperation.POST_AUTHENTICATION,
   'post-confirmation': UserPoolOperation.POST_CONFIRMATION,
   'custom-message': UserPoolOperation.CUSTOM_MESSAGE,
+  'pre-token': UserPoolOperation.PRE_TOKEN_GENERATION_CONFIG,
 };
 
 /** Dynamo actions per trigger on the main table (plan.md Lambda table + .tmp/001-infra-needs.md). */
@@ -47,14 +51,15 @@ export const MAIN_TABLE_ACTIONS: Readonly<Record<TriggerName, readonly string[]>
     'dynamodb:PutItem',
     'dynamodb:UpdateItem',
     'dynamodb:DeleteItem',
-    'dynamodb:TransactWriteItems',
   ],
   'custom-message': ['dynamodb:GetItem', 'dynamodb:UpdateItem'],
+  // No table access: it only reads the server client id from SSM (T082).
+  'pre-token': [],
 };
 /** Triggers that write audit events. */
 const AUDIT_WRITERS: readonly TriggerName[] = ['pre-auth', 'post-auth', 'post-confirmation'];
 /** Triggers that compute the email HMAC (SSM SecureString `api/email-hmac-key`). */
-const HMAC_USERS: readonly TriggerName[] = TRIGGER_NAMES;
+const HMAC_USERS: readonly TriggerName[] = TRIGGER_NAMES.filter((n) => n !== 'pre-token');
 /** Triggers that send security emails (SES). */
 const MAILERS: readonly TriggerName[] = ['post-confirmation'];
 
@@ -89,21 +94,30 @@ export class IdentityTriggers extends Construct {
     const messagingArns = [fromEmailParam, configSetParam].map((name) =>
       stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: name.slice(1) }),
     );
+    const serverClientIdParam = ssmPath(config, 'auth', 'server-client-id');
+    const serverClientIdArn = stack.formatArn({
+      service: 'ssm',
+      resource: 'parameter',
+      resourceName: serverClientIdParam.slice(1),
+    });
     const allowList = (config.emailAllowList ?? []).join(',');
 
     const functions = {} as Record<TriggerName, AppFunction>;
     for (const name of TRIGGER_NAMES) {
       const mailer = MAILERS.includes(name);
+      const preToken = name === 'pre-token';
       const app = new AppFunction(this, `Fn-${name}`, {
         config,
         name: `cognito-${name}`,
         metricsContext: 'Identity',
         entry: `services/api/src/identity/triggers/${name}.ts`,
-        memorySize: TRIGGER_MEMORY_MB,
+        memorySize: preToken ? PRE_TOKEN_MEMORY_MB : TRIGGER_MEMORY_MB,
         timeout: TRIGGER_TIMEOUT,
         description: `Cognito ${name} trigger (identity, 001).`,
         environment: {
-          MAIN_TABLE_NAME: mainTable.tableName,
+          ...(preToken
+            ? { SERVER_CLIENT_ID_PARAM: serverClientIdParam }
+            : { MAIN_TABLE_NAME: mainTable.tableName }),
           ...(AUDIT_WRITERS.includes(name) && { AUDIT_TABLE_NAME: auditTable.tableName }),
           ...(mailer && {
             MESSAGING_FROM_EMAIL_PARAM: fromEmailParam,
@@ -115,7 +129,16 @@ export class IdentityTriggers extends Construct {
       functions[name] = app;
       const fn = app.fn;
 
-      mainTable.grant(fn, ...MAIN_TABLE_ACTIONS[name]);
+      if (MAIN_TABLE_ACTIONS[name].length > 0) mainTable.grant(fn, ...MAIN_TABLE_ACTIONS[name]);
+      if (preToken) {
+        fn.addToRolePolicy(
+          new PolicyStatement({
+            effect: Effect.ALLOW,
+            actions: ['ssm:GetParameter'],
+            resources: [serverClientIdArn],
+          }),
+        );
+      }
       if (AUDIT_WRITERS.includes(name)) auditTable.grant(fn, 'dynamodb:PutItem');
       if (HMAC_USERS.includes(name)) {
         fn.addToRolePolicy(
@@ -157,7 +180,12 @@ export class IdentityTriggers extends Construct {
     // Cognito invokes the functions: `addTrigger` also adds the lambda:InvokeFunction permission for
     // cognito-idp.amazonaws.com with the pool ARN as source.
     for (const name of TRIGGER_NAMES) {
-      userPool.addTrigger(OPERATIONS[name], functions[name].fn);
+      if (name === 'pre-token') {
+        // V2_0 event (claimsAndScopeOverrideDetails, access token scope suppression), Essentials tier.
+        userPool.addTrigger(OPERATIONS[name], functions[name].fn, LambdaVersion.V2_0);
+      } else {
+        userPool.addTrigger(OPERATIONS[name], functions[name].fn);
+      }
     }
 
     // D7: separate policy, so the role (and the function) never depend on the pool.

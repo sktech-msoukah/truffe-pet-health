@@ -437,8 +437,18 @@ export class MockBackend {
       caller.revoked = true;
       return empty();
     }
-    if (method === 'POST' && path === '/v1/me/mfa/sync') {
-      return json(200, { mfaEnabled: caller.mfaEnabled, changed: true });
+    if (method === 'POST' && path === '/v1/me/mfa/setup') {
+      if (caller.mfaEnabled) return apiError(409, 'MFA_ALREADY_ENABLED', 'mfaAlreadyEnabled');
+      if (input.password !== caller.password) return apiError(400, 'INVALID_CREDENTIALS', 'invalidCredentials');
+      return json(200, { secretCode: TOTP_SECRET });
+    }
+    if (method === 'POST' && path === '/v1/me/mfa/enable') {
+      if (caller.mfaEnabled) return apiError(409, 'MFA_ALREADY_ENABLED', 'mfaAlreadyEnabled');
+      if (input.password !== caller.password || input.code !== VALID_CODE) {
+        return apiError(400, 'INVALID_CREDENTIALS', 'invalidCredentials');
+      }
+      caller.mfaEnabled = true;
+      return json(200, { mfaEnabled: true, changed: true });
     }
     if (method === 'POST' && path === '/v1/me/mfa/disable') {
       if (input.password !== caller.password || input.code !== VALID_CODE) {

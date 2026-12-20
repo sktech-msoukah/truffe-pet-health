@@ -52,11 +52,15 @@ export interface ObservabilityStackProps extends AppStackProps {
   readonly auth: AuthStack;
 }
 
+/** Metric emitted by the post-confirmation trigger (services/api/src/identity/triggers/post-confirmation.ts). */
+const RESET_SIGN_OUT_FAILED_METRIC = 'ResetSignOutFailed';
+
 /** Short names (`truffe-pet-health-<env>-<name>`). */
 export const OBSERVABILITY_NAMES = {
   dashboard: 'platform',
   api5xxAlarm: 'api-5xx-rate',
   identityErrorsAlarm: 'identity-errors',
+  resetSignOutFailedAlarm: 'reset-signout-failed',
   envBudget: 'monthly',
   accountBudget: 'account',
 } as const;
@@ -86,6 +90,8 @@ export class ObservabilityStack extends AppStack {
   public readonly api5xxAlarm: Alarm;
   /** Sum of Lambda Errors of the 6 identity functions > 0 over 15 minutes (001, NFR-014). */
   public readonly identityErrorsAlarm: Alarm;
+  /** Sum of `ResetSignOutFailed` (EMF, post-confirmation) >= 1 over 5 minutes (001, NFR-014). */
+  public readonly resetSignOutFailedAlarm: Alarm;
   public readonly envBudget: CfnBudget;
   /** Prod only. */
   public readonly accountBudget: CfnBudget | undefined;
@@ -150,6 +156,25 @@ export class ObservabilityStack extends AppStack {
       treatMissingData: TreatMissingData.NOT_BREACHING,
     });
     this.identityErrorsAlarm.addAlarmAction(new SnsAction(topic));
+
+    // --- Reset sign-out failed alarm (001 T083): custom EMF metric of the post-confirmation trigger ---
+    this.resetSignOutFailedAlarm = new Alarm(this, 'ResetSignOutFailedAlarm', {
+      alarmName: resourceName(config, OBSERVABILITY_NAMES.resetSignOutFailedAlarm),
+      alarmDescription:
+        'Global sign-out failed after a password reset: old sessions may still be valid (NFR-014).',
+      metric: new Metric({
+        namespace: `Truffe/${config.envName}/Identity`,
+        metricName: RESET_SIGN_OUT_FAILED_METRIC,
+        dimensionsMap: { service: 'cognito-post-confirmation' },
+        statistic: 'Sum',
+        period: Duration.minutes(5),
+      }),
+      threshold: 1,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    this.resetSignOutFailedAlarm.addAlarmAction(new SnsAction(topic));
 
     // --- Dashboard ---------------------------------------------------------------------------
     const avMetricsNamespace = avNamespace(config.envName);

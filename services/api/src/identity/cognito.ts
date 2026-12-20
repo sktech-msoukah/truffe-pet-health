@@ -4,7 +4,6 @@
 import {
   AdminUpdateUserAttributesCommand,
   AdminUserGlobalSignOutCommand,
-  ChangePasswordCommand,
   CognitoIdentityProviderClient,
   ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
@@ -125,23 +124,6 @@ export const confirmForgotPassword = async (
         Username: email,
         ConfirmationCode: code,
         Password: newPassword,
-      }),
-    ),
-  );
-};
-
-/** Change of password by the signed-in user (wrong current password gives `InvalidCredentialsError`). */
-export const changePassword = async (
-  accessToken: string,
-  previousPassword: string,
-  proposedPassword: string,
-): Promise<void> => {
-  await call(() =>
-    cognitoClient.send(
-      new ChangePasswordCommand({
-        AccessToken: accessToken,
-        PreviousPassword: previousPassword,
-        ProposedPassword: proposedPassword,
       }),
     ),
   );

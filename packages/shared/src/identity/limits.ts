@@ -19,6 +19,9 @@ export const IDENTITY_LIMITS = {
   /** Per-account limits on sensitive routes. */
   changePassword: { limit: 5, windowSec: 15 * MINUTE },
   mfaDisable: { limit: 5, windowSec: 15 * MINUTE },
+  /** Shared window of /v1/me/mfa/setup and /v1/me/mfa/enable (scope mfa-enable-sub). */
+  mfaEnable: { limit: 5, windowSec: 15 * MINUTE },
+  consents: { limit: 5, windowSec: 15 * MINUTE },
   signOutAll: { limit: 10, windowSec: HOUR },
 } as const satisfies Record<string, RateLimit>;
 

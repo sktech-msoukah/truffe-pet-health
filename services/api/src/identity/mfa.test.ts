@@ -1,11 +1,13 @@
-// Tests of POST /v1/me/mfa/sync and /v1/me/mfa/disable [US-006] [FR-013] [FR-015] [NFR-009] [NFR-014].
+// Tests of POST /v1/me/mfa/setup, /enable and /disable [US-006] [FR-013] [FR-015] [NFR-009] [NFR-014].
 import {
   AdminGetUserCommand,
   AdminInitiateAuthCommand,
   AdminRespondToAuthChallengeCommand,
   AdminSetUserMFAPreferenceCommand,
+  AssociateSoftwareTokenCommand,
   CognitoIdentityProviderClient,
   RevokeTokenCommand,
+  VerifySoftwareTokenCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
@@ -25,16 +27,25 @@ import {
 const send = vi.hoisted(() => vi.fn());
 vi.mock('./mail/mailer.ts', () => ({ getMailer: () => ({ send }) }));
 
-import { MFA_DISABLE_RATE_LIMIT, postMfaDisable, postMfaSync } from './mfa.ts';
+import { MFA_DISABLE_RATE_LIMIT, MFA_ENABLE_RATE_LIMIT, postMfaDisable, postMfaEnable, postMfaSetup } from './mfa.ts';
 
 const ddb = mockClient(DynamoDBDocumentClient);
 const cognito = mockClient(CognitoIdentityProviderClient);
 
 const body = { password: 'Truffe2026abc', code: '123456' };
-const syncHandler = withPlatform(postMfaSync);
+const setupHandler = withPlatform(postMfaSetup);
+const enableHandler = withPlatform(postMfaEnable);
 const disableHandler = withPlatform(postMfaDisable);
-const sync = () =>
-  syncHandler(jwtEvent({ method: 'POST', path: '/v1/me/mfa/sync' }), lambdaContext());
+const setup = (b: unknown = { password: body.password }) =>
+  setupHandler(
+    jwtEvent({ method: 'POST', path: '/v1/me/mfa/setup', body: JSON.stringify(b) }),
+    lambdaContext(),
+  );
+const enable = (b: unknown = body) =>
+  enableHandler(
+    jwtEvent({ method: 'POST', path: '/v1/me/mfa/enable', body: JSON.stringify(b) }),
+    lambdaContext(),
+  );
 const disable = (b: unknown = body) =>
   disableHandler(
     jwtEvent({ method: 'POST', path: '/v1/me/mfa/disable', body: JSON.stringify(b) }),
@@ -80,45 +91,150 @@ beforeEach(() => {
   ddb.on(PutCommand).resolves({});
 });
 
-describe('POST /v1/me/mfa/sync', () => {
-  it('[FR-013] [FR-015] [NFR-014] enabling: updates the profile, audits and emails', async () => {
-    setProfile(false);
-    setCognitoUser(true);
-    const res = result(await sync());
-    expect(res).toEqual({ status: 200, body: { mfaEnabled: true, changed: true } });
-    const update = ddb.commandCalls(UpdateCommand).find((c) => c.args[0].input.TableName === 'main' && String(c.args[0].input.UpdateExpression).includes('mfaEnabled'));
-    expect(update!.args[0].input.ExpressionAttributeValues).toMatchObject({ ':m': true });
-    expect(auditItems().find((i) => i.action === 'auth.mfa.enabled')).toMatchObject({ actorId: SUB, targetId: SUB });
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ to: 'jane@example.org', template: 'mfaEnabled', lang: 'en' }),
-    );
-  });
-
-  it('[FR-015] [NFR-014] cognito says disabled while the profile says enabled: records auth.mfa.disabled', async () => {
-    setProfile(true);
+describe('POST /v1/me/mfa/setup', () => {
+  const happy = () => {
     setCognitoUser(false);
-    expect(result(await sync()).body).toEqual({ mfaEnabled: false, changed: true });
-    expect(auditItems().some((i) => i.action === 'auth.mfa.disabled')).toBe(true);
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ template: 'mfaDisabled' }));
+    cognito.on(AdminInitiateAuthCommand).resolves({ AuthenticationResult: { AccessToken: 'acc', RefreshToken: 'ref' } });
+    cognito.on(AssociateSoftwareTokenCommand).resolves({ SecretCode: 'JBSWY3DPEHPK3PXP' });
+    cognito.on(RevokeTokenCommand).resolves({});
+  };
+
+  it('[US-006] [FR-013] returns the secret and revokes the server tokens', async () => {
+    setProfile(false);
+    happy();
+    expect(result(await setup())).toEqual({ status: 200, body: { secretCode: 'JBSWY3DPEHPK3PXP' } });
+    expect(cognito.commandCalls(AssociateSoftwareTokenCommand)[0]!.args[0].input).toEqual({ AccessToken: 'acc' });
+    expect(cognito.commandCalls(RevokeTokenCommand)[0]!.args[0].input).toEqual({ ClientId: 'serverclient', Token: 'ref' });
   });
 
-  it('[FR-013] is idempotent: no write, audit or email when nothing changed', async () => {
+  it('[FR-013] 409 MFA_ALREADY_ENABLED without AdminInitiateAuth', async () => {
     setProfile(true);
+    happy();
     setCognitoUser(true);
-    expect(result(await sync())).toEqual({ status: 200, body: { mfaEnabled: true, changed: false } });
+    expect(result(await setup())).toMatchObject({ status: 409, body: { code: 'MFA_ALREADY_ENABLED' } });
+    expect(cognito.commandCalls(AdminInitiateAuthCommand)).toHaveLength(0);
+  });
+
+  it('[NFR-009] wrong password: 400 INVALID_CREDENTIALS', async () => {
+    setProfile(false);
+    happy();
+    cognito.on(AdminInitiateAuthCommand).rejects(named('NotAuthorizedException'));
+    expect(result(await setup())).toMatchObject({ status: 400, body: { code: 'INVALID_CREDENTIALS' } });
+    expect(cognito.commandCalls(AssociateSoftwareTokenCommand)).toHaveLength(0);
+  });
+
+  it('[FR-013] an MFA challenge means MFA is on: 409, tokens never obtained', async () => {
+    setProfile(false);
+    happy();
+    cognito.on(AdminInitiateAuthCommand).resolves({ ChallengeName: 'SOFTWARE_TOKEN_MFA', Session: 's' });
+    expect(result(await setup()).body).toMatchObject({ code: 'MFA_ALREADY_ENABLED' });
+    expect(cognito.commandCalls(AssociateSoftwareTokenCommand)).toHaveLength(0);
+  });
+
+  it('[NFR-014] the secret is not written to the audit table', async () => {
+    setProfile(false);
+    happy();
+    await setup();
+    expect(JSON.stringify(auditItems())).not.toContain('JBSWY3DPEHPK3PXP');
+  });
+
+  it('[NFR-011] applies the mfa-enable-sub limit', async () => {
+    expect(MFA_ENABLE_RATE_LIMIT).toMatchObject({ scope: 'mfa-enable-sub', key: 'sub', limit: 5, windowSec: 900 });
+    setProfile(false);
+    happy();
+    ddb.on(UpdateCommand).resolves({ Attributes: { count: 6 } });
+    expect(result(await setup()).status).toBe(429);
+    expect(cognito.commandCalls(AdminInitiateAuthCommand)).toHaveLength(0);
+  });
+
+  it('[NFR-009] 400 on a missing password, 401 without a JWT', async () => {
+    setProfile(false);
+    happy();
+    expect(result(await setup({})).body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    const res = result(await setupHandler(jwtEvent({ method: 'POST', path: '/v1/me/mfa/setup', body: '{}', claims: {} }), lambdaContext()));
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('POST /v1/me/mfa/enable', () => {
+  const happy = () => {
+    setCognitoUser(false);
+    cognito.on(AdminInitiateAuthCommand).resolves({ AuthenticationResult: { AccessToken: 'acc', RefreshToken: 'ref' } });
+    cognito.on(VerifySoftwareTokenCommand).resolves({ Status: 'SUCCESS' });
+    cognito.on(AdminSetUserMFAPreferenceCommand).resolves({});
+    cognito.on(RevokeTokenCommand).resolves({});
+  };
+
+  it('[US-006] [FR-013] [FR-015] [NFR-014] verifies, enables, revokes, audits and emails', async () => {
+    setProfile(false);
+    happy();
+    expect(result(await enable())).toEqual({ status: 200, body: { mfaEnabled: true, changed: true } });
+    expect(cognito.commandCalls(VerifySoftwareTokenCommand)[0]!.args[0].input).toEqual({
+      AccessToken: 'acc',
+      UserCode: '123456',
+      FriendlyDeviceName: 'Truffe',
+    });
+    expect(cognito.commandCalls(AdminSetUserMFAPreferenceCommand)[0]!.args[0].input).toEqual({
+      UserPoolId: 'eu-west-1_Pool',
+      Username: SUB,
+      SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
+    });
+    expect(cognito.commandCalls(RevokeTokenCommand)).toHaveLength(1);
+    const update = ddb.commandCalls(UpdateCommand).find((c) => String(c.args[0].input.UpdateExpression).includes('mfaEnabled'));
+    expect(update!.args[0].input.ExpressionAttributeValues).toMatchObject({ ':m': true });
+    const items = auditItems();
+    expect(items.find((i) => i.action === 'auth.mfa.enabled')).toMatchObject({ actorId: SUB, targetId: SUB });
+    expect(JSON.stringify(items)).not.toContain(body.password);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: 'jane@example.org', template: 'mfaEnabled', lang: 'en' }));
+  });
+
+  it('[US-006] wrong code: 400 INVALID_CREDENTIALS, MFA stays off', async () => {
+    setProfile(false);
+    happy();
+    cognito.on(VerifySoftwareTokenCommand).rejects(named('EnableSoftwareTokenMFAException'));
+    expect(result(await enable())).toMatchObject({ status: 400, body: { code: 'INVALID_CREDENTIALS' } });
+    expect(cognito.commandCalls(AdminSetUserMFAPreferenceCommand)).toHaveLength(0);
+    expect(cognito.commandCalls(RevokeTokenCommand)).toHaveLength(1);
     expect(auditItems()).toHaveLength(0);
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('[FR-015] an email failure does not fail the sync', async () => {
+  it('[US-006] a non-SUCCESS verification status is rejected', async () => {
     setProfile(false);
-    setCognitoUser(true);
-    send.mockRejectedValue(new Error('ses down'));
-    expect(result(await sync()).status).toBe(200);
+    happy();
+    cognito.on(VerifySoftwareTokenCommand).resolves({ Status: 'ERROR' });
+    expect(result(await enable()).status).toBe(400);
+    expect(cognito.commandCalls(AdminSetUserMFAPreferenceCommand)).toHaveLength(0);
   });
 
-  it('[NFR-009] 401 without a JWT context', async () => {
-    const res = result(await syncHandler(jwtEvent({ method: 'POST', path: '/v1/me/mfa/sync', claims: {} }), lambdaContext()));
+  it('[NFR-009] wrong password: 400 INVALID_CREDENTIALS', async () => {
+    setProfile(false);
+    happy();
+    cognito.on(AdminInitiateAuthCommand).rejects(named('NotAuthorizedException'));
+    expect(result(await enable())).toMatchObject({ status: 400, body: { code: 'INVALID_CREDENTIALS' } });
+    expect(cognito.commandCalls(VerifySoftwareTokenCommand)).toHaveLength(0);
+  });
+
+  it('[FR-013] 409 MFA_ALREADY_ENABLED when TOTP is already on', async () => {
+    setProfile(true);
+    happy();
+    setCognitoUser(true);
+    expect(result(await enable()).body).toMatchObject({ code: 'MFA_ALREADY_ENABLED' });
+    expect(cognito.commandCalls(AdminInitiateAuthCommand)).toHaveLength(0);
+  });
+
+  it('[FR-015] an email failure does not fail the enable', async () => {
+    setProfile(false);
+    happy();
+    send.mockRejectedValue(new Error('ses down'));
+    expect(result(await enable()).status).toBe(200);
+  });
+
+  it('[NFR-009] 400 VALIDATION_FAILED on a malformed code, 401 without a JWT', async () => {
+    setProfile(false);
+    happy();
+    expect(result(await enable({ password: 'x', code: '12ab' })).body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    const res = result(await enableHandler(jwtEvent({ method: 'POST', path: '/v1/me/mfa/enable', body: JSON.stringify(body), claims: {} }), lambdaContext()));
     expect(res.status).toBe(401);
   });
 });

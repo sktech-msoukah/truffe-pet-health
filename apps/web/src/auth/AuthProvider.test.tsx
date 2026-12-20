@@ -18,6 +18,7 @@ vi.mock('../api/client.ts', async (importOriginal) => ({
   apiRequest: api.apiRequest,
 }));
 
+import { notifyConsentsRequired } from '../api/client.ts';
 import { createQueryClient } from '../api/queries.ts';
 import { currentLang, initI18n } from '../i18n/index.ts';
 import { AuthProvider, useAuth } from './AuthProvider.tsx';
@@ -45,6 +46,7 @@ async function setup(path = '/app') {
           </RequireAuth>
         ),
       },
+      { path: '/consents', element: <h1>consents</h1> },
       { path: '/sign-in', element: <><h1>signin</h1><Status /><Link to="/app">x</Link></> },
     ],
     { initialEntries: [path] },
@@ -139,5 +141,17 @@ describe('AuthProvider', () => {
     button.click();
     expect(await screen.findByRole('heading', { name: 'signin' })).toBeInTheDocument();
     expect(session.signOutThisDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('[FR-003] [US-002] consents_missing sends the protected page to /consents with the requested location', async () => {
+    session.hasSession.mockResolvedValue(true);
+    api.apiRequest.mockResolvedValue({ language: 'fr' });
+    const { router } = await setup();
+    await screen.findByRole('heading', { name: 'private' });
+    act(() => {
+      notifyConsentsRequired();
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/consents'));
+    expect((router.state.location.state as { from: { pathname: string } }).from.pathname).toBe('/app');
   });
 });

@@ -4,7 +4,14 @@ import { z } from 'zod';
 const auth = vi.hoisted(() => ({ getAccessToken: vi.fn() }));
 vi.mock('../auth/session.ts', () => auth);
 
-import { ApiClientError, apiRequest, setApiBaseUrl, setUnauthorizedHandler } from './client.ts';
+import {
+  ApiClientError,
+  apiRequest,
+  isConsentsMissing,
+  setApiBaseUrl,
+  setConsentsRequiredHandler,
+  setUnauthorizedHandler,
+} from './client.ts';
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), {
@@ -23,6 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setUnauthorizedHandler(null);
+  setConsentsRequiredHandler(null);
   vi.unstubAllGlobals();
 });
 
@@ -90,5 +98,34 @@ describe('apiRequest', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('apiRequest consent recovery', () => {
+  it('[FR-003] [US-002] 409 TERMS_ACCEPTANCE_REQUIRED consents_missing notifies the handler and throws a typed error', async () => {
+    const handler = vi.fn();
+    setConsentsRequiredHandler(handler);
+    fetchMock.mockResolvedValue(
+      json(409, {
+        code: 'TERMS_ACCEPTANCE_REQUIRED',
+        message: 'errors.termsAcceptanceRequired',
+        details: { reason: 'consents_missing' },
+      }),
+    );
+    const error = await apiRequest('/v1/me/session').catch((e: unknown) => e);
+    expect(isConsentsMissing(error)).toBe(true);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('[FR-003] other 409 errors do not trigger consent recovery', async () => {
+    const handler = vi.fn();
+    setConsentsRequiredHandler(handler);
+    fetchMock.mockResolvedValue(
+      json(409, { code: 'TERMS_ACCEPTANCE_REQUIRED', message: 'errors.termsAcceptanceRequired', details: { reason: 'other' } }),
+    );
+    const error = await apiRequest('/v1/x').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiClientError);
+    expect(isConsentsMissing(error)).toBe(false);
+    expect(handler).not.toHaveBeenCalled();
   });
 });

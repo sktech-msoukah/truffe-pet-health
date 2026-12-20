@@ -54,7 +54,7 @@ export const RESEND_CODE_ROUTE_KEY = 'POST /v1/auth/resend-code';
 /** Throttle of the public auth routes (rate 2 / burst 5). */
 export const AUTH_PUBLIC_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
 
-/** The 8 routes of `api-identity` (contracts/openapi.yaml of 001). */
+/** The 10 routes of `api-identity` (contracts/openapi.yaml of 001). */
 export const IDENTITY_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.POST, path: '/v1/auth/sign-up' },
   { method: HttpMethod.POST, path: '/v1/auth/resend-code' },
@@ -62,8 +62,10 @@ export const IDENTITY_ROUTES: readonly { method: HttpMethod; path: string }[] = 
   { method: HttpMethod.PUT, path: '/v1/me/language' },
   { method: HttpMethod.POST, path: '/v1/me/password' },
   { method: HttpMethod.POST, path: '/v1/me/sign-out-all' },
-  { method: HttpMethod.POST, path: '/v1/me/mfa/sync' },
+  { method: HttpMethod.POST, path: '/v1/me/mfa/setup' },
+  { method: HttpMethod.POST, path: '/v1/me/mfa/enable' },
   { method: HttpMethod.POST, path: '/v1/me/mfa/disable' },
+  { method: HttpMethod.POST, path: '/v1/me/consents' },
 ];
 
 /** Cognito admin actions of `api-identity` (on the pool ARN only). */
@@ -73,6 +75,7 @@ export const IDENTITY_COGNITO_ACTIONS = [
   'cognito-idp:AdminUpdateUserAttributes',
   'cognito-idp:AdminUserGlobalSignOut',
   'cognito-idp:AdminSetUserMFAPreference',
+  'cognito-idp:AdminSetUserPassword',
   'cognito-idp:AdminInitiateAuth',
   'cognito-idp:AdminRespondToAuthChallenge',
 ] as const;

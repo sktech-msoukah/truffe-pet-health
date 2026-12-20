@@ -14,12 +14,7 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
 const auth = vi.hoisted(() => ({ signOut: vi.fn(), signOutLocal: vi.fn() }));
 vi.mock('../../auth/AuthProvider.tsx', () => ({ useAuth: () => ({ signOut: auth.signOut, status: 'signedIn' }) }));
 vi.mock('../../auth/session.ts', () => ({ signOutLocal: auth.signOutLocal }));
-vi.mock('aws-amplify/auth', () => ({
-  setUpTOTP: vi.fn(),
-  verifyTOTPSetup: vi.fn(),
-  updateMFAPreference: vi.fn(),
-  fetchUserAttributes: vi.fn(),
-}));
+vi.mock('aws-amplify/auth', () => ({ fetchAuthSession: vi.fn() }));
 const install = vi.hoisted(() => ({ mode: 'prompt', promptInstall: vi.fn() }));
 vi.mock('../../pwa/install.ts', () => ({
   useInstallMode: () => install.mode,

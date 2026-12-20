@@ -26,6 +26,7 @@ describe('error model', () => {
       'INVALID_CREDENTIALS',
       'MFA_NOT_ENABLED',
       'EMAIL_DELIVERY_UNAVAILABLE',
+      'MFA_ALREADY_ENABLED',
     ]);
     for (const [key, value] of Object.entries(ErrorCode)) expect(key).toBe(value);
   });
@@ -61,7 +62,12 @@ describe('error model', () => {
   });
 
   it('[FR-008] [FR-015] accepts the 001 error codes in the application error model', () => {
-    for (const code of ['INVALID_CREDENTIALS', 'MFA_NOT_ENABLED', 'EMAIL_DELIVERY_UNAVAILABLE']) {
+    for (const code of [
+      'INVALID_CREDENTIALS',
+      'MFA_NOT_ENABLED',
+      'EMAIL_DELIVERY_UNAVAILABLE',
+      'MFA_ALREADY_ENABLED',
+    ]) {
       expect(ApiErrorSchema.safeParse({ code, message: 'errors.x' }).success).toBe(true);
     }
   });
