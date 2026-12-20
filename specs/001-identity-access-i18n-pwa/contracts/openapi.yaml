@@ -59,7 +59,9 @@ paths:
         Public. Route throttle rate 2 / burst 5; app limits per IP prefix (10/h) and per email (3/h).
         Records the pending sign-up (consents, age declaration, language, time zone) before calling Cognito SignUp
         with a one-time nonce (CL-01). Same 202 body for a new and an existing email (FR-005); the informational email
-        goes to the existing holder. Answered no earlier than 1,500 ms after the request started (CL-04).
+        goes to the existing holder. For an existing UNCONFIRMED email the stale user is replaced asynchronously
+        after the answer (CL-03 amendment), so the new code may arrive a few seconds later. Answered no earlier than
+        1,500 ms after the request started (CL-04).
         [US-001] [FR-001] [FR-002] [FR-003] [FR-005] [FR-006] [NFR-011]
       security: []
       requestBody:

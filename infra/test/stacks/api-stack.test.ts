@@ -209,6 +209,75 @@ function commonSuite(template: Template, env: Env): void {
     }
   });
 
+  it('[FR-005] [NFR-009] identity-signup-replay: arm64, Node 22, 256 MB / 10 s, env, 30-day log group, boundary', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: `truffe-pet-health-${env}-identity-signup-replay`,
+      Runtime: 'nodejs22.x',
+      Architectures: ['arm64'],
+      MemorySize: 256,
+      Timeout: 10,
+      TracingConfig: { Mode: 'Active' },
+      Environment: {
+        Variables: Match.objectLike({
+          USER_POOL_ID: Match.anyValue(),
+          WEB_CLIENT_ID: Match.anyValue(),
+          MAIN_TABLE_NAME: Match.anyValue(),
+        }),
+      },
+    });
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: `/aws/lambda/truffe-pet-health-${env}-identity-signup-replay`,
+      RetentionInDays: 30,
+    });
+    const roles = Object.values(template.findResources('AWS::IAM::Role')).filter((r) =>
+      JSON.stringify(r).includes('lambda.amazonaws.com'),
+    );
+    for (const r of roles) {
+      expect((r.Properties as Json).PermissionsBoundary, 'boundary').toBeDefined();
+    }
+  });
+
+  it('[FR-005] [NFR-009] replay async config: 0 retries, 60 s max age, no destination', () => {
+    template.hasResourceProperties('AWS::Lambda::EventInvokeConfig', {
+      MaximumRetryAttempts: 0,
+      MaximumEventAgeInSeconds: 60,
+    });
+    const cfgs = Object.values(template.findResources('AWS::Lambda::EventInvokeConfig'));
+    expect(cfgs).toHaveLength(1);
+    expect((cfgs[0]!.Properties as Json).DestinationConfig).toBeUndefined();
+  });
+
+  it('[FR-005] [NFR-009] invoke on the replay function only for api-identity; AdminDeleteUser only on the replay role', () => {
+    const policies = Object.values(template.findResources('AWS::IAM::Policy'));
+    const statementsOf = (p: Json): { Action: string | string[]; Resource: unknown }[] =>
+      ((p.Properties as Json).PolicyDocument as { Statement: Json[] }).Statement as {
+        Action: string | string[];
+        Resource: unknown;
+      }[];
+    const withAction = (a: string) =>
+      policies.filter((p) => statementsOf(p).some((s) => [s.Action].flat().includes(a)));
+    const invoke = withAction('lambda:InvokeFunction');
+    expect(invoke).toHaveLength(1);
+    expect(JSON.stringify(invoke[0])).toContain('IdentityFunction');
+    const stmt = statementsOf(invoke[0]!).find((s) =>
+      [s.Action].flat().includes('lambda:InvokeFunction'),
+    )!;
+    expect(JSON.stringify(stmt.Resource)).toContain('SignupReplayFunction');
+    expect(JSON.stringify(stmt.Resource)).not.toContain('IdentityFunction');
+    const del = withAction('cognito-idp:AdminDeleteUser');
+    expect(del).toHaveLength(1);
+    expect(JSON.stringify(del[0])).toContain('SignupReplayFunction');
+    expect(JSON.stringify(del[0])).not.toContain('IdentityFunction');
+    expect(IDENTITY_COGNITO_ACTIONS).not.toContain('cognito-idp:AdminDeleteUser');
+    expect(withAction('cognito-idp:AdminGetUser')).toHaveLength(2);
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: `truffe-pet-health-${env}-api-identity`,
+      Environment: {
+        Variables: Match.objectLike({ SIGNUP_REPLAY_FUNCTION_NAME: Match.anyValue() }),
+      },
+    });
+  });
+
   it('[FR-001] api-platform gets MAIN_TABLE_NAME and dynamodb:GetItem (session guard)', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: `truffe-pet-health-${env}-api-platform`,

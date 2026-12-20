@@ -71,13 +71,18 @@ export const IDENTITY_ROUTES: readonly { method: HttpMethod; path: string }[] = 
 /** Cognito admin actions of `api-identity` (on the pool ARN only). */
 export const IDENTITY_COGNITO_ACTIONS = [
   'cognito-idp:AdminGetUser',
-  'cognito-idp:AdminDeleteUser',
   'cognito-idp:AdminUpdateUserAttributes',
   'cognito-idp:AdminUserGlobalSignOut',
   'cognito-idp:AdminSetUserMFAPreference',
   'cognito-idp:AdminSetUserPassword',
   'cognito-idp:AdminInitiateAuth',
   'cognito-idp:AdminRespondToAuthChallenge',
+] as const;
+
+/** Cognito admin actions of `identity-signup-replay` (pool ARN only; `SignUp` is unauthenticated, D19). */
+export const REPLAY_COGNITO_ACTIONS = [
+  'cognito-idp:AdminGetUser',
+  'cognito-idp:AdminDeleteUser',
 ] as const;
 
 /** Headers a browser may send (PFR-013). */
@@ -115,6 +120,8 @@ export class ApiStack extends AppStack {
   public readonly routes: ApiRoutes;
   public readonly platformFunction: AppFunction;
   public readonly identityFunction: AppFunction;
+  /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
+  public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
   /** Custom domain, domain mode only. */
   public readonly domainName: DomainName | undefined;
@@ -247,6 +254,32 @@ export class ApiStack extends AppStack {
     const fromEmailParam = ssmPath(config, 'messaging', 'from-email');
     const configSetParam = ssmPath(config, 'messaging', 'configuration-set-name');
     const allowList = (config.emailAllowList ?? []).join(',');
+    this.signupReplayFunction = new AppFunction(this, 'SignupReplayFunction', {
+      config,
+      name: 'identity-signup-replay',
+      metricsContext: 'Identity',
+      entry: 'services/api/src/identity/signup-replay.ts',
+      memorySize: 256,
+      timeout: Duration.seconds(10),
+      description:
+        'Async replay of SignUp for an UNCONFIRMED email: AdminDeleteUser + SignUp (D19).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        USER_POOL_ID: props.auth.userPool.userPoolId,
+        WEB_CLIENT_ID: props.auth.webClient.userPoolClientId,
+      },
+    });
+    const replayFn = this.signupReplayFunction.fn;
+    // Async invoke only: no retry (the password must not outlive 60 s in the queue), no destination, no DLQ.
+    replayFn.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.seconds(60) });
+    mainTable.grant(replayFn, 'dynamodb:PutItem', 'dynamodb:UpdateItem');
+    replayFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...REPLAY_COGNITO_ACTIONS],
+        resources: [props.auth.userPool.userPoolArn],
+      }),
+    );
     this.identityFunction = new AppFunction(this, 'IdentityFunction', {
       config,
       name: 'api-identity',
@@ -261,12 +294,14 @@ export class ApiStack extends AppStack {
         USER_POOL_ID: props.auth.userPool.userPoolId,
         WEB_CLIENT_ID: props.auth.webClient.userPoolClientId,
         SERVER_CLIENT_ID: props.auth.serverClient.userPoolClientId,
+        SIGNUP_REPLAY_FUNCTION_NAME: this.signupReplayFunction.functionName,
         MESSAGING_FROM_EMAIL_PARAM: fromEmailParam,
         MESSAGING_CONFIGURATION_SET_PARAM: configSetParam,
         ...(allowList !== '' && { EMAIL_ALLOW_LIST: allowList }),
       },
     });
     const idFn = this.identityFunction.fn;
+    replayFn.grantInvoke(idFn);
     mainTable.grant(
       idFn,
       'dynamodb:GetItem',

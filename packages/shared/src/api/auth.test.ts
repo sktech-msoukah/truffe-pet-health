@@ -5,6 +5,7 @@ import {
   ResendAcceptedSchema,
   ResendCodeRequestSchema,
   SignUpAcceptedSchema,
+  SignUpReplayEventSchema,
   SignUpRequestSchema,
   TimeZoneSchema,
 } from './auth.ts';
@@ -132,5 +133,18 @@ describe('package root', () => {
     expect(shared.SessionResponseSchema).toBeDefined();
     expect(shared.IDENTITY_LIMITS.lockout).toEqual({ limit: 5, windowSec: 900 });
     expect(shared.AuditAction.SIGNIN_LOCKED).toBe('auth.signin.locked');
+  });
+});
+
+describe('SignUpReplayEventSchema', () => {
+  const event = { email: 'a@b.fr', password: 'Truffe2026abc', locale: 'en', nonce: 'n1' };
+  it('[FR-005] [NFR-011] parses the replay payload (timeZone optional) and rejects extras or a weak password', () => {
+    expect(SignUpReplayEventSchema.parse(event)).toEqual(event);
+    expect(SignUpReplayEventSchema.parse({ ...event, timeZone: 'Europe/Paris' }).timeZone).toBe(
+      'Europe/Paris',
+    );
+    expect(SignUpReplayEventSchema.safeParse({ ...event, extra: 1 }).success).toBe(false);
+    expect(SignUpReplayEventSchema.safeParse({ ...event, password: 'x' }).success).toBe(false);
+    expect(SignUpReplayEventSchema.safeParse({ ...event, nonce: '' }).success).toBe(false);
   });
 });

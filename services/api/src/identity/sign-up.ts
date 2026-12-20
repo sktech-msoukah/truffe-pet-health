@@ -3,14 +3,13 @@
 // (the nonce in `ClientMetadata` is the proof for the pre-sign-up trigger). Every accepted path answers the same
 // 202 body, no earlier than the latency floor (CL-04), so an existing account cannot be told from a new one.
 import { randomBytes } from 'node:crypto';
-import {
-  AdminDeleteUserCommand,
-  AdminGetUserCommand,
-} from '@aws-sdk/client-cognito-identity-provider';
+import { AdminGetUserCommand } from '@aws-sdk/client-cognito-identity-provider';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import {
   SIGN_UP_PENDING_STATUS,
   SignUpRequestSchema,
+  type SignUpReplayEvent,
   type SignUpRequest,
 } from '@truffe-pet-health/shared/api/auth';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
@@ -38,6 +37,7 @@ import { getMailer } from './mail/mailer.ts';
 import { deletePendingSignUp } from './profile.ts';
 
 const AGE_DECLARATION_SEQ = 1;
+const lambdaClient = new LambdaClient({});
 /** Max wait for the informational "already registered" email (CL-04 floor is 1,500 ms; the cap keeps the confirmed-existing path's work time
  * well below it, max SignUpWorkMs per path <= 1,350 ms). */
 const INFORMATIONAL_SEND_CAP_MS = 600;
@@ -132,6 +132,33 @@ const signUpOnce = async (
   });
 };
 
+/**
+ * D19: hands the UNCONFIRMED delete + replayed SignUp to the worker (async `Event` invoke, ~30 ms). A failure is logged and
+ * swallowed: the answer stays the neutral 202 so the path is not distinguishable (the user can sign up again).
+ */
+const enqueueReplay = async (email: string, body: SignUpRequest, nonce: string): Promise<void> => {
+  const payload: SignUpReplayEvent = {
+    email,
+    password: body.password,
+    locale: body.locale,
+    ...(body.timeZone === undefined ? {} : { timeZone: body.timeZone }),
+    nonce,
+  };
+  try {
+    await lambdaClient.send(
+      new InvokeCommand({
+        FunctionName: requireEnv('SIGNUP_REPLAY_FUNCTION_NAME'),
+        InvocationType: 'Event',
+        Payload: Buffer.from(JSON.stringify(payload)),
+      }),
+    );
+  } catch (err) {
+    logger.error('SIGNUP_REPLAY_ENQUEUE_FAILED', {
+      errorName: err instanceof Error ? err.name : 'unknown',
+    });
+  }
+};
+
 interface ExistingUser {
   confirmed: boolean;
   language: Lang;
@@ -217,10 +244,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
         }
       } else {
         path = 'existing_unconfirmed';
-        await cognitoClient.send(
-          new AdminDeleteUserCommand({ UserPoolId: requireEnv('USER_POOL_ID'), Username: email }),
-        );
-        await signUpOnce(clientId, email, body, nonce);
+        await enqueueReplay(email, body, nonce);
       }
     }
   } catch (err) {

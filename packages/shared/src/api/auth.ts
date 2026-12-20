@@ -85,6 +85,19 @@ export const SignUpRequestSchema = z.strictObject({
 });
 export type SignUpRequest = z.infer<typeof SignUpRequestSchema>;
 
+/**
+ * Payload of the async `identity-signup-replay` invocation (D19, CL-03 amendment). Carries the password: never log it,
+ * never persist it (no destination, no DLQ).
+ */
+export const SignUpReplayEventSchema = z.strictObject({
+  email: EmailSchema,
+  password: PasswordSchema,
+  locale: LangSchema,
+  timeZone: TimeZoneSchema.optional(),
+  nonce: z.string().min(1).max(128),
+});
+export type SignUpReplayEvent = z.infer<typeof SignUpReplayEventSchema>;
+
 export const SIGN_UP_PENDING_STATUS = 'verification_pending';
 export const SignUpAcceptedSchema = z.strictObject({ status: z.literal(SIGN_UP_PENDING_STATUS) });
 export type SignUpAccepted = z.infer<typeof SignUpAcceptedSchema>;

@@ -12,7 +12,7 @@
 - [ ] CHK002 FR-002 password ≥ 12 with a letter and a digit, rule explained on rejection; enforced on sign-up, change and (client) reset (T004, T008, T023, T024, T028, T030)
 - [ ] CHK003 FR-003 Terms, Privacy and "15 or older" required before the account exists; versions + timestamp recorded (`PendingSignUp` → `ConsentRecord` terms/privacy/age15); direct Cognito sign-up rejected (T020, T021, T023; T054); **2026-12-20 (CL-19)**: a confirmed user without PROFILE gets 409 `TERMS_ACCEPTANCE_REQUIRED` (`consents_missing`) on every JWT route except `POST /v1/me/consents`, which records 3 consents (`source: first-sign-in`) before any use; post-confirmation reads PROFILE first and ignores expired pending items (T076, T077, T080; T084, T085)
 - [ ] CHK004 FR-004 verification code by email, no access until verified, code valid 24 h, resend ≤ 5 per hour (API and trigger) (T022, T023, T024, T027; T054, T061; manual: expired code with the QA mailbox)
-- [ ] CHK005 FR-005 existing email: same message (body and ≥ 1 s latency), informational email to the holder, no second account (T014, T023; T054; manual email check if OQ-1 done)
+- [ ] CHK005 FR-005 existing email: same message (body and ≥ 1.5 s floor), informational email to the holder, no second account; UNCONFIRMED replay asynchronous (CL-03 amendment); CL-04 timing criterion met on dev (T014, T023, T087, T088, T089; T054; T061 latency rerun 3; manual email check if OQ-1 done)
 - [ ] CHK006 FR-006 account language from the interface language at sign-up (T021, T023, T024; T054)
 
 ### F-002 Sign-in, session and password reset
