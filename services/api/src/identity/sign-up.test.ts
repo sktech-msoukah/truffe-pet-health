@@ -178,6 +178,26 @@ describe('sign-up', () => {
     expect(add).toHaveBeenCalledWith('SignUpAttemptEmailDeferred', 'Count', 1);
   });
 
+  it('[FR-005] [CL-04] emits SignUpWorkMs with the path dimension, never the email', async () => {
+    const add = vi.spyOn(metrics, 'addMetric').mockImplementation(() => metrics);
+    const dim = vi.spyOn(metrics, 'addDimension').mockImplementation(() => metrics);
+    vi.spyOn(metrics, 'publishStoredMetrics').mockImplementation(() => metrics);
+    await run();
+    expect(dim).toHaveBeenLastCalledWith('path', 'new');
+    cognito.on(SignUpCommand).rejects(exists());
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'CONFIRMED' });
+    await run();
+    expect(dim).toHaveBeenLastCalledWith('path', 'existing_confirmed');
+    cognito.reset();
+    cognito.on(SignUpCommand).rejectsOnce(exists()).resolves({ UserSub: 's' });
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
+    cognito.on(AdminDeleteUserCommand).resolves({});
+    await run();
+    expect(dim).toHaveBeenLastCalledWith('path', 'existing_unconfirmed');
+    expect(add).toHaveBeenCalledWith('SignUpWorkMs', 'Milliseconds', expect.any(Number));
+    for (const c of dim.mock.calls) expect(String(c[1])).not.toContain('@');
+  });
+
   it('[FR-005] [CL-03] existing UNCONFIRMED account: AdminDeleteUser then exactly one replay', async () => {
     cognito.on(SignUpCommand).rejectsOnce(exists()).resolves({ UserSub: 's' });
     cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
@@ -200,7 +220,7 @@ describe('sign-up', () => {
     cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
     cognito.on(AdminDeleteUserCommand).resolves({});
     results.push(await run());
-    for (const r of results) expect(r.ms).toBeGreaterThanOrEqual(1000);
+    for (const r of results) expect(r.ms).toBeGreaterThanOrEqual(1500);
     expect(new Set(results.map((r) => r.body)).size).toBe(1);
   });
 
@@ -241,7 +261,7 @@ describe('sign-up', () => {
       const assertion = expect(p).rejects.toBeInstanceOf(EmailDeliveryUnavailableError);
       await vi.advanceTimersByTimeAsync(2000);
       await assertion;
-      expect(Date.now() - t0).toBeGreaterThanOrEqual(1000);
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(1500);
     }
     expect(cognito.commandCalls(SignUpCommand)).toHaveLength(0);
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
@@ -291,7 +311,7 @@ describe('sign-up', () => {
         issues: [{ path: ['password'], code: 'password_rule' }],
       });
       expect(outcomes[1]?.details).toEqual(outcomes[0]?.details);
-      for (const o of outcomes) expect(o.ms).toBeGreaterThanOrEqual(1000);
+      for (const o of outcomes) expect(o.ms).toBeGreaterThanOrEqual(1500);
     },
   );
 
@@ -325,9 +345,9 @@ describe('sign-up', () => {
     sendMail.mockImplementation(() => new Promise(() => undefined));
     const t0 = Date.now();
     const p = signUpHandler(request());
-    await vi.advanceTimersByTimeAsync(1100);
+    await vi.advanceTimersByTimeAsync(1600);
     const res = (await p) as { statusCode?: number };
     expect(res.statusCode).toBe(202);
-    expect(Date.now() - t0).toBeLessThan(1200);
+    expect(Date.now() - t0).toBeLessThan(1700);
   });
 });

@@ -26,4 +26,4 @@ export const IDENTITY_LIMITS = {
 } as const satisfies Record<string, RateLimit>;
 
 /** Neutral public responses are sent no earlier than this after the request started (CL-04). */
-export const NEUTRAL_RESPONSE_FLOOR_MS = 1000;
+export const NEUTRAL_RESPONSE_FLOOR_MS = 1500;

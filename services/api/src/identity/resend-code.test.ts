@@ -109,8 +109,8 @@ describe('resend-code', () => {
     withPending();
     const some = await run();
     expect(cognito.commandCalls(ResendConfirmationCodeCommand)).toHaveLength(1);
-    expect(none.ms).toBeGreaterThanOrEqual(1000);
-    expect(some.ms).toBeGreaterThanOrEqual(1000);
+    expect(none.ms).toBeGreaterThanOrEqual(1500);
+    expect(some.ms).toBeGreaterThanOrEqual(1500);
     expect(none.body).toBe(some.body);
   });
 
