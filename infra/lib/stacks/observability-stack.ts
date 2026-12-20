@@ -88,7 +88,7 @@ export class ObservabilityStack extends AppStack {
   public readonly auth: AuthStack;
   public readonly dashboard: Dashboard;
   public readonly api5xxAlarm: Alarm;
-  /** Sum of Lambda Errors of the 6 identity functions > 0 over 15 minutes (001, NFR-014). */
+  /** Sum of Lambda Errors of the 8 identity functions > 0 over 15 minutes (001, NFR-014). */
   public readonly identityErrorsAlarm: Alarm;
   /** Sum of `ResetSignOutFailed` (EMF, post-confirmation) >= 1 over 5 minutes (001, NFR-014). */
   public readonly resetSignOutFailedAlarm: Alarm;
@@ -130,6 +130,7 @@ export class ObservabilityStack extends AppStack {
     // --- Identity errors alarm (001 T043, NFR-014, plan D12: free AWS/Lambda metrics) ---------
     const identityFns = [
       this.api.identityFunction,
+      this.api.signupReplayFunction,
       ...TRIGGER_NAMES.map((n) => this.auth.triggers.functions[n]),
     ];
     const idPeriod = Duration.minutes(15);
@@ -148,7 +149,7 @@ export class ObservabilityStack extends AppStack {
     this.identityErrorsAlarm = new Alarm(this, 'IdentityErrorsAlarm', {
       alarmName: resourceName(config, OBSERVABILITY_NAMES.identityErrorsAlarm),
       alarmDescription:
-        'Any error in the 6 identity functions (api-identity and 5 Cognito triggers) over 15 minutes (NFR-014).',
+        'Any error in the 8 identity functions (api-identity, signup replay and 6 Cognito triggers) over 15 minutes (NFR-014).',
       metric: identityErrors,
       threshold: 0,
       comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,

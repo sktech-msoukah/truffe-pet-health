@@ -5,6 +5,7 @@ import {
   CognitoIdentityProviderClient,
   SignUpCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import {
   DeleteCommand,
   DynamoDBDocumentClient,
@@ -16,7 +17,7 @@ import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailDeliveryUnavailableError, ValidationError } from '../platform/errors.ts';
-import { metrics } from '../platform/logger.ts';
+import { logger, metrics } from '../platform/logger.ts';
 import type { HttpRequest } from '../platform/middleware/index.ts';
 import { resetEmailCapCache } from './email-cap.ts';
 import { clearLegalVersionCache } from './legal-versions.ts';
@@ -34,6 +35,7 @@ const { signUpHandler, signUpRouteOptions } = await import('./sign-up.ts');
 
 const ddb = mockClient(DynamoDBDocumentClient);
 const cognito = mockClient(CognitoIdentityProviderClient);
+const lambda = mockClient(LambdaClient);
 
 const body = SignUpRequestSchema.parse({
   email: ' Jane@Example.org ',
@@ -74,6 +76,9 @@ beforeEach(() => {
   vi.stubEnv('WEB_CLIENT_ID', 'client');
   ddb.reset();
   cognito.reset();
+  lambda.reset();
+  lambda.on(InvokeCommand).resolves({ StatusCode: 202 });
+  vi.stubEnv('SIGNUP_REPLAY_FUNCTION_NAME', 'replay-fn');
   resetEmailCapCache();
   ddb.on(GetCommand).resolves({});
   sendMail.mockReset().mockResolvedValue('sent');
@@ -189,25 +194,52 @@ describe('sign-up', () => {
     await run();
     expect(dim).toHaveBeenLastCalledWith('path', 'existing_confirmed');
     cognito.reset();
-    cognito.on(SignUpCommand).rejectsOnce(exists()).resolves({ UserSub: 's' });
+    cognito.on(SignUpCommand).rejects(exists());
     cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
-    cognito.on(AdminDeleteUserCommand).resolves({});
     await run();
     expect(dim).toHaveBeenLastCalledWith('path', 'existing_unconfirmed');
     expect(add).toHaveBeenCalledWith('SignUpWorkMs', 'Milliseconds', expect.any(Number));
     for (const c of dim.mock.calls) expect(String(c[1])).not.toContain('@');
   });
 
-  it('[FR-005] [CL-03] existing UNCONFIRMED account: AdminDeleteUser then exactly one replay', async () => {
-    cognito.on(SignUpCommand).rejectsOnce(exists()).resolves({ UserSub: 's' });
+  it('[FR-005] [CL-03] [NFR-011] existing UNCONFIRMED account: async Invoke (Event) with the replay payload, no delete, no second SignUp', async () => {
+    cognito.on(SignUpCommand).rejects(exists());
     cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
-    cognito.on(AdminDeleteUserCommand).resolves({});
     const res = await run();
     expect(res.statusCode).toBe(202);
-    expect(cognito.commandCalls(AdminDeleteUserCommand)).toHaveLength(1);
-    expect(cognito.commandCalls(SignUpCommand)).toHaveLength(2);
+    const calls = lambda.commandCalls(InvokeCommand);
+    expect(calls).toHaveLength(1);
+    const input = calls[0]?.args[0].input;
+    expect(input?.FunctionName).toBe('replay-fn');
+    expect(input?.InvocationType).toBe('Event');
+    expect(JSON.parse(Buffer.from(input?.Payload as Uint8Array).toString('utf8'))).toEqual({
+      email: 'jane@example.org',
+      password: 'Truffe2026abc',
+      locale: 'fr',
+      timeZone: 'Europe/Paris',
+      nonce: (pendingPut() as { nonce: string }).nonce,
+    });
+    expect(cognito.commandCalls(AdminDeleteUserCommand)).toHaveLength(0);
+    expect(cognito.commandCalls(SignUpCommand)).toHaveLength(1);
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(0);
     expect(sendMail).not.toHaveBeenCalled();
     expect(auditActions()).toEqual(['auth.signup.requested']);
+  });
+
+  it('[FR-005] [CL-03] [CL-04] Invoke failure is logged as SIGNUP_REPLAY_ENQUEUE_FAILED and still answers the neutral 202 at the floor', async () => {
+    const error = vi.spyOn(logger, 'error');
+    cognito.on(SignUpCommand).rejects(exists());
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
+    lambda
+      .on(InvokeCommand)
+      .rejects(Object.assign(new Error('x'), { name: 'ThrottlingException' }));
+    const res = await run();
+    expect(res.statusCode).toBe(202);
+    expect(res.ms).toBeGreaterThanOrEqual(1500);
+    expect(error).toHaveBeenCalledWith('SIGNUP_REPLAY_ENQUEUE_FAILED', {
+      errorName: 'ThrottlingException',
+    });
+    expect(JSON.stringify(error.mock.calls)).not.toContain('Truffe2026abc');
   });
 
   it('[FR-005] [CL-04] answers no earlier than 1,000 ms with an identical body on new, existing and unconfirmed paths', async () => {
@@ -216,9 +248,8 @@ describe('sign-up', () => {
     cognito.on(SignUpCommand).rejects(exists());
     cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'CONFIRMED' });
     results.push(await run());
-    cognito.on(SignUpCommand).rejectsOnce(exists()).resolves({ UserSub: 's' });
+    cognito.on(SignUpCommand).rejects(exists());
     cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED' });
-    cognito.on(AdminDeleteUserCommand).resolves({});
     results.push(await run());
     for (const r of results) expect(r.ms).toBeGreaterThanOrEqual(1500);
     expect(new Set(results.map((r) => r.body)).size).toBe(1);
@@ -282,16 +313,13 @@ describe('sign-up', () => {
   });
 
   it.each(['InvalidPasswordException', 'InvalidParameterException'])(
-    '[FR-002] [FR-005] %s from Cognito: 400 password_rule with the same floor for a new and an existing email (no enumeration)',
+    '[FR-002] [FR-005] %s from Cognito: 400 password_rule at the floor for a new email; an existing UNCONFIRMED one answers the neutral 202 at the floor (replay is async)',
     async (name) => {
       const rejected = Object.assign(new Error('x'), { name });
       const outcomes: { status: number; ms: number; details: unknown }[] = [];
       for (const existing of [false, true]) {
-        // A new email is rejected by SignUp directly; an existing one first reports UsernameExists then is rejected on retry.
         cognito.on(SignUpCommand).rejects(existing ? exists() : rejected);
         cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'UNCONFIRMED', UserAttributes: [] });
-        cognito.on(AdminDeleteUserCommand).resolves({});
-        if (existing) cognito.on(SignUpCommand).rejectsOnce(exists()).rejects(rejected);
         const t0 = Date.now();
         const p = signUpHandler(request());
         const assertion = p.then(
@@ -306,11 +334,10 @@ describe('sign-up', () => {
         outcomes.push({ ...out, ms: Date.now() - t0 });
       }
       expect(outcomes[0]?.status).toBe(400);
-      expect(outcomes[1]?.status).toBe(400);
+      expect(outcomes[1]?.status).toBe(202);
       expect(outcomes[0]?.details).toEqual({
         issues: [{ path: ['password'], code: 'password_rule' }],
       });
-      expect(outcomes[1]?.details).toEqual(outcomes[0]?.details);
       for (const o of outcomes) expect(o.ms).toBeGreaterThanOrEqual(1500);
     },
   );

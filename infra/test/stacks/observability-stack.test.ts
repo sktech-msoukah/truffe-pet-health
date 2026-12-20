@@ -112,7 +112,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     });
   });
 
-  it('[NFR-014] identity-errors alarm sums AWS/Lambda Errors of the 7 identity functions (6 triggers + api-identity) over 15 min', () => {
+  it('[NFR-014] identity-errors alarm sums AWS/Lambda Errors of the 8 identity functions (6 triggers + api-identity + signup replay) over 15 min', () => {
     template.hasResourceProperties('AWS::CloudWatch::Alarm', {
       AlarmName: `${prefix}-identity-errors`,
       Threshold: 0,
@@ -127,15 +127,16 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     const stats = metrics.filter((m) => m.MetricStat !== undefined) as {
       MetricStat: { Period: number; Metric: { MetricName: string; Namespace: string } };
     }[];
-    expect(stats).toHaveLength(7);
+    expect(stats).toHaveLength(8);
     for (const m of stats) {
       expect(m.MetricStat.Period).toBe(900);
       expect(m.MetricStat.Metric).toMatchObject({ MetricName: 'Errors', Namespace: 'AWS/Lambda' });
     }
     const body = JSON.stringify(metrics);
-    expect(body.match(/StackName":"TruffePetHealth-\w+-Api/g)).toHaveLength(1);
+    expect(body.match(/StackName":"TruffePetHealth-\w+-Api/g)).toHaveLength(2);
     expect(body.match(/StackName":"TruffePetHealth-\w+-Auth/g)).toHaveLength(6);
     expect(body).toContain('IdentityFunction');
+    expect(body).toContain('SignupReplayFunction');
     for (const n of [
       'presignup',
       'preauth',

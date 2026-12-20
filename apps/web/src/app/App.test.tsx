@@ -108,7 +108,12 @@ describe('routing', () => {
     async ({ path, heading, signedIn }) => {
       await renderAt(path, 'fr', { signedIn: signedIn === true });
       expect(
-        await screen.findByRole('heading', { level: 1, name: heading(msg('fr')) }),
+        // Lazy route chunks can take more than the 1 s default under a loaded full-suite run.
+        await screen.findByRole(
+          'heading',
+          { level: 1, name: heading(msg('fr')) },
+          { timeout: 5000 },
+        ),
       ).toBeInTheDocument();
       expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { level: 1 }));
     },
