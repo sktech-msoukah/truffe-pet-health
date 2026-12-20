@@ -115,7 +115,7 @@ description: "Tasks for 001-identity-access-i18n-pwa"
 ## Wave 5b: owner decision F-2 (Essentials) and N1 (2026-12-20)
 
 **Inputs**: `docs/quality/001-identity-access-i18n-pwa/arbitration-f2-n1.md` (A1–A7, N1-a..f), `asvs-l2.md` F-2, `data-model-review.md` N1 + C1, `iam-reconciliation.md` finding 1; spec CL-09 (rewritten), CL-19, CL-20, SC-008; plan D1, D5, IAM impact update; ADR-0010 amendment 2; contract 0.3.0. Runs **before** the open wave-5 tasks T050–T059 (they test the updated code).
-**Already done, no task**: ASVS F-1 (`writeAttributes = ['locale']` on the web and server clients, `CLIENT_WRITE_ATTRIBUTES` in `infra/lib/stacks/auth-stack.ts`).
+**Already done, no task**: ASVS F-1 (`CLIENT_WRITE_ATTRIBUTES` = `email` + `locale` on the web and server clients in `infra/lib/stacks/auth-stack.ts`; Cognito requires required attributes to be writable, so `email` stays writable and the pre-token V2 scope-down (F-2) is what blocks self-service UpdateUserAttributes. Found by the first dev deploy, 2026-12-20).
 **Mapping**: A1 = T070; A2 = T082; A3 = T081; A4 = T073; A5 = T074 + T075 (+ T078); A6 = T079; A7 = T084 + T085; N1-a = T077; N1-b + N1-c = T076; N1-d = T080; N1-e = T070; N1-f = T084 + T085.
 
 ### Wave 5b-1 (all parallel)
