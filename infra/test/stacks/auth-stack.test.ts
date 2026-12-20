@@ -239,6 +239,15 @@ function commonSuite(template: Template, env: Env): void {
     expect(props.CallbackURLs).toBeUndefined();
   });
 
+  it('[NFR-009] [FR-003] ASVS F-1: no client can write email; write set is locale only, read set is minimal', () => {
+    for (const r of Object.values(template.findResources('AWS::Cognito::UserPoolClient'))) {
+      const props = r.Properties as Record<string, string[]>;
+      expect(props.WriteAttributes).toEqual(['locale']);
+      expect(props.WriteAttributes).not.toContain('email');
+      expect([...(props.ReadAttributes ?? [])].sort()).toEqual(['email', 'email_verified', 'locale']);
+    }
+  });
+
   it('[PLT-04] outputs ServerClientId (not UserPoolClientId, which stays the web client)', () => {
     const server = outputValue(template, 'ServerClientId') as { Ref: string };
     const web = outputValue(template, 'UserPoolClientId') as { Ref: string };

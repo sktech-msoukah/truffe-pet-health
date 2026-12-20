@@ -8,6 +8,7 @@ import { axe } from 'vitest-axe';
 import type * as client from '../../api/client.ts';
 import { ApiClientError } from '../../api/client.ts';
 import { createI18n } from '../../i18n/index.ts';
+import { hasDirtyExcludedFields } from '../../forms/dirty-registry.ts';
 import { SignUp } from './SignUp.tsx';
 
 const apiRequest = vi.hoisted(() => vi.fn());
@@ -213,6 +214,14 @@ describe('SignUp', () => {
       expect(raw).not.toContain(PASSWORD);
       expect(raw).not.toContain('password');
     });
+  });
+
+  it('[FR-041] a typed password marks the form as holding excluded input (update prompt confirms)', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    expect(hasDirtyExcludedFields()).toBe(false);
+    await user.type(screen.getByLabelText(/^Password/), PASSWORD);
+    await waitFor(() => expect(hasDirtyExcludedFields()).toBe(true));
   });
 
   it('[FR-039] restores the stored draft on mount', async () => {

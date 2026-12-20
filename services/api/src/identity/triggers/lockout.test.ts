@@ -41,7 +41,8 @@ describe('registerAttempt', () => {
     expect(inputs()).toHaveLength(1);
     expect(inputs()[0]).toMatchObject({
       Key: KEY,
-      ConditionExpression: 'attribute_not_exists(lockedUntil)',
+      ConditionExpression:
+        'attribute_not_exists(lockedUntil) AND (attribute_not_exists(expiresAt) OR expiresAt > :nowSec)',
       ExpressionAttributeValues: { ':ttl': Math.floor(NOW.getTime() / 1000) + 86_400, ':one': 1 },
     });
   });
@@ -67,7 +68,19 @@ describe('registerAttempt', () => {
     expect(await registerAttempt(KEY, deps)).toEqual({ allowed: true, failedAttempts: 1 });
     expect(inputs()[1]).toMatchObject({
       UpdateExpression: expect.stringContaining('REMOVE lockedUntil') as string,
-      ConditionExpression: 'lockedUntil <= :now',
+      ConditionExpression: 'lockedUntil <= :now OR expiresAt <= :nowSec',
+    });
+  });
+
+  it('[FR-008] [US-003] an item whose TTL passed restarts at 1 instead of keeping 4 old failures', async () => {
+    const nowSec = Math.floor(NOW.getTime() / 1000);
+    ddb.on(UpdateCommand).rejectsOnce(condFail()).resolvesOnce({ Attributes: { failedAttempts: 1 } });
+    expect(await registerAttempt(KEY, deps)).toEqual({ allowed: true, failedAttempts: 1 });
+    expect(inputs()).toHaveLength(2); // no lock written
+    expect(inputs()[0]?.ExpressionAttributeValues).toMatchObject({ ':nowSec': nowSec });
+    expect(inputs()[1]).toMatchObject({
+      ConditionExpression: 'lockedUntil <= :now OR expiresAt <= :nowSec',
+      ExpressionAttributeValues: { ':one': 1, ':nowSec': nowSec },
     });
   });
 

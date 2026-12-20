@@ -157,9 +157,16 @@ describe('PostConfirmation_ConfirmForgotPassword', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ lang: 'fr' }));
   });
 
-  it('[FR-009] a sign-out failure propagates (the reset must not silently keep sessions)', async () => {
+  it('[FR-009] a sign-out failure bumps tokensValidAfter and audits first, then rethrows without email (F-4)', async () => {
     cognito.on(AdminUserGlobalSignOutCommand).rejects(new Error('boom'));
+    ddb.on(UpdateCommand).resolves({});
+    ddb.on(GetCommand).resolves({ Item: profile });
     await expect(run('PostConfirmation_ConfirmForgotPassword')).rejects.toThrow();
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(1);
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'auth.password.reset', actorId: SUB }),
+      { bestEffort: true },
+    );
     expect(send).not.toHaveBeenCalled();
   });
 });

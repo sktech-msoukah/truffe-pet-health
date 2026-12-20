@@ -63,7 +63,7 @@
       "reports": [],
       "branch": "001-identity-access-i18n-pwa",
       "startedAt": "2026-12-19",
-      "progress": "spec committed (52 tasks, 7 waves); wave 1 done (T001-T009, commit 365b2da); wave 2 running (T010-T018)",
+      "progress": "waves 1-4 done (37/52 tasks, last commit 488ee8f, 1842 tests green); wave 5 running (T050-T059 tests, IAM reconciliation, data review, ASVS)",
       "openQuestions": [
         "OQ-1 dev app-email sender (fallbackFromEmail)",
         "OQ-2 QA mailbox / ACCEPTANCE_EMAIL_BASE",

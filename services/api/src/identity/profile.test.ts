@@ -145,6 +145,14 @@ describe('reads', () => {
       SK: 'SIGNUP',
     });
   });
+
+  it('[FR-003] getPendingSignUp treats an item past expiresAt as absent (lazy TTL)', async () => {
+    ddb.on(GetCommand).resolves({ Item: { ...pending, expiresAt: Math.floor(Date.now() / 1000) - 10 } });
+    expect(await getPendingSignUp(HMAC)).toBeUndefined();
+    const future = { ...pending, expiresAt: Math.floor(Date.now() / 1000) + 600 };
+    ddb.on(GetCommand).resolves({ Item: future });
+    expect(await getPendingSignUp(HMAC)).toEqual(future);
+  });
 });
 
 describe('profile updates', () => {

@@ -1,7 +1,7 @@
 # Implementation Plan: Identity, access, bilingual UI and installable PWA
 
-**Branch**: `001-identity-access-i18n-pwa` | **Date**: 2026-12-19 | **Spec**: [spec.md](./spec.md)
-**Input**: `specs/001-identity-access-i18n-pwa/spec.md`, architecture v1.1, data-model v1.1, ADR-0008, ADR-0010 (amended 2026-12-19), ADR-0012, ADR-0014, slice 000 as delivered (`infra/lib/stacks/*`, `services/api/src/platform/*`, `apps/web/src/*`, `packages/shared/src/*`), `iam/README.md`.
+**Branch**: `001-identity-access-i18n-pwa` | **Date**: 2026-12-19 (updated 2026-12-20: D1 reversed to Essentials, D5 rewritten, owner decision F-2) | **Spec**: [spec.md](./spec.md)
+**Input**: `specs/001-identity-access-i18n-pwa/spec.md`, architecture v1.1, data-model v1.1, ADR-0008, ADR-0010 (amended 2026-12-19 and 2026-12-20), ADR-0012, ADR-0014, slice 000 as delivered (`infra/lib/stacks/*`, `services/api/src/platform/*`, `apps/web/src/*`, `packages/shared/src/*`), `iam/README.md`.
 
 ## Summary
 
@@ -10,7 +10,7 @@ Turn the 000 Cognito skeleton into the real identity system: server-gated sign-u
 ## Technical Context
 
 **Language/Version**: TypeScript 5.x strict, Node.js 22, ESM (unchanged from 000)
-**Primary Dependencies (new)**: `@aws-sdk/client-cognito-identity-provider`, `@aws-sdk/client-sesv2`, `@aws-sdk/client-dynamodb` + `@aws-sdk/lib-dynamodb` (if not yet in `services/api`), `@aws-lambda-powertools/parameters` (SSM SecureString with cache); web: `@tanstack/react-query`, `react-hook-form` + `@hookform/resolvers` (Zod), `qrcode` (local SVG QR, no network), `eslint-plugin-i18next` (literal-string rule); tests: `otplib` (TOTP in acceptance), `aws-sdk-client-mock`, `@lhci/cli` (CI only). Executors check each library's current API in Context7 before use and pin versions in the lockfile (constitution III). Amplify Auth v6 APIs used: `signIn`, `confirmSignIn`, `confirmSignUp`, `resetPassword`, `confirmResetPassword`, `signOut`, `fetchAuthSession`, `getCurrentUser`, `setUpTOTP`, `verifyTOTPSetup`, `updateMFAPreference`, `fetchMFAPreference`, `Hub` (`auth` channel). Import from `aws-amplify/auth` only (bundle size).
+**Primary Dependencies (new)**: `@aws-sdk/client-cognito-identity-provider`, `@aws-sdk/client-sesv2`, `@aws-sdk/client-dynamodb` + `@aws-sdk/lib-dynamodb` (if not yet in `services/api`), `@aws-lambda-powertools/parameters` (SSM SecureString with cache); web: `@tanstack/react-query`, `react-hook-form` + `@hookform/resolvers` (Zod), `qrcode` (local SVG QR, no network), `eslint-plugin-i18next` (literal-string rule); tests: `otplib` (TOTP in acceptance), `aws-sdk-client-mock`, `@lhci/cli` (CI only). Executors check each library's current API in Context7 before use and pin versions in the lockfile (constitution III). Amplify Auth v6 APIs used: `signIn`, `confirmSignIn`, `confirmSignUp`, `resetPassword`, `confirmResetPassword`, `signOut` (never `{ global: true }`), `fetchAuthSession`, `getCurrentUser`, `Hub` (`auth` channel). **Forbidden since 2026-12-20** (the access token has no `aws.cognito.signin.user.admin` scope, CL-20; they fail with `NotAuthorizedException`): `fetchUserAttributes`, `updateUserAttributes`, `setUpTOTP`, `verifyTOTPSetup`, `updateMFAPreference`, `fetchMFAPreference`, `updatePassword`, `deleteUser`, `signOut({ global: true })`. Import from `aws-amplify/auth` only (bundle size).
 **Storage**: DynamoDB main + audit (existing tables, new items only), Cognito
 **Testing**: Vitest per workspace, CDK assertions, Playwright (network mocked for auth flows), opt-in acceptance against dev (`RUN_ACCEPTANCE=1`), Lighthouse CI
 **Target Platform**: AWS eu-west-1; browsers per NFR-024
@@ -23,9 +23,10 @@ Turn the 000 Cognito skeleton into the real identity system: server-gated sign-u
 **Requirements covered**: FR-001 to FR-013, FR-015, FR-032 to FR-041; US-001 to US-006, US-015 to US-017; NFR-002, NFR-009, NFR-010, NFR-011, NFR-014, NFR-015, NFR-021, NFR-022, NFR-023, NFR-024 (001 parts, spec table).
 
 **Cognito** (pool `truffe-pet-health-<env>-users`, updated in place, no replacement):
-- **Feature plan: Essentials → Lite** (D1). 
-- Lambda triggers: `preSignUp`, `preAuthentication`, `postAuthentication`, `postConfirmation`, `customMessage`.
-- New app client `truffe-pet-health-<env>-server`: no secret, auth flow `ALLOW_ADMIN_USER_PASSWORD_AUTH` only (plus refresh, added by Cognito), no OAuth, access/ID 5 min, refresh 60 min, token revocation on, `PreventUserExistenceErrors` on. Used only by `api-identity` to re-authenticate (FR-015). It is **not** an audience of the JWT authorizer.
+- **Feature plan: Essentials** (D1, reversed 2026-12-20: the Lite downgrade of 2026-12-19 is cancelled; the pool stays or goes back to `ESSENTIALS`, in place).
+- Lambda triggers: `preSignUp`, `preAuthentication`, `postAuthentication`, `postConfirmation`, `customMessage`, and **`preTokenGeneration` with `LambdaVersion.V2_0`** (`truffe-pet-health-<env>-cognito-pre-token`, CL-20).
+- SSM String parameter `/truffe-pet-health/<env>/auth/server-client-id` (written by the Auth stack, read by the pre-token trigger; avoids the pool → Lambda → client cycle of D7).
+- New app client `truffe-pet-health-<env>-server`: no secret, auth flow `ALLOW_ADMIN_USER_PASSWORD_AUTH` only (plus refresh, added by Cognito), no OAuth, access/ID 5 min, refresh 60 min, token revocation on, `PreventUserExistenceErrors` on. Used only by `api-identity` to re-authenticate (FR-012, FR-013, FR-015); its tokens keep `aws.cognito.signin.user.admin` (the only client the pre-token trigger leaves untouched) so that `AssociateSoftwareToken`/`VerifySoftwareToken` can run server-side. It is **not** an audience of the JWT authorizer.
 - Web client unchanged (SRP + refresh, 60 min / 60 min / 30 days, revocation on, callback/logout URLs from the web origin: the CloudFront URL now, `https://dev.<domain>` later, plus `http://localhost:5173` in dev, 000 logic reused).
 - Email unchanged: `COGNITO_DEFAULT` without a domain (50 emails per day per account, shared by dev and prod, reset 09:00 UTC, not adjustable: enough for dev), `withSES` with a domain. The custom-message trigger renders the FR/EN bodies in both modes.
 - **Schema unchanged**: `locale` is a standard attribute, usable without being declared (no replacement). Device tracking stays off. MFA stays `OPTIONAL`, TOTP only (`sms: false`, `email: false`).
@@ -37,19 +38,23 @@ Turn the 000 Cognito skeleton into the real identity system: server-gated sign-u
 - `PUT /v1/me/language` → `api-identity`, JWT
 - `POST /v1/me/password` → `api-identity`, JWT
 - `POST /v1/me/sign-out-all` → `api-identity`, JWT
-- `POST /v1/me/mfa/sync` → `api-identity`, JWT
+- ~~`POST /v1/me/mfa/sync`~~ → removed 2026-12-20 (superseded by setup/enable)
+- `POST /v1/me/mfa/setup` → `api-identity`, JWT
+- `POST /v1/me/mfa/enable` → `api-identity`, JWT
+- `POST /v1/me/consents` → `api-identity`, JWT (the only JWT route allowed without a PROFILE, CL-19)
 - `POST /v1/me/mfa/disable` → `api-identity`, JWT
 
 **Lambda** (all via `AppFunction`: Node 22, arm64, explicit log group 30 d, tracing, boundary):
 
 | Function | Stack | Memory / timeout | Trigger | Grants (least privilege) |
 |---|---|---|---|---|
-| `truffe-pet-health-<env>-api-identity` | Api | 512 MB / 10 s | HTTP API | main: Get/Put/Update/Delete/Query on `USER#`, `SIGNUP#`, `RATE#`, `LEGAL#` items (table-level grant, keys by code review); audit: PutItem; Cognito (pool ARN): `SignUp`*, `ResendConfirmationCode`*, `ChangePassword`*, `AdminGetUser`, `AdminDeleteUser`, `AdminUserGlobalSignOut`, `AdminInitiateAuth`, `AdminRespondToAuthChallenge`, `AdminSetUserMFAPreference`, `AdminUpdateUserAttributes`, `RevokeToken`*; SES `SendEmail` on the env identity + configuration set; SSM `GetParameter` on `/truffe-pet-health/<env>/api/email-hmac-key` (+ KMS via SSM) |
+| `truffe-pet-health-<env>-api-identity` | Api | 512 MB / 10 s | HTTP API | main: Get/Put/Update/Delete/Query on `USER#`, `SIGNUP#`, `RATE#`, `LEGAL#` items (table-level grant, keys by code review); audit: PutItem; Cognito (pool ARN): `SignUp`*, `ResendConfirmationCode`*, `AdminGetUser`, `AdminDeleteUser`, `AdminUserGlobalSignOut`, `AdminInitiateAuth`, `AdminRespondToAuthChallenge`, `AdminSetUserMFAPreference`, `AdminSetUserPassword` (new 2026-12-20), `AdminUpdateUserAttributes`, `RevokeToken`*, `AssociateSoftwareToken`*, `VerifySoftwareToken`* (token-authorised with the server-client access token; `ChangePassword` no longer used); SES `SendEmail` on the env identity + configuration set; SSM `GetParameter` on `/truffe-pet-health/<env>/api/email-hmac-key` (+ KMS via SSM) |
 | `truffe-pet-health-<env>-cognito-pre-signup` | Auth | 512 MB / 5 s | Cognito | main: GetItem `SIGNUP#`; SSM email-hmac-key |
 | `truffe-pet-health-<env>-cognito-pre-auth` | Auth | 512 MB / 5 s | Cognito | main: Get/Update `LOCKOUT`; audit: PutItem; SSM email-hmac-key |
 | `truffe-pet-health-<env>-cognito-post-auth` | Auth | 512 MB / 5 s | Cognito | main: Delete `LOCKOUT`, Update `ACTIVITY`; audit: PutItem |
 | `truffe-pet-health-<env>-cognito-post-confirmation` | Auth | 512 MB / 5 s | Cognito | main: Get/Delete `SIGNUP#`, Put `PROFILE`/`CONSENT#`, Update `PROFILE`; audit PutItem; Cognito `AdminUserGlobalSignOut` (own pool, via a separate `iam.Policy`, D7); SES `SendEmail`; SSM email-hmac-key |
 | `truffe-pet-health-<env>-cognito-custom-message` | Auth | 512 MB / 5 s | Cognito | main: GetItem `PROFILE`, UpdateItem `RATE#` |
+| `truffe-pet-health-<env>-cognito-pre-token` (2026-12-20) | Auth | 256 MB / 5 s | Cognito (V2_0) | SSM `GetParameter` on `/truffe-pet-health/<env>/auth/server-client-id` only; no table, no Cognito action |
 
 \* Unauthenticated or token-authorised Cognito operations: IAM is not evaluated for them; they are listed so that T008 confirms it against the Service Authorization Reference and adds nothing to the boundary if confirmed.
 
@@ -57,7 +62,14 @@ Turn the 000 Cognito skeleton into the real identity system: server-gated sign-u
 
 **Other AWS services**: SES v2 `SendEmail` (existing identity/configuration set, no new resource); SSM (existing SecureString `api/email-hmac-key`, no new parameter); CloudWatch: 1 new alarm `truffe-pet-health-<env>-identity-errors` (metric math over the AWS/Lambda `Errors` of the 6 functions, > 0 over 15 min) and dashboard widgets; identity events as structured log lines (`event`, `outcome`, no PII); prod only: EMF metrics `SecurityEmailFailed` and `SignInLocked` in `Truffe/prod/Identity` (D12).
 
-**IAM impact** (owner: aws-iam-security-engineer, T008 + T055):
+**IAM impact, update 2026-12-20** (owner decision F-2 / N1, task T076):
+- `api-identity` role: add `cognito-idp:AdminSetUserPassword` on the pool ARN. `AssociateSoftwareToken`, `VerifySoftwareToken` and `RevokeToken` are token-authorised (authorised by the server-client access/refresh token, not by IAM; Cognito "Authorization models" table), so **no IAM statement and no boundary change** for them. `ChangePassword` is no longer called. `AdminGetUser` (consent recovery email lookup) is already granted.
+- **Boundary** (dev 129 / prod 164 characters left): `AdminSetUserPassword` must be allowed. Prefer a budget-neutral rewrite (e.g. fold `AdminSetUserMFAPreference` + `AdminSetUserPassword` into `cognito-idp:AdminSetUser*`, which also matches `AdminSetUserSettings`, harmless for SMS-less pools) and re-measure; never split the boundary.
+- New role `cognito-pre-token`: `AWSLambdaBasicExecutionRole` + `ssm:GetParameter` on `parameter/truffe-pet-health/<env>/auth/server-client-id` only; boundary attached. Check that the boundary already allows `ssm:GetParameter` on `/truffe-pet-health/<env>/*`.
+- CFN execution policy: the new `AWS::SSM::Parameter` (`/truffe-pet-health/<env>/auth/*`) and the `UserPoolTier` = `ESSENTIALS` update must be covered (`ssm:PutParameter`/`DeleteParameter`/`AddTagsToResource` on that path; `cognito-idp:*` on the pool already covers the tier and `PreTokenGenerationConfig`); `lambda:AddPermission` for `cognito-idp.amazonaws.com` on `truffe-pet-health-<env>-cognito-*` already covers the new trigger.
+- Remove `dynamodb:TransactWriteItems` from `MAIN_TABLE_ACTIONS['post-confirmation']` (not an IAM action, iam-reconciliation.md finding 1; task T071).
+
+**IAM impact** (original, owner: aws-iam-security-engineer, T008 + T055):
 - **Boundary** (both envs, ~117/152 characters left): add `cognito-idp:AdminInitiateAuth` and `cognito-idp:AdminRespondToAuthChallenge`. Budget-neutral proposal: replace `"cognito-idp:AdminListUserAuthEvents"` with `"cognito-idp:Admin*Auth*"` (matches `AdminInitiateAuth`, `AdminRespondToAuthChallenge`, `AdminListUserAuthEvents`, `AdminUpdateAuthEventFeedback`; the last one is harmless without the Plus tier). If any unauthenticated operation turns out to need IAM, add only that action. If the budget is exceeded, the fallback is to compact another statement, **never** to drop the boundary scope (the boundary must stay one managed policy).
 - **CFN execution policies**: Cognito trigger wiring needs `lambda:AddPermission`/`RemovePermission` for principal `cognito-idp.amazonaws.com` on `truffe-pet-health-<env>-cognito-*` functions, and `cognito-idp:*` on the pool (already in part 3). New user pool client creation is covered by `cognito-idp:*` on `userpool/*`. Expected changes go to **part 2** (part 3 has only 513 characters left in prod). If part 2 cannot hold them, create **part 5** (`cfn-execution-policy-<env>-5-identity.json`) and add it to `apply-iam.sh` and the bootstrap command (`--cloudformation-execution-policies` takes a list).
 - **Deploy policies / trust**: unchanged. **Maintainer policies**: read-only may need `cognito-idp:ListUsers`/`AdminGetUser` already there for support diagnostics (check only).
@@ -65,9 +77,9 @@ Turn the 000 Cognito skeleton into the real identity system: server-gated sign-u
 
 **CI/CD impact**: `ci.yml`: Lighthouse CI job (`@lhci/cli`, `filesystem` upload target only, no public storage, NFR-021) with the budgets of SC-007 on `vite preview`; Playwright projects unchanged (they pick up the new specs). `deploy.yml`: acceptance and smoke steps gain env vars (`USER_POOL_ID`, `USER_POOL_CLIENT_ID`) from the stack outputs already exported; no new secret. New repo/environment variables: none.
 
-**Cost impact**: see the section below. Summary: **≈ +USD 0.15/month in dev**, ≈ +USD 0.15/month in prod at month 1; no new fixed-price resource.
+**Cost impact**: see the section below. Summary: **≈ +USD 0.15/month in dev**, ≈ +USD 0.15/month in prod at month 1; no new fixed-price resource. Essentials adds USD 0 below 10,000 MAU per account (+USD 0.0095/MAU above vs Lite).
 
-**Stack deviations**: none. ADR-0010 amended (Lite plan, nonce gate, explicit security endpoints, unknown-user lockout); this is a refinement inside the default stack, not a deviation.
+**Stack deviations**: none. ADR-0010 amended (nonce gate, explicit security endpoints, unknown-user lockout; amendment 2 of 2026-12-20: Essentials kept with the pre-token scope-down, a cost decision approved by the owner); refinements inside the default stack, not a deviation.
 
 ## Cost impact (owner constraint 2)
 
@@ -75,11 +87,13 @@ Prices: eu-west-1 list prices, 2026-12. The 12-month free tier is expired; only 
 
 | Item added by 001 | Always-free / pricing | dev estimate (low traffic: ~20 users, ~300 sign-ins/month) | prod month 1 (100 MAU) | Notes |
 |---|---|---|---|---|
-| Cognito Lite plan | 10,000 MAU/month free per account, **not tied to the 12-month tier**; above: USD 0.0055/MAU | 0 | 0 | Essentials would also be 0 here, but USD 0.015/MAU above 10,000 MAU and no FR needs an Essentials feature (D1) |
+| Cognito **Essentials** plan (D1, owner decision 2026-12-20) | 10,000 MAU/month free per account (dev + prod), **not tied to the 12-month tier**; above: USD 0.015/MAU (Lite: 0.0055). Access-token customisation included in the MAU price | 0 | 0 | +USD 0 up to 10k total MAU; +USD 95/month at 20k MAU vs Lite (owner-accepted). Prod month 12 (≈ 2,000 MAU): 0 |
+| Pre-token trigger Lambda (every sign-in and refresh) | inside the shared always-free 1M requests / 400,000 GB-s | 0 | 0 | ≈ 1 invocation per token issue (~24/day per active user at 60-min tokens); < USD 0.50/month even at 15k MAU |
+| SSM String `auth/server-client-id` | standard parameter, free | 0 | 0 | read at cold start, cached 5 min |
 | Cognito default email (no domain) | free, 50/day/account | 0 | n/a (prod has a domain) | cap, not a cost |
-| TOTP MFA | free on every plan | 0 | 0 | SMS MFA **not used** (SMS is billed per message); email MFA **not used** (Essentials-only and needs SES) |
+| TOTP MFA | free on every plan | 0 | 0 | SMS MFA **not used** (SMS is billed per message); email MFA **not used** (needs SES; not enabled although Essentials allows it) |
 | SES `SendEmail` (security/informational emails) | USD 0.10 per 1,000 | < 0.01 | < 0.01 | ~1 email per security event |
-| 6 Lambda functions | 1M requests + 400,000 GB-s/month always free (shared) | 0 | 0 | ~2,000 invocations/month in dev |
+| 7 Lambda functions (incl. pre-token) | 1M requests + 400,000 GB-s/month always free (shared) | 0 | 0 | ~2,000 invocations/month in dev |
 | API Gateway HTTP API | USD 1.11 per million requests (no always-free) | < 0.01 | < 0.01 | |
 | DynamoDB items | dev: inside the provisioned 25/25 always-free; prod on-demand | 0 | < 0.01 | |
 | CloudWatch alarm `identity-errors` | 10 alarms free per account; the account is already above (7 per env in 000) | 0.10 | 0.10 | standard-resolution alarm |
@@ -89,17 +103,17 @@ Prices: eu-west-1 list prices, 2026-12. The 12-month free tier is expired; only 
 | Custom metrics (`Truffe/<env>/Identity`) | 10 custom metrics free per account (already consumed by 000); USD 0.30 per metric-month after | 0 | 0.60 | D12: dev publishes **no** new custom metric (identity events are structured log lines, queried with Logs Insights); prod publishes 2 (`SecurityEmailFailed`, `SignInLocked`) |
 | **Total added** | | **≈ USD 0.10–0.15/month** | **≈ USD 0.70/month** | well inside NFR-031 (USD 20 per env at month 1) |
 
-Nothing in 001 needs a paid feature to meet an FR, so no FR is listed as a cost open question. Future cost triggers to watch: > 10,000 MAU per account (Cognito), > 50 Cognito emails/day before the domain exists (switch to SES, not a cost), and SES production access (free).
+The only paid-plan feature is Essentials access-token customisation (security finding F-2, owner-approved 2026-12-20); it costs nothing below 10,000 MAU per account. Future cost triggers to watch: > 10,000 MAU per account (Cognito Essentials USD 0.015/MAU; alert the owner at 8,000 MAU), > 50 Cognito emails/day before the domain exists (switch to SES, not a cost), and SES production access (free).
 
 ### Design decisions recorded for 001
 
 | # | Decision | Rationale |
 |---|---|---|
-| D1 | **Cognito feature plan Lite** (downgrade from Essentials set by 000; in-place `UserPoolTier` update, no replacement). Every 001 FR is met on Lite: password sign-in, TOTP MFA, all five triggers, token revocation, `PreventUserExistenceErrors`. Essentials-only features (managed-login visual editor, email/passwordless/passkey MFA, password-reuse prevention, access-token customisation, refresh-token rotation) are not required by any MVP FR. Both plans share the 10,000 MAU always-free allowance; above it Lite costs USD 0.0055 vs 0.015 per MAU. If a later slice needs access-token customisation (architecture §6.1 mentioned it, no FR depends on it), it reopens this decision with an ADR amendment. ADR-0010 amended. | cheapest plan meeting the FRs (owner constraint 2) |
+| D1 | **Cognito feature plan Essentials (reversed 2026-12-20).** *History*: on 2026-12-19 001 downgraded the pool to Lite because no FR needed an Essentials feature. *Owner decision 2026-12-20* (ASVS F-2, `docs/quality/001-identity-access-i18n-pwa/arbitration-f2-n1.md` option (a), ADR-0010 amendment 2): back to **Essentials** (in-place `UserPoolTier`, no replacement) to use the pre-token-generation **V2_0** event, which removes `aws.cognito.signin.user.admin` from every non-server access token on sign-in and refresh (CL-20). This is the only option that prevents, rather than detects, the self-service bypass of CL-09. Cost: 0 up to 10,000 MAU per account (dev + prod, shared with Lite alike); above it USD 0.015 vs 0.0055 per MAU (+USD 95/month at 20k MAU), accepted by the owner. Rejected: Lite + CloudTrail detect-and-notify (detects after the fact), Lite + 15-min tokens (only narrows the window), managed login (rewrites the 001 UX). | ASVS 2.2.3/2.5.5/3.7.1; owner decision 2026-12-20 |
 | D2 | **Custom FR/EN UI with Amplify Auth v6 (SRP)**, no Cognito managed login. Managed login cannot record the consents before sign-up (FR-003), cannot keep the neutral sign-up of FR-005 (its sign-up reveals existing users), and gives limited FR/EN control; it also needs a Cognito domain. | ADR-0010 confirmed |
 | D3 | **Nonce-gated sign-up** (CL-01) instead of the HMAC token of ADR-0010: the pending item is the proof, its key is the email HMAC (existing key), the nonce is random 128-bit, freshness ≤ 5 min. Subkeys are derived from `api/email-hmac-key` with HKDF-SHA-256 and distinct `info` labels (`email-lookup`, `rate-subject`), so **no new secret and no new owner action** are needed. | simpler, no new SecureString, same guarantee |
 | D4 | **Unknown-user lockout** (CL-07): `PreventUserExistenceErrors = ENABLED` makes Cognito invoke the pre-auth trigger with `userNotFound = true`; the trigger counts those attempts by email HMAC. This removes the residual existence leak noted in ADR-0010 and architecture §6.1. | FR-008, ADR-0010 amended |
-| D5 | **Server-authoritative security actions** (CL-09): password change and MFA disable go through `api-identity`; MFA enable is client-side then synced. Every security email is therefore sent by the server, never on the client's word. The server app client exists only for the MFA-disable re-authentication. | FR-012, FR-015, ASVS V2.8/V3.3 |
+| D5 | **Server-authoritative security actions, server re-authentication for every factor change** (CL-09 rewritten 2026-12-20). `api-identity` re-authenticates with `AdminInitiateAuth` `ADMIN_USER_PASSWORD_AUTH` on the server app client for: password change (then `AdminSetUserPassword`), MFA setup (`AssociateSoftwareToken` with the server-client access token), MFA enable (`VerifySoftwareToken` + `AdminSetUserMFAPreference`), MFA disable (challenge answered, `AdminSetUserMFAPreference`). Tokens obtained are revoked before answering. `POST /v1/me/mfa/sync` is removed (superseded: the client can no longer change MFA itself). Every security email and audit entry is therefore produced by the server. `AdminSetUserPassword` instead of `ChangePassword`: an MFA user's re-authentication returns a challenge, not an admin-scoped access token, and FR-012 asks only for the current password. Consent recovery (CL-19) adds `POST /v1/me/consents`. | FR-012, FR-013, FR-015, FR-003, ASVS V2.5/V2.8/V3.7 |
 | D6 | **Session epoch middleware** `sessionGuard` in `services/api/src/platform/middleware/session-guard.ts`, inserted in `route()` after `authContext` for every non-public route of every Lambda (000 left it for 001, PFR-015). Reads `PROFILE` with a 30-s in-memory cache (AP-01). `api-platform`'s `whoami` gets it too (it needs a `GetItem` grant on the main table). | FR-010, NFR-015 |
 | D7 | **Trigger ↔ pool IAM without a cycle**: the post-confirmation trigger's `AdminUserGlobalSignOut` grant is a separate `iam.Policy` attached to its role and referencing `userPool.userPoolArn`. The Lambda does not depend on that policy, so the pool → Lambda (LambdaConfig) and policy → pool edges do not form a cycle. Triggers read the pool id from the event, never from an env var. | CDK circular-dependency pitfall |
 | D8 | **Auth stack depends on Data** (table names/ARNs for the triggers). New order: … `Data` → `Messaging` → `Auth` (Data, Messaging, Web) → `Workflows` → `Api` … No cycle: Data does not reference Auth. | refines 000 plan D7 |
@@ -154,7 +168,7 @@ packages/shared/src/
 ├── ~errors.ts                         # + INVALID_CREDENTIALS, MFA_NOT_ENABLED, EMAIL_DELIVERY_UNAVAILABLE
 ├── ~model/keys.ts                     # + PendingSignUp, unknown lockout key, ConsentDocType 'age15', registry entries
 ├── +api/auth.ts                       # SignUpRequest/Response, ResendCodeRequest/Response, PasswordSchema
-├── +api/me.ts                         # SessionResponse, LanguageRequest, ChangePasswordRequest, MfaSyncResponse, MfaDisableRequest
+├── +api/me.ts                         # SessionResponse, LanguageRequest, ChangePasswordRequest, MfaStateResponse, MfaDisableRequest; 2026-12-20: + MfaSetupRequest/Response, MfaEnableRequest, ConsentsRequest
 ├── +identity/audit-actions.ts         # audit action constants of 001
 ├── +i18n/format.ts                    # FR-035 helpers (+ format.test.ts)
 ├── ~i18n/index.ts                     # namespaces auth, settings, pwa, errors, reference, email
@@ -170,7 +184,9 @@ services/api/src/
 │   ├── middleware/~index.ts           # route(): authContext → sessionGuard → validate; options.rateLimit
 │   └── ~errors.ts                     # new error classes
 └── identity/
-    ├── +handler.ts                    # http-router of the 8 routes, withPlatform()
+    ├── +handler.ts                    # http-router of the 8 routes, withPlatform() (2026-12-20: 10 routes: - mfa/sync, + mfa/setup, mfa/enable, consents)
+    ├── +consents.ts                   # 2026-12-20, CL-19 consent recovery
+    ├── +reauth.ts                     # 2026-12-20, shared server re-authentication helper (AdminInitiateAuth, revoke)
     ├── +sign-up.ts  +resend-code.ts
     ├── +session.ts  +language.ts  +password.ts  +sign-out-all.ts  +mfa.ts
     ├── +cognito.ts                    # thin Cognito client wrapper (typed errors)
@@ -178,12 +194,12 @@ services/api/src/
     ├── +profile.ts                    # PROFILE read/update helpers (shared with triggers)
     ├── mail/+mailer.ts  +templates.ts # D9
     └── triggers/
-        ├── +pre-signup.ts  +pre-auth.ts  +post-auth.ts  +post-confirmation.ts  +custom-message.ts
+        ├── +pre-signup.ts  +pre-auth.ts  +post-auth.ts  +post-confirmation.ts  +custom-message.ts  +pre-token.ts (2026-12-20)
         └── +lockout.ts                # CL-07 logic, pure functions
 infra/
 ├── lib/constructs/~api-routes.ts      # PUBLIC_ROUTES += 2 sign-up routes
 ├── lib/constructs/+identity-triggers.ts
-├── lib/stacks/~auth-stack.ts          # Lite, triggers, server client, Data dependency
+├── lib/stacks/~auth-stack.ts          # Essentials (2026-12-20; was Lite), triggers incl. pre-token V2, server client + SSM id, Data dependency
 ├── lib/stacks/~api-stack.ts           # api-identity function + routes + throttles + whoami table read
 ├── lib/stacks/~observability-stack.ts # identity-errors alarm + widgets
 ├── lib/~app-builder.ts                # Auth depends on Data
@@ -194,7 +210,8 @@ apps/web/src/
 ├── api/+client.ts  +queries.ts
 ├── components/ui/+{Button,TextField,PasswordField,PasswordRules,Checkbox,OtpInput,Alert,Banner,FormErrorSummary,AuthCard,FilePicker,UserText}.tsx
 ├── pages/auth/+{SignUp,VerifyEmail,SignIn,SignInMfa,ForgotPassword,ResetPassword}.tsx
-├── pages/settings/+{SecuritySettings,ChangePasswordForm,MfaSetup,MfaDisable,SignOutAll,InstallApp}.tsx
+├── pages/settings/+{SecuritySettings,ChangePasswordForm,MfaSetup,MfaDisable,SignOutAll,InstallApp}.tsx  ~totp.ts (server endpoints, 2026-12-20)
+├── pages/auth/+ConsentRecovery.tsx     # 2026-12-20, CL-19
 ├── pages/legal/+LegalPlaceholder.tsx
 ├── pwa/+{network-status.ts,OfflineBanner.tsx,UpdatePrompt.tsx,install.ts}  ~manifest.ts
 ├── forms/+{useFormDraft.ts,useOfflineAwareSubmit.ts,dirty-registry.ts}
@@ -225,23 +242,23 @@ docs/quality/~traceability-matrix.md             # 001 section
 
 ### Configuration (`infra/config`)
 
-No new key is required. Existing keys used: `domainMode`, `webOrigin` (callback URLs and CORS: CloudFront URL now, custom host later), `fallbackFromEmail` (dev app-email sender, open question OQ-1), `emailAllowList`, `extraCorsOrigins`. Constants (not config): lockout 5 attempts / 15 min, resend 5/h, sign-up limits (per IP 10/h, per email 3/h), latency floor 1,000 ms, password change and MFA disable 5 per 15 min per account, sign-out-all 10/h per account. They live in `packages/shared/src/identity/limits.ts` so the UI can display them.
+No new key is required. Existing keys used: `domainMode`, `webOrigin` (callback URLs and CORS: CloudFront URL now, custom host later), `fallbackFromEmail` (dev app-email sender, open question OQ-1), `emailAllowList`, `extraCorsOrigins`. Constants (not config): lockout 5 attempts / 15 min, resend 5/h, sign-up limits (per IP 10/h, per email 3/h), latency floor 1,000 ms, password change and MFA disable 5 per 15 min per account, sign-out-all 10/h per account; 2026-12-20: MFA setup + enable 5 per 15 min per account (scope `mfa-enable-sub`), consents 5 per 15 min per account (`consents-sub`). They live in `packages/shared/src/identity/limits.ts` so the UI can display them.
 
 ### Stack outputs
 
-New: `ServerClientId` (Auth, used only by `api-identity` through a cross-stack reference, not written to `config.json`). Existing `UserPoolId`, `UserPoolClientId`, `ApiUrl`, `WebUrl` are reused by the acceptance suite.
+New: `ServerClientId` (Auth, used only by `api-identity` through a cross-stack reference, not written to `config.json`; 2026-12-20: also written to SSM `/truffe-pet-health/<env>/auth/server-client-id` for the pre-token trigger). Existing `UserPoolId`, `UserPoolClientId`, `ApiUrl`, `WebUrl` are reused by the acceptance suite.
 
 ## Changes to slice 000 (all additive, recorded here for the reviewers)
 
 | Area | Change | Why |
 |---|---|---|
-| ADR-0010, architecture §6.1 | Feature plan Lite; nonce gate; explicit security endpoints; unknown-user lockout | D1, D3, D4, D5 |
-| PFR-016 (000 spec) | "Essentials plan" is superseded by Lite (note added in 001 only; 000 spec stays as delivered) | D1 |
+| ADR-0010, architecture §6.1 | Nonce gate; explicit security endpoints; unknown-user lockout; (2026-12-20) Essentials kept + pre-token scope-down, server re-auth for every factor change | D1, D3, D4, D5 |
+| PFR-016 (000 spec) | "Essentials plan" stands (the 2026-12-19 Lite note is withdrawn by the 2026-12-20 owner decision) | D1 |
 | PFR-015 | session-guard and rate-limit middleware delivered (as 000 announced) | D6 |
 | `infra/lib/constructs/api-routes.ts` | `PUBLIC_ROUTES` gets `POST /v1/auth/sign-up` and `POST /v1/auth/resend-code`; the 000 test "public allow-list has exactly one route" (SC-003 of 000) becomes "exactly the three listed routes" | public sign-up (ADR-0010) |
 | `app-builder.ts` stack order | Auth depends on Data | D8 |
 | `api-platform` role | GetItem on the main table (session guard on `whoami`) | D6 |
-| `ErrorCode` | three new codes (contract) | contract |
+| `ErrorCode` | three new codes (contract); 2026-12-20: + `MFA_ALREADY_ENABLED` (409); `TERMS_ACCEPTANCE_REQUIRED` (000 code, 409) first used for consent recovery | contract |
 | Runtime config contract | **unchanged** | no secret, server client id stays server-side |
 
 ## Complexity Tracking

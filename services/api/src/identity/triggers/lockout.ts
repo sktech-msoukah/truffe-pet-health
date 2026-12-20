@@ -63,6 +63,7 @@ const isConditionFailure = (error: unknown): boolean =>
 export async function registerAttempt(key: PrimaryKey, deps: LockoutDeps): Promise<AttemptResult> {
   const now = (deps.now ?? (() => new Date()))();
   const nowIso = now.toISOString();
+  const nowSec = Math.floor(now.getTime() / 1000);
   const expiresAt = ttlFrom(now, TTL_SECONDS.lockout);
   const base = { TableName: deps.tableName, Key: key, ReturnValues: 'ALL_NEW' as const };
   let state: LockoutState;
@@ -72,8 +73,15 @@ export async function registerAttempt(key: PrimaryKey, deps: LockoutDeps): Promi
         ...base,
         UpdateExpression:
           'SET entityType = :type, lastAttemptAt = :now, expiresAt = :ttl ADD failedAttempts :one',
-        ConditionExpression: 'attribute_not_exists(lockedUntil)',
-        ExpressionAttributeValues: { ':type': 'SignInLockout', ':now': nowIso, ':ttl': expiresAt, ':one': 1 },
+        ConditionExpression:
+          'attribute_not_exists(lockedUntil) AND (attribute_not_exists(expiresAt) OR expiresAt > :nowSec)',
+        ExpressionAttributeValues: {
+          ':type': 'SignInLockout',
+          ':now': nowIso,
+          ':ttl': expiresAt,
+          ':one': 1,
+          ':nowSec': nowSec,
+        },
       }),
     );
     state = toState(counted.Attributes);
@@ -86,8 +94,8 @@ export async function registerAttempt(key: PrimaryKey, deps: LockoutDeps): Promi
           ...base,
           UpdateExpression:
             'SET failedAttempts = :one, lastAttemptAt = :now, expiresAt = :ttl REMOVE lockedUntil',
-          ConditionExpression: 'lockedUntil <= :now',
-          ExpressionAttributeValues: { ':one': 1, ':now': nowIso, ':ttl': expiresAt },
+          ConditionExpression: 'lockedUntil <= :now OR expiresAt <= :nowSec',
+          ExpressionAttributeValues: { ':one': 1, ':now': nowIso, ':ttl': expiresAt, ':nowSec': nowSec },
         }),
       );
       state = toState(restarted.Attributes);

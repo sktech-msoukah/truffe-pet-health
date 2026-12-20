@@ -90,6 +90,7 @@ export const ENTITY_TYPES = [
   'DataExport',
   'ExportGate',
   'PendingSignUp', // 001: consents captured before the Cognito account exists
+  'EmailCapFlag', // 001: global flag, Cognito default-email daily cap reached (until 09:00 UTC)
   'SummaryJob',
   'Feedback',
   'CalendarFeed', // v1.1 F-023
@@ -393,6 +394,7 @@ export const pk = {
     `RATE#${seg(scope, 'scope')}#${seg(subjectHash, 'subjectHash')}`,
   deletionEvidence: (pseudoId: string): string => `DELETION#${seg(pseudoId, 'pseudoId')}`,
   pendingSignUp: (emailHmac: string): string => `SIGNUP#${seg(emailHmac, 'emailHmac')}`,
+  emailCap: (): string => 'SYSTEM#EMAIL_CAP',
   unknownLockout: (emailHmac: string): string => `LOCKOUT#${seg(emailHmac, 'emailHmac')}`,
   calendarFeedLookup: (tokenHash: string): string => `ICS#${seg(tokenHash, 'tokenHash')}`,
   shareInvite: (tokenHash: string): string => `INVITE#${seg(tokenHash, 'tokenHash')}`,
@@ -647,6 +649,7 @@ export const keys = {
     PK: pk.pendingSignUp(emailHmac),
     SK: 'SIGNUP',
   }),
+  emailCapFlag: (): PrimaryKey => ({ PK: pk.emailCap(), SK: 'EMAIL_CAP' }),
   unknownSignInLockout: (emailHmac: string): PrimaryKey => ({
     PK: pk.unknownLockout(emailHmac),
     SK: 'LOCKOUT',
@@ -999,6 +1002,11 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     location: 'lookup',
     exported: false,
     purge: 'TTL (7 d), deleted at confirmation',
+  },
+  EmailCapFlag: {
+    location: 'global',
+    exported: false,
+    purge: 'TTL (next 09:00 UTC), no personal data',
   },
   DeletionEvidence: {
     location: 'retained',

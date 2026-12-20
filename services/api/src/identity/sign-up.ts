@@ -32,6 +32,7 @@ import {
   signUp,
   UsernameExistsError,
 } from './cognito.ts';
+import { assertEmailCapNotSet, setEmailCap } from './email-cap.ts';
 import { getCurrentLegalVersions } from './legal-versions.ts';
 import { getMailer } from './mail/mailer.ts';
 import { deletePendingSignUp } from './profile.ts';
@@ -121,6 +122,13 @@ const readExistingUser = async (email: string, fallback: Lang): Promise<Existing
 /** `POST /v1/auth/sign-up`. */
 export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpResponse> => {
   const startedAt = Date.now();
+  // F-3: the global email-cap flag is checked before any per-email branching.
+  try {
+    await assertEmailCapNotSet();
+  } catch (err) {
+    await waitForFloor(startedAt);
+    throw err;
+  }
   const body = request.body;
   const email = normaliseEmail(body.email);
   const correlationId = correlationOf(request);
@@ -176,7 +184,14 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
     if (!existing) {
       await deletePendingSignUp(hmac).catch(() => undefined);
     }
-    throw mapEmailCap(err);
+    const mapped = mapEmailCap(err);
+    if (mapped instanceof EmailDeliveryUnavailableError) {
+      await setEmailCap().catch((flagErr: unknown) => {
+        logger.error('EMAIL_CAP_FLAG_WRITE_FAILED', { errorName: flagErr instanceof Error ? flagErr.name : 'unknown' });
+      });
+      await waitForFloor(startedAt);
+    }
+    throw mapped;
   }
 
   await writeAudit(

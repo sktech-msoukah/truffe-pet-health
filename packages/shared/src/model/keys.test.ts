@@ -308,6 +308,11 @@ describe('[PFR-021] TTL helpers', () => {
 });
 
 describe('[PFR-021] ENTITY_TYPES and DATA_REGISTRY', () => {
+  it('[FR-005] EmailCapFlag is a global singleton key', () => {
+    expect(keys.emailCapFlag()).toEqual({ PK: 'SYSTEM#EMAIL_CAP', SK: 'EMAIL_CAP' });
+    expect(DATA_REGISTRY.EmailCapFlag.location).toBe('global');
+  });
+
   it('[PFR-021] ENTITY_TYPES has no duplicates', () => {
     expect(new Set(ENTITY_TYPES).size).toBe(ENTITY_TYPES.length);
   });

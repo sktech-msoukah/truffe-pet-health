@@ -54,7 +54,8 @@ describe('post-auth trigger', () => {
       ':gsi2pk': `INACTIVE#${now.slice(0, 7)}`,
       ':gsi2sk': SUB,
     });
-    expect(input.ExpressionAttributeNames).toMatchObject({ '#gsi2pk': 'GSI2PK', '#gsi2sk': 'GSI2SK' });
+    expect(input.ExpressionAttributeValues).toMatchObject({ ':et': 'UserActivity' });
+    expect(input.ExpressionAttributeNames).toMatchObject({ '#et': 'entityType', '#gsi2pk': 'GSI2PK', '#gsi2sk': 'GSI2SK' });
   });
 
   it('[NFR-014] writes an auth.signin.success audit entry for the user, with the request id as correlation id', async () => {

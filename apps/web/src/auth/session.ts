@@ -17,6 +17,7 @@ export type SignInStep =
   | 'DONE'
   | 'CONFIRM_SIGN_IN_WITH_TOTP_CODE'
   | 'CONFIRM_SIGN_IN_WITH_SMS_CODE'
+  | 'CONFIRM_SIGN_UP'
   | 'OTHER';
 
 export interface SignInResult {
@@ -27,6 +28,8 @@ function toStep(step: string): SignInStep {
   if (step === 'DONE') return 'DONE';
   if (step === 'CONFIRM_SIGN_IN_WITH_TOTP_CODE') return step;
   if (step === 'CONFIRM_SIGN_IN_WITH_SMS_CODE') return step;
+  // Amplify v6 returns (does not throw) this step for an unverified account [FR-004].
+  if (step === 'CONFIRM_SIGN_UP') return step;
   return 'OTHER';
 }
 

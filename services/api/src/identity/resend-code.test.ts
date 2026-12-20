@@ -3,11 +3,12 @@ import {
   CognitoIdentityProviderClient,
   ResendConfirmationCodeCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailDeliveryUnavailableError } from '../platform/errors.ts';
 import type { HttpRequest } from '../platform/middleware/index.ts';
+import { resetEmailCapCache } from './email-cap.ts';
 
 vi.mock('../platform/secrets.ts', () => ({
   normaliseEmail: (e: string) => e.trim().toLowerCase(),
@@ -46,6 +47,9 @@ beforeEach(() => {
   vi.stubEnv('WEB_CLIENT_ID', 'client');
   ddb.reset();
   cognito.reset();
+  resetEmailCapCache();
+  ddb.on(GetCommand).resolves({});
+  ddb.on(PutCommand).resolves({});
   ddb.on(UpdateCommand).resolves({});
   cognito.on(ResendConfirmationCodeCommand).resolves({});
 });
@@ -55,7 +59,9 @@ afterEach(() => {
 });
 
 const withPending = (): void => {
-  ddb.on(GetCommand).resolves({ Item: { language: 'fr' } });
+  ddb.on(GetCommand).callsFake((input: { Key: { PK: string } }) =>
+    input.Key.PK.startsWith('SIGNUP#') ? { Item: { language: 'fr' } } : {},
+  );
 };
 
 describe('resend-code', () => {
@@ -73,6 +79,19 @@ describe('resend-code', () => {
     expect(Number(upd?.ExpressionAttributeValues?.[':ttl'])).toBeGreaterThanOrEqual(
       Math.floor((Date.now() - 2000) / 1000) + 7 * 86_400,
     );
+  });
+
+  it('[FR-004] [CL-06] an expired pending item is absent and never revived; the refresh is conditional on expiry', async () => {
+    ddb.on(GetCommand).resolves({ Item: { language: 'fr', expiresAt: Math.floor(Date.now() / 1000) - 5 } });
+    const res = await run();
+    expect(res.statusCode).toBe(202);
+    expect(cognito.commandCalls(ResendConfirmationCodeCommand)).toHaveLength(0);
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
+    withPending();
+    await run();
+    const upd = ddb.commandCalls(UpdateCommand)[0]?.args[0].input;
+    expect(upd?.ConditionExpression).toBe('attribute_exists(PK) AND #ttl > :nowSec');
+    expect(upd?.ExpressionAttributeValues?.[':nowSec']).toBeTypeOf('number');
   });
 
   it('[FR-005] [CL-04] no pending item: no Cognito call, same body, latency floor', async () => {
@@ -105,6 +124,31 @@ describe('resend-code', () => {
     const assertion = expect(p).rejects.toBeInstanceOf(EmailDeliveryUnavailableError);
     await vi.advanceTimersByTimeAsync(2000);
     await assertion;
+  });
+
+  it('[FR-005] with the email-cap flag set, resend answers 503 for a pending and an unknown email alike', async () => {
+    ddb.on(GetCommand).resolves({ Item: { PK: 'SYSTEM#EMAIL_CAP' } });
+    for (let i = 0; i < 2; i++) {
+      resetEmailCapCache();
+      const p = resendCodeHandler(request());
+      const assertion = expect(p).rejects.toBeInstanceOf(EmailDeliveryUnavailableError);
+      await vi.advanceTimersByTimeAsync(2000);
+      await assertion;
+    }
+    expect(cognito.commandCalls(ResendConfirmationCodeCommand)).toHaveLength(0);
+  });
+
+  it('[FR-005] a cap hit mid-request writes the global flag', async () => {
+    withPending();
+    cognito
+      .on(ResendConfirmationCodeCommand)
+      .rejects(Object.assign(new Error('cap'), { name: 'LimitExceededException' }));
+    const p = resendCodeHandler(request());
+    const assertion = expect(p).rejects.toBeInstanceOf(EmailDeliveryUnavailableError);
+    await vi.advanceTimersByTimeAsync(2000);
+    await assertion;
+    const put = ddb.commandCalls(PutCommand)[0]?.args[0].input.Item;
+    expect(put).toMatchObject({ PK: 'SYSTEM#EMAIL_CAP', SK: 'EMAIL_CAP', entityType: 'EmailCapFlag' });
   });
 
   it('[NFR-011] [FR-004] declares the resend-ip and resend-email limits on a public route', () => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertRegistryValid,
   crossAccountRegistry,
+  selfOnlyRoutes,
   findDuplicateRouteKeys,
   isValidRouteKey,
   validateEntry,
@@ -46,5 +47,13 @@ describe('cross-account registry helpers [PFR-026][NFR-010]', () => {
 
   it('[PFR-026] the shipped registry is valid', () => {
     expect(() => assertRegistryValid(crossAccountRegistry)).not.toThrow();
+  });
+});
+
+describe('self-only routes of slice 001 [NFR-010]', () => {
+  it('[NFR-010] every self-only route is a valid unique "METHOD /path"', () => {
+    expect(selfOnlyRoutes.every((r) => isValidRouteKey(r))).toBe(true);
+    expect(new Set(selfOnlyRoutes).size).toBe(selfOnlyRoutes.length);
+    expect(selfOnlyRoutes.every((r) => r.includes(' /v1/me/'))).toBe(true);
   });
 });

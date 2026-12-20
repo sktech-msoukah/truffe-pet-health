@@ -5,12 +5,13 @@ import {
   CognitoIdentityProviderClient,
   SignUpCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { DeleteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmailDeliveryUnavailableError } from '../platform/errors.ts';
 import type { HttpRequest } from '../platform/middleware/index.ts';
+import { resetEmailCapCache } from './email-cap.ts';
 import { clearLegalVersionCache } from './legal-versions.ts';
 
 const sendMail = vi.fn();
@@ -66,6 +67,8 @@ beforeEach(() => {
   vi.stubEnv('WEB_CLIENT_ID', 'client');
   ddb.reset();
   cognito.reset();
+  resetEmailCapCache();
+  ddb.on(GetCommand).resolves({});
   sendMail.mockReset().mockResolvedValue('sent');
   clearLegalVersionCache();
   ddb.on(QueryCommand).resolves({ Items: [{ seq: 2, versionLabel: '2026-01' }] });
@@ -181,6 +184,38 @@ describe('sign-up', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await assertion;
     expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
+  it('[FR-005] a mid-request cap hit writes the global email-cap flag', async () => {
+    cognito
+      .on(SignUpCommand)
+      .rejects(Object.assign(new Error('cap'), { name: 'LimitExceededException' }));
+    const p = signUpHandler(request());
+    const assertion = expect(p).rejects.toBeInstanceOf(EmailDeliveryUnavailableError);
+    await vi.advanceTimersByTimeAsync(2000);
+    await assertion;
+    const flag = ddb
+      .commandCalls(PutCommand)
+      .map((c) => c.args[0].input.Item)
+      .find((i) => i?.PK === 'SYSTEM#EMAIL_CAP');
+    expect(flag).toMatchObject({ SK: 'EMAIL_CAP', entityType: 'EmailCapFlag' });
+    expect(Number(flag?.expiresAt)).toBeGreaterThan(Date.now() / 1000);
+  });
+
+  it('[FR-005] with the flag set, a new and an existing email get the same 503 before any Cognito call, after the floor', async () => {
+    ddb.on(GetCommand).resolves({ Item: { PK: 'SYSTEM#EMAIL_CAP' } });
+    for (const existing of [false, true]) {
+      resetEmailCapCache();
+      if (existing) cognito.on(SignUpCommand).rejects(exists());
+      const t0 = Date.now();
+      const p = signUpHandler(request());
+      const assertion = expect(p).rejects.toBeInstanceOf(EmailDeliveryUnavailableError);
+      await vi.advanceTimersByTimeAsync(2000);
+      await assertion;
+      expect(Date.now() - t0).toBeGreaterThanOrEqual(1000);
+    }
+    expect(cognito.commandCalls(SignUpCommand)).toHaveLength(0);
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
   });
 
   it('[FR-003] rolls the pending item back and rethrows on an unexpected Cognito failure', async () => {

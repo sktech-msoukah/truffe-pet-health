@@ -41,6 +41,7 @@ type FieldErrorKey =
 
 interface Draft extends Record<string, unknown> {
   email: string;
+  password: string;
   acceptTerms: boolean;
   acceptPrivacy: boolean;
   ageConfirmed: boolean;
@@ -96,10 +97,12 @@ export function SignUp(): ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [focusSignal, setFocusSignal] = useState(0);
 
-  // Draft: e-mail and checkboxes only; the password is never stored (FR-039).
+  // Draft: e-mail and checkboxes only; the password is passed as `sensitive` so it is never
+  // stored but still triggers the update-prompt confirmation (FR-039, FR-041).
   const { clear } = useFormDraft<Draft>({
     key: 'sign-up',
-    values: { email, acceptTerms, acceptPrivacy, ageConfirmed },
+    values: { email, password, acceptTerms, acceptPrivacy, ageConfirmed },
+    sensitive: ['password'],
     restore: (draft) => {
       if (typeof draft.email === 'string') setEmail(draft.email);
       if (draft.acceptTerms === true) setAcceptTerms(true);

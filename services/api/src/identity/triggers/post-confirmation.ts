@@ -5,7 +5,7 @@ import type { Context, PostConfirmationTriggerEvent, PostConfirmationTriggerHand
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { isSupportedLang } from '@truffe-pet-health/shared/i18n';
 import { NotFoundError } from '../../platform/errors.ts';
-import { logger } from '../../platform/logger.ts';
+import { logger, metrics } from '../../platform/logger.ts';
 import { writeAudit } from '../../platform/audit.ts';
 import { emailHmac, normaliseEmail } from '../../platform/secrets.ts';
 import { adminUserGlobalSignOut } from '../cognito.ts';
@@ -18,6 +18,9 @@ import {
   getProfile,
   type UserProfileItem,
 } from '../profile.ts';
+
+/** Production metric (EMF): global sign-out failed after a password reset. */
+export const RESET_SIGN_OUT_FAILED_METRIC = 'ResetSignOutFailed';
 
 const formatInstant = (at: Date, lang: string, timeZone: string): { date: string; time: string } => {
   const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
@@ -58,7 +61,8 @@ const confirmForgotPassword = async (
   email: string,
   correlationId: string,
 ): Promise<void> => {
-  await adminUserGlobalSignOut(event.userPoolId, event.userName);
+  // F-4: the epoch bump (session guard) comes first, the audit entry is written either way, then the global
+  // sign-out; if it fails we log, emit a metric and rethrow (fail behaviour unchanged).
   let profile: UserProfileItem | undefined;
   try {
     await bumpTokensValidAfter(sub);
@@ -66,6 +70,15 @@ const confirmForgotPassword = async (
   } catch (err) {
     if (!(err instanceof NotFoundError)) throw err;
     logger.warn('PROFILE_MISSING_ON_RESET', { correlationId });
+  }
+  await audit(AuditAction.PASSWORD_RESET, sub, correlationId);
+  try {
+    await adminUserGlobalSignOut(event.userPoolId, event.userName);
+  } catch (err) {
+    logger.error('RESET_SIGN_OUT_FAILED', { correlationId, errorName: err instanceof Error ? err.name : 'unknown' });
+    metrics.addMetric(RESET_SIGN_OUT_FAILED_METRIC, 'Count', 1);
+    metrics.publishStoredMetrics();
+    throw err;
   }
   const attrLang = event.request.userAttributes.locale;
   const lang = profile?.language ?? (isSupportedLang(attrLang) ? attrLang : 'fr');
@@ -75,7 +88,6 @@ const confirmForgotPassword = async (
   } catch {
     logger.warn('SECURITY_EMAIL_FAILED', { correlationId });
   }
-  await audit(AuditAction.PASSWORD_RESET, sub, correlationId);
 };
 
 export const handler: PostConfirmationTriggerHandler = async (

@@ -16,6 +16,7 @@
 import { CfnOutput, Duration } from 'aws-cdk-lib';
 import {
   AccountRecovery,
+  ClientAttributes,
   FeaturePlan,
   Mfa,
   OAuthScope,
@@ -65,6 +66,19 @@ export const TOKEN_VALIDITY = {
   id: Duration.minutes(60),
   refresh: Duration.days(30),
 } as const;
+
+/**
+ * Attributes an app client may read/write (ASVS F-1). Without `writeAttributes` Cognito lets an access
+ * token call UpdateUserAttributes on every writable attribute, including `email` (account takeover via
+ * password reset). The app never writes attributes from the browser: `locale` is the only harmless one
+ * (nothing trusts it for security; PROFILE.language wins), email/`email_verified` are never writable.
+ */
+export const CLIENT_READ_ATTRIBUTES = new ClientAttributes().withStandardAttributes({
+  email: true,
+  emailVerified: true,
+  locale: true,
+});
+export const CLIENT_WRITE_ATTRIBUTES = new ClientAttributes().withStandardAttributes({ locale: true });
 
 /** Callback and logout URLs of the web client for a web origin (no trailing slash). */
 export function clientUrls(
@@ -153,6 +167,8 @@ export class AuthStack extends AppStack {
       idTokenValidity: TOKEN_VALIDITY.id,
       refreshTokenValidity: TOKEN_VALIDITY.refresh,
       enableTokenRevocation: true,
+      readAttributes: CLIENT_READ_ATTRIBUTES,
+      writeAttributes: CLIENT_WRITE_ATTRIBUTES,
       supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
       oAuth: {
         flows: { authorizationCodeGrant: true, implicitCodeGrant: false, clientCredentials: false },
@@ -175,6 +191,8 @@ export class AuthStack extends AppStack {
       idTokenValidity: Duration.minutes(5),
       refreshTokenValidity: Duration.minutes(60),
       enableTokenRevocation: true,
+      readAttributes: CLIENT_READ_ATTRIBUTES,
+      writeAttributes: CLIENT_WRITE_ATTRIBUTES,
     });
 
     // --- Triggers (001 plan D7): pool -> functions only, see identity-triggers.ts --------------

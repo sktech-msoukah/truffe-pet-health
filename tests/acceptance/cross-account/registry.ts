@@ -88,3 +88,18 @@ export function assertRegistryValid(entries: readonly CrossAccountEntry[]): void
     throw new Error(`Invalid cross-account registry:\n- ${problems.join('\n- ')}`);
   }
 }
+
+/**
+ * Routes that act ONLY on the token `sub` and take no resource identifier (NFR-010, slice 001): there is no
+ * user-B-reads-user-A request to build, so they are listed here instead of `crossAccountRegistry`. The identity
+ * acceptance suite checks that each of them answers for the caller's own account and ignores any `sub` smuggled
+ * in the body.
+ */
+export const selfOnlyRoutes: readonly string[] = [
+  'GET /v1/me/session',
+  'PUT /v1/me/language',
+  'POST /v1/me/password',
+  'POST /v1/me/sign-out-all',
+  'POST /v1/me/mfa/sync',
+  'POST /v1/me/mfa/disable',
+];

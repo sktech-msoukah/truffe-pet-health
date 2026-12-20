@@ -31,13 +31,15 @@ const touchActivity = async (sub: string, now: Date): Promise<void> => {
     new UpdateCommand({
       TableName: mainTableName(),
       Key: { PK: key.PK, SK: key.SK },
-      UpdateExpression: 'SET lastSignInAt = :now, #gsi2pk = :gsi2pk, #gsi2sk = :gsi2sk, #updatedAt = :now',
+      UpdateExpression: 'SET #et = :et, lastSignInAt = :now, #gsi2pk = :gsi2pk, #gsi2sk = :gsi2sk, #updatedAt = :now',
       ExpressionAttributeNames: {
+        '#et': ATTR.ENTITY_TYPE,
         '#gsi2pk': ATTR.GSI2PK,
         '#gsi2sk': ATTR.GSI2SK,
         '#updatedAt': ATTR.UPDATED_AT,
       },
       ExpressionAttributeValues: {
+        ':et': 'UserActivity',
         ':now': lastSignInAt,
         ':gsi2pk': index.GSI2PK,
         ':gsi2sk': index.GSI2SK,

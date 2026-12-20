@@ -34,6 +34,11 @@ beforeEach(() => {
 });
 
 describe('session wrappers', () => {
+  it('[FR-004] [US-002] maps the CONFIRM_SIGN_UP next step', async () => {
+    amplify.signIn.mockResolvedValue({ nextStep: { signInStep: 'CONFIRM_SIGN_UP' } });
+    await expect(signInWithPassword('a@b.fr', 'pw')).resolves.toEqual({ step: 'CONFIRM_SIGN_UP' });
+  });
+
   it('[US-003] [FR-007] signs in and reports DONE', async () => {
     amplify.signIn.mockResolvedValue({ nextStep: { signInStep: 'DONE' } });
     await expect(signInWithPassword('a@b.fr', 'pw')).resolves.toEqual({ step: 'DONE' });

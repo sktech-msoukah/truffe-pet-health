@@ -35,6 +35,7 @@ interface SignInForm {
 }
 
 interface LocationState {
+  passwordReset?: boolean;
   from?: { pathname?: string; search?: string; hash?: string };
 }
 
@@ -86,6 +87,8 @@ export function SignIn(): ReactElement {
         void navigate(target, { replace: true });
       } else if (step === 'CONFIRM_SIGN_IN_WITH_TOTP_CODE') {
         void navigate('/sign-in/mfa', { state: { from: location.state ? (location.state as LocationState).from : undefined, returnTo: target } });
+      } else if (step === 'CONFIRM_SIGN_UP') {
+        void navigate('/verify-email', { state: { email } });
       } else {
         setServerError(t('errors:unknown'));
       }
@@ -110,7 +113,7 @@ export function SignIn(): ReactElement {
     ? t('auth:signIn.sessionExpired')
     : params.get('verified')
       ? t('auth:signIn.verified')
-      : params.get('reset')
+      : params.get('reset') || (location.state as LocationState | null)?.passwordReset === true
         ? t('auth:signIn.passwordReset')
         : null;
 

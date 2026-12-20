@@ -101,6 +101,22 @@ describe('SignIn', () => {
     expect(router.state.location.state).toEqual({ email: 'claire@example.com' });
   });
 
+  it('[FR-004] [US-002] CONFIRM_SIGN_UP step → verify page with the email', async () => {
+    session.signInWithPassword.mockResolvedValue({ step: 'CONFIRM_SIGN_UP' });
+    const { router, user } = await setup();
+    await fill(user);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/verify-email'));
+    expect(router.state.location.state).toEqual({ email: 'claire@example.com' });
+  });
+
+  it('[FR-009] [US-004] shows the password-reset notice from location state or ?reset=1', async () => {
+    const a = await setup('/sign-in', { passwordReset: true });
+    expect(screen.getByRole('status')).toHaveTextContent(/password/i);
+    a.view.unmount();
+    await setup('/sign-in?reset=1');
+    expect(screen.getByRole('status')).toHaveTextContent(/password/i);
+  });
+
   it('[FR-013] [US-006] TOTP challenge → MFA step', async () => {
     session.signInWithPassword.mockResolvedValue({ step: 'CONFIRM_SIGN_IN_WITH_TOTP_CODE' });
     const { router, user } = await setup();

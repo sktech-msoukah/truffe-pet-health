@@ -7,7 +7,7 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { ATTR, gsi2, keys, type Lang } from '@truffe-pet-health/shared/model/keys';
+import { ATTR, gsi2, isExpired, keys, type Lang } from '@truffe-pet-health/shared/model/keys';
 import { NotFoundError } from '../platform/errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
@@ -73,7 +73,10 @@ export const getPendingSignUp = async (emailHmac: string): Promise<PendingSignUp
   const out = await doc.send(
     new GetCommand({ TableName: table(), Key: keys.pendingSignUp(emailHmac), ConsistentRead: true }),
   );
-  return out.Item as PendingSignUpItem | undefined;
+  const item = out.Item as (PendingSignUpItem & { expiresAt?: number }) | undefined;
+  // TTL deletion is lazy (data-model §8): an item past `expiresAt` is absent.
+  if (item === undefined || isExpired(item.expiresAt, new Date())) return undefined;
+  return item;
 };
 
 export interface CreateProfileInput {
