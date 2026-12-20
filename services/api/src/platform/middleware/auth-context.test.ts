@@ -19,6 +19,13 @@ import {
 import type { HttpEvent, HttpResult, PlatformContext } from './types.ts';
 
 describe('auth context from JWT claims', () => {
+  it('[PFR-015] [NFR-009] accepts a real Cognito sub that is not an RFC 9562 UUID (variant nibble d)', () => {
+    const event = jwtEvent();
+    const claims = event.requestContext.authorizer.jwt.claims as Record<string, unknown>;
+    claims.sub = '4225a474-1091-7070-d53c-2952ad3366ca';
+    expect(readAuthContext(event).sub).toBe('4225a474-1091-7070-d53c-2952ad3366ca');
+  });
+
   it('[PLT-04] [PFR-015] [NFR-009] builds a typed context from the authorizer claims', () => {
     expect(readAuthContext(jwtEvent())).toEqual({
       sub: SUB,

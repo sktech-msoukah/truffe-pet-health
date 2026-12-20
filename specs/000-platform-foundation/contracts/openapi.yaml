@@ -134,7 +134,7 @@ components:
       additionalProperties: false
       required: [sub, groups, tokenUse]
       properties:
-        sub: { type: string, format: uuid }
+        sub: { type: string, pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$', description: 'Cognito sub (GUID shape; not always an RFC 9562 UUID)' }
         groups:
           type: array
           items: { type: string, enum: [admin, support, rules-editor] }

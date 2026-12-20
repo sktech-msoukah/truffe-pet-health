@@ -567,7 +567,7 @@ components:
       additionalProperties: false
       required: [sub, status, language, timeZone, mfaEnabled, createdAt]
       properties:
-        sub: { type: string, format: uuid }
+        sub: { type: string, pattern: '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$', description: 'Cognito sub (GUID shape; not always an RFC 9562 UUID)' }
         status: { type: string, enum: [active] }
         language: { $ref: '#/components/schemas/Lang' }
         timeZone: { type: string, maxLength: 64 }

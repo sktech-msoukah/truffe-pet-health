@@ -27,6 +27,12 @@ describe('SessionResponseSchema', () => {
   it('[US-003] [FR-033] parses the session snapshot', () => {
     expect(SessionResponseSchema.parse(session)).toEqual(session);
   });
+  it('[US-003] accepts a real Cognito sub that is not an RFC 9562 UUID', () => {
+    expect(
+      SessionResponseSchema.safeParse({ ...session, sub: '4225a474-1091-7070-d53c-2952ad3366ca' })
+        .success,
+    ).toBe(true);
+  });
   it('[US-003] rejects non-active status, bad sub, bad language, extra keys', () => {
     for (const bad of [
       { ...session, status: 'locked' },

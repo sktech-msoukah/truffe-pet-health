@@ -14,7 +14,8 @@ import type { AuthContext, HttpEvent, PlatformMiddleware } from './types.ts';
 
 export type JwtClaims = Readonly<Record<string, unknown>>;
 
-const SubSchema = z.uuid();
+// Cognito subs are 8-4-4-4-12 hex GUIDs but not always RFC 9562 (variant nibble), so z.uuid() rejects real ones.
+const SubSchema = z.guid();
 
 /** Returns the JWT claims of an HTTP API v2 event, or `undefined` when the route had no authorizer. */
 export const readJwtClaims = (event: HttpEvent): JwtClaims | undefined => {
