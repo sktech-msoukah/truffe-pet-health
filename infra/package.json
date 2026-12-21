@@ -16,7 +16,7 @@
   "dependencies": {
     "@truffe-pet-health/av-scanner": "*",
     "@truffe-pet-health/shared": "*",
-    "aws-cdk-lib": "^2.278.0",
+    "aws-cdk-lib": "^2.279.0",
     "cdk-nag": "^3.1.0",
     "constructs": "^10.8.1",
     "zod": "^4.6.7"

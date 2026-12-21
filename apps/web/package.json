@@ -17,15 +17,15 @@
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",
     "@truffe-pet-health/shared": "*",
-    "aws-amplify": "^6.22.2",
-    "i18next": "^27.2.10",
+    "aws-amplify": "^6.22.3",
+    "i18next": "^27.2.13",
     "i18next-icu": "^2.7.1",
     "intl-messageformat": "^12.2.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3",
-    "react-router": "^8.5.3",
+    "react-router": "^8.5.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
