@@ -25,7 +25,7 @@ RUN echo '{"name":"ric","private":true}' > package.json \
  && npm cache clean --force
 
 # ---- Runtime: ClamAV (no bundled signatures: definitions come from S3) ---------------------
-FROM clamav/clamav-debian:1.5.5_base@sha256:523277ba4a20c7b854babe0dbe9ca92d771d3119fc96f71b0b31e34d37924b15 AS runtime
+FROM clamav/clamav-debian:1.5.5_base@sha256:e0fd14a48dc3188cf87fd366c444492257525066d4ab37b9b6a2d4365104be80 AS runtime
 USER root
 # No apt step: the image depends only on digest-pinned bases (CR-17). The Node.js binary needs
 # libstdc++ and libgcc, which the ClamAV base ships; the build fails loudly below when it does not.
