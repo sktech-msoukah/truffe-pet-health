@@ -84,10 +84,11 @@
     {
       "id": "002-account-privacy-backoffice",
       "release": "MVP",
-      "status": "pending",
+      "status": "specifying",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [],
+      "progress": "2026-12-22: branch created; se-architect FEATURE_SPEC running"
     },
     {
       "id": "003-pet-profiles-weight",
