@@ -24,6 +24,11 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   MFA_NOT_ENABLED: 409,
   EMAIL_DELIVERY_UNAVAILABLE: 503,
   MFA_ALREADY_ENABLED: 409,
+  INVALID_VERIFICATION_CODE: 400,
+  EXPORT_NOT_READY: 409,
+  EXPORT_EXPIRED: 410,
+  ACCOUNT_STATE_CONFLICT: 409,
+  STAFF_MFA_REQUIRED: 409,
 };
 
 /** Default i18n message key of every error code (resolved by the client, `errors.*`). */
@@ -44,6 +49,11 @@ export const ERROR_MESSAGE_KEY: Readonly<Record<ErrorCode, string>> = {
   MFA_NOT_ENABLED: 'errors.mfaNotEnabled',
   EMAIL_DELIVERY_UNAVAILABLE: 'errors.emailDeliveryUnavailable',
   MFA_ALREADY_ENABLED: 'errors.mfaAlreadyEnabled',
+  INVALID_VERIFICATION_CODE: 'errors.invalidVerificationCode',
+  EXPORT_NOT_READY: 'errors.exportNotReady',
+  EXPORT_EXPIRED: 'errors.exportExpired',
+  ACCOUNT_STATE_CONFLICT: 'errors.accountStateConflict',
+  STAFF_MFA_REQUIRED: 'errors.staffMfaRequired',
 };
 
 export interface AppErrorOptions {
@@ -175,6 +185,36 @@ export class MfaAlreadyEnabledError extends AppError {
 export class EmailDeliveryUnavailableError extends AppError {
   constructor(options: AppErrorOptions = {}) {
     super(ErrorCode.EMAIL_DELIVERY_UNAVAILABLE, options);
+  }
+}
+
+export class InvalidVerificationCodeError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.INVALID_VERIFICATION_CODE, options);
+  }
+}
+
+export class ExportNotReadyError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.EXPORT_NOT_READY, options);
+  }
+}
+
+export class ExportExpiredError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.EXPORT_EXPIRED, options);
+  }
+}
+
+export class AccountStateConflictError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.ACCOUNT_STATE_CONFLICT, options);
+  }
+}
+
+export class StaffMfaRequiredError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.STAFF_MFA_REQUIRED, options);
   }
 }
 

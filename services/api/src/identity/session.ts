@@ -20,6 +20,10 @@ export const toSessionResponse = (sub: string, profile: UserProfileItem): Sessio
     timeZone: profile.timeZone,
     mfaEnabled: profile.mfaEnabled,
     createdAt: profile.createdAt,
+    // 002 fields: neutral defaults until T031 fills them (claim roles, manifest gate, exportReady, mfaResetAt).
+    staffRoles: [],
+    pendingAcceptances: [],
+    mfaResetPending: false,
   });
 
 /**

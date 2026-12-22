@@ -11,7 +11,6 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
-  QueryCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
 import { mockClient } from 'aws-sdk-client-mock';
@@ -20,6 +19,7 @@ import { EmailDeliveryUnavailableError, ValidationError } from '../platform/erro
 import { logger, metrics } from '../platform/logger.ts';
 import type { HttpRequest } from '../platform/middleware/index.ts';
 import { resetEmailCapCache } from './email-cap.ts';
+import { setManifestForTests } from '@truffe-pet-health/shared/legal/manifest';
 import { clearLegalVersionCache } from './legal-versions.ts';
 
 const sendMail = vi.fn();
@@ -83,7 +83,15 @@ beforeEach(() => {
   ddb.on(GetCommand).resolves({});
   sendMail.mockReset().mockResolvedValue('sent');
   clearLegalVersionCache();
-  ddb.on(QueryCommand).resolves({ Items: [{ seq: 2, versionLabel: '2026-01' }] });
+  setManifestForTests(
+    (['terms', 'privacy'] as const).map((docType) => ({
+      docType,
+      seq: 2,
+      versionLabel: '2026-01',
+      material: true,
+      effectiveAt: '2026-01-01T00:00:00Z',
+    })),
+  );
   ddb.on(PutCommand).resolves({});
   ddb.on(DeleteCommand).resolves({});
   cognito.on(SignUpCommand).resolves({ UserSub: 'sub' });

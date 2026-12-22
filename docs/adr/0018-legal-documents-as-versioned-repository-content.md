@@ -1,6 +1,6 @@
 # 0018. Legal documents as versioned repository content (no LegalDocumentVersion items)
 
-- **Status**: Proposed with spec 002 (refinement inside the default stack, not a deviation). Accepted when the 002 spec is approved.
+- **Status**: Accepted (owner, 2026-12-22, with spec 002). Refinement inside the default stack, not a deviation.
 - **Date**: 2026-12-22
 - **Requirements**: FR-003, FR-028, FR-029, FR-031, NFR-023, NFR-033
 - **Supersedes**: the `LegalDocumentVersion` entity of `docs/architecture/data-model.md` §4.4/§5.4 (AP-04) and plan 001 D11's DynamoDB source (the D11 interface stays).

@@ -64,11 +64,11 @@ The session guard projection grows from `status, tokensValidAfter` to `status, t
 
 | Writer | Operation |
 |---|---|
-| post-confirmation trigger (001, changed by 002) and `POST /v1/me/consents` (001, changed) | `Put ACTIVITY { lastSignInAt: <confirmation instant>, GSI2PK: INACTIVE#<yyyy-mm>, GSI2SK: <sub> }` added to the existing transaction (`attribute_not_exists(PK)`); transaction size 5 → 6 items (001-C) and 4 → 5 (001-G) |
-| post-auth trigger (001, changed by 002) | existing `SET lastSignInAt, GSI2PK = INACTIVE#<month>, GSI2SK` + `REMOVE inactivityWarnedAt, purgeDueOn, noticeAttempts`, `ReturnValues: UPDATED_OLD` (audit `account.inactivity.cancelled` when the old item had `purgeDueOn`) |
+| post-confirmation trigger (001, changed by 002) and `POST /v1/me/consents` (001, changed) | **unconditional upsert** added to the existing transaction: `Update ACTIVITY SET entityType = :t, lastSignInAt = if_not_exists(lastSignInAt, :now), GSI2PK = if_not_exists(GSI2PK, :inactiveBucket), GSI2SK = if_not_exists(GSI2SK, :sub)` (no condition: post-auth has always written `ACTIVITY` before consent recovery, and may have before a post-confirmation retry; idempotency stays on the `PROFILE` condition; F-01). Transaction size 5 → 6 items (001-C) and 4 → 5 (001-G). The deployed 001 code (`profile.ts#createProfileWithConsents`) writes no `ACTIVITY` yet, which is why 001 consent-recovery acceptance passed |
+| post-auth trigger (001, changed by 002) | existing `SET lastSignInAt, GSI2PK = INACTIVE#<month>, GSI2SK` + `REMOVE inactivityWarnedAt, purgeDueOn, noticeAttempts`, `ReturnValues: UPDATED_OLD` (audit `account.inactivity.cancelled` when the old item had `purgeDueOn`), with `ConditionExpression attribute_not_exists(PK) OR attribute_exists(GSI2PK)`: a deleting account's `ACTIVITY` has no `GSI2PK`, so a sign-in before the purge's `identity` unit is a no-op (`ConditionalCheckFailedException` = skip, no audit; F-04) |
 | `account-jobs` (warning) | `UpdateItem SET inactivityWarnedAt, purgeDueOn, GSI2PK = PURGEDUE#<purgeDueOn> REMOVE noticeAttempts`, condition `GSI2PK = :inactiveKey` |
 | `account-jobs` (undelivered notice) | `UpdateItem ADD noticeAttempts :1`, condition `GSI2PK = :inactiveKey` |
-| `startAccountDeletion` | `REMOVE GSI2PK, GSI2SK` in the deletion transaction (and condition `GSI2PK = :purgeDueKey` when `trigger = inactivity`) |
+| `startAccountDeletion` | `SET entityType = if_not_exists(entityType, :t) REMOVE GSI2PK, GSI2SK` in the deletion transaction (and condition `GSI2PK = :purgeDueKey` when `trigger = inactivity`; **never** `attribute_exists(PK)` for `user`/`support`, it would cancel the deletion of an account without `ACTIVITY`; F-06) |
 
 Existing dev accounts created before 002 that never signed in again have no `ACTIVITY` item: dev data is synthetic, no backfill (prod has no user yet). Recorded as accepted.
 
@@ -105,7 +105,7 @@ Key builder `keys.pendingEmailChange(sub)`. Registry `{ location: 'user-partitio
 { "PK": "USER#0b5e…0c1d", "SK": "EXPORT#01JFA2B3C4D5E6F7G8H9J0K1L2", "entityType": "DataExport",
   "status": "ready", "requestedAt": "2026-12-22T10:00:00Z", "readyAt": "2026-12-22T10:05:00Z",
   "availableUntil": "2026-12-29T10:05:00Z", "s3Key": "exports/0b5e…0c1d/01JFA2B3C4D5E6F7G8H9J0K1L2.zip",
-  "sizeBytes": 18234, "downloadedAt": null, "failureCode": null, "expiresAt": 1798621500, "version": 3 }
+  "sizeBytes": 18234, "downloadedAt": null, "failureCode": null, "expiresAt": 1798625100, "version": 3 }
 ```
 `status`: `pending` → `ready` | `failed` | `cancelled`. Transitions are conditional on the current status (`#status = :pending`). TTL: `pending` items get `requestedAt + 8 d`; `ready` items `availableUntil + 1 d` (S3 lifecycle `exports/` 7 days stays the hard limit on the object). Readers check `availableUntil` (410 after it) and `isExpired`.
 
@@ -126,13 +126,13 @@ The export worker writes one `Notification` item (`type: "export-ready"`, `chann
 
 ### 2.8 AiQuotaUsage (existing, support reset)
 
-`UpdateItem USER#<sub>/QUOTA#<yyyy-mm> SET importsCounted = :zero, resetBy = :staffSub, resetAt = :now` (upsert; TTL set to 13 months when absent). 007 keeps `importsCommitted` and its own condition.
+`UpdateItem USER#<sub>/QUOTA#<yyyy-mm> SET entityType = :t, importsCounted = :zero, resetBy = :staffSub, resetAt = :now, expiresAt = if_not_exists(expiresAt, :ttl13Months)` (upsert; `entityType` always written for registry checks and stream filters; F-08). 007 keeps `importsCommitted` and its own condition.
 
 ### 2.9 JobWatermark (existing entity, new names)
 
 | SK (`PK = SYS#JOBS`) | Content |
 |---|---|
-| `inactivity` | `lastBucketDone` (yyyy-mm), `runAt` |
+| `inactivity` | `lastBucketDone` (yyyy-mm, `INACTIVE#` warnings), `purgeDueLastDateDone` (yyyy-mm-dd, `PURGEDUE#` deletions; advanced only past a fully processed date; absent = start at today; F-03), `runAt` |
 | `legal-notice#terms#0002` (example) | `startedAt`, `bucket` (yyyy-mm currently walked), `lastKey` (GSI2 `LastEvaluatedKey`), `sent`, `skipped`, `completedAt` |
 | `reconcile` | `runAt`, counts |
 
@@ -175,20 +175,20 @@ Consistency: EC eventual, SC strong. Capacity notes are for dev's fixed provisio
 | 002-B | acceptances | `TransactWriteItems` [Put ≤ 3 `CONSENT#`, Update `PROFILE`] | base | ≤ 8 WCU, once per version |
 | 002-C | email change request / verify | `PutItem EMAILCHANGE`; `GetItem EMAILCHANGE` + `UpdateItem PROFILE SET GSI2PK` + `DeleteItem EMAILCHANGE` | base + GSI2 | GSI2 write on verify (1 WCU) |
 | AP-39 | export gate + job | `PutItem EXPORTGATE` conditional; `PutItem EXPORT#`; list `Query PK=USER#<sub>, begins_with(SK, 'EXPORT#'), ScanIndexForward=false, Limit 7`; `UpdateItem EXPORT# … #status = :pending` | base | SC on the gate |
-| 002-D | export walk | `Query PK=USER#<sub>` (all pages, SC), `Query GSI1 GSI1PK=USER#<sub>` (all pages), `Query PK=PET#<id>` / `IMPORT#<id>` per hit | base + GSI1 | dev: a large fixture account (500 items) ≈ 63 RCU total, spread by pagination; the worker paces itself at ≤ 5 RCU/s and retries throttles |
+| 002-D | export walk | `Query PK=USER#<sub>` (all pages, SC), `Query GSI1 GSI1PK=USER#<sub>` (all pages), `Query PK=PET#<id>` / `IMPORT#<id>` per hit | base + GSI1 | dev: a large fixture account (500 items) ≈ 63 RCU on eventual pages, ≈ 125 RCU for the SC user-partition walk (F-09), spread by pagination; the worker paces itself at ≤ 5 RCU/s and retries throttles |
 | 002-E | deletion start | `TransactWriteItems` [Update `PROFILE` (condition), Update `ACTIVITY`, Put `DELETION#…`] + `Query begins_with EXPORT#` / `NE#` + per-item updates | base + GSI2 | ≈ 6-10 WCU, once per account |
-| AP-45 | purge | §11 of the global model (GSI1 enumeration, per-partition `Query` + `BatchWriteItem` deletes, `META`/`PROFILE` last) | base + GSI1 | dev 8 WCU: ~500 items ≈ 60 s with burst capacity; `BatchWriteItem` `UnprocessedItems` loop with exponential backoff; the task returns a continuation token after ~45 s of work |
+| AP-45 | purge | §11 of the global model (`identity` unit first, then GSI1 enumeration, per-partition `Query` + `BatchWriteItem` deletes, `META`/`PROFILE` last) | base + GSI1 | dev 8 WCU: ~500 items ≈ 700-1,000 base WCU once LSI1/LSI2 copies and GSI1 back-pressure are counted, ≈ 1.5-2 min without burst (F-07; tests and acceptance polls sized on ≥ 3 min); `BatchWriteItem` `UnprocessedItems` loop with exponential backoff; the task returns a continuation token after ~45 s of work |
 | AP-41 (ext.) | evidence + reconciler | `PutItem DELETION#…` conditional; reconciler `Query GSI2 GSI2PK=PURGEPENDING, GSI2SK < <now-1h>` then `GetItem` | GSI2 | tiny partition (pending purges only) |
-| AP-06 | inactivity | `Query GSI2 GSI2PK=INACTIVE#<month>` for months ≤ now−36 (watermark); `Query GSI2 GSI2PK=PURGEDUE#<date>` for dates ≤ today (last 7 days); then `GetItem ACTIVITY`/`PROFILE` (KEYS_ONLY index) | GSI2 | J daily |
-| 002-F | legal campaign | `Query GSI2 GSI2PK=INACTIVE#<month>` for the last 37 months (paged, cursor in the watermark), `GetItem PROFILE` per key | GSI2 + base | rare; ≤ 2,000 users per run; dev reads ≤ 3 RCU/s pacing |
+| AP-06 | inactivity | `Query GSI2 GSI2PK=INACTIVE#<month>` for months ≤ now−36 (watermark); `Query GSI2 GSI2PK=PURGEDUE#<date>` for every date from the `purgeDueLastDateDone` watermark + 1 to today (F-03; normally one query, N after an N-day outage); then `GetItem ACTIVITY`/`PROFILE` (KEYS_ONLY index) | GSI2 | J daily |
+| 002-F | legal campaign | `Query GSI2 GSI2PK=INACTIVE#<month>` for the last 37 months, then `PURGEDUE#<date>` for today … today + 30 (≤ 31 buckets, F-05) (paged, cursor in the watermark), `GetItem PROFILE` per key | GSI2 + base | rare; ≤ 2,000 users per run; dev reads ≤ 3 RCU/s pacing |
 | AP-02 (changed) | support search | `AdminGetUser(Username = email)` (Cognito, exact), then `GetItem PROFILE`, `COUNTERS`, `ACTIVITY`, `QUOTA#<month>`, `CONFIG#ai` (cached 60 s) | base | the GSI2 `EMAIL#` key is kept for uniqueness checks and future use, not read by the search |
 | 002-G | support actions | single `UpdateItem` on `PROFILE` / `QUOTA#<month>` | base | 1 WCU |
 | AP-44 | audit viewer | audit table per CL-21 (day partitions, GSI1 actor, GSI2 target, `FilterExpression action`) | audit | admin only, paginated, ≤ 100 items per page |
-| 001-E | audit writes | `PutItem AUDIT#<day>#0` | audit + 2 GSIs | 3 WCU per entry; dev audit capacity 3 WCU: the legal campaign writes one entry per page (not per email) to stay inside it |
+| 001-E | audit writes | `PutItem AUDIT#<day>#0` | audit + 2 GSIs | 1 WCU per entry on each of three separately provisioned pools (base 3, GSI1 3, GSI2 3), so ≈ 3 entries/s sustained on dev (F-10); the legal campaign still writes one entry per page (not per email) |
 
 No `Scan`, no new index, no capacity change. Peak dev write load is the purge of a large fixture account, absorbed by burst capacity and backoff.
 
-**`api-admin` partition allow-list** (IAM `ForAllValues:StringLike dynamodb:LeadingKeys`): `USER#*`, `DELETION#*`, `RATE#*`, `CONFIG#*`, `SYS#*`. The user partition holds `DOC#`/`CONTACT#`/`TRIP#` metadata; the admin code reads only `PROFILE`, `COUNTERS`, `ACTIVITY`, `QUOTA#<month>` and writes `PROFILE`, `QUOTA#<month>` (code review + unit tests assert the exact keys; `api-admin` has no documents-bucket or KMS grant).
+**`api-admin` partition allow-list** (IAM `ForAllValues:StringLike dynamodb:LeadingKeys` + `Null: { dynamodb:LeadingKeys: false }`, on the main-table ARN only, no `index/*`): `USER#*`, `DELETION#*`, `RATE#*`, `CONFIG#*`, `SYS#*`. The audit table is in a separate statement without the condition (F-02). No `IDEMP#*`: 002 admin routes do not use Powertools idempotency; later slices extend the list (`AISPEND#*`, `RULES#*`, `METRICS#*`, `IDEMP#*` if adopted). The user partition holds `DOC#`/`CONTACT#`/`TRIP#` metadata; the admin code reads only `PROFILE`, `COUNTERS`, `ACTIVITY`, `QUOTA#<month>` and writes `PROFILE`, `QUOTA#<month>` (code review + unit tests assert the exact keys; `api-admin` has no documents-bucket or KMS grant).
 
 ## 4. Export archive contract (`ExportArchiveSchema`, `packages/shared/src/account/export-archive.ts`)
 
@@ -210,3 +210,7 @@ No `Scan`, no new index, no capacity change. Peak dev write load is the purge of
 - **008, 009, 011**: back-office sections plug into the 002 shell and the `staffGuard({ roles })` middleware (`admin` for AI config, `rules-editor`/`admin` for rules, every staff role for metrics read).
 - **014**: implement the purge `grants` unit and re-run US-011 "Shares revoked".
 - **Legal versions**: new versions are manifest entries (ADR-0018); the final launch wording is a new `seq` in 011.
+
+## 6. Review (T002, light)
+
+Global model v1.4 written. Findings (1 High, 3 Medium, 4 Low, 4 Info) in [`docs/quality/002-account-privacy-backoffice/data-model-review.md`](../../docs/quality/002-account-privacy-backoffice/data-model-review.md), arbitrated by se-architect on 2026-12-22 and folded into this file, spec.md, plan.md and tasks.md: F-01 (§2.2 `if_not_exists` upsert, T018), F-02 (§3 allow-list, T042/T055), F-03 (§2.9/AP-06 watermark, T029), F-04 (§2.2 post-auth condition + purge `identity` first, T018/T028), F-05 (002-F, T029), F-06 (§2.2, T014), F-07 (AP-45, T028/T041/T053), F-08 (§2.8, T033), F-09/F-10 (wording, §3), F-12 (fixed). F-11 not adopted (reason in the review file).

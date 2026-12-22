@@ -9,7 +9,7 @@ import {
 import * as shared from './index.ts';
 
 describe('error model', () => {
-  it('[PFR-015] [PFR-021] lists the error codes of the contract in order', () => {
+  it('[PFR-015] [PFR-021] [CL-25] lists the error codes of the contract in order (001 + 5 codes of 002)', () => {
     expect(ERROR_CODES).toEqual([
       'VALIDATION_FAILED',
       'UNAUTHORIZED',
@@ -27,6 +27,11 @@ describe('error model', () => {
       'MFA_NOT_ENABLED',
       'EMAIL_DELIVERY_UNAVAILABLE',
       'MFA_ALREADY_ENABLED',
+      'INVALID_VERIFICATION_CODE',
+      'EXPORT_NOT_READY',
+      'EXPORT_EXPIRED',
+      'ACCOUNT_STATE_CONFLICT',
+      'STAFF_MFA_REQUIRED',
     ]);
     for (const [key, value] of Object.entries(ErrorCode)) expect(key).toBe(value);
   });
@@ -67,6 +72,11 @@ describe('error model', () => {
       'MFA_NOT_ENABLED',
       'EMAIL_DELIVERY_UNAVAILABLE',
       'MFA_ALREADY_ENABLED',
+      'INVALID_VERIFICATION_CODE',
+      'EXPORT_NOT_READY',
+      'EXPORT_EXPIRED',
+      'ACCOUNT_STATE_CONFLICT',
+      'STAFF_MFA_REQUIRED',
     ]) {
       expect(ApiErrorSchema.safeParse({ code, message: 'errors.x' }).success).toBe(true);
     }

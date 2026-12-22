@@ -1,0 +1,48 @@
+{
+  "disc1": "Truffe helps you track and remember your pet’s care. Truffe does not provide veterinary advice: no diagnosis, no dosage, no treatment recommendation. Always follow your vet’s prescription.",
+  "disc1Footer": {
+    "label": "Truffe disclaimer"
+  },
+  "pages": {
+    "terms": {
+      "title": "Terms of Use"
+    },
+    "privacy": {
+      "title": "Privacy Policy"
+    },
+    "aiDisclaimer": {
+      "title": "Artificial intelligence disclaimer"
+    },
+    "legalNotice": {
+      "title": "Legal notice"
+    },
+    "accessibility": {
+      "title": "Accessibility"
+    }
+  },
+  "footer": {
+    "label": "Legal information",
+    "terms": "Terms of Use",
+    "privacy": "Privacy",
+    "aiDisclaimer": "AI disclaimer",
+    "legalNotice": "Legal notice",
+    "accessibility": "Accessibility"
+  },
+  "version": {
+    "label": "Version {version}",
+    "effective": "Effective from {date}"
+  },
+  "acceptance": {
+    "title": "Updates to our documents",
+    "intro": "Before you continue, read the following documents and accept them.",
+    "accept": "I accept",
+    "decline": "Continue in limited mode",
+    "declineHint": "In limited mode, you can view your data but cannot change it.",
+    "accepted": "Acceptance recorded.",
+    "failed": "Your acceptance could not be recorded. Try again."
+  },
+  "limited": {
+    "banner": "Limited mode: some actions are disabled until you accept the documents.",
+    "action": "Review the documents"
+  }
+}

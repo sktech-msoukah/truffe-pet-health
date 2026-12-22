@@ -1,0 +1,93 @@
+{
+  "nav": {
+    "label": "Administration",
+    "home": "Tableau de bord",
+    "users": "Utilisateurs",
+    "auditLog": "Journal d’audit",
+    "roles": "Rôles"
+  },
+  "mfa": {
+    "required": "L’authentification à deux facteurs est obligatoire pour l’espace d’administration.",
+    "setup": "Activez l’authentification à deux facteurs dans vos paramètres de sécurité, puis reconnectez-vous."
+  },
+  "search": {
+    "label": "Rechercher un utilisateur",
+    "hint": "Saisissez l’adresse e-mail exacte.",
+    "submit": "Rechercher",
+    "noResult": "Aucun utilisateur trouvé."
+  },
+  "metadata": {
+    "title": "Informations",
+    "sub": "Identifiant",
+    "email": "E-mail",
+    "status": "Statut",
+    "createdAt": "Créé le",
+    "lastSignIn": "Dernière connexion",
+    "timeZone": "Fuseau horaire",
+    "language": "Langue",
+    "mfa": "Authentification à deux facteurs",
+    "roles": "Rôles",
+    "exportQuota": "Quota d’exports"
+  },
+  "status": {
+    "active": "Actif",
+    "disabled": "Désactivé",
+    "deleting": "Suppression en cours"
+  },
+  "actions": {
+    "title": "Actions",
+    "disable": "Désactiver le compte",
+    "enable": "Réactiver le compte",
+    "resendVerification": "Renvoyer le code de vérification",
+    "resetQuota": "Réinitialiser le quota d’exports",
+    "clearSuppression": "Lever la suppression d’e-mails",
+    "resetMfa": "Réinitialiser l’authentification à deux facteurs",
+    "deleteAccount": "Supprimer le compte"
+  },
+  "reason": {
+    "label": "Motif (obligatoire)",
+    "hint": "Décrivez brièvement la raison. Ce texte est enregistré dans le journal d’audit.",
+    "required": "Indiquez un motif avant de confirmer.",
+    "dialogTitle": "Confirmer l’action : {action}",
+    "confirm": "Confirmer l’action",
+    "cancel": "Annuler"
+  },
+  "roles": {
+    "title": "Rôles",
+    "grant": "Attribuer",
+    "remove": "Retirer",
+    "self": "Vous ne pouvez pas modifier vos propres rôles.",
+    "granted": "Rôle attribué.",
+    "removed": "Rôle retiré.",
+    "role": {
+      "support": "Support",
+      "operator": "Opérateur",
+      "admin": "Administrateur",
+      "readonly": "Lecture seule"
+    }
+  },
+  "audit": {
+    "title": "Journal d’audit",
+    "caption": "Actions enregistrées, les plus récentes en premier",
+    "columns": {
+      "date": "Date",
+      "action": "Action",
+      "actor": "Auteur",
+      "target": "Cible",
+      "reason": "Motif"
+    },
+    "filters": {
+      "action": "Type d’action",
+      "from": "Du",
+      "to": "Au",
+      "apply": "Filtrer",
+      "reset": "Réinitialiser les filtres"
+    },
+    "empty": "Aucune entrée pour ces filtres.",
+    "loadMore": "Charger plus d’entrées"
+  },
+  "states": {
+    "loading": "Chargement…",
+    "error": "Impossible de charger ces données. Réessayez."
+  }
+}

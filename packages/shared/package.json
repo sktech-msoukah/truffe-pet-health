@@ -12,6 +12,9 @@
     "./api/*": "./src/api/*.ts",
     "./config/*": "./src/config/*.ts",
     "./identity/*": "./src/identity/*.ts",
+    "./account/*": "./src/account/*.ts",
+    "./legal/*": "./src/legal/*.ts",
+    "./reference/*": "./src/reference/*.ts",
     "./events/*": "./src/events/*.ts",
     "./i18n": "./src/i18n/index.ts",
     "./package.json": "./package.json"

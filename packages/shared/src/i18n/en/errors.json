@@ -35,5 +35,17 @@
     "privacyRequired": "You must acknowledge the Privacy Policy.",
     "ageRequired": "You must be 15 or older to create an account.",
     "tooLong": "This field is too long (maximum {max} characters)."
+  },
+  "invalidVerificationCode": "Incorrect or expired code. Request a new code.",
+  "exportLimit": "You already requested an export in the last 24 hours. Try again later.",
+  "exportNotReady": "Your export is not ready yet.",
+  "exportExpired": "This export link has expired. Request a new export.",
+  "accountStateConflict": "This action is no longer possible in your account’s current state.",
+  "staffMfaRequired": "Two-factor authentication is required to access this area.",
+  "reason": {
+    "expired": "This code has expired.",
+    "acceptancePending": "Some documents still need to be accepted.",
+    "selfRoleChange": "You cannot change your own roles.",
+    "mfaCodeRequired": "Enter the code from your authenticator app."
   }
 }

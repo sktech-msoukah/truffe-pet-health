@@ -1,0 +1,87 @@
+{
+  "hub": {
+    "title": "Account settings",
+    "profile": "Profile",
+    "notifications": "Notifications",
+    "email": "Email address",
+    "privacy": "Privacy and data",
+    "deleteAccount": "Delete my account"
+  },
+  "profile": {
+    "title": "Profile",
+    "displayName": "Display name",
+    "displayNameHint": "This name appears in the app.",
+    "preview": "Preview: {name}",
+    "language": "Language",
+    "timeZone": "Time zone",
+    "timeZoneSearch": "Search for a time zone",
+    "timeZoneDeviceDefault": "This device’s time zone ({zone})",
+    "homeCountry": "Country of residence",
+    "save": "Save profile",
+    "saved": "Profile saved."
+  },
+  "notifications": {
+    "title": "Notifications",
+    "emailReminders": "Receive reminders by email",
+    "sendTime": "Sending time",
+    "sendTimeHint": "Format HH:mm, for example 08:30.",
+    "leadTimes": "Reminders before the due date",
+    "leadTime": {
+      "d0": "On the day",
+      "d1": "1 day before",
+      "d3": "3 days before",
+      "d7": "7 days before"
+    },
+    "weeklyDigest": "Weekly summary",
+    "importReady": "Emails ready to import into my calendar",
+    "save": "Save notifications",
+    "saved": "Preferences saved."
+  },
+  "preferences": {
+    "conflict": "Your preferences were changed elsewhere. Reload the page before saving.",
+    "reload": "Reload",
+    "invalidTime": "Enter a time in HH:mm format, between 00:00 and 23:59.",
+    "pendingEmailChange": "An email address change is pending."
+  },
+  "email": {
+    "title": "Email address",
+    "current": "Current address: {email}",
+    "newEmail": "New email address",
+    "submit": "Send code",
+    "codeLabel": "Code received by email",
+    "confirm": "Confirm",
+    "requested": "A code has been sent to the new address. It is valid for 24 hours.",
+    "changed": "Your email address has been changed.",
+    "conflict": "This address cannot be used. Try another one.",
+    "invalidCode": "Incorrect or expired code."
+  },
+  "privacy": {
+    "title": "Privacy and data",
+    "exportTitle": "Export my data",
+    "exportIntro": "We are preparing an archive of your data. It stays available for download for a limited time.",
+    "exportRequest": "Request an export",
+    "exportPending": "Export in progress…",
+    "exportReady": "Your export is ready until {date}.",
+    "exportDownload": "Download the export",
+    "exportExpired": "This export has expired.",
+    "exportLimit": "You can request a new export on {date}.",
+    "legalTitle": "Legal documents",
+    "legalAccepted": "Accepted version: {version}"
+  },
+  "deletion": {
+    "title": "Delete my account",
+    "warning": "Deletion is permanent. Your data will be erased on the schedule given in the confirmation email.",
+    "confirmLabel": "Type “DELETE” to confirm",
+    "confirmWord": "DELETE",
+    "submit": "Request deletion",
+    "requested": "Deletion requested. A confirmation email has been sent to you.",
+    "deletedTitle": "Your account has been deleted",
+    "deletedBody": "Thank you for using Truffe. Your data will be erased permanently.",
+    "cancelInactivity": "Your account will stay active. Sign in to cancel the deletion."
+  },
+  "banners": {
+    "inactivity": "Your account is inactive. It will be deleted on the date shown if you do not sign in.",
+    "deletionPending": "Your account deletion is in progress.",
+    "mfaReset": "Our team reset two-factor authentication on your account. Set it up again."
+  }
+}

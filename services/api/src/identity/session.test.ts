@@ -55,6 +55,9 @@ describe('getSession', () => {
       timeZone: 'Europe/Paris',
       mfaEnabled: false,
       createdAt: '2026-12-20T09:05:00.000Z',
+      staffRoles: [],
+      pendingAcceptances: [],
+      mfaResetPending: false,
     });
     const key = ddb.commandCalls(GetCommand)[0]?.args[0].input;
     expect(key?.Key).toEqual({ PK: `USER#${SUB}`, SK: 'PROFILE' });

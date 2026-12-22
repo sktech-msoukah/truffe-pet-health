@@ -1,6 +1,8 @@
 // Authenticated account routes (001) [US-003] [US-005] [US-006] [US-015] [FR-012] [FR-015] [FR-033].
 // Mirrors components.schemas of specs/001-identity-access-i18n-pwa/contracts/openapi.yaml.
 import { z } from 'zod';
+import { PendingAcceptanceSchema } from './account.ts';
+import { StaffRoleSchema } from './admin.ts';
 import { LangSchema, PasswordSchema, TimeZoneSchema, mustBeTrue } from './auth.ts';
 
 export const ACCOUNT_STATUS_ACTIVE = 'active';
@@ -16,6 +18,15 @@ export const SessionResponseSchema = z.strictObject({
   timeZone: TimeZoneSchema,
   mfaEnabled: z.boolean(),
   createdAt: z.iso.datetime({ offset: true }),
+  /** From the token claim, display only (002 CL-16). */
+  staffRoles: z.array(StaffRoleSchema),
+  /** Documents to accept before using the app (002 CL-02). */
+  pendingAcceptances: z.array(PendingAcceptanceSchema),
+  exportReady: z
+    .strictObject({ exportId: z.string(), availableUntil: z.iso.datetime({ offset: true }) })
+    .optional(),
+  /** Support reset MFA and the user has not set it up again (002 CL-18). */
+  mfaResetPending: z.boolean(),
 });
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 

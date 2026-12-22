@@ -1,0 +1,93 @@
+{
+  "nav": {
+    "label": "Administration",
+    "home": "Dashboard",
+    "users": "Users",
+    "auditLog": "Audit log",
+    "roles": "Roles"
+  },
+  "mfa": {
+    "required": "Two-factor authentication is required for the administration area.",
+    "setup": "Turn on two-factor authentication in your security settings, then sign in again."
+  },
+  "search": {
+    "label": "Search for a user",
+    "hint": "Enter the exact email address.",
+    "submit": "Search",
+    "noResult": "No user found."
+  },
+  "metadata": {
+    "title": "Information",
+    "sub": "Identifier",
+    "email": "Email",
+    "status": "Status",
+    "createdAt": "Created on",
+    "lastSignIn": "Last sign-in",
+    "timeZone": "Time zone",
+    "language": "Language",
+    "mfa": "Two-factor authentication",
+    "roles": "Roles",
+    "exportQuota": "Export quota"
+  },
+  "status": {
+    "active": "Active",
+    "disabled": "Disabled",
+    "deleting": "Deletion in progress"
+  },
+  "actions": {
+    "title": "Actions",
+    "disable": "Disable account",
+    "enable": "Re-enable account",
+    "resendVerification": "Resend verification code",
+    "resetQuota": "Reset export quota",
+    "clearSuppression": "Clear email suppression",
+    "resetMfa": "Reset two-factor authentication",
+    "deleteAccount": "Delete account"
+  },
+  "reason": {
+    "label": "Reason (required)",
+    "hint": "Briefly describe the reason. This text is saved in the audit log.",
+    "required": "Enter a reason before confirming.",
+    "dialogTitle": "Confirm action: {action}",
+    "confirm": "Confirm action",
+    "cancel": "Cancel"
+  },
+  "roles": {
+    "title": "Roles",
+    "grant": "Grant",
+    "remove": "Remove",
+    "self": "You cannot change your own roles.",
+    "granted": "Role granted.",
+    "removed": "Role removed.",
+    "role": {
+      "support": "Support",
+      "operator": "Operator",
+      "admin": "Administrator",
+      "readonly": "Read-only"
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "caption": "Recorded actions, most recent first",
+    "columns": {
+      "date": "Date",
+      "action": "Action",
+      "actor": "Actor",
+      "target": "Target",
+      "reason": "Reason"
+    },
+    "filters": {
+      "action": "Action type",
+      "from": "From",
+      "to": "To",
+      "apply": "Filter",
+      "reset": "Reset filters"
+    },
+    "empty": "No entries for these filters.",
+    "loadMore": "Load more entries"
+  },
+  "states": {
+    "loading": "Loading…",
+    "error": "These details could not be loaded. Try again."
+  }
+}

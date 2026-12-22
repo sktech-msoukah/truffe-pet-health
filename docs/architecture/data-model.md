@@ -1,6 +1,7 @@
 # Global data model: Truffe
 
-> Version 1.3 · 2026-12-19 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Version 1.4 · 2026-12-22 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Changes in 1.4 (T002, slice 002, from `specs/002-account-privacy-backoffice/data-model.md` §1; ADR-0018): `LegalDocumentVersion` entity, `LEGAL#<type>` keys and the AP-04 query **removed** (legal versions are the repository manifest `packages/shared/src/legal/manifest.ts`; §4.4, §5.4, §6, §9, §11, §12, §15); new `PendingEmailChange` (`USER#<sub>/EMAILCHANGE`, TTL 24 h; §4.1, §5.1, §8, §11); `UserProfile` 002 attributes and writers, `UserActivity` first writers and inactivity attributes, `DataExport` lifecycle attributes and TTL, `AiQuotaUsage` support reset, `ConsentRecord` sources `update`/`first-sign-in` (§5.1); `DeletionEvidence` `pendingSub` + sparse GSI2 `PURGEPENDING` while the purge runs (§3, §4.4, §5.4, §6 AP-41, §11 step 9); 002 `JobWatermark` names, rate-limit scopes and audit actions, `AuditTargetType` `export`/`deletion`/`legal` (§5.4); AP-02 now resolves the email through Cognito (§6); `RegistryEntry.files` and the `api-admin` `LeadingKeys` allow-list (§11); open points 1 and 6 closed (§17). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.2 (T002, slice 001, from `specs/001-identity-access-i18n-pwa/data-model.md` §1): new `PendingSignUp` lookup (§4.4, §5.4, §8, §11); unknown-user `SignInLockout` key `LOCKOUT#<emailHmac>` and the `lockedUntil` attribute (§4.1, §4.4, §5.1, §5.4, §6 AP-05, §8, §11); `ConsentDocType` gains `age15` (§4.1, §5.1); first writers of `UserProfile` and `UserActivity` (§5.1); 001 rate-limit scopes and audit actions, `AuditTargetType` `email` (§5.4); legal baseline sequence 1 contract with 002 (§17). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.1 (T017, slice 000): §15 uses the classic `Table` construct only, open point 5 closed (fixed provisioned dev capacity, 0 auto-scaling alarms), seeds moved to the owning slices (000 plan D14), §2 pointer to the 000 data model for scan tags and `ScanCompleted`.
 > Inputs: `architecture.md` (§8 to §13), ADR-0002, ADR-0003, ADR-0006, ADR-0007, `02-product-definition.md` (Business data entities, Roles & permissions, NFRs), `feature-map.md`.
@@ -62,8 +63,8 @@ The S3 malware-scan object tags (`scan-status`, `scan-engine`, `scan-db`), the s
 |---|---|---|---|---|---|
 | **LSI1** | main | `PK` + `LSI1SK` | ALL | records timeline (AP-11), weights by date (AP-10), occurrences by due date in a pet (AP-15), documents by date (AP-25), contacts by normalised name (AP-32), trips by last day (AP-33), published rules by effective date (AP-36) | the base `SK` holds a stable id, so date or name order needs a second sort key **in the same partition**. An LSI gives it with strongly consistent reads and **no extra provisioned capacity** (important for the 25-unit free tier). Must be created with the table (slice 000) |
 | **LSI2** | main | `PK` + `LSI2SK` | ALL | records by category then date (AP-12 rabies status, AP-14 duplicate detection, FR-066 status per valence) | the rabies path is hot (NFR-004) and needs `category + date` order. Only `HealthRecord` items carry it |
-| **GSI1** "owner collection" | main | `GSI1PK = USER#<sub>`, `GSI1SK` | ALL | pets of an owner (AP-07), identification numbers (AP-09), active reminder series (AP-16), agenda of pending and past occurrences (AP-17, AP-18), imports of a user (AP-27), v1.1 grants received (AP-47), purge enumeration (AP-45) | these items live in `PET#` / `IMPORT#` partitions but must be listed **across pets of a user**. One overloaded GSI covers all of them. ALL projection because the dashboard and calendar render directly from it |
-| **GSI2** "sparse lookups and work queues" | main | `GSI2PK`, `GSI2SK` | KEYS_ONLY | sweep slots (AP-20, AP-22), email lookup (AP-02), inactivity buckets (AP-06), trips by month (AP-35), feedback inbox (AP-42), unconfirmed import expiry (AP-30), appointment follow-up (FR-077) | global (cross-user) queries for jobs and staff. Every entry is **sparse** (the attribute exists only while the item is in the queue or lookup). KEYS_ONLY keeps the hot sweep writes small; consumers re-read the base item (they must re-check state anyway, ADR-0006) |
+| **GSI1** "owner collection" | main | `GSI1PK = USER#<sub>`, `GSI1SK` | ALL | pets of an owner (AP-07), identification numbers (AP-09), active reminder series (AP-16), agenda of pending and past occurrences (AP-17, AP-18), imports of a user (AP-27), v1.1 grants received (AP-47), purge and export enumeration (AP-45, 002 export walk) | these items live in `PET#` / `IMPORT#` partitions but must be listed **across pets of a user**. One overloaded GSI covers all of them. ALL projection because the dashboard and calendar render directly from it |
+| **GSI2** "sparse lookups and work queues" | main | `GSI2PK`, `GSI2SK` | KEYS_ONLY | sweep slots (AP-20, AP-22), email lookup key (kept for uniqueness checks and future use; since 002 the support search resolves emails through Cognito, AP-02), inactivity and purge-due buckets (AP-06), legal notice campaign (002), pending purges `PURGEPENDING` (AP-41 reconciler), trips by month (AP-35), feedback inbox (AP-42), unconfirmed import expiry (AP-30), appointment follow-up (FR-077) | global (cross-user) queries for jobs and staff. Every entry is **sparse** (the attribute exists only while the item is in the queue or lookup). KEYS_ONLY keeps the hot sweep writes small; consumers re-read the base item (they must re-check state anyway, ADR-0006) |
 | **GSI1** "by actor" | audit | `ACTOR#<actorId>` / ts | ALL | AP-44 by actor | FR-194 filter |
 | **GSI2** "by target" | audit | `TARGET#<type>#<id>` / ts | ALL | AP-44 by target | FR-194 filter. "By action" is a `FilterExpression` on a day or actor/target query, with the API bounding a day range to 31 days (no third GSI) |
 
@@ -83,6 +84,7 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.t
 | UserCounters | `COUNTERS` | | | | | `keys.userCounters` |
 | UserActivity (last sign-in, inactivity) | `ACTIVITY` | | | `INACTIVE#<yyyy-mm>` / `<sub>` then `PURGEDUE#<yyyy-mm-dd>` / `<sub>` | | `keys.userActivity`, `gsi2.inactive`, `gsi2.purgeDue` |
 | SignInLockout (known user; unknown-user variant in §4.4) | `LOCKOUT` | | | | 24 h | `keys.signInLockout` |
+| PendingEmailChange (002) | `EMAILCHANGE` | | | | 24 h | `keys.pendingEmailChange` |
 | ConsentRecord (`docType`: `terms`, `privacy`, `disc1`, `disc2`, `age15`) | `CONSENT#<docType>#<acceptedAtIso>` | | | | | `keys.consentRecord` |
 | Document (vault) | `DOC#<docId>` | `DOC#<docDate>#<docId>` | | | 1 day while `pending_upload` | `keys.document`, `lsi1.documentByDate` |
 | VetContact | `CONTACT#<contactId>` | `CONTACT#<normClinic>#<contactId>` | | | | `keys.vetContact`, `lsi1.contactByName` |
@@ -93,7 +95,7 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.t
 | Notification (in-app centre) | `NOTIF#<ulid>` | | | | 13 months | `keys.notification` |
 | AiQuotaUsage | `QUOTA#<yyyy-mm>` | | | | 13 months | `keys.aiQuotaUsage` |
 | MonthlyActive (MAU marker) | `ACTIVE#<yyyy-mm>` | | | | 13 months | `keys.monthlyActive` |
-| DataExport | `EXPORT#<exportId>` | | | | 7 days | `keys.dataExport` |
+| DataExport | `EXPORT#<exportId>` | | | | `pending`: requested + 8 d; `ready`: `availableUntil` + 1 d | `keys.dataExport` |
 | ExportGate (1 per 24 h) | `EXPORTGATE` | | | | 25 h | `keys.exportGate` |
 | SummaryJob (PDF) | `SUMMARY#<jobId>` | | | | 1 day | `keys.summaryJob` |
 | Feedback | `FEEDBACK#<feedbackId>` | | | `FEEDBACK#<status>` / `<createdAt>#<sub>#<id>` | 12 months after resolution | `keys.feedback`, `gsi2.feedback` |
@@ -129,7 +131,6 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.t
 
 | Entity | PK | SK | Other keys | TTL | keys.ts |
 |---|---|---|---|---|---|
-| LegalDocumentVersion | `LEGAL#<docType>` | `<lang>#<seq4>` | | | `keys.legalDocumentVersion` |
 | RulesVersion | `RULES#<packId>` | `VER#<yyyy.nnnn>` | LSI1 (published/superseded only) `PUB#<effectiveFrom>#<publishedAt>` | | `keys.rulesVersion`, `lsi1.rulesEffective` |
 | RulesVerificationState | `RULES#<packId>` | `VERIFYSTATE#<yyyy.nnnn>` | | | `keys.rulesVerificationState` |
 | RulesVerification | `RULES#<packId>` | `VERIFY#<yyyy.nnnn>#<ruleCode>#<verifiedAt>` | | | `keys.rulesVerification` |
@@ -144,7 +145,7 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.t
 | RateLimitWindow | `RATE#<scope>#<subjectHash>` | `W#<windowStartEpoch10>` | | window end + 1 h | `keys.rateLimitWindow` |
 | PendingSignUp (001) | `SIGNUP#<emailHmac>` | `SIGNUP` | | 7 days (refreshed on resend), deleted at confirmation | `keys.pendingSignUp` |
 | SignInLockout, unknown user (001) | `LOCKOUT#<emailHmac>` | `LOCKOUT` | | 24 h after the last attempt | `keys.unknownSignInLockout` |
-| DeletionEvidence | `DELETION#<hmac(sub)>` | `EVIDENCE` | | 3 years | `keys.deletionEvidence` |
+| DeletionEvidence | `DELETION#<hmac(sub)>` | `EVIDENCE` | GSI2 while the purge runs (002): `PURGEPENDING` / `<requestedAt>#<hmac>` | 3 years | `keys.deletionEvidence`, `gsi2.purgePending` |
 | IdempotencyRecord (Powertools) | `IDEMP#<functionName>` | `<idempotency hash>` | | 24 h (`expiresAt`) | `pk.idempotency` |
 | CalendarFeedLookup (v1.1) | `ICS#<tokenHash>` | `FEED` | | | `keys.calendarFeedLookup` |
 | ShareInvite (v1.1) | `INVITE#<tokenHash>` | `INVITE` | | invite expiry | `keys.shareInvite` |
@@ -167,14 +168,33 @@ Shared example ids: owner `sub = 5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60`, pet `01J
   "displayName": "Claire", "language": "fr", "timeZone": "Europe/Paris", "homeCountry": "FR",
   "notify": { "emailReminders": true, "sendTime": "09:00", "defaultLeadDays": [7, 0], "weeklyDigest": false,
               "importReadyEmails": true, "overdueFollowUps": true },
-  "emailDeliveryStatus": "ok", "emailSuppressedAt": null,
+  "emailDeliveryStatus": "delivering", "emailSuppressedAt": null,
   "consents": { "terms": { "seq": 3, "at": "2026-11-20T10:01:00Z" }, "privacy": { "seq": 2, "at": "2026-11-20T10:01:00Z" },
                 "disc1": { "seq": 1, "at": "2026-11-20T10:02:00Z" }, "disc2": { "seq": 1, "processor": "bedrock-eu", "at": "2026-11-21T08:00:00Z" } },
-  "mfaEnabled": false, "createdAt": "2026-11-20T09:58:00Z", "updatedAt": "2026-11-21T08:00:00Z", "version": 4 }
+  "exportReady": { "exportId": "01JFA2B3C4D5E6F7G8H9J0K1L2", "availableUntil": "2026-12-29T10:05:00Z" },
+  "mfaEnabled": false, "mfaResetAt": null, "deletionRequestedAt": null,
+  "createdAt": "2026-11-20T09:58:00Z", "updatedAt": "2026-11-21T08:00:00Z", "version": 4 }
 ```
+`status` ∈ `active`, `disabled` (support), `deleting` (002). `emailDeliveryStatus` ∈ `delivering` (default when absent), `suppressed` (004).
 The email itself is **not** stored in the table (Cognito is the source; the email-sender reads it with `AdminGetUser` or from a cached `email` attribute if spec 004 measures a need, then it MUST be kept in sync on email change). Only the HMAC lookup key is stored.
 
 **First writer (001)**: the post-confirmation trigger (`PostConfirmation_ConfirmSignUp`) creates `PROFILE` with `ConditionExpression: attribute_not_exists(PK)` (a retried invocation is a no-op) in one `TransactWriteItems` with the consent records and the deletion of the `PendingSignUp` item (AP-05b below, 5 items). It writes `status: active`, `emailVerified: true`, `language`, `timeZone` (default `Europe/Paris`), `homeCountry: FR`, `consents.terms` / `consents.privacy` (`{ seq, at }`), `tokensValidAfter` (= confirmation instant), `mfaEnabled: false`, `GSI2PK`/`GSI2SK`, `createdAt`, `updatedAt`, `version: 1`. 001 later updates `tokensValidAfter` (sign-out-all, password reset), `mfaEnabled` (a UI cache; staff gates read Cognito) and `language` (kept in sync with the Cognito `locale` attribute through `services/api/src/identity/profile.ts#setLanguage`). These updates are server-driven, single-attribute and last-writer-wins: `ConditionExpression attribute_exists(PK)`, `ADD version :1`, `SET updatedAt`, with no `If-Match`. The version still increments so that 002 `If-Match` writers detect the change. `notify` is not written by 001: readers treat a missing `notify` as the FR-017 defaults, and 002/004 write it lazily. `age15` is recorded only as a `ConsentRecord`, never in `PROFILE.consents`.
+
+**Writers added by 002** (details in `specs/002-account-privacy-backoffice/data-model.md` §2.1):
+
+| Attributes | Writer | Rule |
+|---|---|---|
+| `displayName`, `timeZone`, `homeCountry`, `notify` | `PUT /v1/me/preferences` | `If-Match`: `ConditionExpression version = :expected`, `SET …, version = version + 1, updatedAt` (FR-213) |
+| `language` | same route through `profile.ts#setLanguage` (001) | Cognito `locale` first, then `PROFILE` |
+| `consents.terms`, `consents.privacy`, `consents.disc1` | `POST /v1/me/acceptances` | `TransactWriteItems` with the `ConsentRecord` puts (≤ 4 items); `ADD version :1` |
+| `status = disabled` / `active`, `tokensValidAfter` | support disable / enable | blind single-attribute update, `ADD version :1` |
+| `status = deleting`, `tokensValidAfter`, `deletionRequestedAt`, `REMOVE GSI2PK, GSI2SK` | `startAccountDeletion` | deletion transaction, condition `#status <> :deleting` |
+| `GSI2PK = EMAIL#<newHmac>` | email-change verify | blind, `ADD version :1` |
+| `exportReady` | export worker (set), download route (remove) | blind |
+| `mfaEnabled = false`, `mfaResetAt` | support MFA reset | blind; `mfaResetAt` removed by `POST /v1/me/mfa/enable` |
+| `emailDeliveryStatus = delivering` | support suppression clear | blind; `suppressed` is written by 004 (`ses-events`) |
+
+Readers treat a missing `notify` as the spec 002 CL-06 defaults, a missing `emailDeliveryStatus` as `delivering`, a missing `consents.disc1` as "not acknowledged". The session guard (AP-01) projects `status, tokensValidAfter, consents`.
 
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "COUNTERS", "entityType": "UserCounters",
@@ -184,9 +204,26 @@ The email itself is **not** stored in the table (Cognito is the source; the emai
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "ACTIVITY", "entityType": "UserActivity",
   "GSI2PK": "INACTIVE#2026-11", "GSI2SK": "5f0c...5f60",
-  "lastSignInAt": "2026-11-28T07:55:00Z", "inactivityWarnedAt": null, "purgeDueOn": null }
+  "lastSignInAt": "2026-11-28T07:55:00Z", "inactivityWarnedAt": null, "purgeDueOn": null, "noticeAttempts": null }
 ```
 **First writer (001)**: the post-auth trigger, `UpdateItem USER#<sub>/ACTIVITY SET lastSignInAt = :now, GSI2PK = INACTIVE#<yyyy-mm of now>, GSI2SK = <sub>` (upsert, no condition). 002 adds the inactivity warning and purge cancellation (FR-215) on the same item.
+
+**Writers added by 002** (FR-215, spec 002 CL-13):
+
+| Writer | Operation |
+|---|---|
+| post-confirmation trigger and `POST /v1/me/consents` (001, changed) | `Put ACTIVITY { entityType, lastSignInAt: <confirmation instant>, GSI2PK: INACTIVE#<yyyy-mm>, GSI2SK: <sub> }` in the existing transaction: sizes 5 → 6 and 4 → 5 items. **Must be an unconditional upsert** (`SET entityType, lastSignInAt = if_not_exists(…), GSI2PK/GSI2SK = if_not_exists(…)`), not a `Put` with `attribute_not_exists(PK)`: post-auth has already created `ACTIVITY` before consent recovery runs (review F-01) |
+| post-auth trigger (changed) | existing `SET` + `REMOVE inactivityWarnedAt, purgeDueOn, noticeAttempts`, `ReturnValues: UPDATED_OLD` (audit `account.inactivity.cancelled` when `purgeDueOn` existed) |
+| `account-jobs` warning | `SET inactivityWarnedAt, purgeDueOn, GSI2PK = PURGEDUE#<purgeDueOn> REMOVE noticeAttempts`, condition `GSI2PK = :inactiveKey` (a concurrent sign-in wins) |
+| `account-jobs` undelivered notice | `ADD noticeAttempts :1`, condition `GSI2PK = :inactiveKey` |
+| `startAccountDeletion` | `REMOVE GSI2PK, GSI2SK` in the deletion transaction (condition `GSI2PK = :purgeDueKey` when `trigger = inactivity`) |
+
+Dev accounts created before 002 that never signed in again have no `ACTIVITY` item (synthetic data, no backfill; prod has no user yet).
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "EMAILCHANGE", "entityType": "PendingEmailChange",
+  "newEmailHmac": "4c7d...", "newEmailMasked": "c***@example.com", "requestedAt": "2026-12-22T10:10:00Z", "expiresAt": 1798020600 }
+```
+`PendingEmailChange` (002, FR-018): one pending change at a time (every step-1 request overwrites it, like Cognito), deleted on successful verification, TTL 24 h (Cognito attribute-verification code validity); expired items are absent (`isExpired`). `newEmailHmac` is the `email-lookup` HMAC of the normalised new address; `newEmailMasked` is the first character + `***@` + domain. Not exported; purged with `USER#<sub>`. On verify: `UpdateItem PROFILE SET GSI2PK = EMAIL#<newEmailHmac>` then `DeleteItem EMAILCHANGE`.
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "LOCKOUT", "entityType": "SignInLockout",
   "failedAttempts": 5, "lastAttemptAt": "2026-11-28T07:54:10Z", "lockedUntil": "2026-11-28T08:09:10Z", "expiresAt": 1796457250 }
@@ -200,7 +237,7 @@ The email itself is **not** stored in the table (Cognito is the source; the emai
 { "PK": "USER#5f0c...5f60", "SK": "CONSENT#age15#2026-12-20T09:00:00.100Z", "entityType": "ConsentRecord",
   "docType": "age15", "seq": 1, "versionLabel": "1", "lang": "fr", "source": "sign-up", "acceptedAt": "2026-12-20T09:00:00.100Z" }
 ```
-At sign-up (001) three records are written (`terms`, `privacy`, `age15`), all with `source: "sign-up"` and the **original** `acceptedAt` of the `PendingSignUp` item (FR-003). `age15` is exported like the other consent records.
+At sign-up (001) three records are written (`terms`, `privacy`, `age15`), all with `source: "sign-up"` and the **original** `acceptedAt` of the `PendingSignUp` item (FR-003). `age15` is exported like the other consent records. 002 adds `source: "update"` (new material `terms`/`privacy` version accepted at the FR-029 gate) and `source: "first-sign-in"` (`disc1` acknowledgement), written by `POST /v1/me/acceptances` with `versionLabel` from the legal manifest (ADR-0018) and `lang` = account language.
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "DOC#01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "entityType": "Document",
   "LSI1SK": "DOC#2026-03-14#01JDY0Q4ZB7K2M3N4P5Q6R7S8T",
@@ -263,16 +300,19 @@ After sending: `status = "sent"`, `sentAt`, `GSI2PK`/`GSI2SK` removed, `expiresA
 ```
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "QUOTA#2026-11", "entityType": "AiQuotaUsage",
-  "importsCounted": 3, "importsCommitted": 2, "pages": 9, "resetBy": null, "expiresAt": 1829000000 }
+  "importsCounted": 3, "importsCommitted": 2, "pages": 9, "resetBy": null, "resetAt": null, "expiresAt": 1829000000 }
 ```
+Support reset (002, CL-18): `UpdateItem USER#<sub>/QUOTA#<month> SET importsCounted = :zero, resetBy = :staffSub, resetAt = :now, entityType = if_not_exists(entityType, :t), expiresAt = if_not_exists(expiresAt, :ttl13m)` (upsert). 007 keeps `importsCommitted` and its own condition.
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "ACTIVE#2026-11", "entityType": "MonthlyActive", "firstSeenAt": "2026-11-01T07:10:00Z", "expiresAt": 1828400000 }
 ```
 ```json
-{ "PK": "USER#5f0c...5f60", "SK": "EXPORT#01JE0C...", "entityType": "DataExport",
-  "status": "ready", "requestedAt": "2026-11-28T08:00:00Z", "readyAt": "2026-11-28T08:02:30Z",
-  "s3Key": "exports/5f0c...5f60/01JE0C....zip", "sizeBytes": 51234567, "expiresAt": 1795507200 }
+{ "PK": "USER#5f0c...5f60", "SK": "EXPORT#01JFA2B3C4D5E6F7G8H9J0K1L2", "entityType": "DataExport",
+  "status": "ready", "requestedAt": "2026-12-22T10:00:00Z", "readyAt": "2026-12-22T10:05:00Z",
+  "availableUntil": "2026-12-29T10:05:00Z", "s3Key": "exports/5f0c...5f60/01JFA2B3C4D5E6F7G8H9J0K1L2.zip",
+  "sizeBytes": 51234567, "downloadedAt": null, "failureCode": null, "expiresAt": 1798625100, "version": 3 }
 ```
+`status`: `pending` → `ready` | `failed` | `cancelled`, each transition conditional on `#status = :pending` (002). TTL: `pending` = `requestedAt` + 8 d; `ready` = `availableUntil` + 1 d; the S3 `exports/` 7-day lifecycle stays the hard limit on the object. Readers return 410 after `availableUntil`. The export worker also writes one `Notification` (`type: "export-ready"`) and `PROFILE.exportReady`. The daily reconciler marks `pending` exports older than 24 h `failed` and deletes `EXPORTGATE` (a failed request does not consume the daily export).
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "EXPORTGATE", "entityType": "ExportGate", "lastRequestedAt": "2026-11-28T08:00:00Z", "expiresAt": 1794733200 }
 ```
@@ -442,12 +482,7 @@ On confirm: `status = confirmed`, `confirmedAt`, `GSI2PK`/`GSI2SK` and `expiresA
 
 ### 5.4 Global and staff partitions
 
-```json
-{ "PK": "LEGAL#terms", "SK": "fr#0003", "entityType": "LegalDocumentVersion",
-  "lang": "fr", "seq": 3, "versionLabel": "3", "material": true, "requiredSeq": 3, "publishedAt": "2026-11-15T00:00:00Z",
-  "contentMd": "# Conditions générales d'utilisation ...", "contentSha256": "4f1e..." }
-```
-`requiredSeq` is the sequence of the latest material version at publication time; the terms gate compares it with `UserProfile.consents.terms.seq`.
+Legal document versions are **not** table items (ADR-0018, v1.4): they live in `packages/shared/src/legal/manifest.ts` (`docType`, `seq`, `versionLabel`, `material`, `effectiveAt`, per-language file path and SHA-256). `requiredSeq(type)` = highest material `seq` with `effectiveAt <= now`, compared with `UserProfile.consents.<type>.seq` by the FR-029 gate.
 ```json
 { "PK": "RULES#eu-internal", "SK": "VER#2026.0001", "entityType": "RulesVersion",
   "LSI1SK": "PUB#2026-04-22#2026-12-15T09:00:00Z",
@@ -497,6 +532,7 @@ Drafts have no `LSI1SK`. Publication is `UpdateItem ... ConditionExpression: #st
 ```json
 { "PK": "SYS#JOBS", "SK": "notification-sweep", "entityType": "SweepWatermark", "lastSlot": "2026-11-28T08:55", "runAt": "2026-11-28T08:55:04Z", "version": 105120 }
 ```
+`JobWatermark` names added by 002 (`account-jobs`): `inactivity` (`lastBucketDone` yyyy-mm, `runAt`), `legal-notice#<docType>#<seq4>` (`startedAt`, `bucket`, `lastKey` = GSI2 `LastEvaluatedKey`, `sent`, `skipped`, `completedAt`; `lastKey` holds a pseudonymous `sub` and is removed at completion), `reconcile` (`runAt`, counts). Global items, not exported, not purged.
 ```json
 { "PK": "RATE#signup-ip#3f9a...", "SK": "W#1795334400", "entityType": "RateLimitWindow", "count": 3, "expiresAt": 1795341600 }
 ```
@@ -512,6 +548,19 @@ Rate-limit scopes of 001 (fixed windows, ADR-0012; subjects hashed with the `rat
 | `password-sub` | sub hash | 900 s | 5 | `POST /v1/me/password` |
 | `mfa-disable-sub` | sub hash | 900 s | 5 | `POST /v1/me/mfa/disable` |
 | `signout-all-sub` | sub hash | 3,600 s | 10 | `POST /v1/me/sign-out-all` |
+
+Rate-limit scopes of 002:
+
+| Scope | Subject | Window | Limit | Route |
+|---|---|---|---|---|
+| `email-change-sub` | sub hash | 3,600 s | 5 | `POST /v1/me/email-change` |
+| `email-verify-sub` | sub hash | 900 s | 5 | `POST /v1/me/email-change/verify` |
+| `deletion-sub` | sub hash | 900 s | 5 | `POST /v1/me/deletion` |
+| `acceptances-sub` | sub hash | 900 s | 10 | `POST /v1/me/acceptances` |
+| `preferences-sub` | sub hash | 900 s | 30 | `PUT /v1/me/preferences` |
+| `admin-search-sub` | staff sub hash | 3,600 s | 60 | `POST /v1/admin/users/search` |
+| `admin-write-sub` | staff sub hash | 3,600 s | 60 | every admin `POST`/`PUT` |
+| `admin-read-sub` | staff sub hash | 3,600 s | 600 | admin `GET` routes |
 
 ```json
 { "PK": "SIGNUP#9b1d0c...e4", "SK": "SIGNUP", "entityType": "PendingSignUp",
@@ -532,6 +581,7 @@ Unknown-user lockout (001, FR-008): written by the pre-auth trigger when Cognito
 { "PK": "DELETION#b71c...", "SK": "EVIDENCE", "entityType": "DeletionEvidence",
   "requestedAt": "2026-11-28T08:00:00Z", "completedAt": "2026-11-28T08:06:00Z", "trigger": "user", "expiresAt": 1890000000 }
 ```
+Lifecycle (002, FR-027, spec CL-10/CL-12): **requested** = `PutItem` (`attribute_not_exists(PK)`, in the deletion transaction) with `requestedAt`, `trigger` (`user` | `support` | `inactivity`), `deletionId` (ULID, also the execution name), `pendingSub`, `GSI2PK = PURGEPENDING`, `GSI2SK = <requestedAt>#<hmac>`, `expiresAt = requestedAt + 3 y`; **completed** = `SET completedAt REMOVE pendingSub, deletionId, GSI2PK, GSI2SK`, leaving only the four attributes above. `hmac` uses the HKDF label `deletion-evidence` of `api/email-hmac-key`.
 ```json
 { "PK": "IDEMP#truffe-pet-health-prod-api-reminders", "SK": "truffe-pet-health-prod-api-reminders#a3c9...", "status": "COMPLETED",
   "data": "<serialised response>", "expiresAt": 1794826800 }
@@ -570,6 +620,8 @@ Audit actions of 001 (constants in `packages/shared/src/identity/audit-actions.t
 | `auth.mfa.disable.failed` | `<sub>` | `user:<sub>` | api-identity |
 | `account.language.changed` | `<sub>` | `user:<sub>` | api-identity |
 
+Audit actions of 002 (spec CL-22, constants in `packages/shared/src/account/audit-actions.ts`, merged into the 001 union): `account.preferences.changed`, `account.email.change.requested`, `account.email.change.conflict`, `account.email.changed`, `account.export.requested`, `account.export.ready`, `account.export.failed`, `account.export.downloaded`, `account.deletion.requested`, `account.deletion.completed`, `account.inactivity.warned`, `account.inactivity.cancelled`, `account.legal.accepted`, `account.legal.notice.sent` (one per campaign page, counts only), `support.user.searched`, `support.user.viewed`, `support.account.disabled`, `support.account.enabled`, `support.verification.resent`, `support.quota.reset`, `support.suppression.cleared`, `support.mfa.reset`, `support.account.deletion`, `admin.role.granted`, `admin.role.removed`, `admin.audit.viewed` (26). `AuditTargetType` gains `export` (`<exportId>`), `deletion` (`<hmac>`, completion) and `legal` (`<docType>#<seq>`, campaign). Staff entries carry `actorRoles` and `reason`.
+
 Failed sign-ins are derived, not written: an `auth.signin.attempt` with no `auth.signin.success` within 5 minutes for the same actor (Logs Insights, 002 audit viewer).
 
 ## 6. Access patterns to operations
@@ -578,13 +630,15 @@ Consistency: **EC** eventual, **SC** strongly consistent (only on the base table
 
 | AP | Operation and key condition | Index | Freq · consistency · items |
 |---|---|---|---|
-| AP-01 | `GetItem PK=USER#<sub>, SK=PROFILE` (cached 30 s in the Lambda) | base | VH · EC · 1 |
-| AP-02 | `Query GSI2 GSI2PK=EMAIL#<hmac(normalised email)>` then `GetItem PROFILE` + `GetItem COUNTERS` | GSI2 | L · EC · 0-1 |
+| AP-01 | `GetItem PK=USER#<sub>, SK=PROFILE` (cached 30 s in the Lambda); session guard projection `status, tokensValidAfter, consents` (002) | base | VH · EC · 1 |
+| AP-02 | (changed in 002) support search: `AdminGetUser(Username = email)` (Cognito, exact match), then `GetItem PROFILE`, `COUNTERS`, `ACTIVITY`, `QUOTA#<month>`, `CONFIG#ai` (cached 60 s). The GSI2 `EMAIL#<hmac>` key is kept for uniqueness checks and future use, not read by the search | base | L · EC · 0-1 |
 | AP-03 | list: `Query PK=USER#<sub>, SK begins_with CONSENT#`; latest per type: `Query ... begins_with CONSENT#<type>#, ScanIndexForward=false, Limit=1`. Hot gate reads `PROFILE.consents` (AP-01) instead | base | M · SC · ≤ 20 |
-| AP-04 | current: `Query PK=LEGAL#<type>, SK begins_with <lang>#, ScanIndexForward=false, Limit=1`; versions: same without Limit (cached 60 s) | base | H (cached) · EC · 1 / ≤ 50 |
+| AP-04 | (replaced in 002, ADR-0018) current legal version and `requiredSeq`: in-memory lookup in the bundled manifest (`services/api/src/identity/legal-versions.ts`), no table read | none | H · n/a · 0 RCU |
 | AP-05 | `UpdateItem PK=RATE#<scope>#<hash>, SK=W#<windowStart> ADD count :1 SET expiresAt` (ReturnValues UPDATED_NEW, compare with limit); lockout (001): conditional `UpdateItem USER#<sub>/LOCKOUT` or `LOCKOUT#<emailHmac>/LOCKOUT` (§5.1 logic, 1-2 WCU), reset with `DeleteItem USER#<sub>/LOCKOUT` by the post-auth trigger | base | M · n/a · 1 |
 | AP-05b | (001) sign-up: `PutItem SIGNUP#<emailHmac>/SIGNUP` (overwrite allowed); pre-sign-up check: `GetItem SIGNUP#<emailHmac>/SIGNUP` (ConsistentRead); confirmation: `GetItem SIGNUP#…` then `TransactWriteItems` [Put `PROFILE` `attribute_not_exists(PK)`, Put 3 `CONSENT#`, Delete `SIGNUP#`] (5 items, once per user); post-auth: `UpdateItem USER#<sub>/ACTIVITY` (AP-06 bucket) | base + GSI2 | M · SC on the check · 1 / 5 |
-| AP-06 | job: `Query GSI2 GSI2PK=INACTIVE#<month now-36>` (and earlier unprocessed months from the job watermark); then `Query GSI2 GSI2PK=PURGEDUE#<today>` for the 30-day follow-up | GSI2 | J daily · EC · bucket size |
+| AP-06 | job: `Query GSI2 GSI2PK=INACTIVE#<month>` for months ≤ now−36 (from the `inactivity` watermark); then `Query GSI2 GSI2PK=PURGEDUE#<date>` for dates ≤ today (see review finding F-05 on the look-back); then `GetItem ACTIVITY`/`PROFILE` (KEYS_ONLY index, state re-checked) | GSI2 | J daily · EC · bucket size |
+| AP-06b | (002) legal notice campaign: `Query GSI2 GSI2PK=INACTIVE#<month>` for the last 37 months, paged, cursor in the `legal-notice#…` watermark, `GetItem PROFILE` per key | GSI2 + base | J rare · EC · ≤ 2,000 users per run (dev pacing ≤ 3 RCU/s) |
+| AP-06c | (002) preferences, acceptances, email change: `GetItem PROFILE` (+ `GetItem EMAILCHANGE`); `UpdateItem PROFILE … version = :v`; `TransactWriteItems` [≤ 3 `CONSENT#` puts, Update `PROFILE`]; `PutItem EMAILCHANGE`; verify: `UpdateItem PROFILE SET GSI2PK` + `DeleteItem EMAILCHANGE` | base + GSI2 | M · SC on writes · 1-4 |
 | AP-07 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with PET#active#` (all pets: `begins_with PET#`). Count for the limit: `COUNTERS.activePets` | GSI1 | VH · EC · ≤ 20 |
 | AP-08 | `GetItem PK=PET#<petId>, SK=META` then check `ownerId` (v1.1: else `GetItem PET#<petId>/GRANT#<sub>`), mismatch → 404 | base | VH · EC (SC on writes) · 1 |
 | AP-09 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with CHIP#<normalisedNumber>#` | GSI1 | M · EC · 0-2 |
@@ -617,13 +671,14 @@ Consistency: **EC** eventual, **SC** strongly consistent (only on the base table
 | AP-36 | effective at D: `Query LSI1 PK=RULES#<pack>, LSI1SK BETWEEN PUB# AND PUB#<D>#~, ScanIndexForward=false, Limit=1` (if empty: newest published, labelled "current", FR-169) (result cached; version content immutable, cached for the container lifetime); list: `Query PK=RULES#<pack>, SK begins_with VER#`; draft: `GetItem RULES#<pack>/VER#<sortable>` | LSI1 / base | H (cached) · SC on admin · 1 |
 | AP-37 | cases: `Query PK=RULES#<pack>, SK begins_with CASE#`; store run: `PutItem RUN#<version>#<runAt>`; runs of a draft: `Query begins_with RUN#<version>#` | base | L · SC · ≤ 300 |
 | AP-38 | `GetItem RULES#<pack>/VERIFYSTATE#<version>`; history per rule: `Query begins_with VERIFY#<version>#<ruleCode>#` | base | H (cached) / J daily · EC · 1 |
-| AP-39 | gate: `PutItem USER#<sub>/EXPORTGATE ConditionExpression attribute_not_exists(PK) OR lastRequestedAt < :now-24h` (failure → 429 with retry time); list: `Query PK=USER#<sub>, SK begins_with EXPORT#` (expired filtered by `expiresAt`) | base | L · SC · ≤ 7 |
+| AP-39 | gate: `PutItem USER#<sub>/EXPORTGATE ConditionExpression attribute_not_exists(PK) OR lastRequestedAt < :now-24h` (failure → 429 with retry time); list: `Query PK=USER#<sub>, SK begins_with EXPORT#, ScanIndexForward=false, Limit 7` (expired filtered by `expiresAt`/`availableUntil`); transitions `UpdateItem EXPORT#<id> … #status = :pending`. Export walk (002): `Query PK=USER#<sub>` (SC, all pages) + `Query GSI1 GSI1PK=USER#<sub>` (all pages) + `Query PK=PET#<id>` / `IMPORT#<id>` per hit, `exported: true` entities only, worker paced at ≤ 5 RCU/s in dev | base + GSI1 | L · SC · ≤ 7 |
 | AP-40 | `Query PK=USER#<sub>, SK begins_with SUMMARY#`; poll: `GetItem USER#<sub>/SUMMARY#<id>` | base | M · SC · ≤ 5 |
-| AP-41 | `GetItem DELETION#<hmac(sub)>/EVIDENCE` | base | L · SC · 1 |
+| AP-41 | `GetItem DELETION#<hmac(sub)>/EVIDENCE`; deletion start (002): `TransactWriteItems` [Update `PROFILE` (`#status <> :deleting`), Update `ACTIVITY` (`REMOVE GSI2PK, GSI2SK`), Put `DELETION#…` (`attribute_not_exists(PK)`)], then `Query begins_with EXPORT#` / `NE#` with per-item updates; reconciler: `Query GSI2 GSI2PK=PURGEPENDING, GSI2SK < <now−1h>` then `GetItem` | base / GSI2 | L · SC · 1 / 3 / tiny partition |
 | AP-42 | inbox: `Query GSI2 GSI2PK=FEEDBACK#open, ScanIndexForward=false` (+ BatchGet; rules editors filter `category = rule-error` in memory); by user: `Query PK=USER#<sub>, SK begins_with FEEDBACK#` | GSI2 / base | L · EC · ≤ 100 per page |
 | AP-43 | `Query PK=METRICS#<month>` (all metrics of the month), or `GetItem METRICS#<month>/<metric>#<dim>` | base | L · EC · ≤ 200 |
-| AP-44 | by day: `Query audit PK=AUDIT#<day>#<shard>, ScanIndexForward=false` for each shard; by actor: `Query GSI1 GSI1PK=ACTOR#<id>, GSI1SK BETWEEN <from> AND <to>`; by target: `Query GSI2 GSI2PK=TARGET#<type>#<id>`; by action: `FilterExpression action = :a` on the day query (API caps the range at 31 days) | audit | L · EC · paginated |
+| AP-44 | (viewer implemented in 002, spec CL-21, admin only, ≤ 100 items per page) by day: `Query audit PK=AUDIT#<day>#<shard>, ScanIndexForward=false` for each shard; by actor: `Query GSI1 GSI1PK=ACTOR#<id>, GSI1SK BETWEEN <from> AND <to>`; by target: `Query GSI2 GSI2PK=TARGET#<type>#<id>`; by action: `FilterExpression action = :a` on the day query (API caps the range at 31 days) | audit | L · EC · paginated |
 | AP-45 | see section 11: `Query GSI1 GSI1PK=USER#<sub>` (pets, imports, grants received), then `Query PK=PET#<id>` per pet, `Query PK=IMPORT#<id>` per import, `Query PK=USER#<sub>`, then BatchWrite deletes | GSI1 + base | J · SC on base | 
+| AP-45b | (002) support actions: single `UpdateItem` on `PROFILE` or `QUOTA#<month>` | base | L · n/a · 1 |
 | AP-46 | Powertools Idempotency `DynamoDBPersistenceLayer({ tableName, keyAttr: 'PK', sortKeyAttr: 'SK', staticPkValue: 'IDEMP#<functionName>', expiryAttr: 'expiresAt' })`; the idempotency key hashes the caller `sub` + `Idempotency-Key` header + route | base | M · SC · 1 |
 | AP-47 | (v1.1) grants by pet: `Query PK=PET#<petId>, SK begins_with GRANT#`; by viewer: `Query GSI1 GSI1PK=USER#<viewerSub>, GSI1SK begins_with GRANT#`; ICS token: `GetItem ICS#<sha256(token)>/FEED`; invite: `GetItem INVITE#<sha256(token)>/INVITE`; push devices: `Query PK=USER#<sub>, SK begins_with DEVICE#` | base / GSI1 | M · EC |
 
@@ -653,9 +708,10 @@ There is no `Scan` in this table. The only operations that read more than one pa
 | RateLimitWindow | window end + 1 h | NFR-011 |
 | SignInLockout (both variants) | 24 h after the last attempt | FR-008 |
 | PendingSignUp | 7 days, refreshed by resend; deleted at confirmation | FR-003 |
+| PendingEmailChange (002) | 24 h; deleted on verification | FR-018 |
 | IdempotencyRecord | 24 h | NFR-034 |
 | ExportGate | 25 h | FR-022 |
-| DataExport | 7 days (S3 `exports/` lifecycle 7 d) | FR-021 |
+| DataExport | `pending`: requested + 8 d; `ready`: `availableUntil` + 1 d (S3 `exports/` lifecycle 7 d is the hard limit on the file) | FR-021 |
 | SummaryJob | 1 day (S3 `summaries/` 1 d) | FR-177 |
 | Import, ImportFile, ImportPageResult, ExtractionProposal (unconfirmed) | created + 30 days | FR-134 |
 | ImportFile, ImportPageResult, ExtractionProposal (confirmed) | confirmed + 30 days (decisions aggregated into metrics before) | FR-134, architecture §10 |
@@ -678,11 +734,11 @@ TTL deletion is asynchronous (usually within a few days, no guarantee). **Every 
 
 - **Version attribute**: every mutable item starts at `version = 1`. Updates use `ConditionExpression: version = :expected` and `SET version = version + 1, updatedAt = :now`. The API exposes `version` (or an ETag `"v<version>"`) and requires `If-Match`; a `ConditionalCheckFailedException` becomes **409 `VERSION_CONFLICT`** with the current item (read with `ReturnValuesOnConditionCheckFailure: ALL_OLD`) (FR-213, NFR-034).
 - **State transitions** add the state to the condition (`state = :pending AND version = :v`) so two devices cannot both complete an occurrence (FR-093).
-- **Immutability**: published rules versions (`#status = :draft` required on every update), legal document versions (`attribute_not_exists(PK)` on put, no update route), audit entries (IAM).
+- **Immutability**: published rules versions (`#status = :draft` required on every update), audit entries (IAM). Legal document versions are repository content (ADR-0018): SHA-256 and append-only unit tests on the manifest, no table item.
 - **Deterministic ids**: next occurrence `seq + 1` with `attribute_not_exists(PK)`; notification entries; records created at import confirmation with `recordId = first 26 chars of base32(sha256(importId + '#' + proposalId))` and `attribute_not_exists(PK)` (FR-214).
 - **Import confirmation** (can exceed 100 items: records, links, new pet, contacts, proposal updates): (1) `UpdateItem IMPORT META status ready_for_review → confirming` with the version (a second device gets 409 with the current state); (2) TransactWrite chunks of at most 25 items, each record put conditional on `attribute_not_exists(PK)`; when a chunk is cancelled only because items already exist, they are the same deterministic records, so the chunk is retried without them; (3) `status = confirmed`. A crash leaves `confirming`, and the same user can resume idempotently.
 - **Counters with limits** use one attribute per limit because condition expressions cannot add attributes together: `COUNTERS.activePets < :maxActivePets` (FR-057, in a TransactWrite with the pet put), `QUOTA#<month>.importsCounted < :limit` (reserved at submit, released on failure; `importsCommitted` for display), `COUNTERS.storageBytesUsed <= :quota - :size` checked at presign (fast refusal) and **committed atomically** when the document becomes available (the processor refuses the document if the commit condition fails). This replaces a leak-prone reservation (abandoned uploads never consume quota).
-- **Transaction sizes** (limit 100 items, 4 MB): create pet 2-3, occurrence done/skip 3, record + booster reminder ≤ 5, trip create ≤ 6 (trip + 5 `TRIPREF`), document link 2-3, rules publication 2 (draft → published, previous published → superseded), import confirmation chunks ≤ 25, sign-up confirmation 5 (001). Nothing approaches the limit.
+- **Transaction sizes** (limit 100 items, 4 MB): create pet 2-3, occurrence done/skip 3, record + booster reminder ≤ 5, trip create ≤ 6 (trip + 5 `TRIPREF`), document link 2-3, rules publication 2 (draft → published, previous published → superseded), import confirmation chunks ≤ 25, sign-up confirmation 6 (001, + `ACTIVITY` in 002), consent recovery 5 (001, + `ACTIVITY` in 002), acceptances ≤ 4 (002), deletion start 3 (002). Nothing approaches the limit.
 
 ## 10. Pagination cursors
 
@@ -706,12 +762,19 @@ TTL deletion is asynchronous (usually within a few days, no guarantee). **Every 
 6. **Lookups owned by the user**: for each `CalendarFeed` item, `DeleteItem ICS#<tokenHash>/FEED`; for each pending `ShareGrant.inviteTokenHash`, `DeleteItem INVITE#<hash>/INVITE`.
 7. **User partition**: `Query PK=USER#<sub>` (all items: counters, activity, consents, documents, contacts, trips and results, entries, markers, notifications, quotas, MAU markers, jobs, feedback, devices), delete, **`PROFILE` last**.
 8. **S3**: list and delete `vault/<sub>/`, `uploads/<sub>/`, `photos/<sub>/`, `exports/<sub>/`, `summaries/<sub>/` (including noncurrent versions where versioning is on).
-9. **Evidence**: `UpdateItem DELETION#<hmac(sub)>/EVIDENCE SET completedAt`.
+9. **Evidence**: `UpdateItem DELETION#<hmac(sub)>/EVIDENCE SET completedAt REMOVE pendingSub, deletionId, GSI2PK, GSI2SK` (leaves `requestedAt`, `completedAt`, `trigger`, `expiresAt`; FR-027). Evidence still in `PURGEPENDING` after 1 hour with a failed or absent execution is restarted by the daily reconciler (AP-41).
+
+**Dev capacity (002)**: deletes consume base WCU for the item **and** each LSI copy (LSI1/LSI2 share the base 8 WCU), plus GSI1 WCU (5) for GSI1 items; a GSI that throttles also throttles the base write. A 500-item fixture account costs roughly 700-1,000 base WCU, so 1.5-2 minutes at 8 WCU/s without burst, about 60 s with burst. The purge task uses `BatchWriteItem` with an `UnprocessedItems` exponential-backoff loop and returns a continuation token after about 45 s of work (Step Functions loops), so no task depends on burst capacity.
+
+**`RegistryEntry.files`** (002): optional `{ bucket: 'documents' | 'exports'; keyAttribute: string; archivePath: (item) => string }` used by the export worker to copy S3 files into the archive. 002 declares none with data; 003 (`Pet.photoKey`) and 006 (`Document.s3Key`) add theirs; the worker's IAM read grant on those prefixes is created by 002.
+
+**`api-admin` partition allow-list** (002, plan D10): IAM `ForAllValues:StringLike dynamodb:LeadingKeys` = `USER#*`, `DELETION#*`, `RATE#*`, `CONFIG#*`, `SYS#*` on the main table (pet and import partitions unreachable, FR-191). The user partition still holds `DOC#`/`CONTACT#`/`TRIP#` metadata: the admin code reads only `PROFILE`, `COUNTERS`, `ACTIVITY`, `QUOTA#<month>` and writes `PROFILE`, `QUOTA#<month>` (+ the deletion transaction), asserted by unit tests; `api-admin` has no documents-bucket or KMS grant. Later slices add their partitions to the list (008 `AISPEND#*`, 009 `RULES#*`, 011 `METRICS#*`).
 
 Not deleted by the purge, by design:
 - `PendingSignUp` (TTL 7 days, deleted at confirmation, so it never coexists with an account for long) and the unknown-user `SignInLockout` `LOCKOUT#<emailHmac>` (TTL 24 h): hashed lookups that are not enumerated by the purge, like `RATE#`. Their `DATA_REGISTRY` entries: `PendingSignUp` is `location: 'lookup'`; `SignInLockout` has one entry for both variants (the registry is keyed by entity type), the known-user item being purged with `USER#<sub>`.
 - `RateLimitWindow` (hashed subjects, TTL ≤ 25 h) and `IdempotencyRecord` (TTL 24 h; may hold a response payload, gone well within the 30-day SLA).
-- `DeletionEvidence` (3 years, FR-027) and `AuditEntry` (1 year, FR-194 and NFR-014, identifiers only). The audit table keeping the `sub` of a deleted user for up to 1 year is a legitimate-interest retention (NFR-018) that the record of processing must state. **To confirm in slice 002** with the technical-writer (DPIA screening).
+- `DeletionEvidence` (3 years, FR-027) and `AuditEntry` (1 year, FR-194 and NFR-014, identifiers only). The audit table keeping the `sub` of a deleted user for up to 1 year is a legitimate-interest retention (NFR-018) that the record of processing must state. **Confirmed in slice 002** (spec CL-12): the Privacy Policy states the ≤ 1-year audit retention under legitimate interest; final legal wording is OQ-6.
+- `PendingEmailChange` is in the user partition and purged with it (registry `location: 'user-partition'`, `exported: false`).
 - `MetricAggregate` (no personal data).
 - PITR backups age out within 35 days (FR-024, NFR-020).
 
@@ -725,7 +788,6 @@ Not deleted by the purge, by design:
 | Item | Expected | Guard |
 |---|---|---|
 | RulesVersion | 50-150 KB JSON (FR/EN texts, national notes for ~30 countries) | stored gzipped in `contentGz` (≈ 10-25 KB). Publication refuses compressed content above 300 KB; beyond that, split into `VER#<v>#PART#<nn>` items (not expected before v1.1 pack extensions) |
-| LegalDocumentVersion | 20-60 KB markdown | refuse > 300 KB |
 | ReferenceCaseRun | 40-300 cases × ≈ 300 bytes | if > 300 KB, store the details in `RUN#<v>#<ts>#<nn>` chunks |
 | ImportPageResult | 5-20 KB | field count and string length capped by the extraction schema (NFR-016) |
 | CheckResult | ≤ 5 pets × ≈ 15 items ≈ 20 KB | fine |
@@ -740,7 +802,7 @@ Not deleted by the purge, by design:
 - **MetricAggregate** (`METRICS#<month>`): the stream aggregator sums each batch in memory and writes one `ADD` per metric per batch, so writes stay low (≤ a few per second).
 - **Idempotency** (`IDEMP#<fn>`): one partition per function (Powertools static PK). Idempotent POSTs are user actions (≤ about 5/s at 10x), against 1,000 WCU/s.
 - **Rate limits**: an abusive IP hammers one item, which is throttled by API Gateway route throttles first. One partition per subject keeps it isolated.
-- **GSI2 job buckets** (`INACTIVE#<month>`, `TRIPMONTH#<month>`, `FEEDBACK#open`, `IMPEXP#<date>`, `APPT#<date>`): written at user-action rates, read by daily jobs. The biggest is `TRIPMONTH#2027-07` (summer) with a few thousand keys at 10x, read once per publication.
+- **GSI2 job buckets** (`INACTIVE#<month>`, `PURGEDUE#<date>`, `PURGEPENDING`, `TRIPMONTH#<month>`, `FEEDBACK#open`, `IMPEXP#<date>`, `APPT#<date>`): written at user-action rates, read by daily jobs. The biggest is `TRIPMONTH#2027-07` (summer) with a few thousand keys at 10x, read once per publication.
 - **GSI1** partitions are per user and small.
 
 ## 13. Capacity plan
@@ -816,7 +878,7 @@ Use the classic CDK `aws-dynamodb.Table` construct in both envs (000 plan D9, AD
 **Other**
 - SSM SecureString `/truffe-pet-health/<env>/api/cursor-hmac-key` (32 random bytes, created once by `iam/apply-iam.sh` or a runbook step, because CloudFormation cannot create SecureStrings) and `/truffe-pet-health/<env>/api/email-hmac-key` (for the `EMAIL#` lookup and `DELETION#` pseudonymised ids).
 - IAM (for aws-iam-security-engineer): API and worker roles get `dynamodb:GetItem, BatchGetItem, Query, PutItem, UpdateItem, DeleteItem, BatchWriteItem, TransactWriteItems, TransactGetItems, ConditionCheckItem` on the main table and `table/.../index/*`. **No `Scan`** in any app role, and an explicit Deny of `dynamodb:Scan` in the boundary for `table/truffe-pet-health-*`. Audit: `PutItem` + `Query` only, Deny `UpdateItem/DeleteItem/BatchWriteItem`. Stream consumers: `dynamodb:DescribeStream, GetRecords, GetShardIterator, ListStreams` on the stream ARN (CDK grants).
-- Seeds: **slice 000 writes no item** (000 plan D14). Each seed belongs to the slice that defines its schema: `CONFIG#app/CURRENT` to 003/006/008 (each adds its own fields), `CONFIG#ai/CURRENT` to 008, `SYS#JOBS/notification-sweep` to 004 (the sweep initialises its watermark itself when the item is absent), the legal documents to 002, and `RULES#eu-internal` version `2026.1` (draft) plus the reference cases to 009. Seeds run from a slice seed script, never from CloudFormation.
+- Seeds: **slice 000 writes no item** (000 plan D14). Each seed belongs to the slice that defines its schema: `CONFIG#app/CURRENT` to 003/006/008 (each adds its own fields), `CONFIG#ai/CURRENT` to 008, `SYS#JOBS/notification-sweep` to 004 (the sweep initialises its watermark itself when the item is absent), no legal document item (002 ships the legal manifest as repository content, ADR-0018), and `RULES#eu-internal` version `2026.1` (draft) plus the reference cases to 009. Seeds run from a slice seed script, never from CloudFormation.
 
 ## 16. Migration, backfill and forward compatibility
 
@@ -833,9 +895,9 @@ Use the classic CDK `aws-dynamodb.Table` construct in both envs (000 plan D9, AD
 
 | # | Point | Slice |
 |---|---|---|
-| 1 | Audit entries keep the `sub` of deleted users for 1 year: confirm the legitimate-interest wording in the record of processing | 002 |
+| 1 | ~~Audit entries keep the `sub` of deleted users for 1 year: confirm the legitimate-interest wording in the record of processing~~ **Closed (002, v1.4)**: stated in the Privacy Policy (spec CL-12); final legal wording tracked as OQ-6 | 002 |
 | 2 | Whether the email-sender caches the email on `PROFILE` (then sync on FR-018 email change) or calls `AdminGetUser` per message | 004 |
 | 3 | `Pet.rabiesSnapshot` denormalisation for the dashboard (recommended) or per-pet LSI2 queries on read | 009 |
 | 4 | Travel plan horizon cap (`TRIP_HORIZON_MONTHS = 24`), enforced by validation | 010 |
 | 5 | ~~Dev capacity: fixed provisioned or capped auto scaling~~ **Closed (000, v1.1)**: fixed provisioned, no auto scaling, 0 auto-scaling alarms (ADR-0002 orchestrator note, 000 plan D9) | 000 |
-| 6 | Legal baseline (001 → 002): accounts created by 001 record Terms and Privacy **sequence 1** (D11). 002 MUST publish its first versions as seq 1 (`LEGAL#terms` / `fr#0001`, `en#0001`, same for privacy); if it cannot, it publishes seq 1 as the initial text and marks seq 2 material, so FR-029 asks every early user to accept | 002 |
+| 6 | ~~Legal baseline (001 → 002): accounts created by 001 record Terms and Privacy **sequence 1** (D11); 002 must publish its first versions as seq 1~~ **Closed (002, v1.4, ADR-0018)**: `terms` seq 1 and `privacy` seq 1 are the first entries of the repository manifest (FR and EN share the seq); the final wording is a later seq (011) | 002 |

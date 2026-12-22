@@ -55,6 +55,14 @@ const refName = (schema: unknown): string | undefined =>
     ? schema.$ref.slice(REF_PREFIX.length)
     : undefined;
 
+/** 001 view of the session: 002 extends SessionResponseSchema (checked by openapi-002.test.ts). */
+const SessionResponse001Schema = SessionResponseSchema.omit({
+  staffRoles: true,
+  pendingAcceptances: true,
+  exportReady: true,
+  mfaResetPending: true,
+});
+
 /** Component schema -> Zod schema, for those that have a Zod mirror in packages/shared. */
 const ZOD_BY_SCHEMA: Record<string, z.ZodType> = {
   Lang: LangSchema,
@@ -64,7 +72,7 @@ const ZOD_BY_SCHEMA: Record<string, z.ZodType> = {
   SignUpAccepted: SignUpAcceptedSchema,
   ResendCodeRequest: ResendCodeRequestSchema,
   ResendAccepted: ResendAcceptedSchema,
-  SessionResponse: SessionResponseSchema,
+  SessionResponse: SessionResponse001Schema,
   LanguageRequest: LanguageRequestSchema,
   ChangePasswordRequest: ChangePasswordRequestSchema,
   MfaStateResponse: MfaStateResponseSchema,
@@ -166,8 +174,9 @@ describe('ErrorCode vs OpenAPI enum (full set after 001) [FR-015] [FR-012]', () 
 
   it('[FR-015] components.schemas.ErrorCode.enum equals the ErrorCode enum, in order', () => {
     expect(new Set(openapiCodes).size).toBe(openapiCodes.length);
-    expect(openapiCodes).toEqual(Object.values(ErrorCode));
-    expect([...openapiCodes].sort()).toEqual([...ErrorCodeSchema.options].sort());
+    // 002 appends codes (contract and ErrorCode together): the 001 enum is a prefix.
+    expect(openapiCodes).toEqual(Object.values(ErrorCode).slice(0, openapiCodes.length));
+    for (const code of openapiCodes) expect(ErrorCodeSchema.options).toContain(code);
   });
 
   it('[FR-012] 001 adds INVALID_CREDENTIALS, MFA_NOT_ENABLED and EMAIL_DELIVERY_UNAVAILABLE', () => {
@@ -260,7 +269,7 @@ describe('component schemas vs Zod [FR-001] [FR-004] [FR-010] [FR-012] [FR-013] 
   });
 
   it('[FR-033] SessionResponse agrees (uuid sub, status active, Lang, date-time)', () => {
-    compareObject('SessionResponse', SessionResponseSchema, ['timeZone']);
+    compareObject('SessionResponse', SessionResponse001Schema, ['timeZone']);
     const tz = asObj(asObj(asObj(schemas.SessionResponse, 's').properties, 'p').timeZone, 'tz');
     expect(tz.maxLength).toBe(64);
   });

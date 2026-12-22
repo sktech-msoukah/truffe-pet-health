@@ -1,0 +1,87 @@
+{
+  "hub": {
+    "title": "Paramètres du compte",
+    "profile": "Profil",
+    "notifications": "Notifications",
+    "email": "Adresse e-mail",
+    "privacy": "Vie privée et données",
+    "deleteAccount": "Supprimer mon compte"
+  },
+  "profile": {
+    "title": "Profil",
+    "displayName": "Nom affiché",
+    "displayNameHint": "Ce nom apparaît dans l’application.",
+    "preview": "Aperçu : {name}",
+    "language": "Langue",
+    "timeZone": "Fuseau horaire",
+    "timeZoneSearch": "Rechercher un fuseau horaire",
+    "timeZoneDeviceDefault": "Fuseau de cet appareil ({zone})",
+    "homeCountry": "Pays de résidence",
+    "save": "Enregistrer le profil",
+    "saved": "Profil enregistré."
+  },
+  "notifications": {
+    "title": "Notifications",
+    "emailReminders": "Recevoir les rappels par e-mail",
+    "sendTime": "Heure d’envoi",
+    "sendTimeHint": "Format HH:mm, par exemple 08:30.",
+    "leadTimes": "Rappels avant l’échéance",
+    "leadTime": {
+      "d0": "Le jour même",
+      "d1": "1 jour avant",
+      "d3": "3 jours avant",
+      "d7": "7 jours avant"
+    },
+    "weeklyDigest": "Récapitulatif hebdomadaire",
+    "importReady": "E-mails prêts à être importés dans mon agenda",
+    "save": "Enregistrer les notifications",
+    "saved": "Préférences enregistrées."
+  },
+  "preferences": {
+    "conflict": "Vos préférences ont été modifiées ailleurs. Rechargez la page avant d’enregistrer.",
+    "reload": "Recharger",
+    "invalidTime": "Saisissez une heure au format HH:mm, entre 00:00 et 23:59.",
+    "pendingEmailChange": "Un changement d’adresse e-mail est en attente."
+  },
+  "email": {
+    "title": "Adresse e-mail",
+    "current": "Adresse actuelle : {email}",
+    "newEmail": "Nouvelle adresse e-mail",
+    "submit": "Envoyer le code",
+    "codeLabel": "Code reçu par e-mail",
+    "confirm": "Confirmer",
+    "requested": "Un code a été envoyé à la nouvelle adresse. Il est valable 24 heures.",
+    "changed": "Votre adresse e-mail a été modifiée.",
+    "conflict": "Cette adresse ne peut pas être utilisée. Essayez-en une autre.",
+    "invalidCode": "Code incorrect ou expiré."
+  },
+  "privacy": {
+    "title": "Vie privée et données",
+    "exportTitle": "Exporter mes données",
+    "exportIntro": "Nous préparons une archive de vos données. Elle reste disponible au téléchargement pendant une durée limitée.",
+    "exportRequest": "Demander un export",
+    "exportPending": "Export en préparation…",
+    "exportReady": "Votre export est prêt jusqu’au {date}.",
+    "exportDownload": "Télécharger l’export",
+    "exportExpired": "Cet export a expiré.",
+    "exportLimit": "Vous pourrez demander un nouvel export le {date}.",
+    "legalTitle": "Documents juridiques",
+    "legalAccepted": "Version acceptée : {version}"
+  },
+  "deletion": {
+    "title": "Supprimer mon compte",
+    "warning": "La suppression est définitive. Vos données seront effacées selon le calendrier indiqué dans le courriel de confirmation.",
+    "confirmLabel": "Saisissez « SUPPRIMER » pour confirmer",
+    "confirmWord": "SUPPRIMER",
+    "submit": "Demander la suppression",
+    "requested": "Suppression demandée. Un e-mail de confirmation vous a été envoyé.",
+    "deletedTitle": "Votre compte a été supprimé",
+    "deletedBody": "Merci d’avoir utilisé Truffe. Vos données seront effacées définitivement.",
+    "cancelInactivity": "Votre compte restera actif. Connectez-vous pour annuler la suppression."
+  },
+  "banners": {
+    "inactivity": "Votre compte est inactif. Il sera supprimé à la date indiquée si vous ne vous connectez pas.",
+    "deletionPending": "La suppression de votre compte est en cours.",
+    "mfaReset": "Notre équipe a réinitialisé l’authentification à deux facteurs de votre compte. Configurez-la à nouveau."
+  }
+}

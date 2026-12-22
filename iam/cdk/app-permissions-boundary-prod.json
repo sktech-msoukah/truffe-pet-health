@@ -56,7 +56,8 @@
         "logs:DescribeLogGroups",
         "xray:PutT*",
         "xray:GetSampling*",
-        "dynamodb:ListStreams"
+        "dynamodb:ListStreams",
+        "ses:DeleteSuppressedDestination"
       ],
       "Resource": "*"
     },

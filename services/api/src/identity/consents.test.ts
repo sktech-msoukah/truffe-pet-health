@@ -8,7 +8,6 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
-  QueryCommand,
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -30,6 +29,7 @@ import {
 } from '../platform/middleware/session-guard.ts';
 import * as secrets from '../platform/secrets.ts';
 import { consentsRouteOptions, postConsents } from './consents.ts';
+import { setManifestForTests } from '@truffe-pet-health/shared/legal/manifest';
 import { clearLegalVersionCache } from './legal-versions.ts';
 
 vi.mock('../platform/secrets.ts', async (orig) => ({
@@ -71,7 +71,15 @@ beforeEach(() => {
   }));
   ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
   ddb.on(PutCommand).resolves({});
-  ddb.on(QueryCommand).resolves({ Items: [{ seq: 3, versionLabel: '2026-12' }] });
+  setManifestForTests(
+    (['terms', 'privacy'] as const).map((docType) => ({
+      docType,
+      seq: 3,
+      versionLabel: '2026-12',
+      material: true,
+      effectiveAt: '2026-01-01T00:00:00Z',
+    })),
+  );
   ddb.on(TransactWriteCommand).resolves({});
   cognito.on(AdminGetUserCommand).resolves({
     UserAttributes: [

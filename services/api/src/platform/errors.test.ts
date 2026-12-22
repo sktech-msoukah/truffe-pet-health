@@ -11,6 +11,11 @@ import {
   MfaAlreadyEnabledError,
   MfaNotEnabledError,
   EmailDeliveryUnavailableError,
+  InvalidVerificationCodeError,
+  ExportNotReadyError,
+  ExportExpiredError,
+  AccountStateConflictError,
+  StaffMfaRequiredError,
   InvalidCursorError,
   MethodNotAllowedError,
   NotFoundError,
@@ -40,6 +45,11 @@ const SUBCLASSES: [new () => AppError, ErrorCode, number][] = [
   [InvalidCredentialsError, ErrorCode.INVALID_CREDENTIALS, 400],
   [MfaNotEnabledError, ErrorCode.MFA_NOT_ENABLED, 409],
   [EmailDeliveryUnavailableError, ErrorCode.EMAIL_DELIVERY_UNAVAILABLE, 503],
+  [InvalidVerificationCodeError, ErrorCode.INVALID_VERIFICATION_CODE, 400],
+  [ExportNotReadyError, ErrorCode.EXPORT_NOT_READY, 409],
+  [ExportExpiredError, ErrorCode.EXPORT_EXPIRED, 410],
+  [AccountStateConflictError, ErrorCode.ACCOUNT_STATE_CONFLICT, 409],
+  [StaffMfaRequiredError, ErrorCode.STAFF_MFA_REQUIRED, 409],
   [MfaAlreadyEnabledError, ErrorCode.MFA_ALREADY_ENABLED, 409],
 ];
 

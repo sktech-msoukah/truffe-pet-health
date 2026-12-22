@@ -5,6 +5,8 @@ import {
   ENTITY_TYPES,
   GSI1_PREFIX,
   KeyFormatError,
+  type ProfileStatus,
+  type RegistryEntry,
   SK_PREFIX,
   SLOT_MINUTES,
   SLOT_SHARDS,
@@ -334,12 +336,56 @@ describe('[PFR-021] ENTITY_TYPES and DATA_REGISTRY', () => {
   });
 });
 
+describe('[FR-018] [FR-020] [FR-024] [FR-027] [NFR-020] 002 key deltas', () => {
+  const GUID = '0b5e7c2d-9a1f-0c3e-c4d5-6e7f8a9b0c1d'; // Cognito GUID, not an RFC 9562 UUID
+  it('[FR-018] PendingEmailChange key, registry entry and 24 h TTL', () => {
+    expect(keys.pendingEmailChange(GUID)).toEqual({ PK: `USER#${GUID}`, SK: 'EMAILCHANGE' });
+    expect(ENTITY_TYPES).toContain('PendingEmailChange');
+    expect(DATA_REGISTRY.PendingEmailChange).toEqual({
+      location: 'user-partition',
+      exported: false,
+      purge: 'Query USER#<sub>',
+    });
+    expect(TTL_SECONDS.pendingEmailChange).toBe(86_400);
+  });
+  it('[FR-027] [NFR-020] LegalDocumentVersion is gone (ADR-0018)', () => {
+    expect(ENTITY_TYPES as readonly string[]).not.toContain('LegalDocumentVersion');
+    expect(Object.keys(DATA_REGISTRY)).not.toContain('LegalDocumentVersion');
+    expect('legal' in pk).toBe(false);
+    expect('legalDocumentVersion' in keys).toBe(false);
+  });
+  it('[FR-024] gsi2.purgePending is the sparse PURGEPENDING bucket', () => {
+    expect(gsi2.purgePending('2026-12-22T10:00:00Z', 'ab12')).toEqual({
+      GSI2PK: 'PURGEPENDING',
+      GSI2SK: '2026-12-22T10:00:00Z#ab12',
+    });
+    expect(() => gsi2.purgePending('x', 'a#b')).toThrow(KeyFormatError);
+  });
+  it('[FR-020] [FR-024] audit targets export, deletion and legal and ProfileStatus values', () => {
+    expect(auditIndexKeys.byTarget('export', 'e1', 't', 'a').GSI2PK).toBe('TARGET#export#e1');
+    expect(auditIndexKeys.byTarget('deletion', 'h', 't', 'a').GSI2PK).toBe('TARGET#deletion#h');
+    expect(auditIndexKeys.byTarget('legal', 'terms-2', 't', 'a').GSI2PK).toBe(
+      'TARGET#legal#terms-2',
+    );
+    const statuses: ProfileStatus[] = ['active', 'disabled', 'deleting'];
+    expect(statuses).toHaveLength(3);
+  });
+  it('[FR-020] RegistryEntry accepts an optional files descriptor', () => {
+    const entry: RegistryEntry = {
+      location: 'user-partition',
+      exported: true,
+      purge: 'x',
+      files: { bucket: 'documents', keyAttribute: 's3Key', archivePath: () => 'files/x' },
+    };
+    expect(entry.files?.archivePath({})).toBe('files/x');
+  });
+});
+
 describe('[PFR-021] builders produce the formats of data-model section 4', () => {
   it('[PFR-021] partition keys', () => {
     expect(pk.user(SUB)).toBe(`USER#${SUB}`);
     expect(pk.pet(PET)).toBe(`PET#${PET}`);
     expect(pk.import('imp1')).toBe('IMPORT#imp1');
-    expect(pk.legal('terms')).toBe('LEGAL#terms');
     expect(pk.rules('eu-internal')).toBe('RULES#eu-internal');
     expect(pk.config('ai')).toBe('CONFIG#ai');
     expect(pk.config('app')).toBe('CONFIG#app');
@@ -440,10 +486,6 @@ describe('[PFR-021] builders produce the formats of data-model section 4', () =>
   });
 
   it('[PFR-021] global keys: legal, rules, config, spend, metrics, watermarks, rate, evidence', () => {
-    expect(keys.legalDocumentVersion('terms', 'fr', 12)).toEqual({
-      PK: 'LEGAL#terms',
-      SK: 'fr#0012',
-    });
     expect(keys.rulesVersion('eu-internal', '2026.1')).toEqual({
       PK: 'RULES#eu-internal',
       SK: 'VER#2026.0001',
