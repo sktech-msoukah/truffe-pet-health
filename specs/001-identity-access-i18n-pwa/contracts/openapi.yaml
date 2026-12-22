@@ -375,7 +375,7 @@ paths:
               example: { code: INVALID_CREDENTIALS, message: errors.invalidCredentials }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409':
-          description: MFA is not enabled on the account (MFA_NOT_ENABLED) or consents missing (TERMS_ACCEPTANCE_REQUIRED)
+          description: MFA is not enabled on the account (MFA_NOT_ENABLED), consents missing (TERMS_ACCEPTANCE_REQUIRED), or the caller is staff, who must keep MFA (STAFF_MFA_REQUIRED, added by 002)
           headers:
             x-correlation-id: { $ref: '#/components/headers/CorrelationId' }
           content:

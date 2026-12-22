@@ -1,4 +1,10 @@
-import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DeleteCommand,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import type { LegalManifestEntry } from '@truffe-pet-health/shared/legal/manifest';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,6 +63,7 @@ beforeEach(() => {
   ddb.on(GetCommand).resolves({});
   ddb.on(UpdateCommand).resolves({});
   ddb.on(DeleteCommand).resolves({});
+  ddb.on(PutCommand).resolves({});
   [mailer.send, startDeletion, startPurge, describePurge, audit, getEmail].forEach((m) =>
     m.mockReset(),
   );
@@ -138,6 +145,17 @@ describe('[FR-215] inactivity-warn', () => {
       .find((i) => i.Key?.SK === 'ACTIVITY')!;
     expect(upd.UpdateExpression).toBe('ADD noticeAttempts :one');
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('[FR-215] a skipped warning (no email sender) does not schedule the deletion', async () => {
+    arrange({ GSI2PK: cutoffBucket, lastSignInAt: '2027-01-01T10:00:00Z' });
+    mailer.send.mockResolvedValue('skipped');
+    const out = await run();
+    expect(out[0]).toMatchObject({ scheduled: 0, retry: 1 });
+    expect(audit).not.toHaveBeenCalled();
+    expect(
+      ddb.commandCalls(UpdateCommand).some((c) => c.args[0].input.Key?.SK === 'ACTIVITY'),
+    ).toBe(false);
   });
 
   it('[FR-215] after 7 failed notices the deletion is scheduled with reason notice_undeliverable', async () => {
@@ -416,4 +434,69 @@ describe('[FR-029] legal-campaign', () => {
     expect(out[0]).toMatchObject({ stopped: 'cap', sent: 2000 });
     expect(wmWrites().at(-1)!.ExpressionAttributeValues).toMatchObject({ ':a2': 2000 });
   }, 60_000);
+
+  it('[FR-029] a stop right after a bucket finishes saves the NEXT bucket: no second email', async () => {
+    queryFor(buckets[0]!, gsi(buckets[0]!, SUB));
+    getFor(`USER#${SUB}`, 'PROFILE', { status: 'active', language: 'fr' });
+    let clockCalls = 0;
+    // time is up as soon as the first bucket page is done
+    const clock = () => (clockCalls++ < 2 ? 0 : 10_000_000);
+    const first = await run({ ...manifest(entry(2)), clock, budgetMs: 1000 });
+    expect(first[0]).toMatchObject({ stopped: 'budget', sent: 1 });
+    expect(wmWrites().at(-1)!.ExpressionAttributeValues).toMatchObject({ ':a1': buckets[1] });
+    expect(wmWrites().at(-1)!.UpdateExpression).toContain('REMOVE');
+    mailer.send.mockClear();
+    ddb.on(GetCommand, { Key: { PK: 'SYS#JOBS', SK: 'legal-notice#terms#0002' } }).resolves({
+      Item: { startedAt: TODAY.toISOString(), bucket: buckets[1], sent: 1, skipped: 0 },
+    });
+    await run(manifest(entry(2)));
+    expect(mailer.send).not.toHaveBeenCalled();
+  });
+
+  it('[FR-029] a user who moved bucket mid-campaign is not mailed twice (conditional marker)', async () => {
+    queryFor(buckets[5]!, gsi(buckets[5]!, SUB));
+    queryFor(buckets[40]!, gsi(buckets[40]!, SUB));
+    getFor(`USER#${SUB}`, 'PROFILE', { status: 'active', language: 'fr' });
+    const err = Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' });
+    ddb.on(PutCommand).resolvesOnce({}).rejects(err);
+    const out = await run(manifest(entry(2)));
+    expect(mailer.send).toHaveBeenCalledTimes(1);
+    expect(out[0]).toMatchObject({ sent: 1, skipped: 1 });
+    const puts = ddb.commandCalls(PutCommand).map((c) => c.args[0].input);
+    expect(puts[0]).toMatchObject({
+      Item: { PK: `USER#${SUB}`, SK: 'LEGALNOTICE#terms#0002' },
+      ConditionExpression: 'attribute_not_exists(PK)',
+    });
+  });
+
+  it('[FR-029] a failed send releases the marker so the next run can retry', async () => {
+    queryFor(buckets[0]!, gsi(buckets[0]!, SUB));
+    getFor(`USER#${SUB}`, 'PROFILE', { status: 'active', language: 'fr' });
+    mailer.send.mockResolvedValue('failed');
+    await run(manifest(entry(2)));
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
+  it('[NFR-029] paces every examined user (sent or skipped) with the injected sleep', async () => {
+    queryFor(buckets[0]!, gsi(buckets[0]!, SUB, 'b'.repeat(8), 'c'.repeat(8)));
+    ddb.on(GetCommand).resolves({ Item: { status: 'suspended' } });
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    await run({ ...manifest(entry(2)), sleep });
+    expect(sleep).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenCalledWith(350);
+  });
+
+  it('[FR-019] the legal email date uses the profile time zone and language (CL-07)', async () => {
+    queryFor(buckets[0]!, gsi(buckets[0]!, SUB));
+    getFor(`USER#${SUB}`, 'PROFILE', {
+      status: 'active',
+      language: 'en',
+      timeZone: 'Pacific/Auckland',
+    });
+    await run(manifest({ ...entry(2), effectiveAt: '2026-12-01T20:00:00Z' }));
+    // 20:00 UTC on 1 Dec is 09:00 on 2 Dec in Auckland
+    const sent = mailer.send.mock.calls[0]![0] as { params: { date: string } };
+    expect(sent.params.date).toContain('02 Dec 2026');
+    expect(sent.params.date).toContain('09:00');
+  });
 });

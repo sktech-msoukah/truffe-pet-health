@@ -111,7 +111,7 @@
   },
   "deletion": {
     "title": "Supprimer mon compte",
-    "warning": "La suppression est définitive. Vos données seront effacées selon le calendrier indiqué dans le courriel de confirmation.",
+    "warning": "La suppression est définitive et ne peut pas être annulée. Votre compte est désactivé immédiatement, toutes vos données sont effacées définitivement sous 30 jours et les sauvegardes expirent sous 35 jours.",
     "confirmLabel": "Saisissez « SUPPRIMER » pour confirmer",
     "confirmWord": "SUPPRIMER",
     "submit": "Demander la suppression",

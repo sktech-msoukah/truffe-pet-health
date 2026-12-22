@@ -255,7 +255,7 @@ export class Account extends Construct {
       [exports, [EXPORT_PREFIXES.exports, EXPORT_PREFIXES.summaries]],
     ];
     for (const [bucket, prefixes] of purgePrefixes) {
-      allow(purgeFn, ['s3:ListBucket', 's3:ListBucketVersions'], [bucket.bucketArn], {
+      allow(purgeFn, ['s3:ListBucketVersions'], [bucket.bucketArn], {
         StringLike: { 's3:prefix': prefixes.map((p) => `${p}*`) },
       });
       allow(

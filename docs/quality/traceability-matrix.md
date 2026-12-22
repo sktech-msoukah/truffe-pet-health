@@ -210,3 +210,61 @@ Evidence status for this section:
 - Not run on dev: CL-06 6th-resend block, browser sign-in with CSP, cross-account suite (registry empty), `av-scan-gate` (missing `AV_SELFTEST_FUNCTION_NAME`, slice 000). Firefox and WebKit not run on dev in QA.
 - One unexplained flake: identity suite run 1 had 6 failures (sign-out-all cascade) that did not reproduce.
 - T086 (ASVS F-2 formal closure) still open.
+
+## 002-account-privacy-backoffice
+
+Last updated: 2026-12-22 by spec-compliance-reviewer, iteration 1 (`docs/quality/002-account-privacy-backoffice/spec-compliance-1.md`). Provisional: T063 (technical-writer) replaces it with the full extraction of test names. Sources: `specs/002-account-privacy-backoffice/{spec,tasks}.md`, `checklists/requirements.md`, the code on branch `002-account-privacy-backoffice` (HEAD `1ce326c` plus the uncommitted wave 5 tests). Paths are relative to the repository root; `api/` = `services/api/src/`, `web/` = `apps/web/src/`.
+
+Status vocabulary: IMPLEMENTED+TESTED (unit, component, CDK or contract test passing; the dev acceptance suites T053/T054 are written and run in T061), DEVIATES (built differently from spec), and "deferred part → NNN" for the scenarios the spec scope notes assign to a later slice.
+
+| Req ID | Description | Feature | Code location | Test(s) | Status |
+|---|---|---|---|---|---|
+| FR-014 | Staff need MFA; guidance; no self MFA disable | F-003 | `api/platform/middleware/staff-guard.ts`, `api/identity/mfa.ts`, `api/admin/me.ts`, `web/admin/AdminGuard.tsx` | `staff-guard.test.ts`, `mfa.test.ts:341` (409 `STAFF_MFA_REQUIRED`), `AdminGuard.test.tsx`, `admin.acceptance.test.ts` | IMPLEMENTED+TESTED |
+| FR-016 | Display name, language, time zone, home country | F-004 | `api/account/preferences.ts`, `web/pages/settings/ProfileSettings.tsx` | `preferences.test.ts`, `ProfileSettings.test.tsx` | IMPLEMENTED+TESTED |
+| FR-017 | Notification preferences (defaults true/09:00/[7,0]/false/true) | F-004 | `packages/shared/src/api/account.ts`, `api/account/preferences.ts`, `web/pages/settings/NotificationSettings.tsx` | `preferences.test.ts:169`, `account.test.ts` (25:00 `time_format`), `NotificationSettings.test.tsx:63` | IMPLEMENTED+TESTED (FR-106 email assertion missing, m5; sending → 004) |
+| FR-018 | Email change after re-authentication, verify, notify old address | F-004 | `api/account/email-change.ts`, `web/pages/settings/ChangeEmail.tsx` | `email-change.test.ts`, `ChangeEmail.test.tsx`, account acceptance | IMPLEMENTED+TESTED (code reading manual, OQ-2) |
+| FR-019 | Dates and times in the user's zone and locale | F-004 | `web/account/useUserFormat.ts`, ESLint ban; emails `api/account/{deletion,export-worker,jobs}.ts` | `useUserFormat.test.tsx`, `jobs.test.ts` (inactivity warning zone) | DEVIATES: 3 emails use UTC (M1) |
+| FR-020 | Export of all personal data, ZIP with JSON and files | F-005 | `api/account/export-worker.ts`, `api/account/registry.ts`, `packages/shared/src/account/export-archive.ts` | `export-worker.test.ts:157,256`, `export-archive.test.ts`, `export.acceptance.suite.ts` | IMPLEMENTED+TESTED (12 documents → 006) |
+| FR-021 | Async, ≤ 24 h, email + in-app, signed-in download, 7-day expiry | F-005 | `api/account/exports.ts`, `api/account/export-worker.ts`, `web/pages/settings/ExportSection.tsx` | `exports.test.ts:265` (410), `export-worker.test.ts:192`, `ExportSection.test.tsx`, `workflows-stack.test.ts:243` | IMPLEMENTED+TESTED |
+| FR-022 | One export per 24 h | F-005 | `api/account/exports.ts` (EXPORTGATE) | `exports.test.ts:122`, `export.acceptance.suite.ts:40` | IMPLEMENTED+TESTED |
+| FR-023 | Delete after password (+ MFA) and explicit confirmation | F-006 | `api/account/deletion-route.ts`, `web/pages/settings/DeleteAccount.tsx` | `deletion-route.test.ts`, `DeleteAccount.test.tsx` | IMPLEMENTED+TESTED |
+| FR-024 | Disable, revoke sessions, cancel reminders/exports, purge ≤ 30 days | F-006 | `api/account/deletion.ts`, `api/account/purge-worker.ts`, `infra/lib/constructs/account.ts` | `deletion.test.ts:67,194`, `purge-worker.test.ts`, `workflows-stack.test.ts:334` | IMPLEMENTED+TESTED ("No more emails" → 004) |
+| FR-025 | Confirmation email; same email reusable | F-006 | `api/account/deletion.ts` (step 6), purge `identity` unit | `deletion.test.ts:229,252`, account acceptance (re-sign-up) | IMPLEMENTED+TESTED (email date zone M1) |
+| FR-026 | Revoke grants on deletion (v1.1) | F-006 | `api/account/purge-worker.ts` (`grants` unit) | `purge-worker.test.ts:391` | IMPLEMENTED+TESTED (no-op; → 014) |
+| FR-027 | Minimal evidence, ≤ 3 years | F-006 | `api/account/evidence.ts`, `purge-worker.ts` (`complete`) | `evidence.test.ts:20`, `purge-worker.test.ts:502` | IMPLEMENTED+TESTED |
+| FR-215 | Inactivity: email at 36 months, delete 30 days later unless sign-in | F-006 | `api/account/jobs.ts`, `api/identity/post-auth.ts`, scheduler in `infra/lib/constructs/account.ts` | `jobs.test.ts:143,179,208`, `post-auth.test.ts:87,101` | IMPLEMENTED+TESTED (m4: `skipped` counted as delivered) |
+| FR-028 | Five legal pages FR/EN, footer links, signed out | F-007 | `packages/shared/src/legal/{manifest.ts,content/}`, `web/pages/legal/LegalPage.tsx`, footer | `manifest.test.ts`, `LegalPage.test.tsx`, `Footer.test.tsx`, `legal.spec.ts` (T052) | IMPLEMENTED+TESTED |
+| FR-029 | Versioning; material update gate; campaign email; acceptance recorded | F-007 | `api/platform/middleware/session-guard.ts`, `api/account/acceptances.ts`, `api/account/jobs.ts`, `web/account/AcceptanceGate.tsx` | `session-guard.test.ts`, `acceptances.test.ts:74,124`, `jobs.test.ts` (campaign), `gates.test.tsx:64` | IMPLEMENTED+TESTED (m2) |
+| FR-030 | Only necessary storage, no trackers, listed in the Privacy Policy | F-007 | `web/platform/storage-inventory.ts`, `privacy.v1.md` | `storage-inventory.test.ts:21,37,50`, `privacy-by-default.spec.ts` (T052) | IMPLEMENTED+TESTED |
+| FR-031 | DISC-1 acknowledged at first sign-in; footer | F-007 | `web/account/Disc1Gate.tsx`, `web/components/ui/Disc1Footer.tsx`, `api/account/acceptances.ts` | `resolve.test.ts:34`, `acceptances.test.ts:98`, `gates.test.tsx` (DISC-1), `ui-002.test.tsx` | IMPLEMENTED+TESTED (footer placement → 005/007/010) |
+| FR-190 | Back office only for staff with MFA, else 404 | F-041 | `api/platform/middleware/staff-guard.ts`, `api/admin/handler.ts`, `web/admin/AdminGuard.tsx` | `admin/handler.test.ts`, `users.test.ts:92,98`, `AdminGuard.test.tsx` | IMPLEMENTED+TESTED |
+| FR-191 | Exact-email search, metadata only | F-041 | `api/admin/users.ts`, `api/admin/user-metadata.ts`, `web/admin/UserSearch.tsx` | `users.test.ts:144,162`, `user-metadata.test.ts`, `api-stack.test.ts:364` | IMPLEMENTED+TESTED |
+| FR-192 | Disable/enable, resend, quota reset, suppression clear, MFA reset | F-041 | `api/admin/users.ts`, `web/admin/{UserDetail,ActionDialog}.tsx` | `users.test.ts:107-315`, `ActionDialog.test.tsx` | IMPLEMENTED+TESTED |
+| FR-193 | Admin assigns roles; never one's own | F-041 | `api/admin/roles.ts`, `web/admin/RolesEditor.tsx` | `roles.test.ts:64,100,116`, `RolesEditor.test.tsx` | IMPLEMENTED+TESTED |
+| FR-194 | Immutable audit log, filters, 1 year | F-041 | `api/admin/audit-log.ts`, `api/platform/{audit,cursor}.ts`, `web/admin/AuditLog.tsx` | `audit-log.test.ts`, `cursor.test.ts`, `AuditLog.test.tsx`, `api-stack.test.ts:391` | IMPLEMENTED+TESTED |
+| FR-195 | Support triggers the standard deletion | F-041 | `api/admin/users.ts` (deletion), `api/account/deletion.ts` | `users.test.ts:332,359` | IMPLEMENTED+TESTED |
+| US-007 | Staff accounts require MFA | F-003, F-041 | as FR-014, FR-190 | as FR-014, FR-190 | IMPLEMENTED+TESTED (T062 pending) |
+| US-008 | Language, zone, country, notifications | F-004 | as FR-016, FR-017, FR-019 | as FR-016, FR-017, FR-019 | PARTIAL (M1, m5; sending → 004) |
+| US-009 | Change email | F-004 | as FR-018 | as FR-018 | IMPLEMENTED+TESTED (manual code, OQ-2) |
+| US-010 | Download all data | F-005 | as FR-020 to FR-022 | as FR-020 to FR-022 | IMPLEMENTED+TESTED (12 documents → 006) |
+| US-011 | Delete account and data | F-006 | as FR-023 to FR-027, FR-215 | as FR-023 to FR-027, FR-215 | IMPLEMENTED+TESTED (→ 004, 014) |
+| US-012 | Legal pages before sign-up | F-007 | as FR-028, FR-030 | as FR-028, FR-030 | IMPLEMENTED+TESTED (e2e at T052/T058) |
+| US-013 | Accept updated terms | F-007 | as FR-029 | as FR-029 | IMPLEMENTED+TESTED |
+| US-014 | Not a vet (DISC-1) | F-007 | as FR-031 | as FR-031 | IMPLEMENTED+TESTED (→ 005/007/010) |
+| US-065 | Support without pet data | F-041 | as FR-191 to FR-193, FR-195 | as FR-191 to FR-193, FR-195 | IMPLEMENTED+TESTED |
+| US-066 | Immutable audit log | F-041 | as FR-194 | as FR-194 | IMPLEMENTED+TESTED |
+| NFR-001 | p95 of 002 routes (SC-002-009) | — | — | T053 latency assertions | PENDING DEPLOY (T061) |
+| NFR-009 | Re-authentication, staff gate, Zod, signed cursors | — | `api/account/{email-change,deletion-route}.ts`, staff guard, `api/platform/cursor.ts` | `email-change.test.ts`, `deletion-route.test.ts`, `cursor.test.ts`; `asvs-l2.md` PASS | IMPLEMENTED+TESTED |
+| NFR-010 | Foreign export id 404; admin 404 for non-staff | — | `api/account/exports.ts`, staff guard | `exports.test.ts` (404), `tests/acceptance/cross-account/registry.ts` (22 routes), `admin/handler.test.ts` | IMPLEMENTED+TESTED |
+| NFR-011 | Rate limits of 002 (CL-23) | — | `packages/shared/src/account/limits.ts`, route options | `users.test.ts:179`, handler tests | IMPLEMENTED+TESTED |
+| NFR-013 | Staff MFA, least privilege | — | `infra/lib/stacks/{api,workflows}-stack.ts`, `iam/cdk/*boundary*.json` | `api-stack.test.ts:337,364`, `workflows-stack.test.ts:334`; `iam-reconciliation.md` PASS | IMPLEMENTED+TESTED |
+| NFR-014 | Audit of every 002 action, identifiers only | — | `packages/shared/src/account/audit-actions.ts`, `api/platform/audit.ts` | `deletion.test.ts:262`, `users.test.ts:144,187` | IMPLEMENTED+TESTED |
+| NFR-019 | Export, erasure, rectification, privacy contact | — | as FR-018, FR-020, FR-023 | `export-worker.test.ts:157,359` | IMPLEMENTED+TESTED (contact placeholder OQ-3) |
+| NFR-020 | TTLs: export 7 d, gate 25 h, evidence 3 y, audit 1 y, email change 24 h | — | `packages/shared/src/model/keys.ts`, `api/account/*` | `purge-worker.test.ts:539`, `audit.test.ts` | IMPLEMENTED+TESTED |
+| NFR-021 | No third party, no cookie | — | web app | `storage-inventory.test.ts`, `privacy-by-default.spec.ts` (T052) | IMPLEMENTED+TESTED (e2e at T058) |
+| NFR-022 | WCAG 2.1 AA on 002 screens | — | `web/components/ui/*`, settings, admin, legal | `ui-002.test.tsx` and component axe tests; Playwright axe (T052) | IMPLEMENTED+TESTED (Playwright at T058) |
+| NFR-023 | i18n parity, legal FR/EN | — | `packages/shared/src/i18n/{fr,en}/*`, legal content | `check.test.ts`, `manifest.test.ts` | IMPLEMENTED+TESTED |
+| NFR-024 | Browser matrix | — | — | `tests/e2e/*.spec.ts` (T052) | PENDING (T052/T058) |
+| NFR-029 | Correlation ids, purge/export alarms | — | `infra/lib/stacks/observability-stack.ts`, `infra/lib/constructs/account.ts` | `observability-stack.test.ts:120` | IMPLEMENTED+TESTED |
+| NFR-031 | ≤ USD 1/month, no ESM, no fixed-price resource | — | `infra/lib/constructs/account.ts` | `workflows-stack.test.ts:254`, `config.test.ts:82` | IMPLEMENTED+TESTED |
+| NFR-033 | Legal documents versioned FR/EN | — | `packages/shared/src/legal/*` | `manifest.test.ts` | IMPLEMENTED+TESTED (final wording 011, OQ-5/OQ-6) |

@@ -189,6 +189,21 @@ describe('export worker', () => {
     expect(JSON.stringify(data)).not.toMatch(/GSI1|LSI1|"PK"|"SK"/);
   });
 
+  it('[US-008] [FR-017] the export-ready email is still sent when the user turned email reminders off', async () => {
+    wire({
+      profile: {
+        ...profile,
+        notify: { emailReminders: false, sendTime: '07:30', defaultLeadDays: [7, 0] },
+      },
+    });
+    expect(await runExport(event, baseDeps(collectingWriter({ entries: new Map() })))).toBe(
+      'ready',
+    );
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: EMAIL, template: 'exportReady', lang: 'en' }),
+    );
+  });
+
   it('[FR-021] sets ready, PROFILE.exportReady, the Notification item, the email and the audit', async () => {
     wire();
     await runExport(event, baseDeps(collectingWriter({ entries: new Map() }, 777)));
@@ -232,6 +247,8 @@ describe('export worker', () => {
         lang: 'en',
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- asymmetric matcher
         params: expect.objectContaining<Record<string, unknown>>({
+          // FR-019: the date is shown in the profile zone (Europe/Dublin, UTC+0 in winter) and language, not as UTC
+          date: '29 Dec 2026 10:00',
           url: `https://app.example.org/app/settings/privacy?export=${EXPORT_ID}`,
         }),
       }),

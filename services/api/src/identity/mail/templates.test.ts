@@ -26,6 +26,17 @@ describe('002 mail templates', () => {
     }
   });
 
+  it('[FR-025] deletionConfirmation says the account is deleted now, 30 days / 35 days, with no cancel offer', () => {
+    const fr = renderEmail('deletionConfirmation', 'fr', {}).text;
+    const en = renderEmail('deletionConfirmation', 'en', {}).text;
+    expect(fr).toContain('30 jours');
+    expect(fr).toContain('35 jours');
+    expect(fr).not.toMatch(/annul/i);
+    expect(en).toContain('30 days');
+    expect(en).toContain('35 days');
+    expect(en).not.toMatch(/cancel/i);
+  });
+
   it('[FR-215] inactivityWarning shows the deletion date', () => {
     for (const lang of ['fr', 'en']) {
       expect(

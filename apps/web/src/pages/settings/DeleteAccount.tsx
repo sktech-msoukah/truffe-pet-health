@@ -39,7 +39,9 @@ export function DeleteAccount(): ReactElement {
     mfaCode: `${formId}-code`,
     confirm: `${formId}-ok`,
   };
-  const mfaEnabled = account?.mfaEnabled === true;
+  // The code field also appears when the API asks for it (profile/Cognito drift, code-review m8).
+  const [codeRequired, setCodeRequired] = useState(false);
+  const mfaEnabled = account?.mfaEnabled === true || codeRequired;
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -58,6 +60,7 @@ export function DeleteAccount(): ReactElement {
     setUnderstood(false);
     setErrors({});
     setServerError(null);
+    setCodeRequired(false);
   }
 
   const send = async (): Promise<void> => {
@@ -80,6 +83,16 @@ export function DeleteAccount(): ReactElement {
     try {
       await deletion.mutateAsync(parsed.data);
     } catch (error) {
+      if (
+        error instanceof ApiClientError &&
+        error.status === 400 &&
+        error.details?.reason === 'mfa_code_required'
+      ) {
+        setCodeRequired(true);
+        setServerError(t('account:email.mfaRequired'));
+        setFocusSignal((n) => n + 1);
+        return;
+      }
       setServerError(
         error instanceof ApiClientError && error.code === 'INVALID_CREDENTIALS'
           ? t('account:deletion.invalidCredentials')

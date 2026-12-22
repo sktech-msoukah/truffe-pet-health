@@ -147,6 +147,28 @@ describe('POST /v1/me/exports', () => {
     });
   });
 
+  it('[FR-022] releases the 24 h gate when the export item write fails', async () => {
+    ddb.on(PutCommand).callsFake((input: { Item?: { SK?: string } }) => {
+      if (input.Item?.SK === `EXPORT#${ID}`) return Promise.reject(new Error('throttled'));
+      return Promise.resolve({});
+    });
+    const res = asStructured(await call(post, { method: 'POST', path: '/v1/me/exports' }));
+    expect(res.statusCode).toBe(500);
+    expect(invokeWorker).not.toHaveBeenCalled();
+    expect(ddb.commandCalls(DeleteCommand)[0]!.args[0].input.Key).toEqual({
+      PK: `USER#${SUB}`,
+      SK: 'EXPORTGATE',
+    });
+  });
+
+  it('[FR-022] still releases the gate when the compensating item update fails', async () => {
+    invokeWorker.mockRejectedValue(new Error('lambda down'));
+    ddb.on(UpdateCommand).rejects(new Error('ddb down'));
+    const res = asStructured(await call(post, { method: 'POST', path: '/v1/me/exports' }));
+    expect(res.statusCode).toBe(500);
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
   it('[NFR-010] 401 without a JWT context', async () => {
     const event = jwtEvent({ method: 'POST', path: '/v1/me/exports' });
     delete (event.requestContext as { authorizer?: unknown }).authorizer;
@@ -250,6 +272,13 @@ describe('GET /v1/me/exports/{exportId}/download', () => {
       action: 'account.export.downloaded',
       targetId: ID,
     });
+  });
+
+  it('[NFR-011] an s3Key outside exports/<sub>/ is 404 and nothing is presigned', async () => {
+    ddb.on(GetCommand).resolves({ Item: readyItem({ s3Key: `exports/${OTHER}/${ID}.zip` }) });
+    const res = asStructured(await call(download, withId(ID, '/download')));
+    expect(res.statusCode).toBe(404);
+    expect(presignGet).not.toHaveBeenCalled();
   });
 
   it('[FR-021] 409 EXPORT_NOT_READY while pending', async () => {

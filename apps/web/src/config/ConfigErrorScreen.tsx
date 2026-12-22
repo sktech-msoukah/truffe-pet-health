@@ -2,7 +2,7 @@
 // Rendered before i18next is initialised, so it reads the shared catalogues directly.
 // Its language follows the same FR-033 rule as the app (stored `truffe.lang` choice →
 // browser languages → `fr`), through `detectLanguage()`, which never initialises i18next.
-import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import { webResources as resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
 import { type ReactElement, useEffect, useRef } from 'react';
 import { detectLanguage, type DetectionEnv } from '../i18n/index.ts';
 

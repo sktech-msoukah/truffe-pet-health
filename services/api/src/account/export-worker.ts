@@ -28,6 +28,7 @@ import { getMailer, type Mailer } from '../identity/mail/mailer.ts';
 import { writeAudit } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
+import { emailDateTime } from './email-date.ts';
 import { s3OpenFile, s3ZipWriter } from './export-s3.ts';
 import { exportPlan, type ExportPlanEntry } from './registry.ts';
 
@@ -90,19 +91,19 @@ const requireEnv = (name: string): string => {
   return value;
 };
 
-export const README_TEXT = `Truffe - export of your data / export de vos donnees
+export const README_TEXT = `Truffe - export of your data / export de vos données
 
 FR
-Cette archive contient les donnees de votre compte Truffe (article 20 du RGPD).
-- data.json : votre compte, vos preferences, vos consentements et vos donnees (animaux, soins, rappels, voyages, notifications, ...).
-- files/ : vos fichiers (photos, documents) avec leur empreinte SHA-256 listee dans data.json.
-Les identifiants techniques internes ne sont pas inclus. Ce lien de telechargement est valable 7 jours.
+Cette archive contient les données de votre compte Truffe (article 20 du RGPD).
+- data.json : votre compte, vos préférences, vos consentements et vos données (animaux, soins, rappels, voyages, notifications, ...).
+- files/ : vos fichiers (photos, documents) avec leur empreinte SHA-256 listée dans data.json.
+Les identifiants techniques internes ne sont pas inclus. L’archive reste disponible 7 jours dans l’application.
 
 EN
 This archive contains the data of your Truffe account (GDPR article 20).
 - data.json: your account, preferences, consents and data (pets, health records, reminders, trips, notifications, ...).
 - files/: your files (photos, documents); their SHA-256 hashes are listed in data.json.
-Internal technical identifiers are not included. The download link is valid for 7 days.
+Internal technical identifiers are not included. The archive stays available for 7 days in the app.
 `;
 
 /** Removes the internal attributes from an item (exported shape). */
@@ -496,21 +497,22 @@ export async function runExport(
       template: 'exportReady',
       lang: language,
       params: {
-        date: new Intl.DateTimeFormat(language, { dateStyle: 'long', timeZone: 'UTC' }).format(
-          available,
-        ),
+        date: emailDateTime(available, language, profile.timeZone),
         url: `${base}/app/settings/privacy?export=${exportId}`,
       },
     });
   }
 
-  await writeAudit({
-    action: AuditAction.EXPORT_READY,
-    actorId: sub,
-    targetType: 'export',
-    targetId: exportId,
-    correlationId: exportId,
-  });
+  await writeAudit(
+    {
+      action: AuditAction.EXPORT_READY,
+      actorId: sub,
+      targetType: 'export',
+      targetId: exportId,
+      correlationId: exportId,
+    },
+    { bestEffort: true },
+  );
   logger.info('export ready', { exportId, sizeBytes, files: files.length });
   return 'ready';
 }

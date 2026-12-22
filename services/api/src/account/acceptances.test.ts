@@ -138,10 +138,14 @@ describe('POST /v1/me/acceptances', () => {
     expect(out.body).toMatchObject({ code: 'VALIDATION_FAILED' });
   });
 
-  it('[FR-029] a missing profile is refused (no write)', async () => {
+  it('[FR-029] a missing profile is 409 TERMS_ACCEPTANCE_REQUIRED with reason consents_missing (no write)', async () => {
     ddb.on(GetCommand).resolves({});
     const out = result(await post({ items: [{ docType: 'terms', seq: 2 }] }));
-    expect([404, 409]).toContain(out.status);
+    expect(out.status).toBe(409);
+    expect(out.body).toMatchObject({
+      code: 'TERMS_ACCEPTANCE_REQUIRED',
+      details: { reason: 'consents_missing' },
+    });
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 

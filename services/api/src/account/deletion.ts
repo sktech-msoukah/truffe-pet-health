@@ -17,9 +17,6 @@ import { buildEvidenceItem, deletionPseudoId, type DeletionTrigger } from './evi
 import { cancelUserNotifications } from './registry.ts';
 import { startPurgeExecution, type StartPurge } from './sfn.ts';
 
-/** The purge starts this many days after the request in the confirmation email (SLA 30 days, FR-024). */
-export const DELETION_NOTICE_DAYS = 30;
-
 export interface StartDeletionOptions {
   trigger: DeletionTrigger;
   /** `sub` of the user, the staff member, or `anon` for the inactivity job. */
@@ -54,9 +51,6 @@ const userPoolId = (): string => {
 
 const errorName = (error: unknown): string =>
   error instanceof Error ? error.name : 'UnknownError';
-
-const formatDate = (at: Date, lang: Lang): string =>
-  new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeZone: 'UTC' }).format(at);
 
 /** Step 2: pending exports become `cancelled` (conditional, a worker finishing first wins). */
 async function cancelPendingExports(sub: string, nowIso: string): Promise<void> {
@@ -154,7 +148,7 @@ export async function startAccountDeletion(
               Key: profileKey,
               UpdateExpression:
                 'SET #status = :deleting, tokensValidAfter = :now, deletionRequestedAt = :now, #u = :now ADD #v :one REMOVE #g1, #g2',
-              ConditionExpression: '#status <> :deleting',
+              ConditionExpression: 'attribute_exists(PK) AND #status <> :deleting',
               ExpressionAttributeNames: {
                 '#status': 'status',
                 '#u': ATTR.UPDATED_AT,
@@ -231,14 +225,14 @@ export async function startAccountDeletion(
     await step('start-execution', () => startPurge(execution));
   }
 
-  // Step 6: transactional confirmation to the address read before the transaction.
-  const deletionDate = new Date(at.getTime() + DELETION_NOTICE_DAYS * 86_400_000);
+  // Step 6: transactional confirmation to the address read before the transaction. The account is deleted at once
+  // (no cancellation, FR-024/FR-025): the email carries no date, only the 30-day and 35-day erasure windows.
   await step('confirmation-email', () =>
     (deps.mailer ?? getMailer()).send({
       to: options.email,
       template: 'deletionConfirmation',
       lang: options.lang,
-      params: { date: formatDate(deletionDate, options.lang) },
+      params: {},
     }),
   );
 

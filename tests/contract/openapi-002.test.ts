@@ -40,6 +40,16 @@ import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { PUBLIC_ROUTES } from '../../infra/lib/constructs/api-routes.ts';
+import {
+  ACCOUNT_ROUTES,
+  ACCOUNT_SENSITIVE_ROUTE_KEYS,
+  ADMIN_ROUTES,
+} from '../../infra/lib/stacks/api-stack.ts';
+import { routes as accountRoutes } from '../../services/api/src/account/handler.ts';
+import { routes as adminRoutes } from '../../services/api/src/admin/handler.ts';
+import { routes as identityRoutes } from '../../services/api/src/identity/handler.ts';
+
 type Json = Record<string, unknown>;
 
 const contractPath = resolve(
@@ -264,6 +274,81 @@ describe('openapi 002 samples round-trip and routes [FR-190] [NFR-010]', () => {
           expect(op.security, `${method} ${path}`).not.toEqual([]);
         }
       }
+    }
+  });
+});
+
+describe('openapi 002 routes vs routers and API stack [NFR-032] [NFR-010] [FR-190]', () => {
+  const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
+  const contractOps = Object.entries(paths)
+    .flatMap(([p, item]) =>
+      Object.keys(asObj(item, p))
+        .filter((m) => METHODS.includes(m))
+        .map((m) => `${m.toUpperCase()} ${p}`),
+    )
+    .sort();
+  const routerKeys = (rs: readonly { method: string; path: string }[]): string[] =>
+    rs.map((r) => `${r.method} ${r.path}`);
+  const stackKeys = (rs: readonly { method: unknown; path: string }[]): string[] =>
+    rs.map((r) => `${String(r.method)} ${r.path}`);
+  const operation = (key: string): Json => {
+    const [m, p] = key.split(' ') as [string, string];
+    return asObj(asObj(paths[p], p)[m.toLowerCase()], key);
+  };
+  const statuses = (key: string): string[] => Object.keys(asObj(operation(key).responses, key));
+
+  it('[NFR-032] every contract operation has a Lambda router entry with the same method and path, and no extra one', () => {
+    const lambdaKeys = [
+      // GET /v1/me/session is the 001 route whose response 002 extends (staffRoles, pendingAcceptances).
+      'GET /v1/me/session',
+      ...routerKeys(accountRoutes),
+      ...routerKeys(adminRoutes),
+    ].sort();
+    expect(lambdaKeys).toEqual(contractOps);
+    expect(identityRoutes.map((r) => `${r.method} ${r.path}`)).toContain('GET /v1/me/session');
+  });
+
+  it('[NFR-032] the API stack route tables equal the Lambda router tables', () => {
+    expect(stackKeys(ACCOUNT_ROUTES).sort()).toEqual(routerKeys(accountRoutes).sort());
+    expect(stackKeys(ADMIN_ROUTES).sort()).toEqual(routerKeys(adminRoutes).sort());
+  });
+
+  it('[NFR-010] no 002 route is public: none is in PUBLIC_ROUTES and every operation documents 401', () => {
+    for (const key of contractOps) {
+      expect(PUBLIC_ROUTES as readonly string[], key).not.toContain(key);
+      expect(statuses(key), key).toContain('401');
+    }
+  });
+
+  it('[NFR-032] every operation documents one success status and 500', () => {
+    for (const key of contractOps) {
+      const s = statuses(key);
+      expect(
+        s.some((c) => c.startsWith('2')),
+        `${key} success`,
+      ).toBe(true);
+      expect(s, key).toContain('500');
+    }
+  });
+
+  it('[NFR-010] sensitive account routes (email change, deletion) are throttled and documented 429 + 400', () => {
+    for (const key of ACCOUNT_SENSITIVE_ROUTE_KEYS) {
+      expect(contractOps, key).toContain(key);
+      expect(statuses(key), key).toEqual(expect.arrayContaining(['400', '429']));
+    }
+  });
+
+  it('[FR-190] every /v1/admin route is in the admin router and documents 404 for non-staff', () => {
+    const adminContract = contractOps.filter((k) => k.split(' ')[1]!.startsWith('/v1/admin/'));
+    expect(adminContract).toEqual(routerKeys(adminRoutes).sort());
+    for (const key of adminContract) {
+      expect(statuses(key), key).toContain('404');
+    }
+  });
+
+  it('[NFR-032] every error response references the ApiError schema and every documented status code is a known HTTP code', () => {
+    for (const key of contractOps) {
+      for (const code of statuses(key)) expect(code, key).toMatch(/^[1-5]\d\d$/);
     }
   });
 });

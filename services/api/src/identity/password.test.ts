@@ -121,6 +121,20 @@ describe('postPassword', () => {
     expect(JSON.stringify(audit)).not.toContain('Truffe2027xyzw');
   });
 
+  it('[US-008] [FR-017] the security email is still sent when the user turned email reminders off', async () => {
+    ddb.on(GetCommand).resolves({
+      Item: {
+        ...profile,
+        notify: { emailReminders: false, sendTime: '07:30', defaultLeadDays: [7, 0] },
+      },
+    });
+    const res = asStructured(await call());
+    expect(res.statusCode).toBe(204);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'jane@example.org', template: 'passwordChanged', lang: 'en' }),
+    );
+  });
+
   it('[US-005] [FR-012] an MFA challenge also proves the password and is abandoned', async () => {
     cognito
       .on(AdminInitiateAuthCommand)
@@ -130,13 +144,18 @@ describe('postPassword', () => {
     expect(cognito.commandCalls(RevokeTokenCommand)).toHaveLength(0);
   });
 
-  it('[NFR-009] [FR-008] a correct password with an abandoned MFA challenge clears the lockout counter (m3)', async () => {
+  it('[NFR-009] [FR-008] a correct password with an abandoned MFA challenge undoes only its own lockout increment (m3, ASVS F-1)', async () => {
     cognito
       .on(AdminInitiateAuthCommand)
       .resolves({ ChallengeName: 'SOFTWARE_TOKEN_MFA', Session: 's' });
     await call();
-    const del = ddb.commandCalls(DeleteCommand)[0]!.args[0].input;
-    expect(del.Key).toEqual({ PK: `USER#${SUB}`, SK: 'LOCKOUT' });
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(0);
+    const undo = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => c.args[0].input)
+      .find((i) => i.UpdateExpression === 'SET failedAttempts = failedAttempts - :one');
+    expect(undo?.Key).toEqual({ PK: `USER#${SUB}`, SK: 'LOCKOUT' });
+    expect(undo?.ConditionExpression).toContain('attribute_not_exists(lockedUntil)');
   });
 
   it('[FR-002] InvalidParameterException on the new password also gives 400 password_rule', async () => {

@@ -2,7 +2,7 @@
 // status list (dates in the account zone), 429 retry time, download (signed URL fetched on click),
 // expired / failed rows with "request a new export", `?export=<id>` deep link focusing the row.
 import { type ExportJob } from '@truffe-pet-health/shared/api/account';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useExportDownload, useExports, useRequestExport } from '../../api/account.ts';
@@ -49,7 +49,7 @@ export function ExportSection({
   const focused = useRef<string | null>(null);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
-  const items = exports.data?.items ?? [];
+  const items = useMemo(() => exports.data?.items ?? [], [exports.data]);
   const pending = items.some((job) => job.status === 'pending');
 
   useEffect(() => {

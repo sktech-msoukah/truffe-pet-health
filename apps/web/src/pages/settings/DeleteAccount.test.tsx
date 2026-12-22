@@ -76,6 +76,25 @@ describe('DeleteAccount', () => {
     expect(await screen.findByText('deleted page')).toBeTruthy();
   });
 
+  it('[US-011] [FR-023] shows the code field when the API answers mfa_code_required', async () => {
+    api.apiRequest.mockRejectedValue(
+      new ApiClientError({
+        status: 400,
+        code: 'INVALID_CREDENTIALS',
+        messageKey: 'errors:INVALID_CREDENTIALS',
+        details: { reason: 'mfa_code_required' },
+      }),
+    );
+    const user = userEvent.setup();
+    await renderEn(ui);
+    await open(user);
+    await user.type(screen.getByLabelText('Password'), 'Truffe2026abc');
+    await user.click(screen.getByLabelText('I understand this is permanent'));
+    await user.click(screen.getByRole('button', { name: 'Delete my account permanently' }));
+    expect(await screen.findByLabelText('Authenticator app code')).toBeTruthy();
+    expect(screen.getAllByText('Enter the 6-digit code from your authenticator app.')).toBeTruthy();
+  });
+
   it('[US-011] [FR-023] asks for the TOTP code when MFA is on and sends it', async () => {
     auth.useAuth.mockReturnValue({ account: { mfaEnabled: true }, signOut: auth.signOut });
     api.apiRequest.mockResolvedValue({

@@ -7,11 +7,12 @@ import { useEffect, useState, type ReactElement } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { PageHeading } from '../../app/PageHeading.tsx';
 import { useUserFormat } from '../../account/useUserFormat.ts';
 
-const SAFE_URL = /^(https?:|mailto:)/i;
-/** Only http(s) and mailto links survive; anything else is dropped. Raw HTML stays disabled. */
+const SAFE_URL = /^(https?:|mailto:|\/(?!\/)|#)/i;
+/** Only http(s), mailto, in-site (`/path`) and fragment links survive. Raw HTML stays disabled. */
 const urlTransform = (url: string): string => (SAFE_URL.test(url) ? url : '');
 
 interface HastNode {
@@ -34,9 +35,13 @@ const components: Components = {
   h1: ({ children }) => <PageHeading>{children}</PageHeading>,
   a: ({ href, children }) =>
     href ? (
-      <a href={href} rel="noopener noreferrer">
-        {children}
-      </a>
+      /^(\/(?!\/)|#)/.test(href) ? (
+        <Link to={href}>{children}</Link>
+      ) : (
+        <a href={href} rel="noopener noreferrer">
+          {children}
+        </a>
+      )
     ) : (
       <>{children}</>
     ),

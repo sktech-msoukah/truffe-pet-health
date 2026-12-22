@@ -140,7 +140,7 @@ export const ADMIN_COGNITO_ACTIONS = [
 ] as const;
 
 /** Partitions of the main table `api-admin` may touch (FR-191, `dynamodb:LeadingKeys`, F-02). */
-export const ADMIN_LEADING_KEYS = ['USER#*', 'DELETION#*', 'RATE#*', 'CONFIG#*', 'SYS#*'] as const;
+export const ADMIN_LEADING_KEYS = ['USER#*', 'DELETION#*', 'RATE#*', 'CONFIG#*'] as const;
 
 /** Email change and deletion routes: rate 2 / burst 5 (NFR-011). */
 export const ACCOUNT_SENSITIVE_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
@@ -554,7 +554,7 @@ export class ApiStack extends AppStack {
     accFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
-        actions: ['states:StartExecution', 'states:DescribeExecution'],
+        actions: ['states:StartExecution'],
         resources: [purgeMachineArn],
       }),
     );
@@ -573,6 +573,9 @@ export class ApiStack extends AppStack {
           effect: Effect.ALLOW,
           actions: ['kms:Decrypt'],
           resources: [exportsBucket.encryptionKey.keyArn],
+          conditions: {
+            StringEquals: { 'kms:ViaService': `s3.${config.region}.amazonaws.com` },
+          },
         }),
       );
     }
@@ -639,7 +642,7 @@ export class ApiStack extends AppStack {
     admFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
-        actions: ['states:StartExecution', 'states:DescribeExecution'],
+        actions: ['states:StartExecution'],
         resources: [purgeMachineArn],
       }),
     );

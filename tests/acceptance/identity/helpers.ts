@@ -113,7 +113,7 @@ export async function api<T = unknown>(
   rt: IdentityRuntime,
   method: string,
   path: string,
-  options: { token?: string; body?: unknown } = {},
+  options: { token?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<ApiResult<T>> {
   const started = performance.now();
   const res = await fetch(`${rt.apiUrl}${path}`, {
@@ -121,6 +121,7 @@ export async function api<T = unknown>(
     headers: {
       ...(options.body !== undefined && { 'content-type': 'application/json' }),
       ...(options.token !== undefined && { authorization: `Bearer ${options.token}` }),
+      ...options.headers,
     },
     ...(options.body !== undefined && { body: JSON.stringify(options.body) }),
     signal: AbortSignal.timeout(30_000),

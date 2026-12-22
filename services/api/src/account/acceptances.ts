@@ -16,11 +16,12 @@ import { ATTR, keys } from '@truffe-pet-health/shared/model/keys';
 import { getProfile } from '../identity/profile.ts';
 import { writeAudit } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
-import { NotFoundError, TermsAcceptanceRequiredError } from '../platform/errors.ts';
+import { TermsAcceptanceRequiredError, UnauthorizedError } from '../platform/errors.ts';
 import { ok } from '../platform/http.ts';
 import { route } from '../platform/middleware/index.ts';
 import {
   ACCEPTANCE_PENDING_REASON,
+  CONSENTS_MISSING_REASON,
   invalidateSession,
 } from '../platform/middleware/session-guard.ts';
 
@@ -44,7 +45,10 @@ export const acceptDocuments = async (
   now: Date = new Date(),
 ): Promise<AcceptancesResponse> => {
   const profile = await getProfile(sub);
-  if (profile?.status !== 'active') throw new NotFoundError();
+  if (profile === undefined) {
+    throw new TermsAcceptanceRequiredError({ details: { reason: CONSENTS_MISSING_REASON } });
+  }
+  if (profile.status !== 'active') throw new UnauthorizedError();
   const consents = (profile.consents ?? {}) as ConsentsMap;
 
   // One entry per type (the last wins), each against the current version (CL-03).

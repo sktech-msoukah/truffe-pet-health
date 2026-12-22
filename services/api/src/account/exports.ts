@@ -177,52 +177,69 @@ export async function requestExport(
   }
 
   const exportId = newId(at);
-  await client.send(
-    new PutCommand({
-      TableName,
-      Item: {
-        ...keys.dataExport(sub, exportId),
-        ...gsi2.exportPending(nowIso, exportId),
-        [ATTR.ENTITY_TYPE]: 'DataExport',
-        status: 'pending',
-        requestedAt: nowIso,
-        availableUntil: null,
-        [ATTR.TTL]: ttlFrom(at, PENDING_TTL_SECONDS),
-        [ATTR.VERSION]: 1,
-      },
-      ConditionExpression: 'attribute_not_exists(PK)',
-    }),
-  );
+  const releaseGate = async (): Promise<void> => {
+    try {
+      await client.send(new DeleteCommand({ TableName, Key: keys.exportGate(sub) }));
+    } catch (releaseError) {
+      logger.error('export gate release failed', { exportId, errorName: errorName(releaseError) });
+    }
+  };
+  try {
+    await client.send(
+      new PutCommand({
+        TableName,
+        Item: {
+          ...keys.dataExport(sub, exportId),
+          ...gsi2.exportPending(nowIso, exportId),
+          [ATTR.ENTITY_TYPE]: 'DataExport',
+          status: 'pending',
+          requestedAt: nowIso,
+          availableUntil: null,
+          [ATTR.TTL]: ttlFrom(at, PENDING_TTL_SECONDS),
+          [ATTR.VERSION]: 1,
+        },
+        ConditionExpression: 'attribute_not_exists(PK)',
+      }),
+    );
+  } catch (error) {
+    // No export item exists: the 24 h gate must not keep the user out (m5).
+    logger.error('export item write failed', { exportId, errorName: errorName(error) });
+    await releaseGate();
+    throw error;
+  }
 
   try {
     await invokeWorker({ sub, exportId });
   } catch (error) {
     // The request did not start: fail the item and release the gate so the user can retry (CL-09).
     logger.error('export worker invoke failed', { exportId, errorName: errorName(error) });
-    await client.send(
-      new UpdateCommand({
-        TableName,
-        Key: keys.dataExport(sub, exportId),
-        UpdateExpression:
-          'SET #status = :failed, failureCode = :code, #u = :now ADD #v :one REMOVE #g1, #g2',
-        ConditionExpression: '#status = :pending',
-        ExpressionAttributeNames: {
-          '#status': 'status',
-          '#u': ATTR.UPDATED_AT,
-          '#v': ATTR.VERSION,
-          '#g1': ATTR.GSI2PK,
-          '#g2': ATTR.GSI2SK,
-        },
-        ExpressionAttributeValues: {
-          ':failed': 'failed',
-          ':pending': 'pending',
-          ':code': 'invoke',
-          ':now': nowIso,
-          ':one': 1,
-        },
-      }),
-    );
-    await client.send(new DeleteCommand({ TableName, Key: keys.exportGate(sub) }));
+    // The gate release is independent of the item update (either may fail on its own).
+    await Promise.allSettled([
+      client.send(
+        new UpdateCommand({
+          TableName,
+          Key: keys.dataExport(sub, exportId),
+          UpdateExpression:
+            'SET #status = :failed, failureCode = :code, #u = :now ADD #v :one REMOVE #g1, #g2',
+          ConditionExpression: '#status = :pending',
+          ExpressionAttributeNames: {
+            '#status': 'status',
+            '#u': ATTR.UPDATED_AT,
+            '#v': ATTR.VERSION,
+            '#g1': ATTR.GSI2PK,
+            '#g2': ATTR.GSI2SK,
+          },
+          ExpressionAttributeValues: {
+            ':failed': 'failed',
+            ':pending': 'pending',
+            ':code': 'invoke',
+            ':now': nowIso,
+            ':one': 1,
+          },
+        }),
+      ),
+      releaseGate(),
+    ]);
     throw error;
   }
 
@@ -272,6 +289,10 @@ export async function downloadExport(
   const at = now();
   if (Date.parse(item.availableUntil) <= at.getTime()) throw new ExportExpiredError();
 
+  if (!item.s3Key.startsWith(`exports/${sub}/`)) {
+    logger.error('ExportKeyMismatch', { event: 'ExportKeyMismatch', exportId });
+    throw new NotFoundError();
+  }
   const expiresInSeconds = ACCOUNT_CONSTANTS.exportDownloadUrlSeconds;
   const url = await presignGet({
     bucket: 'exports',

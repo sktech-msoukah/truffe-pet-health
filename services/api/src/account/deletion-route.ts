@@ -57,7 +57,9 @@ const proveIdentity = async (sub: string, email: string, input: DeletionRequest)
     });
     refreshToken = refreshTokenOf(result);
     await clearLockoutAfterReauth(sub, result);
-    if (result.kind !== 'tokens') throw new InvalidCredentialsError();
+    if (result.kind !== 'tokens') {
+      throw new InvalidCredentialsError({ details: { reason: 'mfa_code_required' } });
+    }
   } finally {
     await revoke(refreshToken);
   }

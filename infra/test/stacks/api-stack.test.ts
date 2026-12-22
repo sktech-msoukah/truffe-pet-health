@@ -388,6 +388,21 @@ function commonSuite(template: Template, env: Env): void {
     expect(all.some((a) => a.startsWith('s3:') || a.startsWith('kms:'))).toBe(false);
   });
 
+  it('[FR-191] review m10: no states:DescribeExecution on api-account/api-admin, no SYS# for admin, kms:Decrypt via S3 only', () => {
+    for (const fn of ['AccountFunction', 'AdminFunction']) {
+      const actions = statementsOfFunction(fn).flatMap((s) => [s.Action].flat());
+      expect(actions).not.toContain('states:DescribeExecution');
+    }
+    expect(ADMIN_LEADING_KEYS).not.toContain('SYS#*');
+    const decrypt = statementsOfFunction('AccountFunction').find((s) =>
+      [s.Action].flat().includes('kms:Decrypt'),
+    );
+    expect(decrypt?.Condition).toEqual({
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- asymmetric matcher
+      StringEquals: { 'kms:ViaService': expect.stringMatching(/^s3\..+\.amazonaws\.com$/) },
+    });
+  });
+
   it('[FR-194] audit table is append-only for api-account and api-admin (no Update/Delete/BatchWrite on it)', () => {
     for (const fn of ['AccountFunction', 'AdminFunction']) {
       for (const s of statementsOfFunction(fn)) {

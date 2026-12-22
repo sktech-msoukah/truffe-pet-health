@@ -7,7 +7,13 @@
 // Dev only: `event.asOf` replaces the clock when `ALLOW_CLOCK_OVERRIDE=true`; the purge phase then queries
 // `asOf - 30 d ... asOf` and leaves its watermark untouched. No email address, token or name is logged.
 import { AdminGetUserCommand } from '@aws-sdk/client-cognito-identity-provider';
-import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DeleteCommand,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import {
   getManifest,
@@ -21,6 +27,7 @@ import { getMailer, type Mailer } from '../identity/mail/mailer.ts';
 import { writeAudit, type AuditInput } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
+import { emailDateTime } from './email-date.ts';
 import { startAccountDeletion, type StartDeletionResult } from './deletion.ts';
 import {
   describePurgeExecution,
@@ -50,7 +57,8 @@ export const MAX_NOTICE_ATTEMPTS = 7;
 export const TIME_BUDGET_MS = 8 * 60_000;
 export const CAMPAIGN_MAX_PER_RUN = 2000;
 export const CAMPAIGN_PAGE_SIZE = 50;
-export const CAMPAIGN_PACE_MS = 100;
+/** Pause after EVERY examined user (strong GetItem + AdminGetUser): ~3 RCU/s, inside the 3 RCU dev limit. */
+export const CAMPAIGN_PACE_MS = 350;
 export const CAMPAIGN_INACTIVE_MONTHS = 37;
 export const RECONCILE_AFTER_MS = 3_600_000;
 export const EXPORT_STUCK_AFTER_MS = 24 * 3_600_000;
@@ -264,7 +272,9 @@ async function warnOne(ctx: Ctx, sub: string, inactiveKey: string): Promise<Warn
         ),
       },
     });
-    delivered = outcome === 'sent' || outcome === 'skipped';
+    // A skipped send (no email sender configured) is NOT a delivered notice: wait, do not advance.
+    if (outcome === 'skipped') return 'retry';
+    delivered = outcome === 'sent';
   }
   const undeliverable = !delivered && attempts + 1 >= MAX_NOTICE_ATTEMPTS;
   try {
@@ -667,10 +677,10 @@ export async function legalCampaignPhase(ctx: Ctx): Promise<PhaseOutcome> {
         let pageSent = 0;
         let pageSkipped = 0;
         for (const item of page.items) {
-          const result = await notifyOne(ctx, subOf(item), entry);
+          const result = await notifyOne(ctx, subOf(item), entry, name);
+          await ctx.sleep(CAMPAIGN_PACE_MS);
           if (result === 'sent') {
             pageSent += 1;
-            await ctx.sleep(CAMPAIGN_PACE_MS);
           } else {
             pageSkipped += 1;
             if (result === 'failed') out.failed = (out.failed as number) + 1;
@@ -687,7 +697,8 @@ export async function legalCampaignPhase(ctx: Ctx): Promise<PhaseOutcome> {
           name,
           {
             startedAt,
-            bucket,
+            // A finished bucket saves the NEXT one, so a stop at a bucket end never re-walks it.
+            bucket: lastKey === undefined ? (buckets[b + 1] ?? bucket) : bucket,
             sent,
             skipped,
             ...(lastKey !== undefined && { lastKey }),
@@ -707,17 +718,47 @@ export async function legalCampaignPhase(ctx: Ctx): Promise<PhaseOutcome> {
   return out;
 }
 
+const releaseMarker = async (ctx: Ctx, marker?: { PK: string; SK: string }): Promise<void> => {
+  if (marker) {
+    await getDocClient().send(new DeleteCommand({ TableName: ctx.table, Key: marker }));
+  }
+};
+
 async function notifyOne(
   ctx: Ctx,
   sub: string,
   entry: LegalManifestEntry,
+  campaign: string,
 ): Promise<'sent' | 'skipped' | 'failed'> {
+  let marker: { PK: string; SK: string } | undefined;
   try {
     const profile = await getItem(ctx, keys.userProfile(sub));
     if (profile?.status !== 'active') return 'skipped';
     const email = await ctx.getEmail(sub);
     if (email === undefined) return 'skipped';
     const lang = langOf(profile.language);
+    // Idempotency per user + campaign: a user who moved bucket (sign-in) is never mailed twice.
+    const claim = {
+      PK: keys.userProfile(sub).PK,
+      SK: `LEGALNOTICE#${campaign.slice('legal-notice#'.length)}`,
+    };
+    try {
+      await getDocClient().send(
+        new PutCommand({
+          TableName: ctx.table,
+          Item: {
+            ...claim,
+            [ATTR.ENTITY_TYPE]: 'LegalNoticeMarker',
+            sentAt: ctx.today.toISOString(),
+          },
+          ConditionExpression: 'attribute_not_exists(PK)',
+        }),
+      );
+      marker = claim;
+    } catch (error) {
+      if (isConditionFailure(error)) return 'skipped';
+      throw error;
+    }
     const outcome = await ctx.mailer.send({
       to: email,
       template: 'legalMaterialUpdate',
@@ -725,12 +766,15 @@ async function notifyOne(
       params: {
         document: DOC_LABEL[lang][entry.docType] ?? entry.docType,
         version: entry.versionLabel,
-        date: formatDate(new Date(entry.effectiveAt), lang),
+        date: emailDateTime(new Date(entry.effectiveAt), lang, profile.timeZone),
       },
     });
-    return outcome === 'sent' ? 'sent' : outcome === 'failed' ? 'failed' : 'skipped';
+    if (outcome === 'sent') return 'sent';
+    await releaseMarker(ctx, marker);
+    return outcome === 'failed' ? 'failed' : 'skipped';
   } catch (error) {
     logger.error('legal notice failed', { errorName: errorName(error) });
+    await releaseMarker(ctx, marker).catch(() => undefined);
     return 'failed';
   }
 }

@@ -74,7 +74,7 @@ describe('startAccountDeletion', () => {
     const [profile, activity, evidence] = items();
     expect(profile!.Update).toMatchObject({
       Key: { PK: `USER#${SUB}`, SK: 'PROFILE' },
-      ConditionExpression: '#status <> :deleting',
+      ConditionExpression: 'attribute_exists(PK) AND #status <> :deleting',
       ExpressionAttributeValues: { ':deleting': 'deleting', ':now': '2026-12-22T10:00:00.000Z' },
     });
     expect(profile!.Update!.UpdateExpression).toContain('REMOVE #g1, #g2');
@@ -226,13 +226,27 @@ describe('startAccountDeletion', () => {
     );
   });
 
-  it('[FR-025] the confirmation email goes to the address read before, in the user language, with the deletion date', async () => {
+  it('[FR-025] the confirmation email goes to the address read before, in the user language, with no cancel offer or date', async () => {
     await startAccountDeletion(SUB, { ...base, trigger: 'user', lang: 'fr' }, deps());
     expect(mailer.send).toHaveBeenCalledWith({
       to: 'claire@example.com',
       template: 'deletionConfirmation',
       lang: 'fr',
-      params: { date: '21 janvier 2027' },
+      params: {},
+    });
+  });
+
+  it('[US-008] [FR-017] the deletion confirmation is still sent when the user turned email reminders off', async () => {
+    // The flow takes no notification preference: reminders are gated in the reminder jobs only (FR-106).
+    ddb.on(QueryCommand).resolves({
+      Items: [{ PK: `USER#${SUB}`, SK: 'PROFILE', notify: { emailReminders: false } }],
+    });
+    await startAccountDeletion(SUB, { ...base, trigger: 'user', lang: 'en' }, deps());
+    expect(mailer.send).toHaveBeenCalledWith({
+      to: 'claire@example.com',
+      template: 'deletionConfirmation',
+      lang: 'en',
+      params: {},
     });
   });
 

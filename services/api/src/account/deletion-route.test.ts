@@ -140,9 +140,14 @@ describe('postDeletion', () => {
     expect(h.start).not.toHaveBeenCalled();
   });
 
-  it('[US-011] [NFR-009] MFA enabled but no code: 400 INVALID_CREDENTIALS, lockout cleared, token revoked, nothing started', async () => {
+  it('[US-011] [NFR-009] MFA enabled but no code: 400 INVALID_CREDENTIALS reason mfa_code_required, lockout cleared, token revoked, nothing started', async () => {
     h.reauthenticate.mockResolvedValue({ kind: 'mfa', session: 's' });
-    expect(await rejection(call())).toEqual({ statusCode: 400, code: 'INVALID_CREDENTIALS' });
+    const res = asStructured(await call());
+    expect(res.statusCode).toBe(400);
+    expect(bodyOf(res)).toMatchObject({
+      code: 'INVALID_CREDENTIALS',
+      details: { reason: 'mfa_code_required' },
+    });
     expect(h.start).not.toHaveBeenCalled();
     expect(h.clearLockout).toHaveBeenCalled();
     expect(h.revoke).toHaveBeenCalledWith(undefined);

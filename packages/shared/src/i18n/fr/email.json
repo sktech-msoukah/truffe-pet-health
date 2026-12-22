@@ -79,10 +79,10 @@
     "ignore": "Si vous n’avez pas demandé cet export, ignorez ce message."
   },
   "deletionConfirmation": {
-    "subject": "Suppression de votre compte Truffe demandée",
-    "title": "Demande de suppression enregistrée",
-    "body": "Votre demande de suppression de compte Truffe a bien été enregistrée. La suppression définitive aura lieu le {date}. Pour l’annuler, connectez-vous avant cette date.",
-    "ignore": "Si vous n’avez pas demandé cette suppression, connectez-vous immédiatement pour l’annuler."
+    "subject": "Votre compte Truffe a été supprimé",
+    "title": "Compte supprimé",
+    "body": "Votre compte Truffe a été supprimé et ne peut plus être utilisé. Toutes vos données seront définitivement effacées sous 30 jours, et les sauvegardes sous 35 jours. Cette suppression est irréversible.",
+    "ignore": "Si vous n’êtes pas à l’origine de cette demande, contactez le support Truffe sans attendre."
   },
   "inactivityWarning": {
     "subject": "Votre compte Truffe sera supprimé pour inactivité",

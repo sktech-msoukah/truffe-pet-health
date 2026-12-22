@@ -9,7 +9,7 @@ import {
   AdminRespondToAuthChallengeCommand,
   RevokeTokenCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
+import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { InvalidCredentialsError, RateLimitedError } from '../platform/errors.ts';
@@ -148,10 +148,18 @@ export const clearLockoutAfterReauth = async (sub: string, result: ReauthResult)
   if (result.kind !== 'mfa') return;
   try {
     const key = keys.signInLockout(sub);
+    // ASVS F-1: undo only this call's own pre-auth increment; never reset the counter (TOTP guesses stay bounded).
     await getDocClient().send(
-      new DeleteCommand({ TableName: mainTableName(), Key: { PK: key.PK, SK: key.SK } }),
+      new UpdateCommand({
+        TableName: mainTableName(),
+        Key: { PK: key.PK, SK: key.SK },
+        UpdateExpression: 'SET failedAttempts = failedAttempts - :one',
+        ConditionExpression: 'failedAttempts > :zero AND attribute_not_exists(lockedUntil)',
+        ExpressionAttributeValues: { ':one': 1, ':zero': 0 },
+      }),
     );
   } catch (error) {
+    if (error instanceof Error && error.name === 'ConditionalCheckFailedException') return;
     logger.warn('ReauthLockoutClearFailed', {
       event: 'ReauthLockoutClearFailed',
       errorName: error instanceof Error ? error.name : 'unknown',

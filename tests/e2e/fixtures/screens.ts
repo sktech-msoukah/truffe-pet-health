@@ -1,0 +1,64 @@
+// Shared helpers of the 002 e2e specs [NFR-022] [NFR-024]: axe on the settled page, the 320 px
+// reflow check (SC-008) and the signed-in setup (language, mock users, 002 API overlay).
+import type { Page } from '@playwright/test';
+import { installAccountApi, type AccountApi } from './account-api.ts';
+import {
+  analyzeAxe,
+  expect,
+  signInViaUi,
+  type Lang,
+  type MockBackend,
+  type MockUser,
+} from './mock-cognito.ts';
+
+/** 0 axe violations (WCAG 2.1 A/AA). `pageStaysInUse` skips Firefox, where axe can crash the page. */
+export async function expectNoAxeViolations(
+  page: Page,
+  options: { pageStaysInUse?: boolean } = {},
+): Promise<void> {
+  const results = await analyzeAxe(page, options);
+  expect(
+    results.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      nodes: v.nodes.map((n) => n.target.join(' ')),
+    })),
+  ).toEqual([]);
+}
+
+/** No horizontal scroll: WCAG 1.4.10 reflow at 320 px (trivially true at 1280 px). */
+export async function expectNoHorizontalScroll(page: Page): Promise<void> {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+export async function setLang(page: Page, lang: Lang): Promise<void> {
+  await page.addInitScript((value) => window.localStorage.setItem('truffe.lang', value), lang);
+}
+
+export interface SignedIn {
+  api: AccountApi;
+  user: MockUser;
+}
+
+/**
+ * Creates the user, installs the 002 overlay and signs in through the real UI (waits for `**\/app`
+ * before anything else navigates). Staff users sign in without MFA (the mock would otherwise ask
+ * for a TOTP code) and get `mfaEnabled` switched on afterwards, for the next page load.
+ */
+export async function signInAs(
+  page: Page,
+  backend: MockBackend,
+  partial: Partial<MockUser> & { email?: string } = {},
+  lang: Lang = 'en',
+): Promise<SignedIn> {
+  await setLang(page, lang);
+  const { mfaEnabled, ...rest } = partial;
+  const user = backend.addUser({ email: 'ada@example.com', language: lang, ...rest });
+  const api = await installAccountApi(page, backend);
+  await signInViaUi(page, user.email);
+  if (mfaEnabled !== undefined) user.mfaEnabled = mfaEnabled;
+  return { api, user };
+}

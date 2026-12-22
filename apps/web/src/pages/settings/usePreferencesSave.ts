@@ -36,7 +36,7 @@ export function usePreferencesSave(prefs: Preferences): PreferencesSave {
       } catch (error) {
         if (
           error instanceof ApiClientError &&
-          (error.code === 'VERSION_CONFLICT' || error.status === 412 || error.status === 409)
+          (error.code === 'VERSION_CONFLICT' || error.status === 412)
         ) {
           setConflict(true);
         } else {

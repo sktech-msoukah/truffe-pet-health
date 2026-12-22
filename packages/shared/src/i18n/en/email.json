@@ -79,10 +79,10 @@
     "ignore": "If you did not request this export, ignore this message."
   },
   "deletionConfirmation": {
-    "subject": "Truffe account deletion requested",
-    "title": "Deletion request recorded",
-    "body": "Your request to delete your Truffe account has been recorded. Permanent deletion will take place on {date}. To cancel it, sign in before that date.",
-    "ignore": "If you did not request this deletion, sign in right away to cancel it."
+    "subject": "Your Truffe account has been deleted",
+    "title": "Account deleted",
+    "body": "Your Truffe account has been deleted and can no longer be used. All your data will be permanently erased within 30 days, and backups within 35 days. This deletion cannot be undone.",
+    "ignore": "If you did not request this, contact Truffe support right away."
   },
   "inactivityWarning": {
     "subject": "Your Truffe account will be deleted for inactivity",
