@@ -8,21 +8,21 @@
 
 ### F-001 Sign-up and email verification
 
-- [ ] CHK001 FR-001 visitor creates an account with email + password; invalid email blocked client-side (T004, T023, T024; tests T052, T054, T055)
+- [x] CHK001 FR-001 visitor creates an account with email + password; invalid email blocked client-side (T004, T023, T024; tests T052, T054, T055)
 - [ ] CHK002 FR-002 password ≥ 12 with a letter and a digit, rule explained on rejection; enforced on sign-up, change and (client) reset (T004, T008, T023, T024, T028, T030)
 - [ ] CHK003 FR-003 Terms, Privacy and "15 or older" required before the account exists; versions + timestamp recorded (`PendingSignUp` → `ConsentRecord` terms/privacy/age15); direct Cognito sign-up rejected (T020, T021, T023; T054); **2026-12-20 (CL-19)**: a confirmed user without PROFILE gets 409 `TERMS_ACCEPTANCE_REQUIRED` (`consents_missing`) on every JWT route except `POST /v1/me/consents`, which records 3 consents (`source: first-sign-in`) before any use; post-confirmation reads PROFILE first and ignores expired pending items (T076, T077, T080; T084, T085)
 - [ ] CHK004 FR-004 verification code by email, no access until verified, code valid 24 h, resend ≤ 5 per hour (API and trigger) (T022, T023, T024, T027; T054, T061; manual: expired code with the QA mailbox)
 - [ ] CHK005 FR-005 existing email: same message (body and ≥ 1.5 s floor), informational email to the holder, no second account; UNCONFIRMED replay asynchronous (CL-03 amendment); CL-04 timing criterion met on dev (T014, T023, T087, T088, T089; T054; T061 latency rerun 3; manual email check if OQ-1 done)
-- [ ] CHK006 FR-006 account language from the interface language at sign-up (T021, T023, T024; T054)
+- [x] CHK006 FR-006 account language from the interface language at sign-up (T021, T023, T024; T054)
 
 ### F-002 Sign-in, session and password reset
 
-- [ ] CHK007 FR-007 verified user signs in with email + password and lands in `/app` (T016, T026, T027; T052, T054)
-- [ ] CHK008 FR-008 6th attempt within 15 min after 5 failures refused, for known **and** unknown emails, same generic error for unknown email and wrong password (T025, T027; T054)
+- [x] CHK007 FR-007 verified user signs in with email + password and lands in `/app` (T016, T026, T027; T052, T054)
+- [x] CHK008 FR-008 6th attempt within 15 min after 5 failures refused, for known **and** unknown emails, same generic error for unknown email and wrong password (T025, T027; T054)
 - [ ] CHK009 FR-009 reset code valid 1 h, identical response for unknown emails, success ends all sessions (global sign-out + `tokensValidAfter`) and sends a security email (T021, T028; unit tests; manual reset with the QA mailbox)
 - [ ] CHK010 FR-010 sign out this device; sign out of all devices from settings (second session rejected within 30 s) (T013, T030, T032; T054)
 - [ ] CHK011 FR-011 session ≤ 30 days without credentials (refresh 30 d absolute, expired refresh → sign-in) (T016, T041; `auth-stack.test.ts`, `AuthProvider.test.tsx`)
-- [ ] CHK012 FR-012 password change needs the current password, compliant new password, security email (T030, T032; T054); **2026-12-20**: current password proven by server re-authentication, then `AdminSetUserPassword`; no `ChangePassword` with the caller's token (T074, T079; T084)
+- [x] CHK012 FR-012 password change needs the current password, compliant new password, security email (T030, T032; T054); **2026-12-20**: current password proven by server re-authentication, then `AdminSetUserPassword`; no `ChangePassword` with the caller's token (T074, T079; T084)
 
 ### F-003 Multi-factor authentication (user part)
 
@@ -32,7 +32,7 @@
 ### F-008 Bilingual FR/EN
 
 - [ ] CHK015 FR-032 every 001 screen, error and email template in FR and EN; check script covers all namespaces; no literal JSX strings (T006, T009, T022; `i18n:check`, lint)
-- [ ] CHK016 FR-033 visitors: `fr*` → French, else English; switcher on every page; signed-in: account language prevails and the switcher updates it (T016, T029, T044; T052 `i18n.spec.ts`)
+- [x] CHK016 FR-033 visitors: `fr*` → French, else English; switcher on every page; signed-in: account language prevails and the switcher updates it (T016, T029, T044; T052 `i18n.spec.ts`)
 - [ ] CHK017 FR-034 emails and Cognito messages in the language at send time (`PROFILE.language`, else `locale`) (T014, T015, T022, T029; T054)
 - [ ] CHK018 FR-035 FR `01/03/2026`, `23,4 kg`; EN `01 Mar 2026`, `23.4 kg`; 24-hour clock; time zone explicit, DST and leap-year tests (T005)
 - [ ] CHK019 FR-036 reference values via `reference.*` keys; free text through `UserText` (`translate="no"`), never translated (T006, T018)
@@ -41,18 +41,18 @@
 
 - [ ] CHK020 FR-037 every 001 screen usable from 320 px, no horizontal scroll at 320/360 px, touch targets ≥ 44 px (T008, T018, T044; T052)
 - [ ] CHK021 FR-038 installable on Android, iOS 16.4+, desktop Chromium: manifest fields, icons, standalone; install entry + iOS instructions (T017, T032, T045; Lighthouse; manual devices in T062)
-- [ ] CHK022 FR-039 opens offline, offline banner, network actions disabled with explanation, typed input kept (passwords never stored) (T017, T024, T044; T053)
+- [x] CHK022 FR-039 opens offline, offline banner, network actions disabled with explanation, typed input kept (passwords never stored) (T017, T024, T044; T053)
 - [ ] CHK023 FR-040 `FilePicker` offers "Take photo" and "Choose files"; raw file inputs banned by lint (T009, T018; T053)
 - [ ] CHK024 FR-041 update prompt "A new version is available, reload"; drafts kept or a warning first (T017, T044; T053)
 
 ## User stories (9)
 
-- [ ] CHK025 US-001 all 6 scenarios (successful sign-up, weak password, Terms missing, age missing, existing email, invalid email) (T052, T054, T062)
+- [x] CHK025 US-001 all 6 scenarios (successful sign-up, weak password, Terms missing, age missing, existing email, invalid email) (T052, T054, T062)
 - [ ] CHK026 US-002 all 4 scenarios (verification, expired code, resend limit, unverified user blocked); "first-sign-in disclaimer" re-run by 002 (T052, T054, T062)
-- [ ] CHK027 US-003 all 4 scenarios (sign-in, generic error, throttling, session expiry by unit test) (T052, T054, T062)
+- [x] CHK027 US-003 all 4 scenarios (sign-in, generic error, throttling, session expiry by unit test) (T052, T054, T062)
 - [ ] CHK028 US-004 all 3 scenarios (reset with code, unknown email, expired code) (T052, T062 manual mailbox)
-- [ ] CHK029 US-005 both scenarios (sign out everywhere, change password) (T052, T054, T062)
-- [ ] CHK030 US-006 all 4 scenarios (enable, invalid code, disable, disable without code) (T052, T054, T062)
+- [x] CHK029 US-005 both scenarios (sign out everywhere, change password) (T052, T054, T062)
+- [x] CHK030 US-006 all 4 scenarios (enable, invalid code, disable, disable without code) (T052, T054, T062)
 - [ ] CHK031 US-015 all 5 scenarios (visitor default language, account language prevails, locale formats by unit test, free text by component test, complete coverage) — locale-format and free-text scenarios re-run in 003/005 (T005, T018, T052, T054, T062)
 - [ ] CHK032 US-016 small screen on every 001 screen (dashboard/calendar/pet/import re-run in their slices), install, camera capture component (re-run in 003/007) (T052, T053, T062)
 - [ ] CHK033 US-017 offline and new-version scenarios on 001 forms and the fixture form (vaccination form re-run in 005) (T053, T062)
@@ -74,8 +74,8 @@
 
 - [ ] CHK044 SC-001 every FR/US maps to a task and a test carrying the ID (T063)
 - [ ] CHK045 SC-002 sign-up → verification → first sign-in on a 360 px phone in < 3 min (T062)
-- [ ] CHK046 SC-003 lockout identical for known and unknown emails on dev (T054, T061)
-- [ ] CHK047 SC-004 sign-out-all effective within 30 s on dev (T054, T061)
+- [x] CHK046 SC-003 lockout identical for known and unknown emails on dev (T054, T061)
+- [x] CHK047 SC-004 sign-out-all effective within 30 s on dev (T054, T061)
 - [ ] CHK048 SC-005 axe 0 violations, 3 browsers × 320/1280 px, keyboard-only (T052, T053)
 - [ ] CHK049 SC-006 i18n check 0 drift, 0 literal JSX strings (T006, T009)
 - [ ] CHK050 SC-007 Lighthouse budget met (T045)
@@ -84,7 +84,7 @@
 
 ## Design constraints (orchestrator brief)
 
-- [ ] CHK053 Works with no domain: Cognito `COGNITO_DEFAULT` email, callback/logout URLs and CORS from the CloudFront origin, API on `execute-api`; switches to SES/custom hosts through the 000 domain switch only (T041; `auth-stack.test.ts` both modes; T061)
+- [x] CHK053 Works with no domain: Cognito `COGNITO_DEFAULT` email, callback/logout URLs and CORS from the CloudFront origin, API on `execute-api`; switches to SES/custom hosts through the 000 domain switch only (T041; `auth-stack.test.ts` both modes; T061)
 - [ ] CHK054 Cognito **Essentials** plan (2026-12-20, ADR-0010 amendment 2; was Lite), pre-token trigger V2 attached, TOTP only, no SMS/email MFA, no advanced security / threat protection (T082, T051)
 - [ ] CHK055 IAM: boundary and CFN policies updated with changelog and size table; every role has the boundary; cdk-nag clean (T007, T043, T057)
 - [ ] CHK056 Registry: `PendingSignUp` and the unknown-lockout key in `DATA_REGISTRY`; global data model updated (T002, T003, T058)

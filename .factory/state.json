@@ -57,13 +57,13 @@
     {
       "id": "001-identity-access-i18n-pwa",
       "release": "MVP",
-      "status": "ready-for-deploy",
+      "status": "done",
       "reviewIteration": 0,
       "pr": null,
       "reports": [],
       "branch": "001-identity-access-i18n-pwa",
       "startedAt": "2026-12-19",
-      "progress": "reviews APPROVED; PR #15 CI all green at e18153f. Blocked on owner SSO login -> Access Analyzer + apply-iam.sh -> merge PR #15 (dev deploy) -> T061-T064, T085-T086",
+      "progress": "Done 2026-12-22: deployed to dev, reviews APPROVED, acceptance + QA on dev PASS (26/26 browser, scope-down 6/6), ASVS L2 PASS with accepted residuals, IAM no drift. Owner manual checklist pending (qa-acceptance.md, needs a real mailbox/devices). Latency rerun skipped by owner; watch SignUpWorkMs in production.",
       "openQuestions": [
         "OQ-1 dev app-email sender (fallbackFromEmail)",
         "OQ-2 QA mailbox / ACCEPTANCE_EMAIL_BASE",
