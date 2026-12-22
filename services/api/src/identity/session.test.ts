@@ -59,12 +59,65 @@ describe('getSession', () => {
       timeZone: 'Europe/Paris',
       mfaEnabled: false,
       createdAt: '2026-12-20T09:05:00.000Z',
-      staffRoles: [],
+      staffRoles: ['admin', 'support'],
       pendingAcceptances: [],
       mfaResetPending: false,
     });
     const key = ddb.commandCalls(GetCommand)[0]?.args[0].input;
     expect(key?.Key).toEqual({ PK: `USER#${SUB}`, SK: 'PROFILE' });
+  });
+
+  it('[FR-029] [US-013] returns exportReady while not expired and mfaResetPending after a support reset', async () => {
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    ddb.on(GetCommand).resolves({
+      Item: {
+        ...profile,
+        exportReady: { exportId: 'E1', availableUntil: future },
+        mfaResetAt: 'x',
+      },
+    });
+    const body = bodyOf(await handler(jwtEvent({ path: PATH }), lambdaContext()));
+    expect(body).toMatchObject({
+      exportReady: { exportId: 'E1', availableUntil: future },
+      mfaResetPending: true,
+    });
+  });
+
+  it('[FR-029] omits an expired exportReady; mfaResetPending is false once MFA is on again', async () => {
+    ddb.on(GetCommand).resolves({
+      Item: {
+        ...profile,
+        mfaEnabled: true,
+        exportReady: { exportId: 'E1', availableUntil: '2020-01-01T00:00:00.000Z' },
+        mfaResetAt: 'x',
+      },
+    });
+    const body = bodyOf(await handler(jwtEvent({ path: PATH }), lambdaContext())) as Record<
+      string,
+      unknown
+    >;
+    expect(body).not.toHaveProperty('exportReady');
+    expect(body.mfaResetPending).toBe(false);
+  });
+
+  it('[FR-014] staffRoles come from the token claim only', async () => {
+    ddb.on(GetCommand).resolves({ Item: profile });
+    const res = await handler(
+      jwtEvent({ path: PATH, claims: accessClaims({ 'cognito:groups': '[]' }) }),
+      lambdaContext(),
+    );
+    expect(bodyOf(res)).toMatchObject({ staffRoles: [] });
+  });
+
+  it('[FR-029] pendingAcceptances lists a document not yet accepted', async () => {
+    ddb.on(GetCommand).resolves({ Item: { ...profile, consents: { terms: { seq: 1 } } } });
+    const res = await handler(jwtEvent({ path: PATH }), lambdaContext());
+    expect(bodyOf(res)).toMatchObject({
+      pendingAcceptances: [
+        { docType: 'privacy', seq: 1 },
+        { docType: 'disc1', seq: 1 },
+      ],
+    });
   });
 
   it('[US-015] [FR-033] returns the account language (fr) so it overrides the browser language', async () => {

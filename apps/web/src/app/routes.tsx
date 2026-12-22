@@ -16,9 +16,9 @@ import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
 import { ShellRoute } from './ShellRoute.tsx';
 
-/** Loads the admin placeholder chunk on demand (separate bundle, PFR-020). */
+/** Loads the back-office chunk on demand (separate bundle, PFR-020, D14). */
 export async function loadAdminComponent(): Promise<ComponentType> {
-  return (await import('../admin/AdminPlaceholder.tsx')).AdminPlaceholder;
+  return (await import('../admin/AdminApp.tsx')).AdminApp;
 }
 
 type AuthPages = typeof AuthPagesModule;
@@ -36,6 +36,16 @@ export function loadSecuritySettings(env?: 'dev' | 'prod'): () => Promise<Compon
       return <SecuritySettings {...(env ? { env } : {})} />;
     };
   };
+}
+
+/** Lazy loader of the privacy settings: export and account deletion (chunk `settings`). */
+export async function loadPrivacySettings(): Promise<ComponentType> {
+  return (await import('../pages/settings/PrivacySettings.tsx')).PrivacySettings;
+}
+
+/** Lazy loader of the public account-deleted confirmation page. */
+export async function loadAccountDeleted(): Promise<ComponentType> {
+  return (await import('../pages/AccountDeleted.tsx')).AccountDeleted;
 }
 
 /** Lazy loader of one legal document page (chunk `legal`, public). */
@@ -118,8 +128,19 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
                   handle: handle('settings:security.title'),
                   lazy: { Component: loadSecuritySettings(options.env) },
                 },
+                {
+                  id: 'privacy',
+                  path: 'settings/privacy',
+                  handle: handle('account:privacy.title'),
+                  lazy: { Component: loadPrivacySettings },
+                },
                 { path: '*', Component: NotFound, handle: handle('notFound.title') },
               ],
+            },
+            {
+              path: 'account-deleted',
+              handle: handle('account:deletion.deletedTitle'),
+              lazy: { Component: loadAccountDeleted },
             },
             {
               id: 'admin',

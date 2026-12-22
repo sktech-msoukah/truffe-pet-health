@@ -6,6 +6,7 @@ import { useCallback, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useNavigate } from 'react-router';
 import { persistAccountLanguage } from '../api/language.ts';
+import { ExportReadyBanner } from '../account/ExportReadyBanner.tsx';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { type SupportedLang } from '../i18n/index.ts';
 import { OfflineBanner } from '../pwa/OfflineBanner.tsx';
@@ -64,6 +65,7 @@ export function ShellRoute(): ReactElement {
         <>
           <OfflineBanner />
           <UpdatePrompt />
+          <ExportReadyBanner />
         </>
       }
       navExtra={navExtra}

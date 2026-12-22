@@ -4,17 +4,24 @@
     "home": "Tableau de bord",
     "users": "Utilisateurs",
     "auditLog": "Journal d’audit",
-    "roles": "Rôles"
+    "roles": "Rôles",
+    "rules": "Règles"
   },
   "mfa": {
     "required": "L’authentification à deux facteurs est obligatoire pour l’espace d’administration.",
-    "setup": "Activez l’authentification à deux facteurs dans vos paramètres de sécurité, puis reconnectez-vous."
+    "setup": "Activez l’authentification à deux facteurs dans vos paramètres de sécurité, puis reconnectez-vous.",
+    "goToSecurity": "Aller aux paramètres de sécurité",
+    "title": "Authentification à deux facteurs requise"
   },
   "search": {
     "label": "Rechercher un utilisateur",
     "hint": "Saisissez l’adresse e-mail exacte.",
     "submit": "Rechercher",
-    "noResult": "Aucun utilisateur trouvé."
+    "noResult": "Aucun utilisateur trouvé.",
+    "invalid": "Saisissez une adresse e-mail valide.",
+    "searching": "Recherche…",
+    "title": "Utilisateurs",
+    "back": "Retour à la recherche"
   },
   "metadata": {
     "title": "Informations",
@@ -27,7 +34,21 @@
     "language": "Langue",
     "mfa": "Authentification à deux facteurs",
     "roles": "Rôles",
-    "exportQuota": "Quota d’exports"
+    "exportQuota": "Quota d’exports",
+    "verification": "Vérification de l’e-mail",
+    "confirmed": "Confirmée",
+    "unconfirmed": "Non confirmée",
+    "never": "Jamais",
+    "yes": "Activée",
+    "no": "Désactivée",
+    "none": "Aucun",
+    "content": "Contenu",
+    "contentValue": "{pets} animaux, {documents} documents, {imports} imports",
+    "quotaValue": "{used} sur {limit} ({month})",
+    "emailDelivery": "Envoi des e-mails",
+    "delivering": "Actif",
+    "suppressed": "Supprimé",
+    "zoneNote": "Les dates sont affichées dans votre fuseau horaire ({timeZone})."
   },
   "status": {
     "active": "Actif",
@@ -42,7 +63,10 @@
     "resetQuota": "Réinitialiser le quota d’exports",
     "clearSuppression": "Lever la suppression d’e-mails",
     "resetMfa": "Réinitialiser l’authentification à deux facteurs",
-    "deleteAccount": "Supprimer le compte"
+    "deleteAccount": "Supprimer le compte",
+    "done": "Action effectuée.",
+    "deletionAccepted": "Suppression du compte programmée.",
+    "unavailable": "Aucune action n’est disponible pour un compte en cours de suppression."
   },
   "reason": {
     "label": "Motif (obligatoire)",
@@ -50,7 +74,12 @@
     "required": "Indiquez un motif avant de confirmer.",
     "dialogTitle": "Confirmer l’action : {action}",
     "confirm": "Confirmer l’action",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "attestMfa": "J’ai vérifié que le demandeur contrôle l’adresse e-mail du compte.",
+    "attestDeletion": "La demande provient de l’adresse e-mail du compte.",
+    "attestRequired": "Confirmez cette déclaration pour continuer.",
+    "destructive": "Cette action est difficile à annuler.",
+    "working": "Traitement…"
   },
   "roles": {
     "title": "Rôles",
@@ -63,8 +92,13 @@
       "support": "Support",
       "operator": "Opérateur",
       "admin": "Administrateur",
-      "readonly": "Lecture seule"
-    }
+      "readonly": "Lecture seule",
+      "rules-editor": "Éditeur de règles"
+    },
+    "notice": "Les changements sont effectifs à la prochaine connexion de l’utilisateur ou dans l’heure.",
+    "save": "Enregistrer les rôles",
+    "saved": "Rôles enregistrés.",
+    "legend": "Rôles du personnel"
   },
   "audit": {
     "title": "Journal d’audit",
@@ -81,13 +115,39 @@
       "from": "Du",
       "to": "Au",
       "apply": "Filtrer",
-      "reset": "Réinitialiser les filtres"
+      "reset": "Réinitialiser les filtres",
+      "actor": "Auteur",
+      "target": "Cible (type:identifiant)",
+      "rangeTooLong": "La période ne peut pas dépasser 31 jours.",
+      "rangeInverted": "La date de début doit précéder la date de fin.",
+      "all": "Toutes les actions"
     },
     "empty": "Aucune entrée pour ces filtres.",
-    "loadMore": "Charger plus d’entrées"
+    "loadMore": "Charger plus d’entrées",
+    "noReason": "—",
+    "loadingMore": "Chargement…",
+    "actions": {
+      "support_user_searched": "Utilisateur recherché",
+      "support_user_viewed": "Utilisateur consulté",
+      "support_account_disabled": "Compte désactivé",
+      "support_account_enabled": "Compte réactivé",
+      "support_verification_resent": "Code de vérification renvoyé",
+      "support_quota_reset": "Quota d’exports réinitialisé",
+      "support_suppression_cleared": "Suppression d’e-mail levée",
+      "support_mfa_reset": "Authentification à deux facteurs réinitialisée",
+      "support_account_deletion": "Suppression du compte",
+      "admin_role_granted": "Rôle attribué",
+      "admin_role_removed": "Rôle retiré",
+      "admin_audit_viewed": "Journal d’audit consulté"
+    }
   },
   "states": {
     "loading": "Chargement…",
-    "error": "Impossible de charger ces données. Réessayez."
+    "error": "Impossible de charger ces données. Réessayez.",
+    "retry": "Réessayer"
+  },
+  "rules": {
+    "title": "Règles",
+    "empty": "Aucune gestion de règles disponible pour le moment."
   }
 }

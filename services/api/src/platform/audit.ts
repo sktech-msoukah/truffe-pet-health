@@ -44,6 +44,10 @@ export interface AuditInput {
   sourceIpHash?: string;
   correlationId: string;
   reason?: string;
+  /** Staff roles of the actor (back office entries, CL-21). */
+  actorRoles?: readonly string[];
+  /** Identifier-only extras (for example the found sub of a search). Never an email address. */
+  details?: Readonly<Record<string, string>>;
 }
 
 export interface AuditOptions {
@@ -108,6 +112,8 @@ const write = async (input: AuditInput, deps: AuditDeps): Promise<void> => {
     correlationId: input.correlationId,
     ...(input.sourceIpHash !== undefined && { sourceIpHash: input.sourceIpHash }),
     ...(input.reason !== undefined && { reason: input.reason }),
+    ...(input.actorRoles !== undefined && { actorRoles: [...input.actorRoles] }),
+    ...(input.details !== undefined && { details: { ...input.details } }),
     createdAt: ts,
     expiresAt: ttlFrom(at, TTL_SECONDS.audit),
   };

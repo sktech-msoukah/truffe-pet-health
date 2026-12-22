@@ -40,7 +40,8 @@ export const postConsents = route(
     const { sub } = auth;
 
     const existing = await getProfile(sub);
-    if (existing !== undefined) return ok(toSessionResponse(sub, existing), { correlationId });
+    if (existing !== undefined)
+      return ok(toSessionResponse(sub, existing, auth.groups), { correlationId });
 
     const claimed = readJwtClaims(event)?.username;
     const username = typeof claimed === 'string' && claimed !== '' ? claimed : sub;
@@ -81,7 +82,7 @@ export const postConsents = route(
     if (result === 'exists') {
       const profile = await getProfile(sub);
       if (profile === undefined) throw unauthorized('profile vanished after conditional failure');
-      return ok(toSessionResponse(sub, profile), { correlationId });
+      return ok(toSessionResponse(sub, profile, auth.groups), { correlationId });
     }
 
     await writeAudit({
@@ -93,6 +94,6 @@ export const postConsents = route(
     });
     const profile = await getProfile(sub);
     if (profile === undefined) throw unauthorized('profile not readable after creation');
-    return created(toSessionResponse(sub, profile), { correlationId });
+    return created(toSessionResponse(sub, profile, auth.groups), { correlationId });
   },
 );

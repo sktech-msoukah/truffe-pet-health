@@ -39,10 +39,21 @@
     "decline": "Continuer en mode limité",
     "declineHint": "En mode limité, vous consultez vos données sans pouvoir les modifier.",
     "accepted": "Acceptation enregistrée.",
-    "failed": "Impossible d’enregistrer votre acceptation. Réessayez."
+    "failed": "Impossible d’enregistrer votre acceptation. Réessayez.",
+    "openLink": "Lire : {title} (s’ouvre dans un nouvel onglet)",
+    "offline": "Vous êtes hors ligne. Reconnectez-vous pour accepter."
   },
   "limited": {
     "banner": "Mode limité : certaines actions sont désactivées tant que les documents ne sont pas acceptés.",
-    "action": "Revoir les documents"
+    "action": "Revoir les documents",
+    "title": "Mode limité",
+    "explain": "Vous avez choisi de ne pas accepter les documents mis à jour. Vous pouvez toujours exporter ou supprimer vos données, lire les pages juridiques et vous déconnecter.",
+    "openPrivacy": "Ouvrir les réglages de vie privée et de données"
+  },
+  "disc1Gate": {
+    "title": "Avant de commencer",
+    "intro": "Veuillez lire cet avis important.",
+    "acknowledge": "J’ai compris",
+    "failed": "Votre confirmation n’a pas pu être enregistrée. Réessayez."
   }
 }

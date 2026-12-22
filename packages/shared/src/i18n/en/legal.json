@@ -39,10 +39,21 @@
     "decline": "Continue in limited mode",
     "declineHint": "In limited mode, you can view your data but cannot change it.",
     "accepted": "Acceptance recorded.",
-    "failed": "Your acceptance could not be recorded. Try again."
+    "failed": "Your acceptance could not be recorded. Try again.",
+    "openLink": "Read the {title} (opens in a new tab)",
+    "offline": "You are offline. Reconnect to accept."
   },
   "limited": {
     "banner": "Limited mode: some actions are disabled until you accept the documents.",
-    "action": "Review the documents"
+    "action": "Review the documents",
+    "title": "Limited mode",
+    "explain": "You chose not to accept the updated documents. You can still export or delete your data, read the legal pages and sign out.",
+    "openPrivacy": "Open privacy and data settings"
+  },
+  "disc1Gate": {
+    "title": "Before you start",
+    "intro": "Please read this important notice.",
+    "acknowledge": "I understand",
+    "failed": "Your acknowledgement could not be recorded. Try again."
   }
 }

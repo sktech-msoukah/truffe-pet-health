@@ -1,0 +1,371 @@
+// Tests of the export worker [US-010] [FR-020] [FR-021] [NFR-019] [NFR-029].
+import {
+  AdminGetUserCommand,
+  CognitoIdentityProviderClient,
+} from '@aws-sdk/client-cognito-identity-provider';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { ExportArchiveSchema } from '@truffe-pet-health/shared/account/export-archive';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { mockClient } from 'aws-sdk-client-mock';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../platform/logger.ts';
+import { resetDocClient } from '../platform/ddb.ts';
+import {
+  ExportWorkerEventSchema,
+  handler,
+  runExport,
+  stripInternal,
+  type ZipWriter,
+} from './export-worker.ts';
+
+const ddb = mockClient(DynamoDBDocumentClient);
+const cognito = mockClient(CognitoIdentityProviderClient);
+
+const SUB = '0b5e1c2d-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
+const PET = '01JFA2B3C4D5E6F7G8H9J0K1N3';
+const EXPORT_ID = '01JFA2B3C4D5E6F7G8H9J0K1M2';
+const EMAIL = 'claire.private@example.com';
+const NOW = new Date('2026-12-22T10:00:00.000Z');
+const event = { sub: SUB, exportId: EXPORT_ID };
+
+const profile = {
+  PK: `USER#${SUB}`,
+  SK: 'PROFILE',
+  entityType: 'UserProfile',
+  status: 'active',
+  language: 'en',
+  displayName: 'Claire',
+  timeZone: 'Europe/Dublin',
+  mfaEnabled: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  version: 4,
+};
+const consent = {
+  PK: `USER#${SUB}`,
+  SK: 'CONSENT#terms#2026-01-01T00:00:00.000Z',
+  entityType: 'ConsentRecord',
+  seq: 1,
+  versionLabel: '1',
+  lang: 'fr',
+  source: 'sign-up',
+  acceptedAt: '2026-01-01T00:00:00.000Z',
+};
+const notification = {
+  PK: `USER#${SUB}`,
+  SK: 'NOTIF#01JFA2B3C4D5E6F7G8H9J0K1P9',
+  entityType: 'Notification',
+  type: 'welcome',
+  expiresAt: 1800000000,
+  version: 1,
+};
+const pet = {
+  PK: `PET#${PET}`,
+  SK: 'PROFILE',
+  entityType: 'Pet',
+  name: 'Truffe',
+  GSI1PK: `USER#${SUB}`,
+  GSI1SK: 'PET#active#x',
+  version: 2,
+};
+const weight = {
+  PK: `PET#${PET}`,
+  SK: 'WEIGHT#2026-01-01',
+  entityType: 'WeightEntry',
+  kg: 4.2,
+  LSI1SK: 'x',
+};
+
+interface Collected {
+  entries: Map<string, Buffer>;
+  target?: { bucket: string; key: string };
+}
+const collectingWriter =
+  (collected: Collected, size = 1234): ZipWriter =>
+  async (target, entries) => {
+    collected.target = target;
+    for await (const entry of entries) {
+      const chunks: Buffer[] = [];
+      if (Buffer.isBuffer(entry.data)) chunks.push(entry.data);
+      else for await (const c of entry.data) chunks.push(Buffer.from(c as Buffer));
+      collected.entries.set(entry.name, Buffer.concat(chunks));
+    }
+    return { sizeBytes: size };
+  };
+
+const send = vi.fn().mockResolvedValue('sent');
+const baseDeps = (zipWriter: ZipWriter) => ({
+  now: () => NOW,
+  sleep: () => Promise.resolve(),
+  zipWriter,
+  mailer: { send },
+  userPoolId: () => 'eu-west-1_Pool',
+  appBaseUrl: () => 'https://app.example.org',
+});
+
+const pending = { status: 'pending' };
+const wire = (
+  opts: {
+    profile?: Record<string, unknown> | undefined;
+    job?: Record<string, unknown> | undefined;
+  } = {},
+) => {
+  ddb.on(GetCommand).callsFake((input: { Key: { SK: string } }) => {
+    if (input.Key.SK === 'PROFILE') return { Item: 'profile' in opts ? opts.profile : profile };
+    return { Item: 'job' in opts ? opts.job : pending };
+  });
+  ddb
+    .on(QueryCommand)
+    .callsFake(
+      (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+        if (input.IndexName === 'GSI1')
+          return { Items: [{ PK: `PET#${PET}` }, { PK: `PET#${PET}` }] };
+        return input.ExpressionAttributeValues[':pk']!.startsWith('PET#')
+          ? { Items: [pet, weight] }
+          : { Items: [profile, consent, notification] };
+      },
+    );
+  ddb.on(UpdateCommand).resolves({});
+  ddb.on(PutCommand).resolves({});
+  cognito.on(AdminGetUserCommand).resolves({ UserAttributes: [{ Name: 'email', Value: EMAIL }] });
+};
+
+beforeEach(() => {
+  ddb.reset();
+  cognito.reset();
+  send.mockClear();
+  resetDocClient();
+  process.env.MAIN_TABLE_NAME = 'main';
+  process.env.AUDIT_TABLE_NAME = 'audit';
+});
+
+describe('export worker', () => {
+  it('[FR-020] validates the event', () => {
+    expect(
+      ExportWorkerEventSchema.safeParse({ sub: 'not-a-guid', exportId: EXPORT_ID }).success,
+    ).toBe(false);
+    expect(ExportWorkerEventSchema.safeParse({ sub: SUB, exportId: 'x' }).success).toBe(false);
+    expect(ExportWorkerEventSchema.safeParse({ ...event, extra: 1 }).success).toBe(false);
+  });
+
+  it('[FR-020] [NFR-019] builds a schema-valid archive with stripped internal keys, then marks the export ready', async () => {
+    wire();
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+
+    expect(c.target).toEqual({ bucket: 'exports', key: `exports/${SUB}/${EXPORT_ID}.zip` });
+    expect([...c.entries.keys()]).toEqual(['README.txt', 'data.json']);
+    const readme = c.entries.get('README.txt')!.toString();
+    expect(readme).toContain('FR');
+    expect(readme).toContain('EN');
+    const data = ExportArchiveSchema.parse(JSON.parse(c.entries.get('data.json')!.toString()));
+    expect(data.account).toMatchObject({
+      userId: SUB,
+      email: EMAIL,
+      status: 'active',
+      mfaEnabled: false,
+    });
+    expect(data.preferences).toMatchObject({ displayName: 'Claire', timeZone: 'Europe/Dublin' });
+    expect(data.consents).toEqual([
+      {
+        docType: 'terms',
+        seq: 1,
+        versionLabel: '1',
+        lang: 'fr',
+        source: 'sign-up',
+        acceptedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    expect(data.entities.Pet).toEqual([{ name: 'Truffe' }]);
+    expect(data.entities.WeightEntry).toEqual([{ kg: 4.2 }]);
+    expect(data.entities.Notification).toEqual([{ type: 'welcome' }]);
+    expect(data.entities.HealthRecord).toEqual([]);
+    expect(JSON.stringify(data)).not.toMatch(/GSI1|LSI1|"PK"|"SK"/);
+  });
+
+  it('[FR-021] sets ready, PROFILE.exportReady, the Notification item, the email and the audit', async () => {
+    wire();
+    await runExport(event, baseDeps(collectingWriter({ entries: new Map() }, 777)));
+
+    const updates = ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input);
+    const ready = updates.find((u) => String(u.UpdateExpression).includes('readyAt'))!;
+    expect(ready.ConditionExpression).toBe('#status = :pending');
+    expect(ready.ExpressionAttributeValues).toMatchObject({
+      ':ready': 'ready',
+      ':until': '2026-12-29T10:00:00.000Z',
+      ':size': 777,
+    });
+    const exportReady = updates.find((u) => u.UpdateExpression === 'SET exportReady = :ready')!;
+    expect(exportReady.ExpressionAttributeValues?.[':ready']).toEqual({
+      exportId: EXPORT_ID,
+      availableUntil: '2026-12-29T10:00:00.000Z',
+    });
+    const puts = ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item);
+    expect(puts).toContainEqual(
+      expect.objectContaining({
+        SK: `NOTIF#${EXPORT_ID}`,
+        type: 'export-ready',
+        channel: 'inapp',
+        titleKey: 'notif.export.ready',
+        link: `/app/settings/privacy?export=${EXPORT_ID}`,
+      }),
+    );
+    expect(puts).toContainEqual(
+      expect.objectContaining({
+        action: 'account.export.ready',
+        targetId: EXPORT_ID,
+        actorId: SUB,
+      }),
+    );
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: EMAIL,
+        template: 'exportReady',
+        lang: 'en',
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- asymmetric matcher
+        params: expect.objectContaining<Record<string, unknown>>({
+          url: `https://app.example.org/app/settings/privacy?export=${EXPORT_ID}`,
+        }),
+      }),
+    );
+  });
+
+  it('[US-010] an empty account still yields a valid archive (empty arrays)', async () => {
+    wire();
+    ddb
+      .on(QueryCommand)
+      .callsFake((input: { IndexName?: string }) =>
+        input.IndexName === 'GSI1' ? { Items: [] } : { Items: [profile] },
+      );
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+    const data = ExportArchiveSchema.parse(JSON.parse(c.entries.get('data.json')!.toString()));
+    expect(data.consents).toEqual([]);
+    expect(data.entities.Pet).toEqual([]);
+    expect(data.files).toEqual([]);
+  });
+
+  it('[FR-020] [NFR-019] adds registered files with their SHA-256', async () => {
+    wire();
+    const bytes = Buffer.from('passport-bytes');
+    const files = await import('@truffe-pet-health/shared/model/keys');
+    const original = files.DATA_REGISTRY.Pet;
+    files.DATA_REGISTRY.Pet = {
+      ...original,
+      files: {
+        bucket: 'documents',
+        keyAttribute: 'photoKey',
+        archivePath: (i) => `files/Pet/${String(i.name)}/photo.jpg`,
+      },
+    };
+    ddb
+      .on(QueryCommand)
+      .callsFake(
+        (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) =>
+          input.IndexName === 'GSI1'
+            ? { Items: [{ PK: `PET#${PET}` }] }
+            : input.ExpressionAttributeValues[':pk']!.startsWith('PET#')
+              ? { Items: [{ ...pet, photoKey: `photos/${SUB}/p.jpg` }] }
+              : { Items: [profile] },
+      );
+    const openFile = vi.fn().mockResolvedValue(Readable.from([bytes]));
+    const c: Collected = { entries: new Map() };
+    try {
+      await runExport(event, { ...baseDeps(collectingWriter(c)), openFile });
+    } finally {
+      files.DATA_REGISTRY.Pet = original;
+    }
+    expect(openFile).toHaveBeenCalledWith('documents', `photos/${SUB}/p.jpg`);
+    expect(c.entries.get('files/Pet/Truffe/photo.jpg')).toEqual(bytes);
+    const data = ExportArchiveSchema.parse(JSON.parse(c.entries.get('data.json')!.toString()));
+    expect(data.files).toEqual([
+      {
+        entityType: 'Pet',
+        id: 'PROFILE',
+        path: 'files/Pet/Truffe/photo.jpg',
+        sizeBytes: bytes.length,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+    ]);
+    expect(data.entities.Pet?.[0]).not.toHaveProperty('s3Key');
+  });
+
+  it('[FR-024] aborts and cancels when the account is deleting', async () => {
+    wire({ profile: { ...profile, status: 'deleting' } });
+    const zip = vi.fn();
+    expect(await runExport(event, baseDeps(zip))).toBe('cancelled');
+    expect(zip).not.toHaveBeenCalled();
+    const cancel = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(cancel.ExpressionAttributeValues).toMatchObject({
+      ':cancelled': 'cancelled',
+      ':pending': 'pending',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('[FR-021] skips an export that is no longer pending (retry after success)', async () => {
+    wire({ job: { status: 'ready' } });
+    const zip = vi.fn();
+    expect(await runExport(event, baseDeps(zip))).toBe('skipped');
+    expect(zip).not.toHaveBeenCalled();
+  });
+
+  it('[FR-021] discards the result when the export was cancelled while building', async () => {
+    wire();
+    ddb
+      .on(UpdateCommand)
+      .rejects(Object.assign(new Error('c'), { name: 'ConditionalCheckFailedException' }));
+    expect(await runExport(event, baseDeps(collectingWriter({ entries: new Map() })))).toBe(
+      'cancelled',
+    );
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('[NFR-029] retries a throttled read, then succeeds', async () => {
+    wire();
+    let first = true;
+    ddb.on(QueryCommand).callsFake((input: { IndexName?: string }) => {
+      if (first) {
+        first = false;
+        throw Object.assign(new Error('t'), { name: 'ProvisionedThroughputExceededException' });
+      }
+      return input.IndexName === 'GSI1' ? { Items: [] } : { Items: [profile] };
+    });
+    expect(await runExport(event, baseDeps(collectingWriter({ entries: new Map() })))).toBe(
+      'ready',
+    );
+  });
+
+  it('[NFR-029] a failure throws (async retry) and logs no personal data', async () => {
+    wire();
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const failing: ZipWriter = () => Promise.reject(new Error(`boom for ${EMAIL}`));
+    // runExport propagates; the Lambda entry point logs only the error name.
+    await expect(runExport(event, baseDeps(failing))).rejects.toThrow();
+    await expect(handler(event)).rejects.toThrow();
+    for (const call of error.mock.calls) expect(JSON.stringify(call)).not.toContain(EMAIL);
+    error.mockRestore();
+  });
+
+  it('[NFR-019] stripInternal removes keys, indexes and technical attributes', () => {
+    expect(
+      stripInternal({
+        PK: 'a',
+        SK: 'b',
+        GSI2PK: 'c',
+        LSI2SK: 'd',
+        entityType: 'X',
+        version: 1,
+        expiresAt: 1,
+        s3Key: 'k',
+        name: 'n',
+      }),
+    ).toEqual({ name: 'n' });
+  });
+});

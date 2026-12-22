@@ -22,6 +22,8 @@ export type PageTitleKey =
   | 'legal:pages.legalNotice.title'
   | 'legal:pages.accessibility.title'
   | 'placeholders.authCallback.title'
+  | 'account:privacy.title'
+  | 'account:deletion.deletedTitle'
   | 'notFound.title'
   | 'routeError.title';
 

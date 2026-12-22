@@ -5,8 +5,7 @@ import { type ReactElement } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import { initI18n } from '../../i18n/index.ts';
-import { LegalPage } from './LegalPage.tsx';
-import { renderMarkdown } from './markdown.tsx';
+import { LegalMarkdown, LegalPage } from './LegalPage.tsx';
 
 function render(ui: ReactElement): ReturnType<typeof rtlRender> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -58,12 +57,12 @@ describe('LegalPage', () => {
   });
 });
 
-describe('renderMarkdown', () => {
+describe('LegalMarkdown', () => {
   it('[FR-028] never interprets raw HTML or unsafe links', () => {
     const { container } = render(
-      renderMarkdown(
-        '# T\n\n<script>alert(1)</script> [x](javascript:alert(1)) [ok](https://a.fr)',
-      ),
+      <LegalMarkdown
+        source={'# T\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1)) [ok](https://a.fr)'}
+      />,
     );
     expect(container.querySelector('script')).toBeNull();
     expect(container.querySelectorAll('a')).toHaveLength(1);

@@ -1,9 +1,10 @@
-// Security settings page [US-005] [US-006] [US-016] [FR-010] [FR-012] [FR-013] [FR-015] [FR-038] [NFR-022].
+// Security settings page [US-005] [US-006] [US-016] [FR-010] [FR-012] [FR-013] [FR-015] [FR-038] [US-009] [FR-018] [NFR-022].
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { queryKeys, useSession } from '../../api/queries.ts';
 import { Alert, Button } from '../../components/ui/index.ts';
+import { ChangeEmail } from './ChangeEmail.tsx';
 import { ChangePasswordForm } from './ChangePasswordForm.tsx';
 import { InstallApp } from './InstallApp.tsx';
 import { MfaDisable } from './MfaDisable.tsx';
@@ -29,6 +30,7 @@ export function SecuritySettings({ env }: SecuritySettingsProps): ReactElement {
     <section className="settings-page" aria-labelledby="security-title">
       <h1 id="security-title">{t('settings:security.title')}</h1>
       <ChangePasswordForm />
+      <ChangeEmail />
       <section aria-labelledby="mfa-title" className="settings-section">
         <h2 id="mfa-title">{t('settings:mfa.title')}</h2>
         <p>{t('settings:mfa.body')}</p>

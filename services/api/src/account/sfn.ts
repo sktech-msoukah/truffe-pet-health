@@ -1,5 +1,5 @@
 // Starts the `account-purge` Step Functions execution (CL-10 step 5).
-import { SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
+import { DescribeExecutionCommand, SFNClient, StartExecutionCommand } from '@aws-sdk/client-sfn';
 
 export interface PurgeExecution {
   /** Execution name = deletion id (idempotent: a second start with the same name is rejected). */
@@ -29,6 +29,24 @@ export const startPurgeExecution: StartPurge = async ({ name, input }) => {
     );
   } catch (error) {
     if (error instanceof Error && error.name === 'ExecutionAlreadyExists') return;
+    throw error;
+  }
+};
+
+export type PurgeExecutionStatus =
+  'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'TIMED_OUT' | 'ABORTED' | 'ABSENT';
+export type DescribePurge = (name: string) => Promise<PurgeExecutionStatus>;
+
+/** Status of the execution called `name` (reconciler, CL-13 c); `ABSENT` when it does not exist. */
+export const describePurgeExecution: DescribePurge = async (name) => {
+  client ??= new SFNClient({});
+  const machineArn = purgeStateMachineArn();
+  const executionArn = `${machineArn.replace(':stateMachine:', ':execution:')}:${name}`;
+  try {
+    const out = await client.send(new DescribeExecutionCommand({ executionArn }));
+    return (out.status ?? 'RUNNING') as PurgeExecutionStatus;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'ExecutionDoesNotExist') return 'ABSENT';
     throw error;
   }
 };

@@ -9,6 +9,7 @@
 // No password, code, token or email address is logged or audited.
 import {
   AdminGetUserCommand,
+  AdminListGroupsForUserCommand,
   AssociateSoftwareTokenCommand,
   VerifySoftwareTokenCommand,
   AdminSetUserMFAPreferenceCommand,
@@ -23,6 +24,7 @@ import {
   type MfaSetupResponse,
   type MfaStateResponse,
 } from '@truffe-pet-health/shared/api/me';
+import { STAFF_GROUPS } from '@truffe-pet-health/shared/api/whoami';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { IDENTITY_LIMITS } from '@truffe-pet-health/shared/identity/limits';
 import { writeAudit } from '../platform/audit.ts';
@@ -31,6 +33,7 @@ import {
   MfaAlreadyEnabledError,
   MfaNotEnabledError,
   ServiceUnavailableError,
+  StaffMfaRequiredError,
   UnauthorizedError,
 } from '../platform/errors.ts';
 import { ok } from '../platform/http.ts';
@@ -277,12 +280,35 @@ export const enableMfa = async (
   return { mfaEnabled: true, changed: true };
 };
 
+/** Live staff check (CL-16): the token claim may be stale, so Cognito is asked (paginated). */
+const holdsStaffRole = async (sub: string): Promise<boolean> => {
+  let token: string | undefined;
+  do {
+    const page = await cognitoClient.send(
+      new AdminListGroupsForUserCommand({
+        UserPoolId: requireEnv('USER_POOL_ID'),
+        Username: sub,
+        NextToken: token,
+      }),
+    );
+    if (
+      (page?.Groups ?? []).some((g) => g.GroupName && STAFF_GROUPS.some((s) => s === g.GroupName))
+    ) {
+      return true;
+    }
+    token = page?.NextToken;
+  } while (token !== undefined);
+  return false;
+};
+
 /** `POST /v1/me/mfa/disable` service. */
 export const disableMfa = async (
   sub: string,
   input: MfaDisableRequest,
   correlationId: string | undefined,
 ): Promise<MfaStateResponse> => {
+  // FR-014 / CL-16: staff keep TOTP; answered before re-authentication so no credential is verified or consumed.
+  if (await holdsStaffRole(sub)) throw new StaffMfaRequiredError();
   const profile = await getProfile(sub);
   if (profile === undefined) throw new UnauthorizedError();
   // Cognito is authoritative (M1): a stale profile must not block disabling an active factor.

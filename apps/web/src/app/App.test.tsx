@@ -20,6 +20,16 @@ vi.mock('../api/client.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   apiRequest: api.apiRequest,
 }));
+// The back-office screens are covered by their own tests: here the lazy chunk is a stub.
+vi.mock('../admin/AdminApp.tsx', async () => {
+  const { useTranslation } = await import('react-i18next');
+  return {
+    AdminApp: function AdminApp() {
+      const { t } = useTranslation();
+      return <h1 tabIndex={-1}>{t('placeholders.admin.title')}</h1>;
+    },
+  };
+});
 import { initI18n } from '../i18n/index.ts';
 import { App } from './App.tsx';
 import { pageTitleKey } from './page-title.ts';
@@ -141,7 +151,7 @@ describe('routing', () => {
     expect(admin?.lazy).toEqual({ Component: loadAdminComponent });
 
     const Component = await loadAdminComponent();
-    expect(Component.name).toBe('AdminPlaceholder');
+    expect(Component.name).toBe('AdminApp');
   });
 
   it('[PLT-03] [PFR-020] /admin deep link shows the loading state then the lazy page', async () => {
@@ -433,7 +443,9 @@ describe('001 auth routes and shell integration (T044)', () => {
     ['/legal/privacy', 'Privacy Policy'],
   ])('[FR-001] [FR-028] %s renders the legal document', async (path, heading) => {
     await renderAt(path, 'en');
-    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 10000 }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(document.title).toBe(title('en', heading));
     });

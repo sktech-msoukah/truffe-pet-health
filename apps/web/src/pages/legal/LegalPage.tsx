@@ -4,10 +4,59 @@
 import { currentVersion } from '@truffe-pet-health/shared/legal/resolve';
 import { type LegalDocType, type LegalLang } from '@truffe-pet-health/shared/legal/manifest';
 import { useEffect, useState, type ReactElement } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { useTranslation } from 'react-i18next';
 import { PageHeading } from '../../app/PageHeading.tsx';
 import { useUserFormat } from '../../account/useUserFormat.ts';
-import { renderMarkdown } from './markdown.tsx';
+
+const SAFE_URL = /^(https?:|mailto:)/i;
+/** Only http(s) and mailto links survive; anything else is dropped. Raw HTML stays disabled. */
+const urlTransform = (url: string): string => (SAFE_URL.test(url) ? url : '');
+
+interface HastNode {
+  type?: string;
+  value?: string;
+  tagName?: string;
+  children?: HastNode[];
+}
+const textOf = (n: HastNode): string =>
+  n.type === 'text' ? (n.value ?? '') : (n.children ?? []).map(textOf).join('');
+const firstTh = (n: HastNode): HastNode | undefined =>
+  n.tagName === 'th' ? n : n.children?.map(firstTh).find(Boolean);
+/** Accessible name of a scrollable table region: its first column header. */
+const tableLabel = (node: unknown): string | undefined => {
+  const th = node ? firstTh(node) : undefined;
+  return th ? textOf(th).trim() || undefined : undefined;
+};
+
+const components: Components = {
+  h1: ({ children }) => <PageHeading>{children}</PageHeading>,
+  a: ({ href, children }) =>
+    href ? (
+      <a href={href} rel="noopener noreferrer">
+        {children}
+      </a>
+    ) : (
+      <>{children}</>
+    ),
+  table: ({ children, node }) => (
+    // A scrollable region must be keyboard-focusable (axe scrollable-region-focusable, WCAG 2.1.1).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="legal-table" role="region" aria-label={tableLabel(node)} tabIndex={0}>
+      <table>{children}</table>
+    </div>
+  ),
+};
+
+/** Safe Markdown body: the first `#` heading is the focusable page `h1`. */
+export function LegalMarkdown({ source }: { source: string }): ReactElement {
+  return (
+    <Markdown remarkPlugins={[remarkGfm]} urlTransform={urlTransform} components={components}>
+      {source}
+    </Markdown>
+  );
+}
 
 /** URL segment to document type. `disc1` has no public page (it is a footer text). */
 export const LEGAL_DOC_SLUGS = {
@@ -83,7 +132,7 @@ export function LegalPage({ slug }: { slug: LegalSlug }): ReactElement {
   return (
     <article className="page legal-page" lang={lang}>
       {state.status === 'ready' ? (
-        renderMarkdown(state.text)
+        <LegalMarkdown source={state.text} />
       ) : (
         <PageHeading>{t(titleKey[slug])}</PageHeading>
       )}

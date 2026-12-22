@@ -5,7 +5,10 @@
     "notifications": "Notifications",
     "email": "Email address",
     "privacy": "Privacy and data",
-    "deleteAccount": "Delete my account"
+    "deleteAccount": "Delete my account",
+    "security": "Security",
+    "intro": "Manage your profile, notifications, security and data.",
+    "nav": "Settings sections"
   },
   "profile": {
     "title": "Profile",
@@ -18,7 +21,13 @@
     "timeZoneDeviceDefault": "This device’s time zone ({zone})",
     "homeCountry": "Country of residence",
     "save": "Save profile",
-    "saved": "Profile saved."
+    "saved": "Profile saved.",
+    "languageFr": "Français",
+    "languageEn": "English",
+    "loadError": "Cannot load your preferences.",
+    "timeZoneEmpty": "No matching time zone.",
+    "countryPlaceholder": "Choose a country",
+    "previewLabel": "Preview:"
   },
   "notifications": {
     "title": "Notifications",
@@ -30,12 +39,17 @@
       "d0": "On the day",
       "d1": "1 day before",
       "d3": "3 days before",
-      "d7": "7 days before"
+      "d7": "7 days before",
+      "d14": "14 days before",
+      "d30": "30 days before",
+      "d60": "60 days before"
     },
     "weeklyDigest": "Weekly summary",
     "importReady": "Emails ready to import into my calendar",
     "save": "Save notifications",
-    "saved": "Preferences saved."
+    "saved": "Preferences saved.",
+    "loadError": "Cannot load your notification preferences.",
+    "leadTimeError": "Choose at least one reminder time."
   },
   "preferences": {
     "conflict": "Your preferences were changed elsewhere. Reload the page before saving.",
@@ -50,10 +64,20 @@
     "submit": "Send code",
     "codeLabel": "Code received by email",
     "confirm": "Confirm",
-    "requested": "A code has been sent to the new address. It is valid for 24 hours.",
+    "requested": "If this address can receive email, a code has been sent to it. It is valid for 24 hours.",
     "changed": "Your email address has been changed.",
     "conflict": "This address cannot be used. Try another one.",
-    "invalidCode": "Incorrect or expired code."
+    "invalidCode": "Incorrect or expired code.",
+    "password": "Your password",
+    "mfaCode": "Authenticator code",
+    "pendingTitle": "Change pending",
+    "pending": "A code was sent to {email}. It is valid until {date}.",
+    "confirmTitle": "Confirm the new address",
+    "restart": "Use another address",
+    "submitting": "Sending…",
+    "confirming": "Confirming…",
+    "wrongPassword": "Password incorrect.",
+    "mfaRequired": "Enter the 6-digit code from your authenticator app."
   },
   "privacy": {
     "title": "Privacy and data",
@@ -66,7 +90,24 @@
     "exportExpired": "This export has expired.",
     "exportLimit": "You can request a new export on {date}.",
     "legalTitle": "Legal documents",
-    "legalAccepted": "Accepted version: {version}"
+    "legalAccepted": "Accepted version: {version}",
+    "exportLoading": "Loading your exports…",
+    "exportLoadFailed": "Your exports could not be loaded.",
+    "exportRetry": "Try again",
+    "exportHistory": "Your exports",
+    "exportEmpty": "You have not requested any export yet.",
+    "exportRowLabel": "Export requested on {date}",
+    "exportRequestedOn": "Requested on {date}",
+    "exportStatusPending": "In progress",
+    "exportStatusReady": "Ready",
+    "exportStatusFailed": "Failed",
+    "exportStatusCancelled": "Cancelled",
+    "exportFailed": "This export failed. Request a new one.",
+    "exportRequestNew": "Request a new export",
+    "exportRequested": "Export requested. You will be notified when it is ready.",
+    "exportDownloadStarted": "Your download is starting.",
+    "legalIntro": "Read the documents that apply to your account.",
+    "legalOpen": "Read the {title}"
   },
   "deletion": {
     "title": "Delete my account",
@@ -77,11 +118,28 @@
     "requested": "Deletion requested. A confirmation email has been sent to you.",
     "deletedTitle": "Your account has been deleted",
     "deletedBody": "Thank you for using Truffe. Your data will be erased permanently.",
-    "cancelInactivity": "Your account will stay active. Sign in to cancel the deletion."
+    "cancelInactivity": "Your account will stay active. Sign in to cancel the deletion.",
+    "dialogTitle": "Delete my account permanently?",
+    "dialogDescription": "Enter your password to confirm. This cannot be undone.",
+    "understand": "I understand this is permanent",
+    "understandRequired": "Check the box to confirm that you understand.",
+    "confirmButton": "Delete my account permanently",
+    "cancel": "Cancel",
+    "deleting": "Deleting your account…",
+    "invalidCredentials": "Password or code incorrect.",
+    "deletedEmail": "A confirmation email has been sent to you.",
+    "deletedResignup": "You can create a new account with the same email address at any time.",
+    "deletedSignUp": "Create an account",
+    "deletedHome": "Back to the home page"
   },
   "banners": {
     "inactivity": "Your account is inactive. It will be deleted on the date shown if you do not sign in.",
     "deletionPending": "Your account deletion is in progress.",
-    "mfaReset": "Our team reset two-factor authentication on your account. Set it up again."
+    "mfaReset": "Our team reset two-factor authentication on your account. Set it up again.",
+    "exportReady": "Your data export is ready.",
+    "exportReadyLink": "Go to my export",
+    "exportReadyLabel": "Data export",
+    "mfaResetLabel": "Two-factor authentication",
+    "mfaResetLink": "Open security settings"
   }
 }

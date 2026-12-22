@@ -4,17 +4,24 @@
     "home": "Dashboard",
     "users": "Users",
     "auditLog": "Audit log",
-    "roles": "Roles"
+    "roles": "Roles",
+    "rules": "Rules"
   },
   "mfa": {
     "required": "Two-factor authentication is required for the administration area.",
-    "setup": "Turn on two-factor authentication in your security settings, then sign in again."
+    "setup": "Turn on two-factor authentication in your security settings, then sign in again.",
+    "goToSecurity": "Go to security settings",
+    "title": "Two-factor authentication required"
   },
   "search": {
     "label": "Search for a user",
     "hint": "Enter the exact email address.",
     "submit": "Search",
-    "noResult": "No user found."
+    "noResult": "No user found.",
+    "invalid": "Enter a valid email address.",
+    "searching": "Searching…",
+    "title": "Users",
+    "back": "Back to search"
   },
   "metadata": {
     "title": "Information",
@@ -27,7 +34,21 @@
     "language": "Language",
     "mfa": "Two-factor authentication",
     "roles": "Roles",
-    "exportQuota": "Export quota"
+    "exportQuota": "Export quota",
+    "verification": "Email verification",
+    "confirmed": "Confirmed",
+    "unconfirmed": "Not confirmed",
+    "never": "Never",
+    "yes": "Enabled",
+    "no": "Disabled",
+    "none": "None",
+    "content": "Content",
+    "contentValue": "{pets} pets, {documents} documents, {imports} imports",
+    "quotaValue": "{used} of {limit} ({month})",
+    "emailDelivery": "Email delivery",
+    "delivering": "Delivering",
+    "suppressed": "Suppressed",
+    "zoneNote": "Dates are shown in your time zone ({timeZone})."
   },
   "status": {
     "active": "Active",
@@ -42,7 +63,10 @@
     "resetQuota": "Reset export quota",
     "clearSuppression": "Clear email suppression",
     "resetMfa": "Reset two-factor authentication",
-    "deleteAccount": "Delete account"
+    "deleteAccount": "Delete account",
+    "done": "Action completed.",
+    "deletionAccepted": "Account deletion scheduled.",
+    "unavailable": "No action is available for an account being deleted."
   },
   "reason": {
     "label": "Reason (required)",
@@ -50,7 +74,12 @@
     "required": "Enter a reason before confirming.",
     "dialogTitle": "Confirm action: {action}",
     "confirm": "Confirm action",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "attestMfa": "I verified that the requester controls the account email address.",
+    "attestDeletion": "The request comes from the account email address.",
+    "attestRequired": "Confirm this statement to continue.",
+    "destructive": "This action is difficult to reverse.",
+    "working": "Working…"
   },
   "roles": {
     "title": "Roles",
@@ -63,8 +92,13 @@
       "support": "Support",
       "operator": "Operator",
       "admin": "Administrator",
-      "readonly": "Read-only"
-    }
+      "readonly": "Read-only",
+      "rules-editor": "Rules editor"
+    },
+    "notice": "Changes take effect after the user's next sign-in or within an hour.",
+    "save": "Save roles",
+    "saved": "Roles saved.",
+    "legend": "Staff roles"
   },
   "audit": {
     "title": "Audit log",
@@ -81,13 +115,39 @@
       "from": "From",
       "to": "To",
       "apply": "Filter",
-      "reset": "Reset filters"
+      "reset": "Reset filters",
+      "actor": "Actor",
+      "target": "Target (type:identifier)",
+      "rangeTooLong": "The range cannot exceed 31 days.",
+      "rangeInverted": "The start date must be before the end date.",
+      "all": "All actions"
     },
     "empty": "No entries for these filters.",
-    "loadMore": "Load more entries"
+    "loadMore": "Load more entries",
+    "noReason": "—",
+    "loadingMore": "Loading…",
+    "actions": {
+      "support_user_searched": "User searched",
+      "support_user_viewed": "User viewed",
+      "support_account_disabled": "Account disabled",
+      "support_account_enabled": "Account re-enabled",
+      "support_verification_resent": "Verification code resent",
+      "support_quota_reset": "Export quota reset",
+      "support_suppression_cleared": "Email suppression cleared",
+      "support_mfa_reset": "Two-factor authentication reset",
+      "support_account_deletion": "Account deletion",
+      "admin_role_granted": "Role granted",
+      "admin_role_removed": "Role removed",
+      "admin_audit_viewed": "Audit log viewed"
+    }
   },
   "states": {
     "loading": "Loading…",
-    "error": "These details could not be loaded. Try again."
+    "error": "These details could not be loaded. Try again.",
+    "retry": "Try again"
+  },
+  "rules": {
+    "title": "Rules",
+    "empty": "No rule management available yet."
   }
 }
