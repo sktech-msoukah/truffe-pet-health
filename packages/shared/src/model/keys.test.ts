@@ -348,6 +348,22 @@ describe('[FR-018] [FR-020] [FR-024] [FR-027] [NFR-020] 002 key deltas', () => {
     });
     expect(TTL_SECONDS.pendingEmailChange).toBe(86_400);
   });
+  it('[FR-029] [FR-024] LegalNoticeMarker key is built by keys.legalNotice, purged with the user partition', () => {
+    expect(keys.legalNotice(GUID, 'terms', 2)).toEqual({
+      PK: `USER#${GUID}`,
+      SK: 'LEGALNOTICE#terms#0002',
+    });
+    expect(keys.legalNotice(GUID, 'privacy', 12).SK).toBe('LEGALNOTICE#privacy#0012');
+    expect(() => keys.legalNotice(GUID, 'te#rms', 2)).toThrow(KeyFormatError);
+    expect(() => keys.legalNotice(GUID, 'terms', 1.5)).toThrow(KeyFormatError);
+    expect(SK_PREFIX.legalNotice).toBe('LEGALNOTICE#');
+    expect(ENTITY_TYPES).toContain('LegalNoticeMarker');
+    expect(DATA_REGISTRY.LegalNoticeMarker).toEqual({
+      location: 'user-partition',
+      exported: false,
+      purge: 'Query USER#<sub>',
+    });
+  });
   it('[FR-027] [NFR-020] LegalDocumentVersion is gone (ADR-0018)', () => {
     expect(ENTITY_TYPES as readonly string[]).not.toContain('LegalDocumentVersion');
     expect(Object.keys(DATA_REGISTRY)).not.toContain('LegalDocumentVersion');

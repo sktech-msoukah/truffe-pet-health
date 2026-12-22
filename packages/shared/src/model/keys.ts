@@ -90,6 +90,7 @@ export const ENTITY_TYPES = [
   'DataExport',
   'ExportGate',
   'PendingEmailChange', // 002: email change awaiting the code sent to the new address
+  'LegalNoticeMarker', // 002: one per user and material legal campaign (FR-029), kept with the account
   'PendingSignUp', // 001: consents captured before the Cognito account exists
   'EmailCapFlag', // 001: global flag, Cognito default-email daily cap reached (until 09:00 UTC)
   'SummaryJob',
@@ -427,6 +428,7 @@ export const SK_PREFIX = {
   notification: 'NOTIF#',
   aiQuota: 'QUOTA#',
   monthlyActive: 'ACTIVE#',
+  legalNotice: 'LEGALNOTICE#',
   dataExport: 'EXPORT#',
   summaryJob: 'SUMMARY#',
   feedback: 'FEEDBACK#',
@@ -516,6 +518,11 @@ export const keys = {
   }),
   exportGate: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'EXPORTGATE' }),
   pendingEmailChange: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'EMAILCHANGE' }),
+  /** 002 legal notice marker (FR-029): `<docType>#<seq4>`, e.g. `LEGALNOTICE#terms#0002`. */
+  legalNotice: (sub: string, docType: string, seq: number): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `LEGALNOTICE#${seg(docType, 'docType')}#${padSeq(seq, 4)}`,
+  }),
   summaryJob: (sub: string, jobId: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `SUMMARY#${seg(jobId, 'jobId')}`,
@@ -961,6 +968,7 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
   },
   ExportGate: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   PendingEmailChange: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  LegalNoticeMarker: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   SummaryJob: {
     location: 'user-partition',
     exported: false,

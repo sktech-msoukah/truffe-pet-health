@@ -496,6 +496,21 @@ describe('user-partition unit', () => {
     );
     expect(store.has(idOf('USER#other', 'PROFILE'))).toBe(true);
   });
+
+  it('[FR-029] [FR-024] deletes the LegalNoticeMarker of the user with the user partition', async () => {
+    seed(0, 0, 0, 0, 0);
+    put({
+      PK: `USER#${SUB}`,
+      SK: 'LEGALNOTICE#terms#0002',
+      entityType: 'LegalNoticeMarker',
+      sentAt: '2026-12-22T03:00:00.000Z',
+    });
+    put({ PK: 'USER#other', SK: 'LEGALNOTICE#terms#0002', entityType: 'LegalNoticeMarker' });
+    await run('user-partition');
+    expect(store.has(idOf(`USER#${SUB}`, 'LEGALNOTICE#terms#0002'))).toBe(false);
+    expect(store.has(idOf('USER#other', 'LEGALNOTICE#terms#0002'))).toBe(true);
+    expect(log).toContain(`del:USER#${SUB}|LEGALNOTICE#terms#0002`);
+  });
 });
 
 describe('complete unit', () => {

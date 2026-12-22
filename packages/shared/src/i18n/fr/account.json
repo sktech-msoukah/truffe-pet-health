@@ -112,13 +112,8 @@
   "deletion": {
     "title": "Supprimer mon compte",
     "warning": "La suppression est définitive et ne peut pas être annulée. Votre compte est désactivé immédiatement, toutes vos données sont effacées définitivement sous 30 jours et les sauvegardes expirent sous 35 jours.",
-    "confirmLabel": "Saisissez « SUPPRIMER » pour confirmer",
-    "confirmWord": "SUPPRIMER",
-    "submit": "Demander la suppression",
-    "requested": "Suppression demandée. Un e-mail de confirmation vous a été envoyé.",
     "deletedTitle": "Votre compte a été supprimé",
     "deletedBody": "Merci d’avoir utilisé Truffe. Vos données seront effacées définitivement.",
-    "cancelInactivity": "Votre compte restera actif. Connectez-vous pour annuler la suppression.",
     "dialogTitle": "Supprimer définitivement mon compte ?",
     "dialogDescription": "Saisissez votre mot de passe pour confirmer. Cette action est irréversible.",
     "understand": "Je comprends que c’est définitif",

@@ -165,6 +165,14 @@ Removed from `ENTITY_TYPES`, `DATA_REGISTRY`, `keys.ts` (`keys.legalDocumentVers
 
 The 26 actions of spec CL-22. Target types used: `user:<sub>`, `email:<hmac>` (search, email change conflict), `export:<exportId>`, `deletion:<hmac>` (completion), `legal:<docType>#<seq>` (campaign). `AuditTargetType` gains `export`, `deletion`, `legal`. Staff entries carry `actorRoles` and `reason`.
 
+### 2.14 LegalNoticeMarker (new, written by `account-jobs`)
+
+`{ PK: USER#<sub>, SK: LEGALNOTICE#<type>#<seq>, entityType: "LegalNoticeMarker", sentAt }`, for example `LEGALNOTICE#terms#0002`. One item of about 100 bytes per user per material legal campaign.
+
+- **Purpose**: (1) idempotency of the legal campaign: a conditional put (`attribute_not_exists(PK)`) runs before the email, so a user who moves bucket by signing in, or a retry after a crash, is never mailed twice; (2) proof that the FR-029 notice was sent. The marker is released (deleted) when the send is `failed` or `skipped`, so the user is picked up again on a later run.
+- **No TTL, on purpose**: the marker is kept for the life of the account as evidence of the notice. It is deleted with the user partition on purge (registry `location: 'user-partition'`) and is **not exported** (`exported: false`, system metadata). Storage is negligible. Decision recorded in `docs/quality/002-account-privacy-backoffice/data-model-review.md` (Arbitration).
+- **Access**: single-item put and delete by key only; no query pattern, no index.
+
 ## 3. Access patterns of 002
 
 Consistency: EC eventual, SC strong. Capacity notes are for dev's fixed provisioned capacity (main 8 WCU / 11 RCU base, GSI1 5/6, GSI2 3/3; audit 3 WCU with 3-WCU GSIs).

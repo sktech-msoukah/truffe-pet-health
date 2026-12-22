@@ -14,6 +14,7 @@ import {
   QueryCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { ACCOUNT_CONSTANTS } from '@truffe-pet-health/shared/account/limits';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import {
   getManifest,
@@ -50,12 +51,7 @@ export interface JobEvent {
   asOf?: string;
 }
 
-export const INACTIVITY_MONTHS = 36;
-export const WARNING_DELAY_DAYS = 30;
-/** Failed warning attempts after which the deletion is scheduled anyway (reason `notice_undeliverable`). */
-export const MAX_NOTICE_ATTEMPTS = 7;
 export const TIME_BUDGET_MS = 8 * 60_000;
-export const CAMPAIGN_MAX_PER_RUN = 2000;
 export const CAMPAIGN_PAGE_SIZE = 50;
 /** Pause after EVERY examined user (strong GetItem + AdminGetUser): ~3 RCU/s, inside the 3 RCU dev limit. */
 export const CAMPAIGN_PACE_MS = 350;
@@ -119,14 +115,6 @@ const nextMonth = (m: string): string => {
 const prevMonth = (m: string): string => {
   const [y, mo] = m.split('-').map(Number) as [number, number];
   return ym(new Date(Date.UTC(y, mo - 2, 1)));
-};
-
-const formatDate = (at: Date, lang: Lang, timeZone = 'UTC'): string => {
-  try {
-    return new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeZone }).format(at);
-  } catch {
-    return new Intl.DateTimeFormat(lang, { dateStyle: 'long', timeZone: 'UTC' }).format(at);
-  }
 };
 
 const langOf = (value: unknown): Lang => (value === 'en' ? 'en' : 'fr');
@@ -242,7 +230,7 @@ const audit = (ctx: Ctx, input: Omit<AuditInput, 'actorId' | 'correlationId'>): 
 type WarnResult = 'scheduled' | 'retry' | 'skipped' | 'raced';
 
 async function warnOne(ctx: Ctx, sub: string, inactiveKey: string): Promise<WarnResult> {
-  const threshold = subtractMonths(ctx.today, INACTIVITY_MONTHS).toISOString();
+  const threshold = subtractMonths(ctx.today, ACCOUNT_CONSTANTS.inactivityMonths).toISOString();
   const activityKey = keys.userActivity(sub);
   const [activity, profile] = await Promise.all([
     getItem(ctx, activityKey),
@@ -253,7 +241,7 @@ async function warnOne(ctx: Ctx, sub: string, inactiveKey: string): Promise<Warn
     return 'retry';
   if (profile?.status !== 'active') return 'skipped';
   const lang = langOf(profile.language);
-  const purgeDate = addDays(ctx.today, WARNING_DELAY_DAYS);
+  const purgeDate = addDays(ctx.today, ACCOUNT_CONSTANTS.inactivityNoticeDays);
   const attempts = typeof activity.noticeAttempts === 'number' ? activity.noticeAttempts : 0;
 
   let delivered = profile.emailDeliveryStatus === 'suppressed';
@@ -265,18 +253,14 @@ async function warnOne(ctx: Ctx, sub: string, inactiveKey: string): Promise<Warn
       template: 'inactivityWarning',
       lang,
       params: {
-        date: formatDate(
-          purgeDate,
-          lang,
-          typeof profile.timeZone === 'string' ? profile.timeZone : 'UTC',
-        ),
+        date: emailDateTime(purgeDate, lang, profile.timeZone),
       },
     });
     // A skipped send (no email sender configured) is NOT a delivered notice: wait, do not advance.
     if (outcome === 'skipped') return 'retry';
     delivered = outcome === 'sent';
   }
-  const undeliverable = !delivered && attempts + 1 >= MAX_NOTICE_ATTEMPTS;
+  const undeliverable = !delivered && attempts + 1 >= ACCOUNT_CONSTANTS.inactivityNoticeMaxAttempts;
   try {
     if (delivered || undeliverable) {
       await getDocClient().send(
@@ -323,7 +307,7 @@ async function warnOne(ctx: Ctx, sub: string, inactiveKey: string): Promise<Warn
 
 export async function inactivityWarnPhase(ctx: Ctx): Promise<PhaseOutcome> {
   const wm = await getItem(ctx, wmKey('inactivity'));
-  const cutoffMonth = ym(subtractMonths(ctx.today, INACTIVITY_MONTHS));
+  const cutoffMonth = ym(subtractMonths(ctx.today, ACCOUNT_CONSTANTS.inactivityMonths));
   const last = typeof wm?.lastBucketDone === 'string' ? wm.lastBucketDone : undefined;
   let month = last ? nextMonth(last) : EARLIEST_BUCKET;
   const out: PhaseOutcome = {
@@ -399,7 +383,8 @@ export async function inactivityPurgePhase(ctx: Ctx): Promise<PhaseOutcome> {
     typeof wm?.purgeDueLastDateDone === 'string' ? wm.purgeDueLastDateDone : undefined;
   const dates: string[] = [];
   if (ctx.asOf) {
-    for (let i = WARNING_DELAY_DAYS; i >= 0; i--) dates.push(ymd(addDays(ctx.today, -i)));
+    for (let i = ACCOUNT_CONSTANTS.inactivityNoticeDays; i >= 0; i--)
+      dates.push(ymd(addDays(ctx.today, -i)));
   } else {
     const end = ymd(ctx.today);
     for (
@@ -619,7 +604,7 @@ export function campaignBuckets(startedAt: Date): string[] {
   for (let i = CAMPAIGN_INACTIVE_MONTHS - 1; i >= 0; i--) {
     buckets.push(`INACTIVE#${ym(subtractMonths(startedAt, i))}`);
   }
-  for (let i = 0; i <= WARNING_DELAY_DAYS; i++)
+  for (let i = 0; i <= ACCOUNT_CONSTANTS.inactivityNoticeDays; i++)
     buckets.push(`PURGEDUE#${ymd(addDays(startedAt, i))}`);
   return buckets;
 }
@@ -642,7 +627,7 @@ export async function legalCampaignPhase(ctx: Ctx): Promise<PhaseOutcome> {
         Date.parse(e.effectiveAt) <= ctx.today.getTime(),
     )
     .sort((a, b) => a.effectiveAt.localeCompare(b.effectiveAt) || a.seq - b.seq);
-  let remaining = CAMPAIGN_MAX_PER_RUN;
+  let remaining = ACCOUNT_CONSTANTS.campaignBatchSize;
 
   for (const entry of due) {
     const name = campaignWatermarkName(entry.docType, entry.seq);
@@ -677,7 +662,7 @@ export async function legalCampaignPhase(ctx: Ctx): Promise<PhaseOutcome> {
         let pageSent = 0;
         let pageSkipped = 0;
         for (const item of page.items) {
-          const result = await notifyOne(ctx, subOf(item), entry, name);
+          const result = await notifyOne(ctx, subOf(item), entry);
           await ctx.sleep(CAMPAIGN_PACE_MS);
           if (result === 'sent') {
             pageSent += 1;
@@ -728,7 +713,6 @@ async function notifyOne(
   ctx: Ctx,
   sub: string,
   entry: LegalManifestEntry,
-  campaign: string,
 ): Promise<'sent' | 'skipped' | 'failed'> {
   let marker: { PK: string; SK: string } | undefined;
   try {
@@ -738,10 +722,7 @@ async function notifyOne(
     if (email === undefined) return 'skipped';
     const lang = langOf(profile.language);
     // Idempotency per user + campaign: a user who moved bucket (sign-in) is never mailed twice.
-    const claim = {
-      PK: keys.userProfile(sub).PK,
-      SK: `LEGALNOTICE#${campaign.slice('legal-notice#'.length)}`,
-    };
+    const claim = keys.legalNotice(sub, entry.docType, entry.seq);
     try {
       await getDocClient().send(
         new PutCommand({

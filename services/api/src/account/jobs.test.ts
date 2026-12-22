@@ -120,6 +120,32 @@ describe('[FR-215] inactivity-warn', () => {
     );
   });
 
+  const warnDateFor = async (timeZone: string): Promise<string> => {
+    ddb.on(QueryCommand).resolves({ Items: [] });
+    queryFor(cutoffBucket, gsi(cutoffBucket, SUB));
+    getFor(`USER#${SUB}`, 'ACTIVITY', {
+      GSI2PK: cutoffBucket,
+      lastSignInAt: '2027-01-01T10:00:00Z',
+    });
+    getFor(`USER#${SUB}`, 'PROFILE', { status: 'active', language: 'en', timeZone });
+    await run();
+    return (mailer.send.mock.calls[0]![0] as { params: { date: string } }).params.date;
+  };
+
+  // purge date = 2030-01-10 03:00 UTC + 30 days = 2030-02-09 03:00 UTC (winter time in every zone below)
+  it('[FR-019] [FR-215] the inactivity warning date is shown in the profile time zone (CL-07)', async () => {
+    const date = await warnDateFor('Pacific/Auckland');
+    expect(date).toContain('09 Feb 2030');
+    expect(date).toContain('16:00');
+    expect(date).not.toContain('03:00');
+  });
+
+  it('[FR-019] [FR-215] an invalid profile zone falls back to Europe/Paris, never UTC', async () => {
+    const date = await warnDateFor('Not/A_Zone');
+    expect(date).toContain('04:00');
+    expect(date).not.toContain('03:00');
+  });
+
   it('[FR-215] a user signed in after the 36-month threshold is not warned (boundary)', async () => {
     arrange({ GSI2PK: cutoffBucket, lastSignInAt: '2027-01-10T04:00:00Z' });
     await run();

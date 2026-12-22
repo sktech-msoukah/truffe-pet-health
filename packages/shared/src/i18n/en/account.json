@@ -112,13 +112,8 @@
   "deletion": {
     "title": "Delete my account",
     "warning": "Deletion is permanent and cannot be cancelled. Your account is disabled immediately, all your data is permanently deleted within 30 days, and backups expire within 35 days.",
-    "confirmLabel": "Type “DELETE” to confirm",
-    "confirmWord": "DELETE",
-    "submit": "Request deletion",
-    "requested": "Deletion requested. A confirmation email has been sent to you.",
     "deletedTitle": "Your account has been deleted",
     "deletedBody": "Thank you for using Truffe. Your data will be erased permanently.",
-    "cancelInactivity": "Your account will stay active. Sign in to cancel the deletion.",
     "dialogTitle": "Delete my account permanently?",
     "dialogDescription": "Enter your password to confirm. This cannot be undone.",
     "understand": "I understand this is permanent",

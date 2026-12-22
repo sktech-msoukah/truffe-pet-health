@@ -31,6 +31,7 @@ Folded into `specs/002-account-privacy-backoffice/{spec,plan,data-model,tasks}.m
 
 | ID | Decision | Where |
 |---|---|---|
+| N2 (code review 2) | **Decision: keep `LegalNoticeMarker` without TTL.** The per-user `USER#<sub>/LEGALNOTICE#<type>#<seq>` item (about 100 bytes per user per material campaign) gives campaign idempotency and is the proof that the FR-029 notice was sent, so it is kept for the life of the account. It is deleted with the user partition on purge and is not exported. No 3-year TTL: the evidence has no reason to outlive the account. | spec data-model §2.14, global data-model §4.1, §8, §11 |
 | F-01 | **Accepted.** The deployed 001 `profile.ts#createProfileWithConsents` writes no `ACTIVITY` (PROFILE + 3 consents, + SIGNUP delete on confirmation), which is why 001 consent recovery passed on dev; the defect was only in the 002 design. Replaced by an unconditional `if_not_exists` upsert in both transactions. | spec CL-13, data-model §2.2, plan 001-changes table, T018 (+ regression tests) |
 | F-02 | **Accepted** (a) `Null` guard, (b) main-table ARN only + separate unconditioned audit statement. (c) No `IDEMP#*`: 002 admin routes do not use Powertools idempotency; added to the list of later extensions. | spec CL-17, plan IAM rows, data-model §3, T042, T055 |
 | F-03 | **Accepted.** `purgeDueLastDateDone` watermark in `SYS#JOBS/inactivity`, advanced only past a fully processed date; dev `asOf` runs query `asOf − 30 d … asOf` without moving it. | spec CL-13 (b), data-model §2.9 + AP-06, T029 |

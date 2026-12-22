@@ -85,6 +85,7 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.t
 | UserActivity (last sign-in, inactivity) | `ACTIVITY` | | | `INACTIVE#<yyyy-mm>` / `<sub>` then `PURGEDUE#<yyyy-mm-dd>` / `<sub>` | | `keys.userActivity`, `gsi2.inactive`, `gsi2.purgeDue` |
 | SignInLockout (known user; unknown-user variant in §4.4) | `LOCKOUT` | | | | 24 h | `keys.signInLockout` |
 | PendingEmailChange (002) | `EMAILCHANGE` | | | | 24 h | `keys.pendingEmailChange` |
+| LegalNoticeMarker (002, one per user and material legal campaign; no TTL, kept as notice evidence, FR-029) | `LEGALNOTICE#<type>#<seq4>` | | | | none | `keys.legalNotice(sub, type, seq)` (written by `account/jobs.ts`) |
 | ConsentRecord (`docType`: `terms`, `privacy`, `disc1`, `disc2`, `age15`) | `CONSENT#<docType>#<acceptedAtIso>` | | | | | `keys.consentRecord` |
 | Document (vault) | `DOC#<docId>` | `DOC#<docDate>#<docId>` | | | 1 day while `pending_upload` | `keys.document`, `lsi1.documentByDate` |
 | VetContact | `CONTACT#<contactId>` | `CONTACT#<normClinic>#<contactId>` | | | | `keys.vetContact`, `lsi1.contactByName` |
@@ -709,6 +710,7 @@ There is no `Scan` in this table. The only operations that read more than one pa
 | SignInLockout (both variants) | 24 h after the last attempt | FR-008 |
 | PendingSignUp | 7 days, refreshed by resend; deleted at confirmation | FR-003 |
 | PendingEmailChange (002) | 24 h; deleted on verification | FR-018 |
+| LegalNoticeMarker (002) | none: kept for the life of the account as proof the notice was sent; deleted with the user partition on purge; not exported | FR-029 |
 | IdempotencyRecord | 24 h | NFR-034 |
 | ExportGate | 25 h | FR-022 |
 | DataExport | `pending`: requested + 8 d; `ready`: `availableUntil` + 1 d (S3 `exports/` lifecycle 7 d is the hard limit on the file) | FR-021 |
@@ -775,6 +777,7 @@ Not deleted by the purge, by design:
 - `RateLimitWindow` (hashed subjects, TTL ≤ 25 h) and `IdempotencyRecord` (TTL 24 h; may hold a response payload, gone well within the 30-day SLA).
 - `DeletionEvidence` (3 years, FR-027) and `AuditEntry` (1 year, FR-194 and NFR-014, identifiers only). The audit table keeping the `sub` of a deleted user for up to 1 year is a legitimate-interest retention (NFR-018) that the record of processing must state. **Confirmed in slice 002** (spec CL-12): the Privacy Policy states the ≤ 1-year audit retention under legitimate interest; final legal wording is OQ-6.
 - `PendingEmailChange` is in the user partition and purged with it (registry `location: 'user-partition'`, `exported: false`).
+- `LegalNoticeMarker` (`USER#<sub>/LEGALNOTICE#<type>#<seq>`) is in the user partition and purged with it; it is not exported (system metadata).
 - `MetricAggregate` (no personal data).
 - PITR backups age out within 35 days (FR-024, NFR-020).
 
