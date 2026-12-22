@@ -110,7 +110,7 @@ Product FR/US rows start with slice 001. Slice 000 does not own any: every row b
 
 ## 001-identity-access-i18n-pwa
 
-Last updated: 2026-12-20 (T063). Sources: `specs/001-identity-access-i18n-pwa/{spec,tasks}.md` (traceability table), `docs/quality/001-identity-access-i18n-pwa/{traceability-matrix,spec-compliance-1,code-review-1,code-review-2,asvs-l2,dev-verification,acceptance-dev}.md`. Test names are the `it`/`test` titles from the files (full list and code paths per row in `001-identity-access-i18n-pwa/traceability-matrix.md`). Unit and component run: 2,018 passed. Branch merged by PR #15.
+Last updated: 2026-12-22 (T062 QA results, T064 checklist ticks). Sources: `specs/001-identity-access-i18n-pwa/{spec,tasks}.md` (traceability table), `docs/quality/001-identity-access-i18n-pwa/{traceability-matrix,spec-compliance-1,code-review-1,code-review-2,asvs-l2,dev-verification,acceptance-dev,qa-acceptance}.md`. Test names are the `it`/`test` titles from the files (full list and code paths per row in `001-identity-access-i18n-pwa/traceability-matrix.md`). Unit and component run: 2,018 passed. Branch merged by PR #15.
 
 Naming notes: FR-014 belongs to slice 002 (commit 9b1256e mis-cited it) and is not listed here. Bare `[SC-xxx]` tags in `infra/test/invariants.test.ts` are slice 000's. 001's success criteria are cited here as `SC-001-xxx`. Test-naming findings still open: FR-035 tests carry the ID without brackets (m1), two `pwa.spec.ts` titles carry a wrong US tag (m2), the T053 fixture form is missing (m3).
 
@@ -118,7 +118,8 @@ Evidence status for this section:
 
 - **verified on dev**: IMPLEMENTED+TESTED offline, and the dev acceptance run (2026-12-20, after PR #19) passed it: scope-down 6/6, consent-recovery 2/2, identity 18/18 non-latency, smoke 13/13.
 - **covered, pending T062 manual**: offline part verified; the remainder is a manual QA step (real mailbox, real devices, moderated timing).
-- **pending latency rerun**: needs the p95 and timing rerun on dev after T087 (PR #20) is deployed. The per-IP sign-up limit (10 per hour, fixed window, resets on the hour UTC) prevents a single-pass run.
+- **QA 2026-12-22 (T062)**: PASS on dev for every user story, with manual-owner items open (section 6).
+- **latency: verified by design + unit tests, production metric SignUpWorkMs; dev rerun skipped by owner 2026-12-22.**
 
 ### 1. FR to spec to tasks to tests to status
 
@@ -127,12 +128,12 @@ Evidence status for this section:
 | FR-001 | US-001, F-001 | T004, T023, T024 | `SignUp.test.tsx`, `sign-up.test.ts`, `openapi-001.test.ts`, acceptance sign-up | verified on dev |
 | FR-002 | US-001, CL-05 | T004, T008, T023, T024, T028, T030 | `auth.test.ts`, `SignUp.test.tsx`, `ResetPassword.test.tsx` | verified on dev (residual CL-05 accepted in asvs-l2.md) |
 | FR-003 | US-001, CL-01, CL-02, CL-19 | T002-T004, T015, T020, T021, T023, T024, T041, T071, T076, T077, T080 | `pre-signup.test.ts`, `post-confirmation.test.ts`, `consents.test.ts`, `session-guard.test.ts`, `ConsentRecovery.test.tsx`, `consent-recovery.acceptance.test.ts` | verified on dev (2/2) |
-| FR-004 | US-002, CL-06 | T012, T022, T023, T024, T027 | `custom-message.test.ts`, `VerifyEmail.test.tsx`, `SignIn.test.tsx`, acceptance unconfirmed sign-in | covered, pending T062 manual (24 h expiry, real mailbox); CL-06 6th-resend block not run on dev |
-| FR-005 | US-001, CL-03, CL-04 | T014, T023, T087 | `sign-up.test.ts` (identical body, floor), `mailer.test.ts`, acceptance existing email | pending latency rerun (1.5 s floor of PR #20 untested on dev; identical status and body verified) |
+| FR-004 | US-002, CL-06 | T012, T022, T023, T024, T027 | `custom-message.test.ts`, `VerifyEmail.test.tsx`, `SignIn.test.tsx`, acceptance unconfirmed sign-in | QA PASS 2026-12-22 (UI); manual-owner: valid code, 24 h expiry, real mailbox; CL-06 6th-resend block not run on dev |
+| FR-005 | US-001, CL-03, CL-04 | T014, T023, T087 | `sign-up.test.ts` (identical body, floor), `mailer.test.ts`, acceptance existing email | identical status and body verified on dev (QA 2026-12-22); 1.5 s floor verified by design + unit tests, production metric SignUpWorkMs; dev rerun skipped by owner 2026-12-22 |
 | FR-006 | US-001 | T021, T023, T024 | `SignUp.test.tsx` locale, `post-confirmation.test.ts` | verified on dev |
 | FR-007 | US-003 | T016, T026, T027, T029 | `SignIn.test.tsx`, `session.test.ts`, `post-auth.test.ts` | verified on dev (reduced: lands on `/app` until 005) |
 | FR-008 | US-003, CL-07 | T003, T025, T026, T027 | `lockout.test.ts`, `pre-auth.test.ts`, `SignIn.test.tsx` | verified on dev |
-| FR-009 | US-004 | T021, T022, T028 | `ForgotPassword.test.tsx`, `ResetPassword.test.tsx`, `post-confirmation.test.ts` | covered, pending T062 manual (mailbox) |
+| FR-009 | US-004 | T021, T022, T028 | `ForgotPassword.test.tsx`, `ResetPassword.test.tsx`, `post-confirmation.test.ts` | QA PASS (partial) 2026-12-22 (neutral response); manual-owner: reset with a real code, expiry, security email |
 | FR-010 | US-005, CL-08, CL-17 | T013, T016, T030, T032 | `sign-out-all.test.ts`, `session-guard.test.ts`, `SecuritySettings.test.tsx` | verified on dev |
 | FR-011 | US-003, CL-18 | T016, T041 | `AuthProvider.test.tsx`, `auth-stack.test.ts` | IMPLEMENTED+TESTED (token validity asserted in infra tests) |
 | FR-012 | US-005, CL-09 | T030, T032, T074, T079 | `password.test.ts`, `reauth.test.ts`, `scope-down.acceptance.test.ts` | verified on dev |
@@ -144,7 +145,7 @@ Evidence status for this section:
 | FR-035 | US-015, CL-12 | T005 | `format.test.ts` (IDs without brackets, m1) | IMPLEMENTED+TESTED (reduced: real records in 003/005) |
 | FR-036 | US-015, CL-13 | T006, T018 | `UserText.test.tsx`, `check.test.ts` | IMPLEMENTED+TESTED (reduced: real notes in 003) |
 | FR-037 | US-016 | T008, T018, T044 | `ui.test.tsx`, `App.test.tsx`, `auth.spec.ts` 320/360 px | IMPLEMENTED+TESTED (reduced: later screens re-run) |
-| FR-038 | US-016, CL-15 | T017, T032, T045 | `manifest.test.ts`, `install.test.ts`, `pwa.spec.ts`, Lighthouse `installable-manifest` | covered, pending T062 manual (real Android and iOS install) |
+| FR-038 | US-016, CL-15 | T017, T032, T045 | `manifest.test.ts`, `install.test.ts`, `pwa.spec.ts`, Lighthouse `installable-manifest` | manifest verified on dev 2026-12-22; manual-owner: real Android and iOS install |
 | FR-039 | US-017, CL-14 | T017, T024, T044 | `useOfflineAwareSubmit.test.tsx`, `useFormDraft.test.ts`, `pwa.spec.ts` | IMPLEMENTED+TESTED (fixture form missing, m3) |
 | FR-040 | US-016, CL-16 | T009, T018 | `FilePicker.test.tsx`, lint rule | IMPLEMENTED+TESTED (reduced: real uploads in 003/007) |
 | FR-041 | US-017, CL-14 | T017, T044 | `UpdatePrompt.test.tsx`, `pwa.spec.ts` | IMPLEMENTED+TESTED |
@@ -153,21 +154,21 @@ Evidence status for this section:
 
 | US | Tasks | Evidence status |
 |---|---|---|
-| US-001 | T023, T024 | verified on dev (FR-005 timing pending latency rerun) |
-| US-002 | T021-T024 | covered, pending T062 manual (mailbox); reduced: DISC-1 gate in 002 |
-| US-003 | T025-T027 | verified on dev |
-| US-004 | T021, T028 | covered, pending T062 manual (mailbox) |
-| US-005 | T013, T030, T032 | verified on dev |
-| US-006 | T031, T032 | verified on dev |
-| US-015 | T005, T006, T016, T018, T029, T044 | IMPLEMENTED+TESTED (reduced: real records in 003/005) |
-| US-016 | T017, T018, T032 | covered, pending T062 manual (device install); reduced: later screens |
-| US-017 | T017, T024, T044 | IMPLEMENTED+TESTED (reduced: vaccination form in 005) |
+| US-001 | T023, T024 | QA PASS 2026-12-22 (UI); FR-005 timing by design + unit tests (dev rerun skipped); manual-owner: 'someone tried to sign up' email |
+| US-002 | T021-T024 | QA PASS (partial) 2026-12-22; manual-owner: valid code, expired code, 6th resend; reduced: DISC-1 gate in 002 |
+| US-003 | T025-T027 | verified on dev; QA PASS 2026-12-22 |
+| US-004 | T021, T028 | QA PASS (partial) 2026-12-22; manual-owner: reset with a real code, expiry, sessions ended, security email |
+| US-005 | T013, T030, T032 | verified on dev; QA PASS 2026-12-22 (security emails manual-owner) |
+| US-006 | T031, T032 | verified on dev; QA PASS 2026-12-22 (MFA-disabled email and real authenticator manual-owner) |
+| US-015 | T005, T006, T016, T018, T029, T044 | QA PASS (partial) 2026-12-22 (FR/EN, account language wins); locale formats unit/CI only; email language manual-owner |
+| US-016 | T017, T018, T032 | QA PASS (partial) 2026-12-22 (320 px, manifest); manual-owner: device install, camera capture; reduced: later screens |
+| US-017 | T017, T024, T044 | QA PASS (partial) 2026-12-22 (offline, input kept); FR-041 prompt component test only; reduced: vaccination form in 005 |
 
 ### 3. NFR rows of the 001 table
 
 | NFR | Tasks | Tests | Evidence status |
 |---|---|---|---|
-| NFR-001 | T061, T062 | acceptance "[NFR-001] [SC-009] p95" (2 tests) | pending latency rerun |
+| NFR-001 | T061, T062 | acceptance "[NFR-001] [SC-009] p95" (2 tests) | verified by design + unit tests, production metric SignUpWorkMs; dev rerun skipped by owner 2026-12-22 |
 | NFR-002 | T044, T045 | `workflows.test.ts` (3), Lighthouse CI job | IMPLEMENTED+TESTED (CI) |
 | NFR-009 | T013, T031, T040, T041, T073-T075, T082 | 96 tests, `invariants.test.ts`, `scope-down.acceptance.test.ts`, `asvs-l2.md` | verified on dev (scope-down 6/6); F-2 formal closure waits for T086 |
 | NFR-010 | T040 | `cross-account-registry.test.ts`, acceptance self-only | verified on dev (cross-account suite skipped, registry empty) |
@@ -175,7 +176,7 @@ Evidence status for this section:
 | NFR-014 | T011, T021, T025, T026, T030, T031, T071, T075, T076, T083 | `audit.test.ts`, handler tests | IMPLEMENTED+TESTED |
 | NFR-015 | T013, T030, T041 | `session-guard.test.ts` (19), `auth-stack.test.ts` | verified on dev |
 | NFR-021 | T032, T045 | `MfaSetup.test.tsx` local QR, 000 CSP smoke | IMPLEMENTED+TESTED (browser CSP check on dev not run) |
-| NFR-022 | T008, T018, T024, T027, T028, T032 | axe in component tests (28), `auth.spec.ts` | IMPLEMENTED+TESTED (screen reader spot check in T062) |
+| NFR-022 | T008, T018, T024, T027, T028, T032 | axe in component tests (28), `auth.spec.ts` | IMPLEMENTED+TESTED; keyboard and screen-reader spot check manual-owner (T062) |
 | NFR-023 | T005, T006, T009 | `check.test.ts`, `format.test.ts`, lint | IMPLEMENTED+TESTED |
 | NFR-024 | T044 | `auth.spec.ts`, `pwa.spec.ts`, `manifest.test.ts` | IMPLEMENTED+TESTED |
 
@@ -184,14 +185,14 @@ Evidence status for this section:
 | SC | Evidence | Status |
 |---|---|---|
 | SC-001-001 | FR/US to task to test, 24/24 FR and 9/9 US (FR-035 bracket naming finding m1) | MET, with a naming finding |
-| SC-001-002 | T062 moderated try, 360 px phone | covered, pending T062 manual |
+| SC-001-002 | T062 moderated try, 360 px phone | manual-owner (not run in QA 2026-12-22) |
 | SC-001-003 | acceptance "[FR-008] [SC-003]" 6th attempt, known and unknown email | verified on dev (identity suite) |
 | SC-001-004 | acceptance sign-out-all within 30 s | verified on dev (identity suite) |
 | SC-001-005 | axe matrix 3 browsers, 320 and 1280 px, keyboard | IMPLEMENTED+TESTED |
 | SC-001-006 | `check.test.ts`, `i18n:check`, lint | IMPLEMENTED+TESTED |
 | SC-001-007 | `lighthouserc.json`, `workflows.test.ts` | IMPLEMENTED+TESTED (CI job) |
 | SC-001-008 | plan.md "Cost impact", `invariants.test.ts` (ESSENTIALS, no add-ons, no WAF, no SMS) | IMPLEMENTED (verified by review); pool tier ESSENTIALS confirmed on dev |
-| SC-001-009 | acceptance "[NFR-001] [SC-009]" p95 reads 400 ms, writes 800 ms | pending latency rerun |
+| SC-001-009 | acceptance "[NFR-001] [SC-009]" p95 reads 400 ms, writes 800 ms | verified by design + unit tests, production metric SignUpWorkMs; dev rerun skipped by owner 2026-12-22 |
 
 ### 5. Dev findings (T061/T085, 2026-12-20)
 
@@ -199,13 +200,13 @@ Evidence status for this section:
 |---|---|---|
 | Cognito app clients lost write access to the required `email` attribute, so triggers and sign-up failed | blocked sign-up on dev | PR #18, commit 74d46e3 (`fix(auth): app clients keep write access to the required email attribute`) [NFR-009, FR-003] |
 | `z.uuid()` (zod 4) enforces the RFC variant nibble, real Cognito subs (`...-d53c-...`) fail, so every authenticated route returned 401. Unit tests used RFC-valid UUIDs | blocked all JWT routes (FR-007, FR-010, FR-012, FR-013, FR-015, FR-033) | PR #19, commit 9cb55ef: `z.guid()` in `auth-context.ts`, `api/me.ts`, `api/whoami.ts`. Re-run: scope-down 6/6, consent-recovery 2/2 |
-| Sign-up responses took 1,052-1,265 ms against a 1,000 ms floor; the unconfirmed-replay path exceeded 1,200 ms, so timing differed per path (CL-04, FR-005) | enumeration side channel risk | PR #20, commit 60a57cc: 1.5 s neutral-response floor and `SignUpWorkMs` metric per path [FR-005, NFR-009, T087]. Not yet measured on dev (pending latency rerun) |
+| Sign-up responses took 1,052-1,265 ms against a 1,000 ms floor; the unconfirmed-replay path exceeded 1,200 ms, so timing differed per path (CL-04, FR-005) | enumeration side channel risk | PR #20, commit 60a57cc: 1.5 s neutral-response floor and `SignUpWorkMs` metric per path [FR-005, NFR-009, T087]. Not measured on dev: dev rerun skipped by owner 2026-12-22; verified by design + unit tests, production metric SignUpWorkMs |
 | Harness: `AdminConfirmSignUp` leaves `email_verified=false`, so `POST /v1/me/consents` correctly answers 401 | test-only | `tests/acceptance/identity/helpers.ts` sets `email_verified=true` after admin confirm |
 
 ### 6. Open items for this section
 
-- Pending latency rerun (after T087 is deployed): FR-005 floor, NFR-001, SC-001-009. Needs spread-out windows or a temporary per-IP limit raise on dev (infra change, not done).
-- Pending T062 manual: FR-004 (24 h expiry), FR-009, FR-038, SC-001-002, US-002, US-004, US-016, NFR-022 screen reader.
-- Not run on dev: CL-06 6th-resend block, browser sign-in with CSP, cross-account suite (registry empty), `av-scan-gate` (missing `AV_SELFTEST_FUNCTION_NAME`, slice 000).
+- Latency (FR-005, NFR-001, SC-001-009): verified by design + unit tests, production metric SignUpWorkMs; dev rerun skipped by owner 2026-12-22.
+- Manual-owner (T062, QA 2026-12-22): FR-004 (valid code, 24 h expiry), FR-009 (reset with a real code, expiry, security email), FR-038 (Android Chrome and iOS 16.4+ install), FR-040 (camera capture, no import screen in 001), SC-001-002 (360 px timing), US-002 6th resend, NFR-022 keyboard and screen-reader spot check, email language (US-015, FR-034).
+- Not run on dev: CL-06 6th-resend block, browser sign-in with CSP, cross-account suite (registry empty), `av-scan-gate` (missing `AV_SELFTEST_FUNCTION_NAME`, slice 000). Firefox and WebKit not run on dev in QA.
 - One unexplained flake: identity suite run 1 had 6 failures (sign-out-all cascade) that did not reproduce.
-- T086 (ASVS F-2 formal closure) and T064 (tick tasks) still open.
+- T086 (ASVS F-2 formal closure) still open.
