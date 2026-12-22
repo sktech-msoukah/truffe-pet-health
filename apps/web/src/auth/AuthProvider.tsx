@@ -13,7 +13,12 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { setConsentsRequiredHandler, setUnauthorizedHandler } from '../api/client.ts';
+import {
+  setAcceptancePendingHandler,
+  setConsentsRequiredHandler,
+  setUnauthorizedHandler,
+} from '../api/client.ts';
+import { type SessionResponse } from '@truffe-pet-health/shared/api/me';
 import { queryKeys, useSession } from '../api/queries.ts';
 import { applyAccountLanguage } from '../i18n/index.ts';
 import { clearLocalSession, ensureAmplify, hasSession, signOutThisDevice } from './session-core.ts';
@@ -26,6 +31,12 @@ export interface AuthContextValue {
   sessionExpired: boolean;
   /** True after an API call answered 409 TERMS_ACCEPTANCE_REQUIRED / consents_missing (CL-19). */
   consentsRequired: boolean;
+  /** True after an API call answered 409 TERMS_ACCEPTANCE_REQUIRED / acceptance_pending (CL-02). */
+  acceptanceRequired: boolean;
+  /** Called once the pending documents were accepted. */
+  clearAcceptanceRequired: () => void;
+  /** Account session (staffRoles, pendingAcceptances, exportReady, mfaResetPending). */
+  account: SessionResponse | undefined;
   /** Called once the consents were recorded. */
   clearConsentsRequired: () => void;
   /** Re-reads the Amplify session (call after a successful sign-in step). */
@@ -40,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
   const [status, setStatus] = useState<AuthStatus>('unknown');
   const [sessionExpired, setSessionExpired] = useState(false);
   const [consentsRequired, setConsentsRequired] = useState(false);
+  const [acceptanceRequired, setAcceptanceRequired] = useState(false);
   const queryClient = useQueryClient();
   const { i18n } = useTranslation();
 
@@ -48,11 +60,16 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     void clearLocalSession();
     setSessionExpired(true);
     setConsentsRequired(false);
+    setAcceptanceRequired(false);
     setStatus('signedOut');
     queryClient.removeQueries({ queryKey: queryKeys.session });
   }, [queryClient]);
 
   const clearConsentsRequired = useCallback(() => setConsentsRequired(false), []);
+  const clearAcceptanceRequired = useCallback(() => {
+    setAcceptanceRequired(false);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+  }, [queryClient]);
 
   const refresh = useCallback(async () => {
     const signedIn = await hasSession();
@@ -82,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
               break;
             case 'signedOut':
               setConsentsRequired(false);
+              setAcceptanceRequired(false);
               setStatus('signedOut');
               queryClient.removeQueries({ queryKey: queryKeys.session });
               break;
@@ -95,7 +113,12 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
       });
     setUnauthorizedHandler(expire);
     setConsentsRequiredHandler(() => setConsentsRequired(true));
+    setAcceptancePendingHandler(() => {
+      setAcceptanceRequired(true);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+    });
     return () => {
+      setAcceptancePendingHandler(null);
       setConsentsRequiredHandler(null);
       active = false;
       stop();
@@ -115,14 +138,36 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactElemen
     } finally {
       setSessionExpired(false);
       setConsentsRequired(false);
+      setAcceptanceRequired(false);
       setStatus('signedOut');
       queryClient.clear();
     }
   }, [queryClient]);
 
+  const account_ = account.data;
   const value = useMemo(
-    () => ({ status, sessionExpired, consentsRequired, clearConsentsRequired, refresh, signOut }),
-    [status, sessionExpired, consentsRequired, clearConsentsRequired, refresh, signOut],
+    () => ({
+      status,
+      sessionExpired,
+      consentsRequired,
+      clearConsentsRequired,
+      acceptanceRequired: acceptanceRequired || (account_?.pendingAcceptances?.length ?? 0) > 0,
+      clearAcceptanceRequired,
+      account: account_,
+      refresh,
+      signOut,
+    }),
+    [
+      status,
+      sessionExpired,
+      consentsRequired,
+      clearConsentsRequired,
+      acceptanceRequired,
+      clearAcceptanceRequired,
+      account_,
+      refresh,
+      signOut,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

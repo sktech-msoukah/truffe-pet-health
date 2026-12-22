@@ -104,7 +104,8 @@ describe('postConsents', () => {
       Username: 'jane.doe@example.org',
     });
     const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems ?? [];
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
+    expect(items.some((i) => i.Update?.Key?.SK === 'ACTIVITY')).toBe(true);
     expect(items.some((i) => i.Delete !== undefined)).toBe(false);
     expect(items[0]?.Put?.Item).toMatchObject({
       mfaEnabled: true,
@@ -121,6 +122,19 @@ describe('postConsents', () => {
     });
     const audit = ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item);
     expect(audit.some((i) => JSON.stringify(i).includes('auth.consents.recorded'))).toBe(true);
+  });
+
+  it('[US-002] [FR-215] recovery succeeds when ACTIVITY already exists (F-01 regression): no condition on the ACTIVITY item', async () => {
+    ddb
+      .on(GetCommand)
+      .resolvesOnce({})
+      .resolves({ Item: { ...PROFILE } });
+    const res = asStructured(await call());
+    expect(res.statusCode).toBe(201);
+    const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems ?? [];
+    const activity = items.find((i) => i.Update?.Key?.SK === 'ACTIVITY')?.Update;
+    expect(activity?.ConditionExpression).toBeUndefined();
+    expect(activity?.UpdateExpression).toContain('if_not_exists(lastSignInAt');
   });
 
   it('[FR-003] an existing profile answers 200 without any write', async () => {

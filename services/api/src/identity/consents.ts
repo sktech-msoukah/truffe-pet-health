@@ -26,6 +26,7 @@ const SOFTWARE_TOKEN_MFA = 'SOFTWARE_TOKEN_MFA';
 /** Options of the route: no PROFILE needed (CL-19), `consents-sub` limit (5 per 15 minutes). */
 export const consentsRouteOptions: RouteOptions<undefined, undefined, ConsentsRequest, false> = {
   allowWithoutProfile: true,
+  allowPendingAcceptances: true,
   schemas: { body: ConsentsRequestSchema },
   rateLimit: [{ scope: 'consents-sub', key: 'sub', ...IDENTITY_LIMITS.consents }],
 };

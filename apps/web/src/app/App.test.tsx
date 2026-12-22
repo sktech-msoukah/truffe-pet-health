@@ -333,7 +333,9 @@ describe('responsive shell (320 px) and banner slots', () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(
-      within(screen.getByRole('navigation')).getByRole('link', { name: 'Connexion' }),
+      within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', {
+        name: 'Connexion',
+      }),
     ).toBeVisible();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -427,9 +429,9 @@ describe('001 auth routes and shell integration (T044)', () => {
   });
 
   it.each([
-    ['/legal/terms', 'Terms of use'],
-    ['/legal/privacy', 'Privacy policy'],
-  ])('[FR-001] %s is a placeholder page (feature 002 replaces it)', async (path, heading) => {
+    ['/legal/terms', 'Terms of Use'],
+    ['/legal/privacy', 'Privacy Policy'],
+  ])('[FR-001] [FR-028] %s renders the legal document', async (path, heading) => {
     await renderAt(path, 'en');
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
     await waitFor(() => {

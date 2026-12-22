@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
 import { type SupportedLang } from '../i18n/index.ts';
+import { Footer } from './Footer.tsx';
 import { pageTitleKey } from './page-title.ts';
 
 export const MAIN_ID = 'main';
@@ -115,11 +116,7 @@ export function Layout({ banners, navExtra, persistLanguage }: LayoutProps = {})
       <main id={MAIN_ID} ref={mainRef} tabIndex={-1} className="shell-main">
         <Outlet />
       </main>
-      <footer className="shell-footer">
-        <p>
-          {t('app.name')} · {t('app.tagline')}
-        </p>
-      </footer>
+      <Footer />
     </div>
   );
 }

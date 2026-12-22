@@ -65,7 +65,11 @@ beforeEach(() => {
   send.mockReset().mockResolvedValue('sent');
   clearSessionCache();
   setDefaultProfileReader(() =>
-    Promise.resolve({ status: 'active', tokensValidAfter: '1970-01-01T00:00:00.000Z' }),
+    Promise.resolve({
+      status: 'active',
+      tokensValidAfter: '1970-01-01T00:00:00.000Z',
+      consents: { terms: { seq: 999 }, privacy: { seq: 999 }, disc1: { seq: 999 } },
+    }),
   );
   process.env.MAIN_TABLE_NAME = 'main';
   process.env.AUDIT_TABLE_NAME = 'audit';

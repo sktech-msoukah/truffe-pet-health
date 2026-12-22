@@ -209,7 +209,11 @@ describe('rateLimit middleware', () => {
         logger: createLogger(),
         session: {
           readProfile: () =>
-            Promise.resolve({ status: 'active', tokensValidAfter: '2020-01-01T00:00:00.000Z' }),
+            Promise.resolve({
+              status: 'active',
+              tokensValidAfter: '2020-01-01T00:00:00.000Z',
+              consents: { terms: { seq: 999 }, privacy: { seq: 999 }, disc1: { seq: 999 } },
+            }),
         },
         rateLimit: [{ scope: 'password-sub', key: 'sub', limit: 5, windowSec: 900, deps: deps() }],
       },

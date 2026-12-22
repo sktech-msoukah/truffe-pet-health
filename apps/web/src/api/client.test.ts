@@ -7,7 +7,9 @@ vi.mock('../auth/session-core.ts', () => auth);
 import {
   ApiClientError,
   apiRequest,
+  isAcceptancePending,
   isConsentsMissing,
+  setAcceptancePendingHandler,
   setApiBaseUrl,
   setConsentsRequiredHandler,
   setUnauthorizedHandler,
@@ -138,5 +140,39 @@ describe('apiRequest consent recovery', () => {
     expect(error).toBeInstanceOf(ApiClientError);
     expect(isConsentsMissing(error)).toBe(false);
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('acceptance gate', () => {
+  it('[FR-029] [US-013] 409 TERMS_ACCEPTANCE_REQUIRED acceptance_pending calls the handler with the pending list', async () => {
+    const handler = vi.fn();
+    const consents = vi.fn();
+    setAcceptancePendingHandler(handler);
+    setConsentsRequiredHandler(consents);
+    const pending = [{ docType: 'terms', seq: 2 }];
+    fetchMock.mockResolvedValue(
+      json(409, {
+        code: 'TERMS_ACCEPTANCE_REQUIRED',
+        message: 'errors.termsAcceptanceRequired',
+        details: { reason: 'acceptance_pending', pending },
+      }),
+    );
+    const error = await apiRequest('/v1/x').catch((e: unknown) => e);
+    expect(isAcceptancePending(error)).toBe(true);
+    expect(isConsentsMissing(error)).toBe(false);
+    expect(handler).toHaveBeenCalledWith(pending);
+    expect(consents).not.toHaveBeenCalled();
+    setAcceptancePendingHandler(null);
+  });
+
+  it('[FR-016] [US-008] custom headers such as if-match are sent', async () => {
+    fetchMock.mockResolvedValue(json(200, {}));
+    await apiRequest('/v1/me/preferences', {
+      method: 'PUT',
+      body: {},
+      headers: { 'if-match': '"v2"' },
+    });
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect((init?.headers as Record<string, string>)['if-match']).toBe('"v2"');
   });
 });

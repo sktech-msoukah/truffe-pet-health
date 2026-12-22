@@ -2,7 +2,11 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import middy from '@middy/core';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  setManifestForTests,
+  type LegalManifestEntry,
+} from '@truffe-pet-health/shared/legal/manifest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authContext } from './auth-context.ts';
 import {
   SUB,
@@ -25,7 +29,8 @@ import type { HttpEvent, HttpResult, PlatformContext } from './types.ts';
 
 const IAT = 1_764_324_000; // seconds
 const VALID_AFTER = new Date((IAT - 60) * 1000).toISOString();
-const ACTIVE = { status: 'active', tokensValidAfter: VALID_AFTER };
+const ACCEPTED = { terms: { seq: 1 }, privacy: { seq: 1 }, disc1: { seq: 1 } };
+const ACTIVE = { status: 'active', tokensValidAfter: VALID_AFTER, consents: ACCEPTED };
 
 const chain = (options: SessionGuardOptions & { skipAuth?: boolean } = {}) => {
   const { skipAuth, ...guard } = options;
@@ -214,6 +219,116 @@ describe('session guard', () => {
   });
 });
 
+describe('acceptance gate (CL-02, D7)', () => {
+  const NOW = Date.parse('2026-12-22T10:00:00Z');
+  const ISSUED = Math.floor(NOW / 1000) - 60;
+  const event = () => jwtEvent({ claims: accessClaims({ iat: ISSUED, exp: ISSUED + 3600 }) });
+  const entry = (docType: LegalManifestEntry['docType'], seq: number, extra = {}) =>
+    ({
+      docType,
+      seq,
+      versionLabel: String(seq),
+      material: true,
+      effectiveAt: '2026-12-01T00:00:00Z',
+      ...extra,
+    }) as LegalManifestEntry;
+  const profile = (consents: Record<string, { seq: number }>) => ({
+    status: 'active',
+    tokensValidAfter: new Date((ISSUED - 10) * 1000).toISOString(),
+    consents,
+  });
+  const run = (
+    consents: Record<string, { seq: number }>,
+    options: Partial<SessionGuardOptions> = {},
+  ) => call(chain({ readProfile: reader(profile(consents)), now: () => NOW, ...options }), event());
+
+  beforeEach(() => {
+    clearSessionCache();
+    setManifestForTests([
+      entry('terms', 1),
+      entry('terms', 2),
+      entry('privacy', 1),
+      entry('disc1', 1),
+    ]);
+  });
+  afterEach(() => {
+    setManifestForTests(undefined);
+  });
+
+  it('[FR-029] [US-013] 409 TERMS_ACCEPTANCE_REQUIRED acceptance_pending with the current seq when a material version is not accepted', async () => {
+    const err = await rejection(run({ terms: { seq: 1 }, privacy: { seq: 1 }, disc1: { seq: 1 } }));
+    expect(err).toMatchObject({
+      statusCode: 409,
+      code: 'TERMS_ACCEPTANCE_REQUIRED',
+      details: { reason: 'acceptance_pending', pending: [{ docType: 'terms', seq: 2 }] },
+    });
+  });
+
+  it('[FR-029] allowPendingAcceptances lets the allow-list routes through', async () => {
+    const res = await run(
+      { terms: { seq: 1 }, privacy: { seq: 1 } },
+      { allowPendingAcceptances: true },
+    );
+    expect(res).toEqual({ statusCode: 200 });
+  });
+
+  it('[FR-029] a non-material new version does not gate', async () => {
+    setManifestForTests([
+      entry('terms', 1),
+      entry('terms', 2, { material: false }),
+      entry('privacy', 1),
+      entry('disc1', 1),
+    ]);
+    await expect(
+      run({ terms: { seq: 1 }, privacy: { seq: 1 }, disc1: { seq: 1 } }),
+    ).resolves.toEqual({ statusCode: 200 });
+  });
+
+  it('[FR-029] a version whose effectiveAt is in the future does not gate', async () => {
+    setManifestForTests([
+      entry('terms', 1),
+      entry('terms', 2, { effectiveAt: '2027-01-01T00:00:00Z' }),
+      entry('privacy', 1),
+      entry('disc1', 1),
+    ]);
+    await expect(
+      run({ terms: { seq: 1 }, privacy: { seq: 1 }, disc1: { seq: 1 } }),
+    ).resolves.toEqual({ statusCode: 200 });
+  });
+
+  it('[FR-031] [US-014] DISC-1 missing from the consents gates with docType disc1', async () => {
+    const err = await rejection(run({ terms: { seq: 2 }, privacy: { seq: 1 } }));
+    expect(err).toMatchObject({
+      statusCode: 409,
+      details: { reason: 'acceptance_pending', pending: [{ docType: 'disc1', seq: 1 }] },
+    });
+  });
+
+  it('[FR-029] [NFR-015] a disabled account answers 401 before the gate', async () => {
+    const err = await rejection(
+      call(
+        chain({
+          readProfile: reader({ ...profile({}), status: 'disabled' }),
+          now: () => NOW,
+        }),
+        event(),
+      ),
+    );
+    expect(err).toMatchObject({ statusCode: 401 });
+  });
+
+  it('[FR-029] the gate is evaluated at each request on the cached profile (clock moves)', async () => {
+    let clock = Date.parse('2026-11-30T00:00:00Z');
+    const readProfile = reader(profile({ terms: { seq: 1 }, privacy: { seq: 1 } }));
+    const handler = chain({ readProfile, now: () => clock });
+    // Before effectiveAt of every version: nothing is pending.
+    await expect(call(handler, event())).resolves.toEqual({ statusCode: 200 });
+    clock = NOW;
+    const err = await rejection(call(handler, event()));
+    expect(err).toMatchObject({ statusCode: 409 });
+  });
+});
+
 describe('dynamoProfileReader', () => {
   const ddb = mockClient(DynamoDBDocumentClient);
   const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -222,14 +337,14 @@ describe('dynamoProfileReader', () => {
     ddb.reset();
   });
 
-  it('[NFR-015] GetItem on USER#<sub> / PROFILE of the main table with a two-field projection', async () => {
+  it('[NFR-015] GetItem on USER#<sub> / PROFILE of the main table with a three-field projection', async () => {
     ddb.on(GetCommand).resolves({ Item: ACTIVE });
     await expect(dynamoProfileReader(client, 'main-table')(SUB)).resolves.toEqual(ACTIVE);
     const input = ddb.commandCalls(GetCommand)[0]?.args[0].input;
     expect(input).toMatchObject({
       TableName: 'main-table',
       Key: { PK: `USER#${SUB}`, SK: 'PROFILE' },
-      ProjectionExpression: '#s, tokensValidAfter',
+      ProjectionExpression: '#s, tokensValidAfter, consents',
     });
   });
 
@@ -243,6 +358,7 @@ describe('dynamoProfileReader', () => {
     await expect(dynamoProfileReader(client, 'main-table')(SUB)).resolves.toEqual({
       status: '',
       tokensValidAfter: '',
+      consents: {},
     });
   });
 

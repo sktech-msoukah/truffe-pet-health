@@ -33,7 +33,14 @@ beforeEach(() => {
 });
 
 describe('templates', () => {
-  const params = { code: '123456', date: '01/01/2026', time: '10:00' };
+  const params = {
+    code: '123456',
+    date: '01/01/2026',
+    time: '10:00',
+    document: 'CGU',
+    version: '2',
+    url: '/app/settings/privacy?export=e1',
+  };
 
   it.each(EMAIL_TEMPLATE_NAMES.flatMap((t) => [[t, 'fr'] as const, [t, 'en'] as const]))(
     '[FR-034] renders %s in %s with subject, text and html',

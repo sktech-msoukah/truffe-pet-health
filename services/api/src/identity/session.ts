@@ -5,6 +5,7 @@ import {
   SessionResponseSchema,
   type SessionResponse,
 } from '@truffe-pet-health/shared/api/me';
+import { pendingAcceptances, type ConsentsMap } from '@truffe-pet-health/shared/legal/resolve';
 import { UnauthorizedError } from '../platform/errors.ts';
 import { ok, parseResponseBody } from '../platform/http.ts';
 import { route } from '../platform/middleware/index.ts';
@@ -20,9 +21,9 @@ export const toSessionResponse = (sub: string, profile: UserProfileItem): Sessio
     timeZone: profile.timeZone,
     mfaEnabled: profile.mfaEnabled,
     createdAt: profile.createdAt,
-    // 002 fields: neutral defaults until T031 fills them (claim roles, manifest gate, exportReady, mfaResetAt).
+    // 002 fields: `pendingAcceptances` from the manifest gate (T012); T031 fills staffRoles, exportReady, mfaResetPending.
     staffRoles: [],
-    pendingAcceptances: [],
+    pendingAcceptances: pendingAcceptances((profile.consents ?? {}) as ConsentsMap, new Date()),
     mfaResetPending: false,
   });
 
@@ -42,6 +43,7 @@ export const loadSession = async (sub: string): Promise<SessionResponse> => {
 };
 
 /** Protected route (JWT authorizer, auth context and session guard from `route`). */
-export const getSession = route({}, async ({ auth, correlationId }) =>
-  ok(await loadSession(auth.sub), { correlationId }),
+export const getSession = route(
+  { allowPendingAcceptances: true },
+  async ({ auth, correlationId }) => ok(await loadSession(auth.sub), { correlationId }),
 );

@@ -139,3 +139,6 @@ export function resolveVisitorLang(
 ): SupportedLang {
   return isSupportedLang(stored) ? stored : matchSupportedLang(browserTags);
 }
+
+/** Locale-aware formatting helpers (FR-019). */
+export * from './format.ts';

@@ -35,6 +35,22 @@ export class ApiClientError extends Error {
 let baseUrl = '';
 let unauthorizedHandler: (() => void) | null = null;
 let consentsRequiredHandler: (() => void) | null = null;
+let acceptancePendingHandler: ((pending: unknown) => void) | null = null;
+
+/** True for `409 TERMS_ACCEPTANCE_REQUIRED` with `details.reason = 'acceptance_pending'` (002 CL-02). */
+export function isAcceptancePending(error: unknown): boolean {
+  return (
+    error instanceof ApiClientError &&
+    error.status === 409 &&
+    error.code === 'TERMS_ACCEPTANCE_REQUIRED' &&
+    error.details?.reason === 'acceptance_pending'
+  );
+}
+
+/** Registered by `AuthProvider`: called with `details.pending` when the gate state starts (FR-029). */
+export function setAcceptancePendingHandler(handler: ((pending: unknown) => void) | null): void {
+  acceptancePendingHandler = handler;
+}
 
 /** True for `409 TERMS_ACCEPTANCE_REQUIRED` with `details.reason = 'consents_missing'` (CL-19). */
 export function isConsentsMissing(error: unknown): boolean {
@@ -74,6 +90,8 @@ export interface ApiRequestOptions<T> {
   /** Public routes: no bearer, no 401 handling. */
   anonymous?: boolean;
   signal?: AbortSignal;
+  /** Extra request headers (for example `if-match`). */
+  headers?: Record<string, string>;
 }
 
 function newCorrelationId(): string {
@@ -89,6 +107,7 @@ async function send(
   const headers: Record<string, string> = {
     accept: 'application/json',
     [CORRELATION_HEADER]: correlationId,
+    ...options.headers,
   };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   if (options.anonymous !== true) {
@@ -166,6 +185,7 @@ export async function apiRequest<T = unknown>(
   if (!response.ok) {
     const error = await toError(response, correlationId);
     if (isConsentsMissing(error)) notifyConsentsRequired();
+    else if (isAcceptancePending(error)) acceptancePendingHandler?.(error.details?.pending);
     throw error;
   }
   if (response.status === 204) return undefined as T;

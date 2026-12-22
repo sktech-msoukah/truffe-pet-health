@@ -149,6 +149,38 @@ export default tseslint.config(
       ],
     },
   },
+  // Dates, times and numbers go through useUserFormat (FR-019, D16): no ad hoc locale formatting.
+  {
+    files: [
+      'apps/web/src/pages/**/*.{ts,tsx}',
+      'apps/web/src/admin/**/*.{ts,tsx}',
+      'apps/web/src/account/**/*.{ts,tsx}',
+    ],
+    ignores: ['**/*.test.ts', '**/*.test.tsx', 'apps/web/src/account/useUserFormat.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        ...['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'].map((property) => ({
+          property,
+          message: 'Use useUserFormat() (FR-019): it applies the account zone and language.',
+        })),
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "NewExpression[callee.object.name='Intl'][callee.property.name='DateTimeFormat']",
+          message: 'Use useUserFormat() (FR-019): it applies the account zone and language.',
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'][value.value='file']",
+          message: 'Use components/ui/FilePicker (CL-16): raw <input type="file"> is forbidden.',
+        },
+        NO_GLOBAL_SIGN_OUT,
+      ],
+    },
+  },
   {
     files: ['apps/web/src/components/ui/FilePicker.tsx'],
     rules: { 'no-restricted-syntax': 'off' },

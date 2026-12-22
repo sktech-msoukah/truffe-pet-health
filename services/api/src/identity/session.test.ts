@@ -31,7 +31,11 @@ const profile = {
   mfaEnabled: false,
   createdAt: '2026-12-20T09:05:00.000Z',
   tokensValidAfter: '2026-12-20T09:05:00.000Z',
-  consents: { terms: { seq: 1, at: 'x' } },
+  consents: {
+    terms: { seq: 1, at: 'x' },
+    privacy: { seq: 1, at: 'x' },
+    disc1: { seq: 1, at: 'x' },
+  },
   GSI2PK: 'EMAIL#abc',
 };
 

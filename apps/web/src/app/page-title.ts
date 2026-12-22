@@ -16,8 +16,11 @@ export type PageTitleKey =
   | 'auth:reset.title'
   | 'auth:consentRecovery.title'
   | 'settings:security.title'
-  | 'placeholders.legal.terms.title'
-  | 'placeholders.legal.privacy.title'
+  | 'legal:pages.terms.title'
+  | 'legal:pages.privacy.title'
+  | 'legal:pages.aiDisclaimer.title'
+  | 'legal:pages.legalNotice.title'
+  | 'legal:pages.accessibility.title'
   | 'placeholders.authCallback.title'
   | 'notFound.title'
   | 'routeError.title';

@@ -9,7 +9,7 @@ import type * as AuthPagesModule from '../pages/auth/index.ts';
 import { AppPlaceholder } from '../pages/AppPlaceholder.tsx';
 import { AuthCallback } from '../pages/AuthCallback.tsx';
 import { Home } from '../pages/Home.tsx';
-import { LegalPlaceholder } from '../pages/legal/LegalPlaceholder.tsx';
+import type { LegalSlug } from '../pages/legal/LegalPage.tsx';
 import { ShellLoading } from './Layout.tsx';
 import { NotFound } from './NotFound.tsx';
 import { type RouteHandle } from './page-title.ts';
@@ -37,6 +37,24 @@ export function loadSecuritySettings(env?: 'dev' | 'prod'): () => Promise<Compon
     };
   };
 }
+
+/** Lazy loader of one legal document page (chunk `legal`, public). */
+export function loadLegalPage(slug: LegalSlug): () => Promise<ComponentType> {
+  return async () => {
+    const { LegalPage } = await import('../pages/legal/LegalPage.tsx');
+    return function LegalRoute() {
+      return <LegalPage slug={slug} />;
+    };
+  };
+}
+
+const LEGAL_ROUTES: readonly (readonly [LegalSlug, RouteHandle['titleKey']])[] = [
+  ['terms', 'legal:pages.terms.title'],
+  ['privacy', 'legal:pages.privacy.title'],
+  ['ai-disclaimer', 'legal:pages.aiDisclaimer.title'],
+  ['legal-notice', 'legal:pages.legalNotice.title'],
+  ['accessibility', 'legal:pages.accessibility.title'],
+];
 
 const handle = (titleKey: RouteHandle['titleKey']): RouteHandle => ({ titleKey });
 
@@ -109,16 +127,11 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               handle: handle('nav.admin'),
               lazy: { Component: loadAdminComponent },
             },
-            {
-              path: 'legal/terms',
-              element: <LegalPlaceholder kind="terms" />,
-              handle: handle('placeholders.legal.terms.title'),
-            },
-            {
-              path: 'legal/privacy',
-              element: <LegalPlaceholder kind="privacy" />,
-              handle: handle('placeholders.legal.privacy.title'),
-            },
+            ...LEGAL_ROUTES.map(([slug, titleKey]): RouteObject => ({
+              path: `legal/${slug}`,
+              handle: handle(titleKey),
+              lazy: { Component: loadLegalPage(slug) },
+            })),
             {
               path: 'auth/callback',
               Component: AuthCallback,
