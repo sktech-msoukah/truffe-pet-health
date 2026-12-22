@@ -760,6 +760,11 @@ export const gsi2 = {
     GSI2PK: 'PURGEPENDING',
     GSI2SK: `${seg(requestedAt, 'requestedAt')}#${seg(hmac, 'hmac')}`,
   }),
+  /** In-progress data export (002, reconciler AP-42): sparse, removed when the export leaves `pending`. */
+  exportPending: (requestedAt: string, exportId: string): Gsi2Key => ({
+    GSI2PK: 'EXPORTPENDING',
+    GSI2SK: `${seg(requestedAt, 'requestedAt')}#${seg(exportId, 'exportId')}`,
+  }),
   /** Travel plan month bucket on its last day (AP-35). */
   tripMonth: (lastDay: string, entryAtIso: string, ownerSub: string, tripId: string): Gsi2Key => ({
     GSI2PK: `TRIPMONTH#${monthOf(dateSeg(lastDay, 'lastDay'))}`,

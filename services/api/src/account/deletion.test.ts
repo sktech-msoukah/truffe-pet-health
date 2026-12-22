@@ -183,6 +183,7 @@ describe('startAccountDeletion', () => {
       ConditionExpression: '#status = :pending',
       ExpressionAttributeValues: { ':cancelled': 'cancelled', ':pending': 'pending' },
     });
+    expect(updates[0]!.UpdateExpression).toContain('REMOVE #g1, #g2');
     const query = ddb.commandCalls(QueryCommand)[0]!.args[0].input;
     expect(query.ExpressionAttributeValues).toMatchObject({
       ':p': 'EXPORT#',

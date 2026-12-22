@@ -6,6 +6,7 @@ import { useCallback, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useNavigate } from 'react-router';
 import { persistAccountLanguage } from '../api/language.ts';
+import { MfaResetBanner } from '../account/MfaResetBanner.tsx';
 import { ExportReadyBanner } from '../account/ExportReadyBanner.tsx';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { type SupportedLang } from '../i18n/index.ts';
@@ -15,7 +16,8 @@ import { Layout } from './Layout.tsx';
 
 export function ShellRoute(): ReactElement {
   const { t } = useTranslation();
-  const { status, signOut } = useAuth();
+  const { status, signOut, account } = useAuth();
+  const isStaff = (account?.staffRoles ?? []).length > 0;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -34,10 +36,17 @@ export function ShellRoute(): ReactElement {
     status === 'signedIn' ? (
       <>
         <li>
-          <NavLink to="/app/settings/security" className="shell-nav__link">
-            {t('nav.security')}
+          <NavLink to="/app/settings" className="shell-nav__link">
+            {t('nav.settings')}
           </NavLink>
         </li>
+        {isStaff ? (
+          <li>
+            <NavLink to="/admin" className="shell-nav__link">
+              {t('nav.admin')}
+            </NavLink>
+          </li>
+        ) : null}
         <li>
           <button type="button" className="shell-nav__link" onClick={onSignOut}>
             {t('nav.signOut')}
@@ -66,6 +75,7 @@ export function ShellRoute(): ReactElement {
           <OfflineBanner />
           <UpdatePrompt />
           <ExportReadyBanner />
+          <MfaResetBanner />
         </>
       }
       navExtra={navExtra}

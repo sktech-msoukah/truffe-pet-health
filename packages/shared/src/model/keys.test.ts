@@ -361,6 +361,13 @@ describe('[FR-018] [FR-020] [FR-024] [FR-027] [NFR-020] 002 key deltas', () => {
     });
     expect(() => gsi2.purgePending('x', 'a#b')).toThrow(KeyFormatError);
   });
+  it('[FR-021] gsi2.exportPending is the sparse EXPORTPENDING bucket', () => {
+    expect(gsi2.exportPending('2026-12-22T10:00:00Z', 'E1')).toEqual({
+      GSI2PK: 'EXPORTPENDING',
+      GSI2SK: '2026-12-22T10:00:00Z#E1',
+    });
+    expect(() => gsi2.exportPending('x', 'a#b')).toThrow(KeyFormatError);
+  });
   it('[FR-020] [FR-024] audit targets export, deletion and legal and ProfileStatus values', () => {
     expect(auditIndexKeys.byTarget('export', 'e1', 't', 'a').GSI2PK).toBe('TARGET#export#e1');
     expect(auditIndexKeys.byTarget('deletion', 'h', 't', 'a').GSI2PK).toBe('TARGET#deletion#h');

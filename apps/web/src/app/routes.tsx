@@ -43,6 +43,17 @@ export async function loadPrivacySettings(): Promise<ComponentType> {
   return (await import('../pages/settings/PrivacySettings.tsx')).PrivacySettings;
 }
 
+/** Lazy loaders of the settings hub, profile and notification pages (chunk `settings`). */
+export async function loadSettingsHub(): Promise<ComponentType> {
+  return (await import('../pages/settings/SettingsHub.tsx')).SettingsHub;
+}
+export async function loadProfileSettings(): Promise<ComponentType> {
+  return (await import('../pages/settings/ProfileSettings.tsx')).ProfileSettings;
+}
+export async function loadNotificationSettings(): Promise<ComponentType> {
+  return (await import('../pages/settings/NotificationSettings.tsx')).NotificationSettings;
+}
+
 /** Lazy loader of the public account-deleted confirmation page. */
 export async function loadAccountDeleted(): Promise<ComponentType> {
   return (await import('../pages/AccountDeleted.tsx')).AccountDeleted;
@@ -122,6 +133,22 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               Component: ProtectedArea,
               children: [
                 { index: true, Component: AppPlaceholder, handle: handle('nav.app') },
+                {
+                  id: 'settings-hub',
+                  path: 'settings',
+                  handle: handle('account:hub.title'),
+                  lazy: { Component: loadSettingsHub },
+                },
+                {
+                  path: 'settings/profile',
+                  handle: handle('account:profile.title'),
+                  lazy: { Component: loadProfileSettings },
+                },
+                {
+                  path: 'settings/notifications',
+                  handle: handle('account:notifications.title'),
+                  lazy: { Component: loadNotificationSettings },
+                },
                 {
                   id: 'settings',
                   path: 'settings/security',

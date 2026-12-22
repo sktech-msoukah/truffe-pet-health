@@ -1,10 +1,4 @@
-import {
-  DeleteCommand,
-  GetCommand,
-  QueryCommand,
-  ScanCommand,
-  UpdateCommand,
-} from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { LegalManifestEntry } from '@truffe-pet-health/shared/legal/manifest';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,7 +56,6 @@ beforeEach(() => {
   ddb.on(QueryCommand).resolves({ Items: [] });
   ddb.on(GetCommand).resolves({});
   ddb.on(UpdateCommand).resolves({});
-  ddb.on(ScanCommand).resolves({ Items: [] });
   ddb.on(DeleteCommand).resolves({});
   [mailer.send, startDeletion, startPurge, describePurge, audit, getEmail].forEach((m) =>
     m.mockReset(),
@@ -302,13 +295,27 @@ describe('[FR-215] reconcile', () => {
     expect(startPurge).toHaveBeenCalledWith(expect.objectContaining({ name: 'D1' }));
   });
 
-  it('[FR-021] marks a pending export older than 24 h failed and deletes the gate', async () => {
-    ddb.on(ScanCommand).resolves({ Items: [{ PK: `USER#${SUB}`, SK: 'EXPORT#E1' }] });
+  const exportQueries = () =>
+    ddb
+      .commandCalls(QueryCommand)
+      .map((c) => c.args[0].input)
+      .filter((i) => i.ExpressionAttributeValues?.[':bucket'] === 'EXPORTPENDING');
+
+  it('[FR-021] finds a stuck export through a GSI2 Query (no Scan), fails it, removes the key and deletes the gate', async () => {
+    ddb
+      .on(QueryCommand, { ExpressionAttributeValues: { ':bucket': 'EXPORTPENDING' } as never })
+      .resolves({ Items: [{ PK: `USER#${SUB}`, SK: 'EXPORT#E1' }] });
     await run();
+    const q = exportQueries();
+    expect(q).toHaveLength(1);
+    expect(q[0]).toMatchObject({ IndexName: 'GSI2' });
+    expect(q[0]!.ExpressionAttributeValues![':cutoff']).toBe('2026-12-21T03:00:00.000Z');
     const upd = ddb
       .commandCalls(UpdateCommand)
       .find((c) => c.args[0].input.Key?.SK === 'EXPORT#E1')!;
     expect(upd.args[0].input.ExpressionAttributeValues).toMatchObject({ ':failed': 'failed' });
+    expect(upd.args[0].input.UpdateExpression).toContain('REMOVE #g1, #g2');
+    expect(upd.args[0].input.ConditionExpression).toBe('#status = :pending');
     expect(ddb.commandCalls(DeleteCommand)[0]!.args[0].input.Key).toEqual({
       PK: `USER#${SUB}`,
       SK: 'EXPORTGATE',
@@ -316,6 +323,17 @@ describe('[FR-215] reconcile', () => {
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'account.export.failed' }),
     );
+  });
+
+  it('[FR-021] ignores finished exports: an empty EXPORTPENDING bucket writes nothing', async () => {
+    await run();
+    expect(exportQueries()).toHaveLength(1);
+    expect(
+      ddb
+        .commandCalls(UpdateCommand)
+        .filter((c) => String(c.args[0].input.Key?.SK).startsWith('EXPORT#')),
+    ).toHaveLength(0);
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(0);
   });
 });
 

@@ -20,6 +20,7 @@ import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import {
   ATTR,
   SK_PREFIX,
+  gsi2,
   TTL_SECONDS,
   isExpired,
   keys,
@@ -181,6 +182,7 @@ export async function requestExport(
       TableName,
       Item: {
         ...keys.dataExport(sub, exportId),
+        ...gsi2.exportPending(nowIso, exportId),
         [ATTR.ENTITY_TYPE]: 'DataExport',
         status: 'pending',
         requestedAt: nowIso,
@@ -201,12 +203,15 @@ export async function requestExport(
       new UpdateCommand({
         TableName,
         Key: keys.dataExport(sub, exportId),
-        UpdateExpression: 'SET #status = :failed, failureCode = :code, #u = :now ADD #v :one',
+        UpdateExpression:
+          'SET #status = :failed, failureCode = :code, #u = :now ADD #v :one REMOVE #g1, #g2',
         ConditionExpression: '#status = :pending',
         ExpressionAttributeNames: {
           '#status': 'status',
           '#u': ATTR.UPDATED_AT,
           '#v': ATTR.VERSION,
+          '#g1': ATTR.GSI2PK,
+          '#g2': ATTR.GSI2SK,
         },
         ExpressionAttributeValues: {
           ':failed': 'failed',

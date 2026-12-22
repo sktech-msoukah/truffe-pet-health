@@ -32,9 +32,11 @@ const EXPECTED_DEPS: Record<string, string[]> = {
   Data: ['Foundation', 'Web'],
   Messaging: ['Foundation'],
   Auth: ['Data', 'Messaging', 'Web'],
-  Workflows: ['Data'],
+  // 002: user pool (Auth), SES identity (Messaging), user-content CMK grants (Foundation), web origin in the
+  // APP_BASE_URL env (Web, fallback mode only: see the domain-mode rule below).
+  Workflows: ['Auth', 'Data', 'Foundation', 'Messaging'],
   Api: ['Auth', 'Data', 'Web'],
-  Observability: ['Foundation', 'Data', 'Api', 'Auth'], // Auth: identity-errors alarm on the 5 Cognito triggers (001 T043)
+  Observability: ['Foundation', 'Data', 'Api', 'Auth', 'Workflows'], // Auth: identity-errors alarm on the 5 Cognito triggers (001 T043)
 };
 
 function suffix(name: string, prefix: string): string {
@@ -69,6 +71,9 @@ describe('buildApp: stacks, names, order and dependencies (plan D7)', () => {
         if (id === 'Web' && domainMode) expected.push('EdgeCert');
         // Domain mode: api-identity's ses:SendEmail grant references the SES identity of Messaging (001 T042).
         if (id === 'Api' && domainMode) expected.push('Messaging');
+        // 002: api-account presigns exports, so kms:Decrypt references the user-content CMK (Foundation).
+        if (id === 'Api') expected.push('Foundation');
+        if (id === 'Workflows' && !domainMode) expected.push('Web');
         expect(stack.dependencies.map((d) => suffix(d.stackName, prefix)).sort()).toEqual(
           expected.sort(),
         );

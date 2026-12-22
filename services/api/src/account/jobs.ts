@@ -7,13 +7,7 @@
 // Dev only: `event.asOf` replaces the clock when `ALLOW_CLOCK_OVERRIDE=true`; the purge phase then queries
 // `asOf - 30 d ... asOf` and leaves its watermark untouched. No email address, token or name is logged.
 import { AdminGetUserCommand } from '@aws-sdk/client-cognito-identity-provider';
-import {
-  DeleteCommand,
-  GetCommand,
-  QueryCommand,
-  ScanCommand,
-  UpdateCommand,
-} from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import {
   getManifest,
@@ -485,12 +479,12 @@ async function failStuckExports(ctx: Ctx): Promise<number> {
   do {
     if (ctx.timeUp()) break;
     const page = await client.send(
-      new ScanCommand({
+      new QueryCommand({
         TableName: ctx.table,
-        FilterExpression: 'begins_with(#sk, :p) AND #status = :pending AND requestedAt < :cutoff',
-        ExpressionAttributeNames: { '#sk': ATTR.SK, '#status': 'status' },
-        ExpressionAttributeValues: { ':p': 'EXPORT#', ':pending': 'pending', ':cutoff': cutoff },
-        ProjectionExpression: '#sk, PK',
+        IndexName: MAIN_INDEX.GSI2,
+        KeyConditionExpression: '#g1 = :bucket AND #g2 < :cutoff',
+        ExpressionAttributeNames: { '#g1': ATTR.GSI2PK, '#g2': ATTR.GSI2SK },
+        ExpressionAttributeValues: { ':bucket': 'EXPORTPENDING', ':cutoff': cutoff },
         ExclusiveStartKey: startKey,
       }),
     );
@@ -501,12 +495,15 @@ async function failStuckExports(ctx: Ctx): Promise<number> {
           new UpdateCommand({
             TableName: ctx.table,
             Key: { PK: pk, SK: String(item[ATTR.SK]) },
-            UpdateExpression: 'SET #status = :failed, failureCode = :code, #u = :now ADD #v :one',
+            UpdateExpression:
+              'SET #status = :failed, failureCode = :code, #u = :now ADD #v :one REMOVE #g1, #g2',
             ConditionExpression: '#status = :pending',
             ExpressionAttributeNames: {
               '#status': 'status',
               '#u': ATTR.UPDATED_AT,
               '#v': ATTR.VERSION,
+              '#g1': ATTR.GSI2PK,
+              '#g2': ATTR.GSI2SK,
             },
             ExpressionAttributeValues: {
               ':failed': 'failed',

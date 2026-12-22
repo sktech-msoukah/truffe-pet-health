@@ -17,7 +17,7 @@ const requireEnv = (name: string): string => {
   return value;
 };
 const bucketName = (bucket: 'documents' | 'exports'): string =>
-  requireEnv(bucket === 'exports' ? 'EXPORTS_BUCKET_NAME' : 'DOCUMENTS_BUCKET_NAME');
+  requireEnv(bucket === 'exports' ? 'EXPORTS_BUCKET' : 'DOCUMENTS_BUCKET');
 
 /** Presigned GET with an `attachment` disposition. */
 export const s3PresignGet: PresignGet = ({ bucket, key, filename, expiresInSeconds }) =>

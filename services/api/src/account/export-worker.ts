@@ -295,12 +295,14 @@ const cancelExport = async (sub: string, exportId: string, nowIso: string): Prom
       new UpdateCommand({
         TableName: mainTableName(),
         Key: keys.dataExport(sub, exportId),
-        UpdateExpression: 'SET #status = :cancelled, #u = :now ADD #v :one',
+        UpdateExpression: 'SET #status = :cancelled, #u = :now ADD #v :one REMOVE #g1, #g2',
         ConditionExpression: '#status = :pending',
         ExpressionAttributeNames: {
           '#status': 'status',
           '#u': ATTR.UPDATED_AT,
           '#v': ATTR.VERSION,
+          '#g1': ATTR.GSI2PK,
+          '#g2': ATTR.GSI2SK,
         },
         ExpressionAttributeValues: {
           ':cancelled': 'cancelled',
@@ -420,13 +422,15 @@ export async function runExport(
         TableName,
         Key: keys.dataExport(sub, exportId),
         UpdateExpression:
-          'SET #status = :ready, readyAt = :now, availableUntil = :until, sizeBytes = :size, s3Key = :key, #ttl = :ttl, #u = :now ADD #v :one',
+          'SET #status = :ready, readyAt = :now, availableUntil = :until, sizeBytes = :size, s3Key = :key, #ttl = :ttl, #u = :now ADD #v :one REMOVE #g1, #g2',
         ConditionExpression: '#status = :pending',
         ExpressionAttributeNames: {
           '#status': 'status',
           '#ttl': ATTR.TTL,
           '#u': ATTR.UPDATED_AT,
           '#v': ATTR.VERSION,
+          '#g1': ATTR.GSI2PK,
+          '#g2': ATTR.GSI2SK,
         },
         ExpressionAttributeValues: {
           ':ready': 'ready',

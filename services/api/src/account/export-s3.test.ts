@@ -9,8 +9,8 @@ const s3 = mockClient(S3Client);
 
 beforeEach(() => {
   s3.reset();
-  process.env.EXPORTS_BUCKET_NAME = 'exports-bucket';
-  process.env.DOCUMENTS_BUCKET_NAME = 'documents-bucket';
+  process.env.EXPORTS_BUCKET = 'exports-bucket';
+  process.env.DOCUMENTS_BUCKET = 'documents-bucket';
   process.env.AWS_REGION = 'eu-west-1';
   process.env.AWS_ACCESS_KEY_ID = 'AKIATESTTESTTESTTEST';
   process.env.AWS_SECRET_ACCESS_KEY = 'secret-for-tests';

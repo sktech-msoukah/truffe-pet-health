@@ -61,7 +61,7 @@ describe('T043 [PLT-01] [PFR-003] Docker-free full synth with bundling enabled',
     outdirs.push(dev.outdir);
     prod = synthWithBundling({ env: 'prod', allowNoDomain: true });
     outdirs.push(prod.outdir);
-  }, 300_000); // two full synths + esbuild bundling; exceeds the global 120 s hookTimeout under full-suite load
+  }, 600_000); // two full synths + esbuild bundling of every function (5 more in 002); exceeds the global hookTimeout under full-suite load
 
   afterAll(() => {
     if (previousDocker === undefined) delete process.env.CDK_DOCKER;

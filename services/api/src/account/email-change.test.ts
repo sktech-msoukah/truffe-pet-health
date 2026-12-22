@@ -276,6 +276,16 @@ describe('POST /v1/me/email-change', () => {
 });
 
 describe('POST /v1/me/email-change/verify', () => {
+  it('[US-009] [FR-018] VerifyUserAttribute sends the server-client access token from the password re-auth, never the web token', async () => {
+    await verify(verifyBody);
+    const auth = cognito.commandCalls(AdminInitiateAuthCommand)[0]!.args[0].input;
+    expect(auth.ClientId).toBe('serverclient');
+    expect(auth.AuthFlow).toBe('ADMIN_USER_PASSWORD_AUTH');
+    const sent = cognito.commandCalls(VerifyUserAttributeCommand)[0]!.args[0].input.AccessToken;
+    expect(sent).toBe('acc');
+    expect(sent).not.toMatch(/^Bearer|^eyJ/);
+  });
+
   it('[US-009] [FR-018] verifies on the server token, moves GSI2, deletes EMAILCHANGE, mails and audits', async () => {
     const r = res(await verify(verifyBody));
     expect(r).toEqual({ status: 200, body: { status: 'email_changed' } });

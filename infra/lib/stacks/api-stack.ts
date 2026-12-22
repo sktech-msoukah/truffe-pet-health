@@ -11,7 +11,8 @@
 // - CORS: explicit origins (web origin + `config.extraCorsOrigins`), never `*`.
 // - Domain mode (ADR-0014): regional ACM certificate in the stack region, `DomainName` TLS 1.2,
 //   mapping to `$default`, Route 53 alias. The `execute-api` URL stays enabled (smoke test).
-import { CfnOutput, Duration, Stack } from 'aws-cdk-lib';
+import { ArnFormat, CfnOutput, Duration, Stack } from 'aws-cdk-lib';
+import { AUDIT_INDEX } from '@truffe-pet-health/shared/model/keys';
 import {
   type CfnStage,
   CorsHttpMethod,
@@ -77,6 +78,8 @@ export const IDENTITY_COGNITO_ACTIONS = [
   'cognito-idp:AdminSetUserPassword',
   'cognito-idp:AdminInitiateAuth',
   'cognito-idp:AdminRespondToAuthChallenge',
+  // Staff MFA rule (002): groups read live.
+  'cognito-idp:AdminListGroupsForUser',
 ] as const;
 
 /** Cognito admin actions of `identity-signup-replay` (pool ARN only; `SignUp` is unauthenticated, D19). */
@@ -84,6 +87,70 @@ export const REPLAY_COGNITO_ACTIONS = [
   'cognito-idp:AdminGetUser',
   'cognito-idp:AdminDeleteUser',
 ] as const;
+
+/** The 10 routes of `api-account` (contracts/openapi.yaml of 002). */
+export const ACCOUNT_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/me/preferences' },
+  { method: HttpMethod.PUT, path: '/v1/me/preferences' },
+  { method: HttpMethod.POST, path: '/v1/me/email-change' },
+  { method: HttpMethod.POST, path: '/v1/me/email-change/verify' },
+  { method: HttpMethod.POST, path: '/v1/me/exports' },
+  { method: HttpMethod.GET, path: '/v1/me/exports' },
+  { method: HttpMethod.GET, path: '/v1/me/exports/{exportId}' },
+  { method: HttpMethod.GET, path: '/v1/me/exports/{exportId}/download' },
+  { method: HttpMethod.POST, path: '/v1/me/deletion' },
+  { method: HttpMethod.POST, path: '/v1/me/acceptances' },
+];
+
+/** The 12 routes of `api-admin` (back office, staff only; all on the JWT authorizer). */
+export const ADMIN_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/admin/me' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/search' },
+  { method: HttpMethod.GET, path: '/v1/admin/users/{userId}' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/disable' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/enable' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/resend-verification' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/quota-reset' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/suppression-clear' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/mfa-reset' },
+  { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/deletion' },
+  { method: HttpMethod.PUT, path: '/v1/admin/users/{userId}/roles' },
+  { method: HttpMethod.GET, path: '/v1/admin/audit' },
+];
+
+/** Cognito admin actions of `api-account` (pool ARN only). No `AdminDeleteUser` (001 D19). */
+export const ACCOUNT_COGNITO_ACTIONS = [
+  'cognito-idp:AdminGetUser',
+  'cognito-idp:AdminUpdateUserAttributes',
+  'cognito-idp:AdminInitiateAuth',
+  'cognito-idp:AdminRespondToAuthChallenge',
+  'cognito-idp:AdminUserGlobalSignOut',
+] as const;
+
+/** Cognito admin actions of `api-admin` (pool ARN only). No `AdminDeleteUser`. */
+export const ADMIN_COGNITO_ACTIONS = [
+  'cognito-idp:AdminGetUser',
+  'cognito-idp:AdminListGroupsForUser',
+  'cognito-idp:AdminAddUserToGroup',
+  'cognito-idp:AdminRemoveUserFromGroup',
+  'cognito-idp:AdminDisableUser',
+  'cognito-idp:AdminEnableUser',
+  'cognito-idp:AdminSetUserMFAPreference',
+  'cognito-idp:AdminUserGlobalSignOut',
+] as const;
+
+/** Partitions of the main table `api-admin` may touch (FR-191, `dynamodb:LeadingKeys`, F-02). */
+export const ADMIN_LEADING_KEYS = ['USER#*', 'DELETION#*', 'RATE#*', 'CONFIG#*', 'SYS#*'] as const;
+
+/** Email change and deletion routes: rate 2 / burst 5 (NFR-011). */
+export const ACCOUNT_SENSITIVE_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
+export const ACCOUNT_SENSITIVE_ROUTE_KEYS = [
+  'POST /v1/me/deletion',
+  'POST /v1/me/email-change',
+  'POST /v1/me/email-change/verify',
+] as const;
+/** Back-office routes: rate 2 / burst 10. */
+export const ADMIN_THROTTLE = { rateLimit: 2, burstLimit: 10 } as const;
 
 /** Headers a browser may send (PFR-013). */
 export const CORS_ALLOW_HEADERS = [
@@ -120,6 +187,10 @@ export class ApiStack extends AppStack {
   public readonly routes: ApiRoutes;
   public readonly platformFunction: AppFunction;
   public readonly identityFunction: AppFunction;
+  /** User self-service: preferences, email change, exports, deletion, acceptances (002). */
+  public readonly accountFunction: AppFunction;
+  /** Back office (002), staff only. */
+  public readonly adminFunction: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -212,6 +283,24 @@ export class ApiStack extends AppStack {
         ThrottlingRateLimit: AUTH_PUBLIC_THROTTLE.rateLimit,
         ThrottlingBurstLimit: AUTH_PUBLIC_THROTTLE.burstLimit,
       },
+      ...Object.fromEntries(
+        ACCOUNT_SENSITIVE_ROUTE_KEYS.map((key) => [
+          key,
+          {
+            ThrottlingRateLimit: ACCOUNT_SENSITIVE_THROTTLE.rateLimit,
+            ThrottlingBurstLimit: ACCOUNT_SENSITIVE_THROTTLE.burstLimit,
+          },
+        ]),
+      ),
+      ...Object.fromEntries(
+        ADMIN_ROUTES.map(({ method, path }) => [
+          `${method} ${path}`,
+          {
+            ThrottlingRateLimit: ADMIN_THROTTLE.rateLimit,
+            ThrottlingBurstLimit: ADMIN_THROTTLE.burstLimit,
+          },
+        ]),
+      ),
     };
 
     // --- Authorizer and routes ---------------------------------------------------------------
@@ -360,6 +449,226 @@ export class ApiStack extends AppStack {
       const route = this.routes.addRoute({ method, path, integration: identityIntegration });
       // Same stage ordering as the health route (RouteSettings name public routes by key only).
       if (this.routes.publicRouteKeys.includes(`${method} ${path}`)) {
+        this.httpApi.defaultStage?.node.addDependency(route);
+      }
+    }
+
+    // --- api-account and api-admin (002): 10 + 12 routes, all on the JWT authorizer ----------
+    // Workflows resources are referenced by their deterministic names (no cross-stack dependency).
+    const purgeMachineName = resourceName(config, 'account-purge');
+    const purgeMachineArn = Stack.of(this).formatArn({
+      service: 'states',
+      resource: 'stateMachine',
+      resourceName: purgeMachineName,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    const exportWorkerName = resourceName(config, 'export-worker');
+    const exportWorkerArn = Stack.of(this).formatArn({
+      service: 'lambda',
+      resource: 'function',
+      resourceName: exportWorkerName,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    const mailerEnv = {
+      MESSAGING_FROM_EMAIL_PARAM: fromEmailParam,
+      MESSAGING_CONFIGURATION_SET_PARAM: configSetParam,
+      ...(allowList !== '' && { EMAIL_ALLOW_LIST: allowList }),
+    };
+    const allowMailer = (fn: AppFunction['fn']): void => {
+      fn.addToRolePolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['ssm:GetParameters'],
+          resources: [ssmArn(fromEmailParam), ssmArn(configSetParam)],
+        }),
+      );
+      if (sesIdentityArn !== undefined) {
+        fn.addToRolePolicy(
+          new PolicyStatement({
+            effect: Effect.ALLOW,
+            actions: ['ses:SendEmail'],
+            resources: [
+              sesIdentityArn,
+              Stack.of(this).formatArn({
+                service: 'ses',
+                resource: 'configuration-set',
+                resourceName: props.auth.messaging.configurationSetName,
+              }),
+            ],
+          }),
+        );
+      }
+    };
+    const hmacKeyArns = [
+      ssmArn(ssmPath(config, 'api', 'cursor-hmac-key')),
+      ssmArn(ssmPath(config, 'api', 'email-hmac-key')),
+    ];
+
+    this.accountFunction = new AppFunction(this, 'AccountFunction', {
+      config,
+      name: 'api-account',
+      metricsContext: 'Account',
+      entry: 'services/api/src/account/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(15),
+      description:
+        'Account routes: preferences, email change, exports, deletion, acceptances (002).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        AUDIT_TABLE_NAME: auditTable.tableName,
+        USER_POOL_ID: props.auth.userPool.userPoolId,
+        SERVER_CLIENT_ID: props.auth.serverClient.userPoolClientId,
+        WEB_CLIENT_ID: props.auth.webClient.userPoolClientId,
+        APP_BASE_URL: props.web.webOrigin,
+        ACCOUNT_PURGE_STATE_MACHINE_ARN: purgeMachineArn,
+        EXPORT_WORKER_FUNCTION_NAME: exportWorkerName,
+        EXPORTS_BUCKET: props.data.buckets.exports.bucketName,
+        DOCUMENTS_BUCKET: props.data.buckets.documents.bucketName,
+        ...mailerEnv,
+      },
+    });
+    const accFn = this.accountFunction.fn;
+    mainTable.grant(
+      accFn,
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:Query',
+    );
+    auditTable.grant(accFn, 'dynamodb:PutItem');
+    accFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...ACCOUNT_COGNITO_ACTIONS],
+        resources: [props.auth.userPool.userPoolArn],
+      }),
+    );
+    accFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['lambda:InvokeFunction'],
+        resources: [exportWorkerArn],
+      }),
+    );
+    accFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['states:StartExecution', 'states:DescribeExecution'],
+        resources: [purgeMachineArn],
+      }),
+    );
+    // Presigned GET of an archive: read on `exports/` only, decrypt through the bucket CMK.
+    const exportsBucket = props.data.buckets.exports;
+    accFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:GetObject'],
+        resources: [exportsBucket.arnForObjects('exports/*')],
+      }),
+    );
+    if (exportsBucket.encryptionKey !== undefined) {
+      accFn.addToRolePolicy(
+        new PolicyStatement({
+          effect: Effect.ALLOW,
+          actions: ['kms:Decrypt'],
+          resources: [exportsBucket.encryptionKey.keyArn],
+        }),
+      );
+    }
+    accFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        resources: hmacKeyArns,
+      }),
+    );
+    allowMailer(accFn);
+
+    this.adminFunction = new AppFunction(this, 'AdminFunction', {
+      config,
+      name: 'api-admin',
+      metricsContext: 'Admin',
+      entry: 'services/api/src/admin/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(15),
+      description: 'Back-office routes: users, roles, audit log (002, staff only).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        AUDIT_TABLE_NAME: auditTable.tableName,
+        USER_POOL_ID: props.auth.userPool.userPoolId,
+        WEB_CLIENT_ID: props.auth.webClient.userPoolClientId,
+        SERVER_CLIENT_ID: props.auth.serverClient.userPoolClientId,
+        ACCOUNT_PURGE_STATE_MACHINE_ARN: purgeMachineArn,
+        ...mailerEnv,
+      },
+    });
+    const admFn = this.adminFunction.fn;
+    // F-02, statement 1: the main table ARN only (never `index/*`), allow-listed partitions, and a
+    // `Null` guard so a request with no leading key is denied instead of unconstrained.
+    admFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem', 'dynamodb:PutItem'],
+        resources: [mainTable.tableArn],
+        conditions: {
+          'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [...ADMIN_LEADING_KEYS] },
+          Null: { 'dynamodb:LeadingKeys': 'false' },
+        },
+      }),
+    );
+    // F-02, statement 2: audit table and its two indexes, append and read only, unconditioned.
+    admFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:PutItem', 'dynamodb:Query'],
+        resources: [
+          auditTable.tableArn,
+          `${auditTable.tableArn}/index/${AUDIT_INDEX.BY_ACTOR}`,
+          `${auditTable.tableArn}/index/${AUDIT_INDEX.BY_TARGET}`,
+        ],
+      }),
+    );
+    admFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...ADMIN_COGNITO_ACTIONS],
+        resources: [props.auth.userPool.userPoolArn],
+      }),
+    );
+    admFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['states:StartExecution', 'states:DescribeExecution'],
+        resources: [purgeMachineArn],
+      }),
+    );
+    // The action has no resource-level permission.
+    admFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ses:DeleteSuppressedDestination'],
+        resources: ['*'],
+      }),
+    );
+    admFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        resources: hmacKeyArns,
+      }),
+    );
+    allowMailer(admFn);
+
+    const accountIntegration = new HttpLambdaIntegration('AccountIntegration', accFn);
+    const adminIntegration = new HttpLambdaIntegration('AdminIntegration', admFn);
+    for (const [integration2, list] of [
+      [accountIntegration, ACCOUNT_ROUTES],
+      [adminIntegration, ADMIN_ROUTES],
+    ] as const) {
+      for (const { method, path } of list) {
+        const route = this.routes.addRoute({ method, path, integration: integration2 });
+        // RouteSettings name throttled routes by key only: order the stage after them.
         this.httpApi.defaultStage?.node.addDependency(route);
       }
     }

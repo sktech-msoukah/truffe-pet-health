@@ -85,12 +85,14 @@ async function cancelPendingExports(sub: string, nowIso: string): Promise<void> 
           new UpdateCommand({
             TableName,
             Key: { PK: item[ATTR.PK] as string, SK: item[ATTR.SK] as string },
-            UpdateExpression: 'SET #status = :cancelled, #u = :now ADD #v :one',
+            UpdateExpression: 'SET #status = :cancelled, #u = :now ADD #v :one REMOVE #g1, #g2',
             ConditionExpression: '#status = :pending',
             ExpressionAttributeNames: {
               '#status': 'status',
               '#u': ATTR.UPDATED_AT,
               '#v': ATTR.VERSION,
+              '#g1': ATTR.GSI2PK,
+              '#g2': ATTR.GSI2SK,
             },
             ExpressionAttributeValues: {
               ':cancelled': 'cancelled',

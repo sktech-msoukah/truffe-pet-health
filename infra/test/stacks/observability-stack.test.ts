@@ -59,7 +59,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
   });
 
   it('[PFR-019] [NFR-029] the 5xx alarm uses metric math with a 20 request guard, period 300, threshold 1', () => {
-    template.resourceCountIs('AWS::CloudWatch::Alarm', 3);
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 4);
     template.hasResourceProperties('AWS::CloudWatch::Alarm', {
       AlarmName: `${prefix}-api-5xx-rate`,
       Threshold: 1,
@@ -90,7 +90,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
 
   it('[PFR-019] the 5xx alarm notifies the Foundation alarm topic', () => {
     const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
-    expect(alarms).toHaveLength(3);
+    expect(alarms).toHaveLength(4);
     for (const alarm of alarms) {
       const actions = (alarm.Properties as { AlarmActions?: unknown[] }).AlarmActions ?? [];
       expect(actions).toHaveLength(1);
@@ -110,6 +110,59 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
       EvaluationPeriods: 1,
       TreatMissingData: 'notBreaching',
     });
+  });
+
+  // Cost choice (T043): a metric-math alarm is billed per metric it uses (about USD 0.10 per metric per
+  // month). The plan's 8-metric expression (5 functions + 2 executions + queue) is folded to 6 metrics
+  // (about USD 0.60 per env): Errors of export-worker, purge-worker, account-jobs, ExecutionsFailed and
+  // ExecutionsTimedOut of account-purge, depth of export-failed. api-account / api-admin errors are
+  // covered by the existing api-5xx-rate alarm.
+  it('[NFR-029] [NFR-031] account-errors alarm: 6 metrics (3 Lambda Errors, 2 state machine executions, export-failed depth) over 15 min to the alarm topic', () => {
+    const alarm = Object.values(template.findResources('AWS::CloudWatch::Alarm')).find(
+      (r) => (r.Properties as { AlarmName?: string }).AlarmName === `${prefix}-account-errors`,
+    );
+    expect(alarm).toBeDefined();
+    const props = alarm!.Properties as {
+      Threshold: number;
+      ComparisonOperator: string;
+      TreatMissingData: string;
+      AlarmActions: unknown[];
+      Metrics: {
+        MetricStat?: { Period: number; Metric: { MetricName: string; Namespace: string } };
+      }[];
+    };
+    expect(props.Threshold).toBe(0);
+    expect(props.ComparisonOperator).toBe('GreaterThanThreshold');
+    expect(props.TreatMissingData).toBe('notBreaching');
+    expect(props.AlarmActions).toHaveLength(1);
+    const stats = props.Metrics.filter((m) => m.MetricStat !== undefined).map((m) => m.MetricStat!);
+    expect(stats).toHaveLength(6);
+    expect(stats.map((m) => m.Metric.MetricName).sort()).toEqual(
+      [
+        'ApproximateNumberOfMessagesVisible',
+        'Errors',
+        'Errors',
+        'Errors',
+        'ExecutionsFailed',
+        'ExecutionsTimedOut',
+      ].sort(),
+    );
+    for (const m of stats) expect(m.Period).toBe(900);
+    const body = JSON.stringify(props.Metrics);
+    expect(body).toContain('ExportWorker');
+    expect(body).toContain('PurgeWorker');
+    expect(body).toContain('Jobs');
+  });
+
+  it('[NFR-029] dashboard shows the purge executions, export worker duration and job outcome widgets', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'account-purge executions',
+      'export-worker duration (ms)',
+      'account-jobs outcome',
+    ]) {
+      expect(body).toContain(needle);
+    }
   });
 
   it('[NFR-014] identity-errors alarm sums AWS/Lambda Errors of the 8 identity functions (6 triggers + api-identity + signup replay) over 15 min', () => {
@@ -264,7 +317,7 @@ describe('ObservabilityStack prod [PLT-07] [PFR-019]', () => {
 
 describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
   for (const env of ['dev', 'prod'] as const) {
-    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 3 alarms in Observability (API 5xx, identity-errors, reset-signout-failed), total reported`, () => {
+    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 4 alarms in Observability (API 5xx, identity-errors, reset-signout-failed, account-errors), total reported`, () => {
       const result = synth({ env, allowNoDomain: env === 'prod' });
       const alarmCount = (template: Template): number =>
         Object.keys(template.findResources('AWS::CloudWatch::Alarm')).length;
@@ -279,8 +332,8 @@ describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
       console.log(`[T068] ${env} CloudWatch alarms total=${total} (${breakdown})`);
 
       expect(alarmCount(result.template('Data'))).toBe(6);
-      expect(alarmCount(result.template('Observability'))).toBe(3);
-      expect(total).toBe(9);
+      expect(alarmCount(result.template('Observability'))).toBe(4);
+      expect(total).toBe(10);
     });
   }
 });

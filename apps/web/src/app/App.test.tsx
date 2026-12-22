@@ -403,13 +403,13 @@ describe('001 auth routes and shell integration (T044)', () => {
     expect(within(nav).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 
-  it('[US-003] [US-015] signed in: the nav shows Security and Sign out, and Sign out returns to the home page', async () => {
+  it('[US-003] [US-015] signed in: the nav shows Settings and Sign out, and Sign out returns to the home page', async () => {
     const user = userEvent.setup();
     const { router } = await renderAt('/app', 'en', { signedIn: true });
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(await within(nav).findByRole('link', { name: 'Security' })).toHaveAttribute(
+    expect(await within(nav).findByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
-      '/app/settings/security',
+      '/app/settings',
     );
     expect(within(nav).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
 
@@ -428,6 +428,19 @@ describe('001 auth routes and shell integration (T044)', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1);
     await waitFor(() => {
       expect(document.title).toBe(title('en', 'Security'));
+    });
+  });
+
+  it('[US-008] [NFR-024] /app/settings renders the lazy settings hub with its section links', async () => {
+    await renderAt('/app/settings', 'en', { signedIn: true });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Account settings' }),
+    ).toBeInTheDocument();
+    for (const name of ['Profile', 'Notifications', 'Security', 'Privacy and data']) {
+      expect(screen.getByRole('link', { name })).toBeInTheDocument();
+    }
+    await waitFor(() => {
+      expect(document.title).toBe(title('en', 'Account settings'));
     });
   });
 

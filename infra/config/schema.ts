@@ -99,45 +99,61 @@ export const pitrSchema = z.discriminatedUnion('enabled', [
   z.strictObject({ enabled: z.literal(true), recoveryPeriodInDays: z.int().min(1).max(35) }),
 ]);
 
-export const envConfigSchema = z.strictObject({
-  envName: envNameSchema,
-  cdkQualifier: z.string().regex(/^[a-z0-9]{1,10}$/, 'must be 1-10 lower-case alphanumerics'),
-  stackPrefix: z.string().regex(/^TruffePetHealth-(Dev|Prod)$/),
-  requireDomain: z.boolean(),
-  /** Derived host names: `<subdomain>.<domain>` ('' = the domain itself). ADR-0014 §1. */
-  subdomains: z.strictObject({
-    web: subdomainSchema.min(1),
-    api: subdomainSchema.min(1),
-    mail: subdomainSchema,
-  }),
-  fallbackFromEmail: z.email().optional(),
-  emailAllowList: z.array(z.string().min(1)).readonly().optional(),
-  alarmEmail: z.email().optional(),
-  budgetUsd: z.number().positive(),
-  accountBudgetUsd: z.number().positive().optional(),
-  removalPolicy: z.enum(RemovalPolicy),
-  pitr: pitrSchema,
-  deletionProtection: z.boolean(),
-  autoDeleteObjects: z.boolean(),
-  dynamo: dynamoConfigSchema,
-  logRetentionDays: z.literal(30),
-  apiThrottle: z.strictObject({
-    rateLimit: z.int().positive(),
-    burstLimit: z.int().positive(),
-  }),
-  malwareScan: z.strictObject({
-    architecture: z.literal('arm64'),
-    memoryMb: z.int().min(128).max(10240),
-    ephemeralStorageMb: z.int().min(512).max(10240),
-    maxConcurrency: z.int().min(2).max(1000),
-    updateSchedule: z.string().regex(/^rate\(\d+ (minute|minutes|hour|hours|day|days)\)$/),
-    selftest: z.boolean(),
-  }),
-  /** Extra CORS origins besides the web origin (dev: the local Vite server, plan D8). */
-  extraCorsOrigins: z.array(z.url({ protocol: /^https?$/ })).readonly(),
-  /** HSTS preload wish; effective only in domain mode (resolved `hstsPreload`). */
-  hstsPreload: z.boolean(),
-});
+export const envConfigSchema = z
+  .strictObject({
+    envName: envNameSchema,
+    cdkQualifier: z.string().regex(/^[a-z0-9]{1,10}$/, 'must be 1-10 lower-case alphanumerics'),
+    stackPrefix: z.string().regex(/^TruffePetHealth-(Dev|Prod)$/),
+    requireDomain: z.boolean(),
+    /** Derived host names: `<subdomain>.<domain>` ('' = the domain itself). ADR-0014 §1. */
+    subdomains: z.strictObject({
+      web: subdomainSchema.min(1),
+      api: subdomainSchema.min(1),
+      mail: subdomainSchema,
+    }),
+    fallbackFromEmail: z.email().optional(),
+    emailAllowList: z.array(z.string().min(1)).readonly().optional(),
+    alarmEmail: z.email().optional(),
+    budgetUsd: z.number().positive(),
+    accountBudgetUsd: z.number().positive().optional(),
+    removalPolicy: z.enum(RemovalPolicy),
+    pitr: pitrSchema,
+    deletionProtection: z.boolean(),
+    autoDeleteObjects: z.boolean(),
+    dynamo: dynamoConfigSchema,
+    logRetentionDays: z.literal(30),
+    apiThrottle: z.strictObject({
+      rateLimit: z.int().positive(),
+      burstLimit: z.int().positive(),
+    }),
+    malwareScan: z.strictObject({
+      architecture: z.literal('arm64'),
+      memoryMb: z.int().min(128).max(10240),
+      ephemeralStorageMb: z.int().min(512).max(10240),
+      maxConcurrency: z.int().min(2).max(1000),
+      updateSchedule: z.string().regex(/^rate\(\d+ (minute|minutes|hour|hours|day|days)\)$/),
+      selftest: z.boolean(),
+    }),
+    /** Extra CORS origins besides the web origin (dev: the local Vite server, plan D8). */
+    extraCorsOrigins: z.array(z.url({ protocol: /^https?$/ })).readonly(),
+    /** HSTS preload wish; effective only in domain mode (resolved `hstsPreload`). */
+    hstsPreload: z.boolean(),
+    /**
+     * `ALLOW_CLOCK_OVERRIDE` of `account-jobs` (FR-215, 002 T041): dev acceptance may replace the job
+     * clock. Never true for prod: the schema refuses it, so a prod synth fails.
+     */
+    allowClockOverride: z.boolean(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.envName === 'prod' && value.allowClockOverride) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['allowClockOverride'],
+        message:
+          '[FR-215] allowClockOverride must be false for prod (the job clock is never overridable)',
+      });
+    }
+  });
 
 export const DOCKER_CACHE_MODES = ['gha'] as const;
 export const dockerCacheSchema = z.enum(DOCKER_CACHE_MODES);

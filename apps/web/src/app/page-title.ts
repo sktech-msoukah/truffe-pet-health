@@ -8,6 +8,7 @@ export type PageTitleKey =
   | 'nav.app'
   | 'nav.admin'
   | 'nav.security'
+  | 'nav.settings'
   | 'auth:signUp.title'
   | 'auth:verify.title'
   | 'auth:signIn.title'
@@ -23,6 +24,9 @@ export type PageTitleKey =
   | 'legal:pages.accessibility.title'
   | 'placeholders.authCallback.title'
   | 'account:privacy.title'
+  | 'account:hub.title'
+  | 'account:profile.title'
+  | 'account:notifications.title'
   | 'account:deletion.deletedTitle'
   | 'notFound.title'
   | 'routeError.title';

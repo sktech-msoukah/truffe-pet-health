@@ -107,6 +107,10 @@ describe('POST /v1/me/exports', () => {
     expect(gate.Item?.expiresAt).toBe(Math.floor(NOW.getTime() / 1000) + 90_000);
     const job = puts.find((p) => p.Item?.SK === `EXPORT#${ID}`)!;
     expect(job.Item).toMatchObject({ PK: `USER#${SUB}`, status: 'pending', availableUntil: null });
+    expect(job.Item).toMatchObject({
+      GSI2PK: 'EXPORTPENDING',
+      GSI2SK: `${NOW.toISOString()}#${ID}`,
+    });
     expect(job.Item?.expiresAt).toBe(Math.floor(NOW.getTime() / 1000) + 8 * 86_400);
     expect(invokeWorker).toHaveBeenCalledWith({ sub: SUB, exportId: ID });
     expect(auditPuts()[0]!.Item).toMatchObject({
@@ -134,6 +138,9 @@ describe('POST /v1/me/exports', () => {
     expect(
       ddb.commandCalls(UpdateCommand)[0]!.args[0].input.ExpressionAttributeValues,
     ).toMatchObject({ ':failed': 'failed' });
+    expect(ddb.commandCalls(UpdateCommand)[0]!.args[0].input.UpdateExpression).toContain(
+      'REMOVE #g1, #g2',
+    );
     expect(ddb.commandCalls(DeleteCommand)[0]!.args[0].input.Key).toEqual({
       PK: `USER#${SUB}`,
       SK: 'EXPORTGATE',

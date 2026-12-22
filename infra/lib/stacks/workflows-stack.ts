@@ -2,7 +2,7 @@
 // 000 ships one rule (T039): `truffe-pet-health-<env>-scan-completed-log`, which copies the env's
 // `ScanCompleted` events of the documents bucket to `/truffe-pet-health/<env>/events/scan-completed`
 // (30 days). [PLT-05] [PFR-012] [NFR-020]
-import { ArnFormat, Stack } from 'aws-cdk-lib';
+import { ArnFormat, CfnOutput, Stack } from 'aws-cdk-lib';
 import {
   EventField,
   RuleTargetInput,
@@ -18,11 +18,14 @@ import {
 } from '@truffe-pet-health/shared/events/scan-completed';
 import type { Construct } from 'constructs';
 import type { ResolvedConfig } from '../../config/index.ts';
+import { Account } from '../constructs/account.ts';
 import { BUCKET_NAMES } from '../constructs/buckets.ts';
 import { EnvScopedRule } from '../constructs/env-scoped-rule.ts';
 import { bucketName, logGroupName, resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
+import type { AuthStack } from './auth-stack.ts';
 import type { DataStack } from './data-stack.ts';
+import type { MessagingStack } from './messaging-stack.ts';
 
 /** Short name of the ScanCompleted log rule (`truffe-pet-health-<env>-scan-completed-log`). */
 export const SCAN_COMPLETED_LOG_RULE = 'scan-completed-log';
@@ -79,6 +82,10 @@ class LogGroupTarget implements IRuleTarget {
 
 export interface WorkflowsStackProps extends AppStackProps {
   readonly data: DataStack;
+  /** User pool (Cognito grants of the account functions, 002). */
+  readonly auth: AuthStack;
+  /** SES identity and configuration set (emails of the account functions, 002). */
+  readonly messaging: MessagingStack;
 }
 
 /** `TruffePetHealth-<Env>-Workflows`. */
@@ -90,6 +97,8 @@ export class WorkflowsStack extends AppStack {
   public readonly scanCompletedLogGroup: LogGroup;
   /** Lets `events.amazonaws.com` write to the log group, only for the rule above. */
   public readonly eventsToLogsPolicy: ResourcePolicy;
+  /** Export / purge workers, account-purge state machine, daily jobs (002 T041). */
+  public readonly accountFlows: Account;
 
   public constructor(scope: Construct, id: string, props: WorkflowsStackProps) {
     super(scope, id, props);
@@ -149,5 +158,28 @@ export class WorkflowsStack extends AppStack {
       targets: [new LogGroupTarget(this.scanCompletedLogGroup)],
     });
     this.scanCompletedLogRule.node.addDependency(this.eventsToLogsPolicy);
+
+    // --- Account: export, purge, daily jobs (002 T041) ------------------------------------------
+    const { tables, buckets, foundation, web } = props.data;
+    this.accountFlows = new Account(this, 'Account', {
+      config,
+      mainTable: tables.main,
+      auditTable: tables.audit,
+      documents: buckets.documents,
+      exports: buckets.exports,
+      userContentKey: foundation.userContentKey,
+      userPool: props.auth.userPool,
+      sesIdentityArn: props.messaging.emailIdentity?.emailIdentityArn,
+      configurationSetName: props.messaging.configurationSetName,
+      appBaseUrl: web.webOrigin,
+    });
+    new CfnOutput(this, 'AccountPurgeStateMachineArn', {
+      value: this.accountFlows.stateMachine.stateMachineArn,
+      description: 'ARN of the account-purge state machine (api-account, account-jobs).',
+    });
+    new CfnOutput(this, 'ExportWorkerFunctionName', {
+      value: this.accountFlows.exportWorker.functionName,
+      description: 'Name of the export-worker function (async invoke from api-account).',
+    });
   }
 }

@@ -196,6 +196,8 @@ describe('export worker', () => {
     const updates = ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input);
     const ready = updates.find((u) => String(u.UpdateExpression).includes('readyAt'))!;
     expect(ready.ConditionExpression).toBe('#status = :pending');
+    expect(ready.UpdateExpression).toContain('REMOVE #g1, #g2');
+    expect(ready.ExpressionAttributeNames).toMatchObject({ '#g1': 'GSI2PK', '#g2': 'GSI2SK' });
     expect(ready.ExpressionAttributeValues).toMatchObject({
       ':ready': 'ready',
       ':until': '2026-12-29T10:00:00.000Z',
@@ -302,6 +304,7 @@ describe('export worker', () => {
     expect(await runExport(event, baseDeps(zip))).toBe('cancelled');
     expect(zip).not.toHaveBeenCalled();
     const cancel = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(cancel.UpdateExpression).toContain('REMOVE #g1, #g2');
     expect(cancel.ExpressionAttributeValues).toMatchObject({
       ':cancelled': 'cancelled',
       ':pending': 'pending',
