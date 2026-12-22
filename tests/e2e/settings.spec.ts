@@ -13,8 +13,8 @@ test.describe('[US-008] [FR-016] preferences', () => {
     for (const name of ['Profile', 'Notifications', 'Security', 'Privacy and data']) {
       await expect(nav.getByRole('link', { name })).toBeVisible();
     }
-    await expectNoAxeViolations(page);
     await expectNoHorizontalScroll(page);
+    await expectNoAxeViolations(page);
   });
 
   test('[US-008] [FR-016] [FR-019] the profile is saved with If-Match', async ({

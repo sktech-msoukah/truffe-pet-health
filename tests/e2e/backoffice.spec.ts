@@ -49,8 +49,8 @@ test.describe('[US-007] [FR-014] [FR-190] access to the back office', () => {
         page.getByRole('navigation', { name: 'Administration', exact: true }),
       ).toHaveCount(0);
     }
-    await expectNoAxeViolations(page);
     await expectNoHorizontalScroll(page);
+    await expectNoAxeViolations(page);
     expect(api.calls.filter((c) => c.path.startsWith('/v1/admin/'))).toHaveLength(0);
   });
 
@@ -248,7 +248,7 @@ test.describe('[US-066] [FR-193] [FR-194] admin', () => {
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
     await expect(page.getByText('The range cannot exceed 31 days.')).toBeVisible();
     expect(api.calls.length).toBe(before);
-    await expectNoAxeViolations(page);
     await expectNoHorizontalScroll(page);
+    await expectNoAxeViolations(page);
   });
 });

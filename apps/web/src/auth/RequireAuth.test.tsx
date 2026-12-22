@@ -39,7 +39,7 @@ describe('RequireAuth gates', () => {
       acceptanceRequired: true,
       account: { pendingAcceptances: [{ docType: 'disc1', seq: 1 }] },
     });
-    expect(screen.getByRole('button', { name: 'I understand' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'I understand' })).toBeTruthy();
     expect(screen.queryByText('app content')).toBeNull();
   });
 
@@ -48,7 +48,7 @@ describe('RequireAuth gates', () => {
       acceptanceRequired: true,
       account: { pendingAcceptances: [{ docType: 'terms', seq: 2 }] },
     });
-    expect(screen.getByRole('button', { name: 'I accept' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'I accept' })).toBeTruthy();
   });
 
   it('[US-013] [FR-029] no pending documents renders the page', async () => {

@@ -4,7 +4,7 @@ import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Button } from '../components/ui/index.ts';
-import { PRIVACY_SETTINGS_PATH } from './ExportReadyBanner.tsx';
+import { PRIVACY_SETTINGS_PATH } from './paths.ts';
 
 export interface LimitedModeProps {
   /** Goes back to the acceptance gate. */

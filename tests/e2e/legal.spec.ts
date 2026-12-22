@@ -39,8 +39,8 @@ for (const lang of LANGS) {
         lang === 'en' ? /Version .+ · Effective from/ : /Version .+ · En vigueur depuis le/,
       );
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
-      await expectNoAxeViolations(page);
       await expectNoHorizontalScroll(page);
+      await expectNoAxeViolations(page);
     });
   }
 

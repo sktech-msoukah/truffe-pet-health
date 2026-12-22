@@ -2,17 +2,23 @@
 // banners into the Layout slots (offline banner, update prompt, sign-in/up or security/sign-out
 // nav items, account language persistence).
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useNavigate } from 'react-router';
 import { persistAccountLanguage } from '../api/language.ts';
-import { MfaResetBanner } from '../account/MfaResetBanner.tsx';
-import { ExportReadyBanner } from '../account/ExportReadyBanner.tsx';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { type SupportedLang } from '../i18n/index.ts';
 import { OfflineBanner } from '../pwa/OfflineBanner.tsx';
 import { UpdatePrompt } from '../pwa/UpdatePrompt.tsx';
 import { Layout } from './Layout.tsx';
+
+// Signed-in-only banners load on demand: signed-out pages (and the first paint) never pay for them.
+const ExportReadyBanner = lazy(async () => ({
+  default: (await import('../account/ExportReadyBanner.tsx')).ExportReadyBanner,
+}));
+const MfaResetBanner = lazy(async () => ({
+  default: (await import('../account/MfaResetBanner.tsx')).MfaResetBanner,
+}));
 
 export function ShellRoute(): ReactElement {
   const { t } = useTranslation();
@@ -74,11 +80,16 @@ export function ShellRoute(): ReactElement {
         <>
           <OfflineBanner />
           <UpdatePrompt />
-          <ExportReadyBanner />
-          <MfaResetBanner />
+          {status === 'signedIn' ? (
+            <Suspense fallback={null}>
+              <ExportReadyBanner />
+              <MfaResetBanner />
+            </Suspense>
+          ) : null}
         </>
       }
       navExtra={navExtra}
+      showFooter={status !== 'unknown'}
       {...(status === 'signedIn' ? { persistLanguage } : {})}
     />
   );

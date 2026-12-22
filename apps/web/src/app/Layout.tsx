@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useMatches, useNavigation } from 'react-router';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.tsx';
 import { type SupportedLang } from '../i18n/index.ts';
 import { Footer } from './Footer.tsx';
@@ -33,14 +33,22 @@ export interface LayoutProps {
   navExtra?: ReactNode;
   /** Signed-in only: persists the language choice on the account (T044, FR-033). */
   persistLanguage?: (lang: SupportedLang) => Promise<void>;
+  /** False while the auth state is unknown (the footer would otherwise jump, CLS budget). */
+  showFooter?: boolean;
 }
 
-export function Layout({ banners, navExtra, persistLanguage }: LayoutProps = {}): ReactElement {
+export function Layout({
+  banners,
+  navExtra,
+  persistLanguage,
+  showFooter = true,
+}: LayoutProps = {}): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
   const { t, i18n } = useTranslation();
   const { pathname } = useLocation();
   const matches = useMatches();
+  const navigation = useNavigation();
   const mainRef = useRef<HTMLElement>(null);
   const lastPathname = useRef(pathname);
   const titleKey = pageTitleKey(matches);
@@ -116,7 +124,8 @@ export function Layout({ banners, navExtra, persistLanguage }: LayoutProps = {})
       <main id={MAIN_ID} ref={mainRef} tabIndex={-1} className="shell-main">
         <Outlet />
       </main>
-      <Footer />
+      {/* Rendered once the route content settled: a footer that moves when the page grows counts as layout shift. */}
+      {showFooter && navigation.state === 'idle' ? <Footer /> : null}
     </div>
   );
 }

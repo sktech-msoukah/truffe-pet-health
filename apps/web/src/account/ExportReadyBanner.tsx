@@ -5,8 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { Banner } from '../components/ui/index.ts';
+import { PRIVACY_SETTINGS_PATH } from './paths.ts';
 
-export const PRIVACY_SETTINGS_PATH = '/app/settings/privacy';
+export { PRIVACY_SETTINGS_PATH };
 
 export function ExportReadyBanner(): ReactElement | null {
   const { t } = useTranslation('account');
