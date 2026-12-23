@@ -27,6 +27,7 @@ import {
   ttlFrom,
 } from '@truffe-pet-health/shared/model/keys';
 import { z } from 'zod';
+import { conditionFailedItem, toPlainItem } from '../platform/ddb-errors.ts';
 import { s3PresignGet } from './export-s3.ts';
 import { writeAudit } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
@@ -131,14 +132,9 @@ const readExport = async (sub: string, exportId: string): Promise<DataExportItem
   return item;
 };
 
-/**
- * `error.Item` of a ConditionalCheckFailedException is in DynamoDB wire format (`{ lastRequestedAt: { S } }`), not
- * unmarshalled by the DocumentClient. Accepts both shapes; returns null when absent or unparseable.
- */
+/** `lastRequestedAt` (epoch ms) of the item a failed gate returned (wire format or plain); null when absent. */
 export const lastRequestedAtOf = (item: unknown): number | null => {
-  if (typeof item !== 'object' || item === null) return null;
-  const raw = (item as { lastRequestedAt?: unknown }).lastRequestedAt;
-  const value = typeof raw === 'object' && raw !== null ? (raw as { S?: unknown }).S : raw;
+  const value = toPlainItem(item)?.lastRequestedAt;
   if (typeof value !== 'string') return null;
   const ms = Date.parse(value);
   return Number.isNaN(ms) ? null : ms;
@@ -179,7 +175,7 @@ export async function requestExport(
     );
   } catch (error) {
     if (errorName(error) !== 'ConditionalCheckFailedException') throw error;
-    const parsed = lastRequestedAtOf((error as { Item?: unknown }).Item);
+    const parsed = lastRequestedAtOf(conditionFailedItem(error));
     const last = parsed ?? at.getTime();
     const retryAtMs = last + ACCOUNT_CONSTANTS.exportGateHours * 3_600_000;
     return {

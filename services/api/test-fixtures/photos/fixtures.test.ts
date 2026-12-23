@@ -27,7 +27,7 @@ describe('photo fixtures carry the metadata they claim', () => {
     }
     expect(tags.get(0x0112)).toBe(6);
     expect(tags.has(0x8825)).toBe(true);
-    const gps = t + (tags.get(0x8825)!);
+    const gps = t + tags.get(0x8825)!;
     expect(b.readUInt16BE(gps)).toBe(4);
     expect(b.readUInt16BE(gps + 2)).toBe(1); // GPSLatitudeRef
     expect(b.subarray(b.length - 2).equals(Buffer.from([0xff, 0xd9]))).toBe(true);

@@ -12,13 +12,8 @@ import {
   AdminDeleteUserCommand,
   AdminUserGlobalSignOutCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { ListObjectVersionsCommand, DeleteObjectsCommand, S3Client } from '@aws-sdk/client-s3';
-import {
-  BatchWriteCommand,
-  DeleteCommand,
-  QueryCommand,
-  UpdateCommand,
-} from '@aws-sdk/lib-dynamodb';
+import { S3Client } from '@aws-sdk/client-s3';
+import { QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import {
   ATTR,
@@ -27,26 +22,26 @@ import {
   SK_PREFIX,
   keys,
   pk,
-  type PrimaryKey,
 } from '@truffe-pet-health/shared/model/keys';
 import { z } from 'zod';
 import { cognitoClient } from '../identity/cognito.ts';
 import { writeAudit } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
+import {
+  BATCH,
+  deleteKeys,
+  deleteS3Prefix,
+  errorName,
+  expired,
+  purgePartition,
+  type PurgeCtx,
+} from '../platform/partition-purge.ts';
 import { deletionPseudoId, evidenceKey } from './evidence.ts';
 import { PURGE_UNITS } from './registry.ts';
 
 /** A task stops taking new work after this long (Lambda timeout 60 s). */
 export const BUDGET_MS = 45_000;
-const BATCH = 25;
-const MAX_BACKOFF_MS = 2_000;
-/** Errors that mean "retry later" for a batch write (handled like `UnprocessedItems`). */
-const THROTTLE_NAMES = new Set([
-  'ProvisionedThroughputExceededException',
-  'ThrottlingException',
-  'RequestLimitExceeded',
-]);
 
 const SUB_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -71,25 +66,13 @@ export interface PurgeDeps {
   s3?: Pick<S3Client, 'send'>;
 }
 
-interface Ctx {
-  deadline: number;
-  nowMs: () => number;
-  sleep: (ms: number) => Promise<void>;
-  s3: Pick<S3Client, 'send'>;
-  deleted: number;
-}
-const expired = (ctx: Ctx): boolean => ctx.nowMs() >= ctx.deadline;
+type Ctx = PurgeCtx;
 
 const requireEnv = (name: string): string => {
   const value = process.env[name];
   if (!value) throw new Error(`Missing environment variable ${name}`);
   return value;
 };
-
-const errorName = (error: unknown): string | undefined =>
-  typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string'
-    ? error.name
-    : undefined;
 
 const encodeCursor = (state: unknown): string =>
   Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
@@ -101,72 +84,6 @@ const decodeCursor = <T>(cursor: string | undefined, fallback: T): T =>
 // ---------------------------------------------------------------------------
 // DynamoDB helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Deletes the keys with `BatchWriteItem`, retrying `UnprocessedItems` (and throttling errors) with exponential backoff.
- * Returns false when the budget ran out first: the keys left stay in the table and the next run finds them again.
- */
-async function deleteKeys(ctx: Ctx, items: PrimaryKey[]): Promise<boolean> {
-  const TableName = mainTableName();
-  let pending: Record<string, unknown>[] = items.map((Key) => ({ DeleteRequest: { Key } }));
-  let attempt = 0;
-  while (pending.length > 0) {
-    const before = pending.length;
-    try {
-      const out = await getDocClient().send(
-        new BatchWriteCommand({ RequestItems: { [TableName]: pending } }),
-      );
-      pending = out.UnprocessedItems?.[TableName] ?? [];
-    } catch (error) {
-      const name = errorName(error);
-      if (name === undefined || !THROTTLE_NAMES.has(name)) throw error;
-    }
-    ctx.deleted += before - pending.length;
-    if (pending.length === 0) return true;
-    if (pending.length < before) attempt = 0;
-    if (expired(ctx)) return false;
-    await ctx.sleep(Math.min(50 * 2 ** attempt, MAX_BACKOFF_MS));
-    attempt += 1;
-  }
-  return true;
-}
-
-/**
- * Empties the partition `pk` (items other than `lastSk` first, then `lastSk`). Returns false when the budget ran
- * out. Strongly consistent reads: a page that holds only `lastSk` means nothing else is left.
- */
-async function purgePartition(ctx: Ctx, partition: string, lastSk: string): Promise<boolean> {
-  const TableName = mainTableName();
-  for (;;) {
-    if (expired(ctx)) return false;
-    const page = await getDocClient().send(
-      new QueryCommand({
-        TableName,
-        KeyConditionExpression: '#pk = :pk',
-        ExpressionAttributeNames: { '#pk': ATTR.PK, '#sk': ATTR.SK },
-        ExpressionAttributeValues: { ':pk': partition },
-        ProjectionExpression: '#pk, #sk',
-        ConsistentRead: true,
-        Limit: BATCH,
-      }),
-    );
-    const found = (page.Items ?? []).map((i) => ({
-      PK: i[ATTR.PK] as string,
-      SK: i[ATTR.SK] as string,
-    }));
-    const others = found.filter((k) => k.SK !== lastSk);
-    if (others.length === 0) {
-      if (found.length > 0) {
-        await getDocClient().send(
-          new DeleteCommand({ TableName, Key: { PK: partition, SK: lastSk } }),
-        );
-        ctx.deleted += 1;
-      }
-      return true;
-    }
-    if (!(await deleteKeys(ctx, others))) return false;
-  }
-}
 
 interface DiscoveryState {
   pending: string[];
@@ -286,22 +203,8 @@ async function purgeS3(ctx: Ctx, sub: string, cursor: string | undefined): Promi
   let index = decodeCursor<number>(cursor, 0);
   while (index < targets.length) {
     const { bucket, prefix } = targets[index]!;
-    for (;;) {
-      if (expired(ctx)) return { done: false, cursor: encodeCursor(index) };
-      const listed = await ctx.s3.send(
-        new ListObjectVersionsCommand({ Bucket: bucket, Prefix: prefix, MaxKeys: 1000 }),
-      );
-      const objects = [...(listed.Versions ?? []), ...(listed.DeleteMarkers ?? [])]
-        .filter((o) => o.Key !== undefined)
-        .map((o) => ({ Key: o.Key!, VersionId: o.VersionId }));
-      if (objects.length === 0) break;
-      const out = await ctx.s3.send(
-        new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: objects, Quiet: true } }),
-      );
-      if ((out.Errors?.length ?? 0) > 0) {
-        throw new Error(`S3 DeleteObjects failed for ${String(out.Errors?.length)} objects`);
-      }
-      ctx.deleted += objects.length;
+    if (!(await deleteS3Prefix(ctx, bucket, prefix))) {
+      return { done: false, cursor: encodeCursor(index) };
     }
     index += 1;
   }

@@ -13,6 +13,7 @@
     "./config/*": "./src/config/*.ts",
     "./identity/*": "./src/identity/*.ts",
     "./account/*": "./src/account/*.ts",
+    "./pets/*": "./src/pets/*.ts",
     "./legal/*": "./src/legal/*.ts",
     "./reference/*": "./src/reference/*.ts",
     "./events/*": "./src/events/*.ts",
