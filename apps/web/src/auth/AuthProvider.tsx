@@ -48,14 +48,20 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-// Tab-scoped marker (a boolean, never a token): `expire()` may run in a page that is reloaded before
-// the redirect happens, after the stale tokens were already cleared. The next page load would then
-// look like a visitor who never signed in and lose the "session expired" notice [US-003] [FR-011].
-const EXPIRED_MARKER = 'truffe.session-expired';
+// Marker kept in the current history entry (a boolean, never a token; not web storage, so nothing to
+// list in the storage inventory): `expire()` may run in a page that is reloaded before the redirect
+// happens, after the stale tokens were already cleared. A reload keeps `history.state`, so the next page
+// load still knows the session expired instead of looking like a visitor who never signed in [US-003] [FR-011].
+const EXPIRED_MARKER = 'truffeSessionExpired';
+
+function currentHistoryState(): Record<string, unknown> {
+  const state: unknown = window.history.state;
+  return typeof state === 'object' && state !== null ? (state as Record<string, unknown>) : {};
+}
 
 function readExpiredMarker(): boolean {
   try {
-    return window.sessionStorage.getItem(EXPIRED_MARKER) === '1';
+    return currentHistoryState()[EXPIRED_MARKER] === true;
   } catch {
     return false;
   }
@@ -63,10 +69,15 @@ function readExpiredMarker(): boolean {
 
 function writeExpiredMarker(expired: boolean): void {
   try {
-    if (expired) window.sessionStorage.setItem(EXPIRED_MARKER, '1');
-    else window.sessionStorage.removeItem(EXPIRED_MARKER);
+    const state = currentHistoryState();
+    if (expired === (state[EXPIRED_MARKER] === true)) return;
+    const next: Record<string, unknown> = { ...state };
+    if (expired) next[EXPIRED_MARKER] = true;
+    else delete next[EXPIRED_MARKER];
+    // Keeps the router's own fields (key, idx, usr) and the current URL.
+    window.history.replaceState(next, '');
   } catch {
-    // storage unavailable: the in-memory flag still works for this page load
+    // history unavailable: the in-memory flag still works for this page load
   }
 }
 

@@ -80,6 +80,7 @@ beforeEach(() => {
   api.apiRequest.mockReset();
   window.localStorage.clear();
   window.sessionStorage.clear();
+  window.history.replaceState(null, '');
 });
 
 describe('AuthProvider', () => {
@@ -160,7 +161,7 @@ describe('AuthProvider', () => {
 
   it('[FR-011] [US-003] a reload after the session was expired (tokens already cleared) keeps expired=1', async () => {
     // Order 3: expire() ran in the previous page load; this one finds no tokens at all.
-    window.sessionStorage.setItem('truffe.session-expired', '1');
+    window.history.replaceState({ truffeSessionExpired: true }, '');
     session.hasSession.mockResolvedValue(false);
     const { router } = await setup();
     expect(await screen.findByRole('heading', { name: 'signin' })).toBeInTheDocument();
@@ -168,12 +169,14 @@ describe('AuthProvider', () => {
   });
 
   it('[FR-007] [US-003] the expired marker is cleared once signed in again', async () => {
-    window.sessionStorage.setItem('truffe.session-expired', '1');
+    window.history.replaceState({ truffeSessionExpired: true }, '');
     session.hasSession.mockResolvedValue(true);
     api.apiRequest.mockResolvedValue({ language: 'fr' });
     await setup();
     expect(await screen.findByRole('heading', { name: 'private' })).toBeInTheDocument();
-    expect(window.sessionStorage.getItem('truffe.session-expired')).toBeNull();
+    expect(
+      (window.history.state as { truffeSessionExpired?: boolean } | null)?.truffeSessionExpired,
+    ).toBeUndefined();
   });
 
   it('[FR-033] [US-015] account language en overrides browser language fr', async () => {
