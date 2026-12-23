@@ -4,7 +4,9 @@
       "url": [
         "http://127.0.0.1:4173/",
         "http://127.0.0.1:4173/sign-in",
-        "http://127.0.0.1:4173/app"
+        "http://127.0.0.1:4173/app",
+        "http://127.0.0.1:4173/app/pets",
+        "http://127.0.0.1:4173/app/pets/new"
       ],
       "numberOfRuns": 3,
       "startServerCommand": "npm run preview -w apps/web -- --host 127.0.0.1 --port 4173 --strictPort",

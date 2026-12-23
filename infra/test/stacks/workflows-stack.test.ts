@@ -29,6 +29,17 @@ function only(template: Template, type: string): [string, Resource] {
   return entries[0]!;
 }
 
+/** The EventBridge rule with this physical name (003 adds `scan-completed-photos`, tested in pets.test.ts). */
+function ruleNamed(template: Template, name: string): [string, Resource] {
+  const entries = Object.entries(
+    template.findResources('AWS::Events::Rule') as Record<string, Resource>,
+  );
+  expect(entries.map(([, r]) => r.Properties.Name).sort()).toEqual(
+    [name, name.replace('scan-completed-log', 'scan-completed-photos')].sort(),
+  );
+  return entries.find(([, r]) => r.Properties.Name === name)!;
+}
+
 /**
  * Renders a CloudFormation string value (literal or `Fn::Join` of literals, `Ref` and `Fn::GetAtt`)
  * as text: `{ Ref: 'AWS::Partition' }` becomes `aws`, other `Ref`s `${Ref:<id>}`, and
@@ -58,9 +69,9 @@ for (const env of ['dev', 'prod'] as const) {
       template.findResources('AWS::Logs::LogGroup') as Record<string, Resource>,
     ).find(([, g]) => g.Properties.LogGroupName === logGroupName)!;
     const [policyId, resourcePolicy] = only(template, 'AWS::Logs::ResourcePolicy');
-    const [, rule] = only(template, 'AWS::Events::Rule');
+    const [, rule] = ruleNamed(template, ruleName);
 
-    it(`[PLT-05] [PFR-012] creates exactly one rule, ${ruleName}, on the default bus`, () => {
+    it(`[PLT-05] [PFR-012] creates the rule ${ruleName} (one of two with 003 scan-completed-photos), on the default bus`, () => {
       expect(rule.Properties.Name).toBe(ruleName);
       expect(rule.Properties.EventBusName).toBeUndefined();
       expect(rule.Properties.State).toBe('ENABLED');
@@ -173,8 +184,9 @@ for (const env of ['dev', 'prod'] as const) {
 
     it('[PLT-05] [PFR-012] needs no custom resource, Lambda or role for the Logs target', () => {
       template.resourceCountIs('Custom::CloudwatchLogResourcePolicy', 0);
-      // The only Lambda functions are the 3 account functions (002); no CDK custom-resource function.
-      template.resourceCountIs('AWS::Lambda::Function', 3);
+      // The only Lambda functions are the 3 account functions (002) and doc-processor + pet-purge-worker (003);
+      // no CDK custom-resource function.
+      template.resourceCountIs('AWS::Lambda::Function', 5);
       template.resourceCountIs('Custom::AWS', 0);
     });
   });
@@ -183,7 +195,7 @@ for (const env of ['dev', 'prod'] as const) {
 describe('Workflows stack, dev and prod isolation', () => {
   const patternOf = (env: 'dev' | 'prod'): { detail: { env: string[]; bucket: string[] } } => {
     const template = synth({ env, allowNoDomain: env === 'prod' }).template('Workflows');
-    const [, rule] = only(template, 'AWS::Events::Rule');
+    const [, rule] = ruleNamed(template, `truffe-pet-health-${env}-scan-completed-log`);
     return rule.Properties.EventPattern as { detail: { env: string[]; bucket: string[] } };
   };
 
@@ -241,9 +253,10 @@ for (const env of ['dev', 'prod'] as const) {
     });
 
     it('[FR-021] export-worker: async invoke retry 2, max event age 6 h, on-failure SQS export-failed', () => {
+      // 002: the export-worker config only (003 adds doc-processor, tested in pets.test.ts).
       const configs = Object.values(
         template.findResources('AWS::Lambda::EventInvokeConfig') as Record<string, Json>,
-      );
+      ).filter((c) => JSON.stringify(c).includes('ExportWorker'));
       expect(configs).toHaveLength(1);
       const props = configs[0]!.Properties;
       expect(props.MaximumRetryAttempts).toBe(2);
@@ -257,7 +270,8 @@ for (const env of ['dev', 'prod'] as const) {
         SqsManagedSseEnabled: true,
         MessageRetentionPeriod: 1209600,
       });
-      template.resourceCountIs('AWS::SQS::Queue', 1);
+      // export-failed (002) and pets-failed (003): two queues, no consumer on either.
+      template.resourceCountIs('AWS::SQS::Queue', 2);
       template.resourceCountIs('AWS::Lambda::EventSourceMapping', 0);
     });
 

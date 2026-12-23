@@ -343,6 +343,47 @@ export const NAG_SUPPRESSIONS: readonly NagSuppressionEntry[] = [
       'delivery actions, which accept no resource (tracing NFR-029).',
     references: ['plan D19', 'FR-024', 'NFR-013', 'NFR-029'],
   },
+  // --- Workflows: pets (003 T030) ------------------------------------------------------------
+  {
+    key: 'workflows-pets-failed-queue-no-dlq',
+    stack: 'Workflows',
+    path: 'Pets/PetsFailedQueue/Resource',
+    cfnType: 'AWS::SQS::Queue',
+    rules: ['AwsSolutions-SQS3'],
+    reason:
+      'pets-failed IS the dead-letter queue (EventBridge target DLQ, doc-processor on-failure ' +
+      'destination, pet-purge failure notice); it has no consumer by design (no polling cost), a DLQ ' +
+      'of it adds nothing.',
+    references: ['plan D19', 'ADR-0003', 'NFR-031', 'FR-055'],
+  },
+  {
+    key: 'workflows-pet-purge-state-machine-logging-error',
+    stack: 'Workflows',
+    path: 'Pets/PurgeStateMachine/Resource',
+    cfnType: 'AWS::StepFunctions::StateMachine',
+    rules: ['AwsSolutions-SF1'],
+    reason:
+      'Logging level is ERROR with includeExecutionData=false on purpose: the execution input holds ' +
+      'the owner sub and the pet id, and ALL would write them to CloudWatch Logs (data minimisation).',
+    references: ['plan D19', 'FR-055', 'NFR-014', 'NFR-020'],
+  },
+  {
+    key: 'workflows-pet-purge-state-machine-role-wildcards',
+    stack: 'Workflows',
+    path: 'Pets/PurgeStateMachine/Role/DefaultPolicy/Resource',
+    cfnType: 'AWS::IAM::Policy',
+    rules: [
+      'AwsSolutions-IAM5[Resource::<PetsPurgeWorkerFunction38D9AC59.Arn>:*]',
+      'AwsSolutions-IAM5[Resource::*]',
+    ],
+    reason:
+      'lambda:InvokeFunction on the pet-purge-worker ARN and its versions/aliases (<arn>:*, generated ' +
+      'by LambdaInvoke); Resource * only for X-Ray PutTraceSegments/PutTelemetryRecords and the log ' +
+      'delivery actions, which accept no resource (tracing NFR-029). sqs:SendMessage is on the ' +
+      'pets-failed ARN only.',
+    references: ['plan D19', 'FR-055', 'NFR-013', 'NFR-029'],
+  },
+
   {
     key: 'workflows-scheduler-target-role-invoke',
     stack: 'Workflows',

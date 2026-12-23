@@ -65,6 +65,7 @@ export const OBSERVABILITY_NAMES = {
   identityErrorsAlarm: 'identity-errors',
   resetSignOutFailedAlarm: 'reset-signout-failed',
   accountErrorsAlarm: 'account-errors',
+  petsFailedAlarm: 'pets-failed',
   envBudget: 'monthly',
   accountBudget: 'account',
 } as const;
@@ -98,6 +99,8 @@ export class ObservabilityStack extends AppStack {
   public readonly resetSignOutFailedAlarm: Alarm;
   /** Account functions errors + purge executions failed/timed out + export-failed depth (002, NFR-029). */
   public readonly accountErrorsAlarm: Alarm;
+  /** pets-failed queue holds a message (003, owner decision C-1 option A, NFR-029). */
+  public readonly petsFailedAlarm: Alarm;
   public readonly envBudget: CfnBudget;
   /** Prod only. */
   public readonly accountBudget: CfnBudget | undefined;
@@ -222,6 +225,26 @@ export class ObservabilityStack extends AppStack {
       treatMissingData: TreatMissingData.NOT_BREACHING,
     });
     this.accountErrorsAlarm.addAlarmAction(new SnsAction(topic));
+
+    // --- pets-failed alarm (003 T031, owner decision C-1 = option A, NFR-029/NFR-031) -----------
+    // The queue has no consumer: any visible message is a failed photo event, a failed doc-processor
+    // invoke or a failed pet-purge execution to triage with the runbook. One metric, about USD 0.10
+    // per month per env. Missing data (an idle queue publishes nothing) is not a breach.
+    const petsFailedQueue = props.workflows.petFlows.failedQueue;
+    this.petsFailedAlarm = new Alarm(this, 'PetsFailedAlarm', {
+      alarmName: resourceName(config, OBSERVABILITY_NAMES.petsFailedAlarm),
+      alarmDescription:
+        'A message sits in pets-failed (photo processing or pet purge failed) for 15 minutes (NFR-029).',
+      metric: petsFailedQueue.metricApproximateNumberOfMessagesVisible({
+        period: Duration.minutes(15),
+        statistic: 'Maximum',
+      }),
+      threshold: 0,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    this.petsFailedAlarm.addAlarmAction(new SnsAction(topic));
 
     // --- Dashboard ---------------------------------------------------------------------------
     const avMetricsNamespace = avNamespace(config.envName);
@@ -382,6 +405,44 @@ export class ObservabilityStack extends AppStack {
         width: 8,
         height: 6,
       }),
+    );
+
+    // Pets (003): api-pets latency and errors, doc-processor duration and errors, pet-purge executions,
+    // pets-failed depth (widgets are free; structured log outcomes instead of custom metrics).
+    const pets = props.workflows.petFlows;
+    const petsApiFn = this.api.petsFunction.fn;
+    this.dashboard.addWidgets(
+      widget('api-pets latency p95 (ms)', [
+        petsApiFn.metricDuration({ period, statistic: 'p95', label: 'p95' }),
+        petsApiFn.metricDuration({ period, statistic: 'Average', label: 'average' }),
+      ]),
+      widget('api-pets errors and throttles', [
+        petsApiFn.metricErrors({ period, statistic: 'Sum', label: 'errors' }),
+        petsApiFn.metricThrottles({ period, statistic: 'Sum', label: 'throttles' }),
+      ]),
+      widget('doc-processor duration (ms)', [
+        pets.docProcessor.fn.metricDuration({ period, statistic: 'Average', label: 'average' }),
+        pets.docProcessor.fn.metricDuration({ period, statistic: 'p95', label: 'p95' }),
+      ]),
+    );
+    this.dashboard.addWidgets(
+      widget('doc-processor errors', [
+        pets.docProcessor.fn.metricErrors({ period, statistic: 'Sum', label: 'errors' }),
+        pets.docProcessor.fn.metricThrottles({ period, statistic: 'Sum', label: 'throttles' }),
+      ]),
+      widget('pet-purge executions', [
+        pets.stateMachine.metricStarted({ period, statistic: 'Sum', label: 'started' }),
+        pets.stateMachine.metricSucceeded({ period, statistic: 'Sum', label: 'succeeded' }),
+        pets.stateMachine.metricFailed({ period, statistic: 'Sum', label: 'failed' }),
+        pets.stateMachine.metricTimedOut({ period, statistic: 'Sum', label: 'timed out' }),
+      ]),
+      widget('pets-failed depth', [
+        pets.failedQueue.metricApproximateNumberOfMessagesVisible({
+          period,
+          statistic: 'Maximum',
+          label: 'visible',
+        }),
+      ]),
     );
 
     // --- Budgets (NFR-031) -------------------------------------------------------------------

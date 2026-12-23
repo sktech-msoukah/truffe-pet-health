@@ -5,7 +5,7 @@ import { type PetDetail, type PetVisibleStatus } from '@truffe-pet-health/shared
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { type TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useUserFormat, type UserFormat } from '../account/useUserFormat.ts';
 import {
   petErrorState,
@@ -479,9 +479,21 @@ function ProfileBody({
   const { t } = useTranslation('pets');
   const format = useUserFormat();
   const navigate = useNavigate();
+  const location = useLocation();
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [saveKind] = useState<'created' | 'saved' | null>(() => {
+    const value = (location.state as { petForm?: unknown } | null)?.petForm;
+    return value === 'created' || value === 'saved' ? value : null;
+  });
   const { pet, derived } = detail;
   const name = pet.name;
+  const notice =
+    saveKind === 'created' ? t('form.created', { name }) : saveKind ? t('form.saved') : null;
+
+  // One-shot message after PetFormPage saved: clear the history state so a reload does not repeat it.
+  useEffect(() => {
+    if (saveKind) void navigate(location.pathname, { replace: true, state: null });
+  }, [saveKind, location.pathname, navigate]);
 
   const na = t('profile.notRecorded');
   const items: DescriptionItem[] = [
@@ -520,6 +532,9 @@ function ProfileBody({
       <PageHeading>
         <UserText>{name}</UserText>
       </PageHeading>
+      <div className="pets-toast" role="status">
+        {notice ? <p className="pets-toast__text">{notice}</p> : null}
+      </div>
       <p className="pets-page__switch">
         <Link to="/app/pets">{t('profile.backToList')}</Link>
       </p>

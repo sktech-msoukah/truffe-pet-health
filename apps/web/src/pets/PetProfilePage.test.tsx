@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { initI18n } from '../i18n/index.ts';
@@ -65,13 +65,19 @@ function detail(
   };
 }
 
-async function show(lng: 'en' | 'fr' = 'en') {
+function StateProbe() {
+  const state: unknown = useLocation().state;
+  return <output data-testid="nav-state">{JSON.stringify(state)}</output>;
+}
+
+async function show(lng: 'en' | 'fr' = 'en', state?: unknown) {
   const i18n = await initI18n({ lng });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[`/app/pets/${PET_ID}`]}>
+        <MemoryRouter initialEntries={[{ pathname: `/app/pets/${PET_ID}`, state }]}>
+          <StateProbe />
           <Routes>
             <Route path="/app/pets/:petId" element={<PetProfilePage />} />
             <Route path="/app/pets" element={<p>list page</p>} />
@@ -85,6 +91,34 @@ async function show(lng: 'en' | 'fr' = 'en') {
 beforeEach(() => api.apiRequest.mockReset());
 
 describe('PetProfilePage', () => {
+  it.each([
+    ['created', 'Rex has been added.'],
+    ['saved', 'Profile saved.'],
+  ])(
+    '[US-020] [FR-050] after a form save (%s) shows a polite status and clears the state; axe clean',
+    async (kind, text) => {
+      api.apiRequest.mockResolvedValue(detail());
+      const { container } = await show('en', { petForm: kind });
+      const message = await screen.findByText(text);
+      const region = message.closest('[role="status"]');
+      expect(region).not.toBeNull();
+      expect(region).not.toHaveAttribute('aria-live', 'assertive');
+      await waitFor(() => {
+        expect(screen.getByTestId('nav-state')).toHaveTextContent('null');
+      });
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    },
+  );
+
+  it('[US-020] shows no success message without the navigation state', async () => {
+    api.apiRequest.mockResolvedValue(detail());
+    await show('en', null);
+    await screen.findByRole('heading', { name: 'Rex' });
+    expect(screen.queryByText('Profile saved.')).toBeNull();
+    expect(screen.queryByText('Rex has been added.')).toBeNull();
+  });
+
   it('[US-021] [FR-050] shows the legacy passport text, identification, edit and weight links; axe clean', async () => {
     api.apiRequest.mockResolvedValue(detail());
     const { container } = await show();
