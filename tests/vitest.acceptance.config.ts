@@ -8,6 +8,7 @@ export default defineConfig({
     include: ['acceptance/**/*.test.ts'],
     globalSetup: ['support/global-setup-acceptance.ts'],
     testTimeout: 60_000,
+    hookTimeout: 180_000,
     passWithNoTests: true,
   },
 });

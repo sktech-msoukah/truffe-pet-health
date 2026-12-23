@@ -131,6 +131,19 @@ const readExport = async (sub: string, exportId: string): Promise<DataExportItem
   return item;
 };
 
+/**
+ * `error.Item` of a ConditionalCheckFailedException is in DynamoDB wire format (`{ lastRequestedAt: { S } }`), not
+ * unmarshalled by the DocumentClient. Accepts both shapes; returns null when absent or unparseable.
+ */
+export const lastRequestedAtOf = (item: unknown): number | null => {
+  if (typeof item !== 'object' || item === null) return null;
+  const raw = (item as { lastRequestedAt?: unknown }).lastRequestedAt;
+  const value = typeof raw === 'object' && raw !== null ? (raw as { S?: unknown }).S : raw;
+  if (typeof value !== 'string') return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
+};
+
 export type RequestExportResult =
   | { accepted: true; job: ExportJob }
   | { accepted: false; retryAt: string; retryAfterSeconds: number };
@@ -166,8 +179,8 @@ export async function requestExport(
     );
   } catch (error) {
     if (errorName(error) !== 'ConditionalCheckFailedException') throw error;
-    const old = (error as { Item?: { lastRequestedAt?: string } }).Item;
-    const last = old?.lastRequestedAt ? Date.parse(old.lastRequestedAt) : at.getTime();
+    const parsed = lastRequestedAtOf((error as { Item?: unknown }).Item);
+    const last = parsed ?? at.getTime();
     const retryAtMs = last + ACCOUNT_CONSTANTS.exportGateHours * 3_600_000;
     return {
       accepted: false,
