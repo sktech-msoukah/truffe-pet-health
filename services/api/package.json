@@ -36,8 +36,8 @@
   },
   "devDependencies": {
     "@types/archiver": "^7.0.0",
-    "@types/aws-lambda": "^8.10.164",
-    "@types/node": "^22.20.7",
+    "@types/aws-lambda": "^8.10.165",
+    "@types/node": "^22.20.8",
     "aws-sdk-client-mock": "^4.1.0",
     "vitest": "^5.1.2"
   }
