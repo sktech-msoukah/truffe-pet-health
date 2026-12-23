@@ -96,6 +96,10 @@
   flex: 1 0 auto;
   width: 100%;
   max-width: var(--content-max);
+  /* The footer starts below the first screen: it never paints in the first viewport (LCP) and never
+     moves visibly when the page content grows (CLS). Short pages simply scroll a little. */
+  min-height: calc(100vh - 2rem);
+  min-height: calc(100svh - 2rem);
   margin: 0 auto;
   padding: var(--space-6) var(--space-4);
 }

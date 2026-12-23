@@ -89,7 +89,6 @@ export function ShellRoute(): ReactElement {
         </>
       }
       navExtra={navExtra}
-      showFooter={status !== 'unknown'}
       {...(status === 'signedIn' ? { persistLanguage } : {})}
     />
   );
