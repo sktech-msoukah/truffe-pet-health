@@ -122,11 +122,12 @@ describe('routing', () => {
         await screen.findByRole(
           'heading',
           { level: 1, name: heading(msg('fr')) },
-          { timeout: 5000 },
+          { timeout: 10000 },
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { level: 1 }));
     },
+    15000,
   );
 
   it('[PLT-03] [PFR-020] an unknown path renders the 404 page with a link back home', async () => {

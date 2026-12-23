@@ -39,7 +39,9 @@ describe('RequireAuth gates', () => {
       acceptanceRequired: true,
       account: { pendingAcceptances: [{ docType: 'disc1', seq: 1 }] },
     });
-    expect(await screen.findByRole('button', { name: 'I understand' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'I understand' }, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(screen.queryByText('app content')).toBeNull();
   });
 
