@@ -216,7 +216,7 @@ describe.skipIf(!enabled || !bootstrapped)(
           body: { reason: REASON },
         });
         expect(enabledRes.status).toBe(200);
-        expectTokens(await srpSignIn(rt, target.user.email, target.user.password));
+        target.tokens = expectTokens(await srpSignIn(rt, target.user.email, target.user.password)); // disable revoked the old tokens
       });
 
       it('[FR-014] MFA reset needs the attestation; with it the target loses MFA', async () => {

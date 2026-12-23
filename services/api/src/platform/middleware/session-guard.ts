@@ -119,41 +119,55 @@ export const sessionGuard = (options: SessionGuardOptions = {}): PlatformMiddlew
       if (auth === undefined) throw new UnauthorizedError();
 
       const nowMs = now();
+      const read = async (): Promise<SessionProfile | undefined> => {
+        try {
+          return await (options.readProfile ?? defaultReader ?? dynamoProfileReader())(auth.sub);
+        } catch (cause) {
+          throw new ServiceUnavailableError({ cause });
+        }
+      };
+      const evaluate = (profile: SessionProfile): Error | undefined => {
+        const { status, tokensValidAfter } = profile;
+        if (status !== 'active') return sessionExpired('profile is not active');
+        const validAfter = Date.parse(tokensValidAfter);
+        if (Number.isNaN(validAfter)) return sessionExpired('tokensValidAfter is not a date');
+        if (auth.issuedAt === undefined) return sessionExpired('missing iat claim');
+        if (auth.issuedAt < Math.floor(validAfter / 1000))
+          return sessionExpired('token issued before tokensValidAfter');
+        if (options.allowPendingAcceptances === true) return undefined;
+        const pending = pendingAcceptances(profile.consents ?? {}, new Date(nowMs));
+        if (pending.length > 0) {
+          return new TermsAcceptanceRequiredError({
+            details: { reason: ACCEPTANCE_PENDING_REASON, pending },
+          });
+        }
+        return undefined;
+      };
+
       let entry = cache.get(auth.sub);
       if (entry !== undefined && entry.expiresAt <= nowMs) {
         cache.delete(auth.sub);
         entry = undefined;
       }
-      if (entry === undefined) {
-        let profile: SessionProfile | undefined;
-        try {
-          profile = await (options.readProfile ?? defaultReader ?? dynamoProfileReader())(auth.sub);
-        } catch (cause) {
-          throw new ServiceUnavailableError({ cause });
-        }
+      let fromCache = entry !== undefined;
+      if (entry !== undefined) {
+        // Only an allowing result may be served from the cache: a blocking one is re-read (another Lambda may have
+        // recorded the acceptance or lifted the block since).
+        if (evaluate(entry.profile) === undefined) return;
+        cache.delete(auth.sub);
+        entry = undefined;
+        fromCache = false;
+      }
+      if (!fromCache) {
+        const profile = await read();
         if (profile === undefined) {
           // CL-08/CL-19: valid token but no PROFILE = consents never recorded; the client shows the recovery screen.
           if (options.allowWithoutProfile === true) return;
           throw new TermsAcceptanceRequiredError({ details: { reason: CONSENTS_MISSING_REASON } });
         }
-        entry = { profile, expiresAt: nowMs + SESSION_CACHE_TTL_MS };
-        cache.set(auth.sub, entry);
-      }
-
-      const { status, tokensValidAfter } = entry.profile;
-      if (status !== 'active') throw sessionExpired('profile is not active');
-      const validAfter = Date.parse(tokensValidAfter);
-      if (Number.isNaN(validAfter)) throw sessionExpired('tokensValidAfter is not a date');
-      if (auth.issuedAt === undefined) throw sessionExpired('missing iat claim');
-      if (auth.issuedAt < Math.floor(validAfter / 1000))
-        throw sessionExpired('token issued before tokensValidAfter');
-
-      if (options.allowPendingAcceptances === true) return;
-      const pending = pendingAcceptances(entry.profile.consents ?? {}, new Date(nowMs));
-      if (pending.length > 0) {
-        throw new TermsAcceptanceRequiredError({
-          details: { reason: ACCEPTANCE_PENDING_REASON, pending },
-        });
+        cache.set(auth.sub, { profile, expiresAt: nowMs + SESSION_CACHE_TTL_MS });
+        const failure = evaluate(profile);
+        if (failure !== undefined) throw failure;
       }
     },
   };

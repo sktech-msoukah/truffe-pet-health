@@ -1,7 +1,7 @@
 // Staff guard middleware [FR-014] [FR-190] [NFR-013] (plan D8, spec CL-16).
 // Runs after the session guard on every `/v1/admin/*` route. The access token's `cognito:groups` claim must hold an
 // allowed role AND a live Cognito check must confirm it: `AdminGetUser` (`UserMFASettingList` contains
-// `SOFTWARE_TOKEN_MFA`) and `AdminListGroupsForUser`, both read on every cache miss, cached 60 s per `sub`.
+// `SOFTWARE_TOKEN_MFA`) and `AdminListGroupsForUser`, both read on every cache miss, positive results cached 60 s per `sub` (negative ones are re-read each call).
 // Any failure or mismatch gives 404 `NOT_FOUND` (nothing tells a caller the route exists). Group grants take effect at
 // the next token refresh, removals within 60 s (or at once through `invalidateStaff(sub)` on the same Lambda).
 import {
@@ -116,14 +116,16 @@ export const staffGuard = (options: StaffGuardOptions): PlatformMiddleware => {
           throw notFound('cognito check failed', cause);
         }
         entry = { live, expiresAt: nowMs + STAFF_CACHE_TTL_MS };
-        cache.set(auth.sub, entry);
       }
 
       if (!entry.live.mfaEnabled) throw notFound('mfa not enabled');
+      const live = entry.live;
       const verified = STAFF_GROUPS.filter(
-        (group) => claimed.includes(group) && entry.live.groups.includes(group),
+        (group) => claimed.includes(group) && live.groups.includes(group),
       );
       if (verified.length === 0) throw notFound('role not confirmed by cognito');
+      // Only a confirmed grant is cached; negative results are re-checked on every call.
+      cache.set(auth.sub, entry);
       request.context.staffRoles = verified;
     },
   };

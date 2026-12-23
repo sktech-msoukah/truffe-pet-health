@@ -24,3 +24,19 @@ The admin suite (T054) was NOT run (needs ACCEPTANCE_STAFF_BOOTSTRAP=1 and a fir
 - Lambdas export-worker, purge-worker, account-jobs, api-account: Active / Successful. account-jobs has ALLOW_CLOCK_OVERRIDE=true (dev only).
 - export-worker async on-failure destination = SQS truffe-pet-health-dev-export-failed; queue depth 0.
 - Alarms: account-errors OK, identity-errors OK, reset-signout-failed OK, all av-* OK. truffe-pet-health-dev-api-5xx-rate is in ALARM (datapoint 2.27% at 08:45 UTC, threshold 1): caused by the single 500 from the export bug above on a near-idle API. It should return to OK with traffic or after the fix; not a separate fault.
+
+## 4. Re-run after PR #29 (main 4e16f2e, deploy run 51297190497)
+- Smoke: 35/35 passed.
+- Acceptance (account + deletion, no CLI timeout flags, hookTimeout 180000 now in the config): 20/21 passed. The [FR-022] 429 and the [US-008] single version bump now pass. The only non-pass is [US-013] warn phase: ENVIRONMENT-BLOCKED by OQ-1 (no sender, SSM from-email absent), not a product failure.
+- Admin suite (T054): skipped again (needs ACCEPTANCE_STAFF_BOOTSTRAP=1 and a first admin).
+- Cleanup: 0 users left in the pool.
+- Alarm truffe-pet-health-dev-api-5xx-rate: OK (datapoint 0.0, no new 500s).
+
+## 5. Admin acceptance (T054), main 4e16f2e, ACCEPTANCE_STAFF_BOOTSTRAP=1
+- First run as written: 4 pass, 7 fail. Root cause was not the product logic but two server-side caches that the suite did not allow for (classification: TEST timing, with a product note):
+  1. Session guard caches the PROFILE 30 s per Lambda container (session-guard.ts). A fresh user who accepts the terms on one Lambda gets 409 TERMS_ACCEPTANCE_REQUIRED on another for up to 30 s (/v1/me/mfa/setup on api-identity).
+  2. Staff guard caches the live Cognito check 60 s per sub, negative results included (staff-guard.ts). The first test ("staff without MFA gets 404") seeds a negative entry, so after enabling MFA, or adding the admin group, admin routes return 404 for up to 60 s. This is the documented design (grants "at the next token refresh", removals within 60 s).
+  3. Test bug: after the disable/enable test the target's tokens were revoked, so the next test got 401 on /v1/me/mfa/setup.
+- Test fixes (tests/acceptance/admin/admin.acceptance.test.ts, uncommitted): wait 35 s after the acknowledgements, 65 s after MFA enable and after the admin group grant, and re-sign-in the target after enable.
+- Final run: 11/11 passed. Staff and target users cleaned up (pool holds no QA users). The owner's admin account was not used or changed.
+- Product note for backend/architect: the grant-side delay (up to 60 s for MFA enable or a new role, 30 s after accepting terms across Lambdas) is by design but user-visible; consider invalidating on acceptance or not caching negative staff results.
