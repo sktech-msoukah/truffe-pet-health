@@ -1,7 +1,7 @@
 // GET|PUT /v1/me/preferences [US-008] [FR-016] [FR-017] [FR-019] [NFR-011] [NFR-014] (CL-06).
 // Reads PROFILE (+ the non-expired `EMAILCHANGE` item) and applies the defaults of CL-06 when `notify` is absent.
 // PUT replaces the editable fields under optimistic locking (`If-Match` = PROFILE.version, 409 `VERSION_CONFLICT`
-// carrying the current state). The language goes through `setLanguage` (PROFILE + Cognito `locale`). A change of time
+// carrying the current state). The language is written in the same PROFILE update (one version bump) then mirrored to Cognito `locale`. A change of time
 // zone, send time or email reminders calls the registry hook `onNotifyPreferencesChanged`. The audit entry lists the
 // names of the changed fields only, never their values.
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
@@ -16,7 +16,8 @@ import {
 } from '@truffe-pet-health/shared/api/account';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { ATTR, keys } from '@truffe-pet-health/shared/model/keys';
-import { getProfile, setLanguage, type UserProfileItem } from '../identity/profile.ts';
+import { setCognitoLocale } from '../identity/cognito.ts';
+import { getProfile, type UserProfileItem } from '../identity/profile.ts';
 import { writeAudit } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { ConflictError, NotFoundError, ValidationError } from '../platform/errors.ts';
@@ -134,13 +135,14 @@ export const updatePreferences = async (
       new UpdateCommand({
         TableName: mainTableName(),
         Key: keys.userProfile(sub),
-        UpdateExpression: `SET #tz = :tz, #hc = :hc, #notify = :notify, #u = :now${
+        UpdateExpression: `SET #tz = :tz, #hc = :hc, #lang = :lang, #notify = :notify, #u = :now${
           hasName ? ', #dn = :dn' : ''
         }${hasName ? '' : ' REMOVE #dn'} ADD #v :one`,
         ConditionExpression: 'attribute_exists(PK) AND #v = :expected',
         ExpressionAttributeNames: {
           '#tz': 'timeZone',
           '#hc': 'homeCountry',
+          '#lang': 'language',
           '#notify': 'notify',
           '#dn': 'displayName',
           '#u': ATTR.UPDATED_AT,
@@ -149,6 +151,7 @@ export const updatePreferences = async (
         ExpressionAttributeValues: {
           ':tz': next.timeZone,
           ':hc': next.homeCountry,
+          ':lang': next.language,
           ':notify': {
             ...next.notify,
             defaultLeadDays: sortDescending(next.notify.defaultLeadDays),
@@ -166,7 +169,7 @@ export const updatePreferences = async (
     }
     throw error;
   }
-  if (changed.includes('language')) await setLanguage(userPoolId(), sub, next.language);
+  if (changed.includes('language')) await setCognitoLocale(userPoolId(), sub, next.language);
   invalidateSession(sub);
   await writeAudit({
     action: AuditAction.PREFERENCES_CHANGED,

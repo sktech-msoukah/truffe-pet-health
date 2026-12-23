@@ -120,7 +120,9 @@ describe('POST /v1/me/exports', () => {
   });
 
   it('[FR-022] a second request within 24 h gets 429 with retry-after and details.retryAt', async () => {
-    ddb.on(PutCommand).rejects(conditionFailed({ lastRequestedAt: '2026-12-22T04:00:00.000Z' }));
+    ddb
+      .on(PutCommand)
+      .rejects(conditionFailed({ lastRequestedAt: { S: '2026-12-22T04:00:00.000Z' } }));
     const res = asStructured(await call(post, { method: 'POST', path: '/v1/me/exports' }));
     expect(res.statusCode).toBe(429);
     expect(res.headers['retry-after']).toBe(String(18 * 3600));
@@ -129,6 +131,17 @@ describe('POST /v1/me/exports', () => {
       details: { retryAfter: 18 * 3600, retryAt: '2026-12-23T04:00:00.000Z' },
     });
     expect(invokeWorker).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing Item', undefined],
+    ['unparseable value', { lastRequestedAt: { S: 'not-a-date' } }],
+    ['non-string wire value', { lastRequestedAt: { N: '12' } }],
+  ])('[FR-022] still answers 429 (never 500) with %s', async (_n, item) => {
+    ddb.on(PutCommand).rejects(conditionFailed(item));
+    const res = asStructured(await call(post, { method: 'POST', path: '/v1/me/exports' }));
+    expect(res.statusCode).toBe(429);
+    expect(res.headers['retry-after']).toBe(String(24 * 3600));
   });
 
   it('[US-010] fails the item and releases the gate when the invoke fails', async () => {

@@ -206,11 +206,14 @@ describe('PUT /v1/me/preferences', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
-  it('[FR-019] changes the language through setLanguage (PROFILE + Cognito locale)', async () => {
+  it('[FR-019] changes the language in one PROFILE update (single version bump) + Cognito locale', async () => {
     const r = res(await put({ ...update, language: 'en' }));
     expect(r.status).toBe(200);
     const updates = ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input);
-    expect(updates.some((u) => u.UpdateExpression?.includes('#lang'))).toBe(true);
+    const profileUpdates = updates.filter((u) => u.Key?.SK === 'PROFILE');
+    expect(profileUpdates).toHaveLength(1);
+    expect(profileUpdates[0]!.UpdateExpression).toContain('#lang = :lang');
+    expect(profileUpdates[0]!.UpdateExpression?.match(/ADD #v/g)).toHaveLength(1);
     expect(cognito.calls()).toHaveLength(1);
     expect(auditItems()[0]).toMatchObject({ reason: 'changed=language' });
   });
