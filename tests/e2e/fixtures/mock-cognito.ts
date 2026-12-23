@@ -45,7 +45,17 @@ export interface MockUser {
   rejectPassword: boolean;
   /** Set by sign-out-all / GlobalSignOut: the refresh token is revoked. */
   revoked: boolean;
+  /** 002: staff roles of the token claim, display only (CL-16). */
+  staffRoles: StaffRoleName[];
+  /** 002: documents to accept before using the app (CL-02). */
+  pendingAcceptances: { docType: 'terms' | 'privacy' | 'disc1'; seq: number }[];
+  /** 002: support reset the MFA and the user has not set it up again (CL-18). */
+  mfaResetPending: boolean;
+  /** 002: ready export announced by the shell banner. */
+  exportReady?: { exportId: string; availableUntil: string };
 }
+
+export type StaffRoleName = 'support' | 'rules-editor' | 'admin';
 
 /**
  * Parsed body of a Cognito JSON-RPC request (`X-Amz-Target`). Only the members the mock reads are
@@ -63,6 +73,7 @@ interface CognitoRequestBody {
   AccessToken?: string;
   UserCode?: string;
   SoftwareTokenMfaSettings?: { Enabled?: boolean };
+  RefreshToken?: string;
   [key: string]: unknown;
 }
 
@@ -105,6 +116,22 @@ function corsHeaders(route: Route): Record<string, string> {
   };
 }
 
+/** `GET /v1/me/session` body (001 fields plus the 002 additions). */
+export function sessionBody(user: MockUser): Record<string, unknown> {
+  return {
+    sub: user.sub,
+    status: 'active',
+    language: user.language,
+    timeZone: 'Europe/Brussels',
+    mfaEnabled: user.mfaEnabled,
+    createdAt: '2026-01-01T10:00:00.000Z',
+    staffRoles: user.staffRoles,
+    pendingAcceptances: user.pendingAcceptances,
+    mfaResetPending: user.mfaResetPending,
+    ...(user.exportReady ? { exportReady: user.exportReady } : {}),
+  };
+}
+
 export class MockBackend {
   readonly users = new Map<string, MockUser>();
   readonly apiCalls: ApiCall[] = [];
@@ -127,6 +154,9 @@ export class MockBackend {
       failures: 0,
       rejectPassword: false,
       revoked: false,
+      staffRoles: [],
+      pendingAcceptances: [],
+      mfaResetPending: false,
       ...partial,
       email: partial.email.toLowerCase(),
     };
@@ -277,6 +307,15 @@ export class MockBackend {
             SECRET_BLOCK: Buffer.from('e2e-secret-block-0123456789').toString('base64'),
           },
         });
+      }
+      case 'GetTokensFromRefreshToken': {
+        // Used by Amplify v6 for a forced refresh (`fetchAuthSession({ forceRefresh })`), e.g. after
+        // an e-mail change (002 FR-018) to pick up the new `email` claim.
+        const sub = String(body.RefreshToken ?? '').replace('refresh-', '');
+        const user = [...this.users.values()].find((u) => u.sub === sub);
+        if (!user || user.revoked)
+          return fail('NotAuthorizedException', 'Refresh Token has been revoked');
+        return ok({ AuthenticationResult: this.tokensFor(user) });
       }
       case 'RespondToAuthChallenge': {
         const responses = body.ChallengeResponses ?? {};
@@ -432,25 +471,11 @@ export class MockBackend {
       if (this.sessionUnauthorized) {
         return route.fulfill({ status: 401, headers: cors, body: '{"message":"Unauthorized"}' });
       }
-      return json(200, {
-        sub: caller.sub,
-        status: 'active',
-        language: caller.language,
-        timeZone: 'Europe/Brussels',
-        mfaEnabled: caller.mfaEnabled,
-        createdAt: '2026-01-01T10:00:00.000Z',
-      });
+      return json(200, sessionBody(caller));
     }
     if (method === 'PUT' && path === '/v1/me/language') {
       caller.language = input.language!;
-      return json(200, {
-        sub: caller.sub,
-        status: 'active',
-        language: caller.language,
-        timeZone: 'Europe/Brussels',
-        mfaEnabled: caller.mfaEnabled,
-        createdAt: '2026-01-01T10:00:00.000Z',
-      });
+      return json(200, sessionBody(caller));
     }
     if (method === 'POST' && path === '/v1/me/password') {
       if (input.currentPassword !== caller.password) {

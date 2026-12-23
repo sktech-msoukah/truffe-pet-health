@@ -1,0 +1,859 @@
+openapi: 3.1.0
+info:
+  title: Truffe API (account, privacy, legal, back office)
+  version: 0.4.0
+  description: |
+    Slice 002-account-privacy-backoffice. Only the routes and schemas that 002 adds or changes. Base components
+    (security scheme, headers, Unauthorized, ValidationFailed, RateLimited, Throttled, InternalError, GatewayError) are
+    those of specs/001-identity-access-i18n-pwa/contracts/openapi.yaml, repeated here where referenced.
+    Changes to 001 routes:
+      - GET /v1/me/session: SessionResponse gains staffRoles, pendingAcceptances, exportReady, mfaResetPending.
+      - Every session-guarded JWT route: 409 TERMS_ACCEPTANCE_REQUIRED with details.reason = acceptance_pending and
+        details.pending = [{ docType, seq }] when a material Terms/Privacy version or DISC-1 is not accepted, except the
+        allow-list GET /v1/me/session, POST /v1/me/acceptances, POST /v1/me/consents, PUT /v1/me/language,
+        POST /v1/me/sign-out-all, /v1/me/exports*, POST /v1/me/deletion (spec CL-02).
+      - POST /v1/me/mfa/disable: 409 STAFF_MFA_REQUIRED for an account holding a staff role (spec CL-16).
+    New lambdas: api-account (/v1/me/preferences, /v1/me/email-change*, /v1/me/exports*, /v1/me/deletion,
+    /v1/me/acceptances) and api-admin (/v1/admin/*). No new public route (legal pages are static web content, ADR-0018).
+    PUBLIC_ROUTES after 002: unchanged (GET /v1/health, POST /v1/auth/sign-up, POST /v1/auth/resend-code).
+    /v1/admin/* routes: JWT, session guard, then the staff guard (group claim AND live Cognito group AND TOTP enabled,
+    cached 60 s); any failure is 404 NOT_FOUND (FR-190). Passwords, codes and tokens are never logged or echoed.
+    Zod mirrors (packages/shared): api/account.ts, api/admin.ts, api/me.ts (SessionResponseSchema), account/export-archive.ts,
+    errors.ts (ErrorCode).
+    Requirements: FR-014, FR-016 to FR-031, FR-190 to FR-195, FR-215, NFR-009, NFR-010, NFR-011, NFR-014.
+servers:
+  - url: https://api.dev.{domain}
+    variables: { domain: { default: example.org } }
+  - url: https://api.{domain}
+    variables: { domain: { default: example.org } }
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com
+    description: fallback without a domain (current dev)
+    variables: { apiId: { default: abc123 } }
+security:
+  - cognitoJwt: []
+tags:
+  - name: me
+    description: The caller's own account (JWT, acts only on the token sub)
+  - name: admin
+    description: Back office (staff role + TOTP, otherwise 404)
+paths:
+  /v1/me/session:
+    get:
+      tags: [me]
+      operationId: getSession
+      summary: Session summary (001 route, extended by 002)
+      responses:
+        '200':
+          description: Own session
+          headers: { x-correlation-id: { $ref: '#/components/headers/CorrelationId' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/me/preferences:
+    get:
+      tags: [me]
+      operationId: getPreferences
+      summary: Profile and notification preferences (FR-016, FR-017)
+      responses:
+        '200':
+          description: Current preferences; missing notify values are the FR-017 defaults
+          headers:
+            ETag: { description: '"v<version>"', schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferences' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [me]
+      operationId: updatePreferences
+      summary: Replace the editable preferences (optimistic concurrency)
+      description: |
+        Requires If-Match with the version read (missing → 400 VALIDATION_FAILED, path If-Match). Language goes through setLanguage (PROFILE + Cognito locale).
+        Rate limit preferences-sub 30 / 15 min. Audit account.preferences.changed (field names only).
+      parameters:
+        - { name: If-Match, in: header, required: true, schema: { type: string, pattern: '^"?v?[0-9]+"?$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PreferencesUpdate' }
+      responses:
+        '200':
+          description: Updated preferences
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Preferences' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: VERSION_CONFLICT (body = current Preferences in details.current) or TERMS_ACCEPTANCE_REQUIRED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: VERSION_CONFLICT, message: errors.versionConflict, details: { current: { version: 7 } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/me/email-change:
+    post:
+      tags: [me]
+      operationId: requestEmailChange
+      summary: Start an email change after re-authentication (FR-018)
+      description: |
+        Server re-authentication (password, plus mfaCode when TOTP is enabled). AdminUpdateUserAttributes with
+        keep-original: Cognito keeps the old address and sends a code to the new one. The old address is notified.
+        An address used by another account gets the same 202 body and no code (no disclosure).
+        Rate limit email-change-sub 5 / h; also counts for the sign-in lockout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailChangeRequest' }
+      responses:
+        '202':
+          description: Code sent if the address can receive it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailChangeAccepted' }
+        '400':
+          description: VALIDATION_FAILED, or INVALID_CREDENTIALS (wrong password/code; details.reason = mfa_code_required when a code is needed)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/EmailDeliveryUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/email-change/verify:
+    post:
+      tags: [me]
+      operationId: verifyEmailChange
+      summary: Confirm the new address with the emailed code (FR-018)
+      description: |
+        Re-authenticates (server-client token), then VerifyUserAttribute; the server tokens are revoked. On success the
+        email lookup key is updated and the old address receives a security email. Rate limit email-verify-sub 5 / 15 min.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailChangeVerifyRequest' }
+      responses:
+        '200':
+          description: Email changed; the client must refresh its tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmailChangeVerified' }
+        '400':
+          description: VALIDATION_FAILED, INVALID_CREDENTIALS, or INVALID_VERIFICATION_CODE (details.reason mismatch | expired)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: INVALID_VERIFICATION_CODE, message: errors.invalidVerificationCode, details: { reason: expired } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: No pending email change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/me/exports:
+    post:
+      tags: [me]
+      operationId: requestExport
+      summary: Request a GDPR export (FR-020, FR-021, FR-022)
+      description: One per user per 24 h (conditional gate). The archive is built asynchronously. Allowed while acceptances are pending.
+      responses:
+        '202':
+          description: Export being prepared
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429':
+          description: An export was requested less than 24 h ago (details.retryAt = when a new request is allowed)
+          headers:
+            retry-after: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: RATE_LIMITED, message: errors.exportLimit, details: { retryAfter: 75600, retryAt: '2026-12-23T10:00:00Z' } }
+        '500': { $ref: '#/components/responses/InternalError' }
+    get:
+      tags: [me]
+      operationId: listExports
+      summary: The caller's exports, newest first (at most 7)
+      responses:
+        '200':
+          description: Exports
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items: { type: array, maxItems: 7, items: { $ref: '#/components/schemas/ExportJob' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/exports/{exportId}:
+    parameters:
+      - { $ref: '#/components/parameters/ExportId' }
+    get:
+      tags: [me]
+      operationId: getExport
+      summary: One export of the caller
+      responses:
+        '200':
+          description: Export
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/me/exports/{exportId}/download:
+    parameters:
+      - { $ref: '#/components/parameters/ExportId' }
+    get:
+      tags: [me]
+      operationId: downloadExport
+      summary: Short-lived download URL (signed-in users only, FR-021)
+      description: Presigned S3 GET valid 5 minutes, attachment disposition. Clears the "export ready" notice. Audit account.export.downloaded.
+      responses:
+        '200':
+          description: Download URL
+          headers:
+            cache-control: { schema: { type: string, const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportDownload' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: EXPORT_NOT_READY (status pending, failed or cancelled)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '410':
+          description: EXPORT_EXPIRED (more than 7 days after it became ready); a new export can be requested
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: EXPORT_EXPIRED, message: errors.exportExpired }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/me/deletion:
+    post:
+      tags: [me]
+      operationId: requestAccountDeletion
+      summary: Delete my account permanently (FR-023 to FR-025)
+      description: |
+        Server re-authentication (password, plus mfaCode when TOTP is enabled) and explicit confirmation. Sets the account
+        to deleting, revokes sessions, cancels pending exports and notification entries, starts the purge, emails a
+        confirmation. Allowed while acceptances are pending. Rate limit deletion-sub 5 / 15 min.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeletionRequest' }
+      responses:
+        '202':
+          description: Deletion requested; the client signs out
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletionAccepted' }
+        '400':
+          description: VALIDATION_FAILED (confirm missing) or INVALID_CREDENTIALS (nothing is deleted)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/me/acceptances:
+    post:
+      tags: [me]
+      operationId: recordAcceptances
+      summary: Accept updated Terms/Privacy or acknowledge DISC-1 (FR-029, FR-031)
+      description: Each seq must be the current version of its type. Idempotent. Rate limit acceptances-sub 10 / 15 min.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptancesRequest' }
+      responses:
+        '200':
+          description: Recorded; remaining pending items
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptancesResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /v1/admin/me:
+    get:
+      tags: [admin]
+      operationId: getAdminMe
+      summary: Back-office access check (any staff role + TOTP)
+      responses:
+        '200':
+          description: Caller's staff roles
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [roles]
+                properties:
+                  roles: { type: array, minItems: 1, items: { $ref: '#/components/schemas/StaffRole' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/users/search:
+    post:
+      tags: [admin]
+      operationId: searchUserByEmail
+      summary: Find one account by exact email (support, admin; FR-191)
+      description: Exact match only (no list, no prefix). Rate limit admin-search-sub 60 / h. Audit support.user.searched.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { $ref: '#/components/schemas/Email' }
+      responses:
+        '200':
+          description: Account metadata only
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserMetadata' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/users/{userId}:
+    parameters:
+      - { $ref: '#/components/parameters/UserId' }
+    get:
+      tags: [admin]
+      operationId: getUserMetadata
+      summary: Account metadata by id (support, admin)
+      responses:
+        '200':
+          description: Account metadata only
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserMetadata' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/users/{userId}/disable:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    post:
+      tags: [admin]
+      operationId: disableUser
+      summary: Disable an account with a mandatory reason (FR-192)
+      requestBody: { $ref: '#/components/requestBodies/ReasonOnly' }
+      responses: &adminActionResponses
+        '200':
+          description: Action done; updated metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserMetadata' }
+        '202':
+          description: Deletion started (deletion route only)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletionAccepted' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: ACCOUNT_STATE_CONFLICT (details.reason already_disabled | already_enabled | already_verified | mfa_not_enabled | deleting)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/users/{userId}/enable:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    post:
+      tags: [admin]
+      operationId: enableUser
+      summary: Re-enable an account (FR-192)
+      requestBody: { $ref: '#/components/requestBodies/ReasonOnly' }
+      responses: *adminActionResponses
+  /v1/admin/users/{userId}/resend-verification:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    post:
+      tags: [admin]
+      operationId: resendVerification
+      summary: Resend the verification email of an unconfirmed account (FR-192)
+      requestBody: { $ref: '#/components/requestBodies/ReasonOnly' }
+      responses: *adminActionResponses
+  /v1/admin/users/{userId}/quota-reset:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    post:
+      tags: [admin]
+      operationId: resetImportQuota
+      summary: Reset the current month's import quota (FR-192)
+      requestBody: { $ref: '#/components/requestBodies/ReasonOnly' }
+      responses: *adminActionResponses
+  /v1/admin/users/{userId}/suppression-clear:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    post:
+      tags: [admin]
+      operationId: clearEmailSuppression
+      summary: Clear an email suppression after the user asks (FR-192)
+      requestBody: { $ref: '#/components/requestBodies/ReasonOnly' }
+      responses: *adminActionResponses
+  /v1/admin/users/{userId}/mfa-reset:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    post:
+      tags: [admin]
+      operationId: resetUserMfa
+      summary: Reset MFA after verifying control of the account email (FR-192)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, emailControlVerified]
+              properties:
+                reason: { $ref: '#/components/schemas/StaffReason' }
+                emailControlVerified: { type: boolean, const: true }
+      responses: *adminActionResponses
+  /v1/admin/users/{userId}/deletion:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    post:
+      tags: [admin]
+      operationId: triggerAccountDeletion
+      summary: Start the standard deletion for a user who asked from the account address (FR-195)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, requestFromAccountEmail]
+              properties:
+                reason: { $ref: '#/components/schemas/StaffReason' }
+                requestFromAccountEmail: { type: boolean, const: true }
+      responses: *adminActionResponses
+  /v1/admin/users/{userId}/roles:
+    parameters: [ { $ref: '#/components/parameters/UserId' } ]
+    put:
+      tags: [admin]
+      operationId: setUserRoles
+      summary: Set the staff roles of a user (admin only; never one's own, FR-193)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [roles, reason]
+              properties:
+                roles: { type: array, uniqueItems: true, maxItems: 3, items: { $ref: '#/components/schemas/StaffRole' } }
+                reason: { $ref: '#/components/schemas/StaffReason' }
+      responses:
+        '200':
+          description: New roles
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [roles, effectiveAfterTokenRefresh]
+                properties:
+                  roles: { type: array, items: { $ref: '#/components/schemas/StaffRole' } }
+                  effectiveAfterTokenRefresh: { type: boolean }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/admin/audit:
+    get:
+      tags: [admin]
+      operationId: queryAuditLog
+      summary: Audit log, newest first (admin only, FR-194)
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date }, description: 'range from..to at most 31 days; default last 7 days' }
+        - { name: actor, in: query, schema: { type: string, maxLength: 80 }, description: 'sub, anon or unknown:<hmac>' }
+        - { name: target, in: query, schema: { type: string, maxLength: 120, pattern: '^[a-z]+:.+$' }, description: '<targetType>:<id>' }
+        - { name: action, in: query, schema: { type: string, maxLength: 64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 2048 } }
+      responses:
+        '200':
+          description: Page of entries
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400':
+          description: VALIDATION_FAILED (range > 31 days) or INVALID_CURSOR
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito access token of the web client (see 001). Admin routes additionally read the cognito:groups claim.
+  headers:
+    CorrelationId:
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{8,64}$' }
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+  parameters:
+    ExportId:
+      name: exportId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$', description: ULID }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$', description: 'Cognito sub (GUID shape, not always RFC 9562)' }
+  requestBodies:
+    ReasonOnly:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [reason]
+            properties:
+              reason: { $ref: '#/components/schemas/StaffReason' }
+  responses:
+    Unauthorized:
+      description: Missing/invalid token (gateway) or revoked session / account not active (application)
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: '#/components/schemas/GatewayError' }
+              - { $ref: '#/components/schemas/ApiError' }
+    ValidationFailed:
+      description: Body or parameters do not match the schema (issues as { path, code }, never the values)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: notify.sendTime, code: time_format }] } }
+    NotFound:
+      description: Unknown resource, a resource of another user (NFR-010), or any admin route without the staff gate (FR-190)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: NOT_FOUND, message: errors.notFound }
+    Forbidden:
+      description: Staff rule refused (details.reason self_action | self_role_change | target_is_staff)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: FORBIDDEN, message: errors.forbidden, details: { reason: self_role_change } }
+    RateLimited:
+      description: Application rate limit exceeded (ADR-0012)
+      headers:
+        retry-after: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    EmailDeliveryUnavailable:
+      description: Cognito default email cap or SES throttle (001)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsAcceptanceRequired:
+      description: |
+        consents_missing (001, CL-19) or acceptance_pending (002, CL-02) with the list of documents to accept.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: TERMS_ACCEPTANCE_REQUIRED, message: errors.termsAcceptanceRequired, details: { reason: acceptance_pending, pending: [{ docType: terms, seq: 2 }, { docType: disc1, seq: 1 }] } }
+    Throttled:
+      description: Stage or route throttle (API Gateway)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    InternalError:
+      description: Unexpected error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Lang: { type: string, enum: [fr, en] }
+    Email: { type: string, format: email, maxLength: 254 }
+    TotpCode: { type: string, pattern: '^[0-9]{6}$' }
+    Password: { type: string, minLength: 1, maxLength: 256 }
+    StaffRole: { type: string, enum: [support, rules-editor, admin] }
+    StaffReason: { type: string, minLength: 3, maxLength: 500 }
+    LegalDocType: { type: string, enum: [terms, privacy, ai-disclaimer, legal-notice, accessibility, disc1] }
+    AcceptableDocType: { type: string, enum: [terms, privacy, disc1] }
+    PendingAcceptance:
+      type: object
+      additionalProperties: false
+      required: [docType, seq]
+      properties:
+        docType: { $ref: '#/components/schemas/AcceptableDocType' }
+        seq: { type: integer, minimum: 1 }
+    SessionResponse:
+      type: object
+      additionalProperties: false
+      required: [sub, status, language, timeZone, mfaEnabled, createdAt, staffRoles, pendingAcceptances, mfaResetPending]
+      properties:
+        sub: { type: string, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
+        status: { type: string, enum: [active] }
+        language: { $ref: '#/components/schemas/Lang' }
+        timeZone: { type: string, maxLength: 64 }
+        mfaEnabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        staffRoles: { type: array, items: { $ref: '#/components/schemas/StaffRole' }, description: 'from the token claim; display only' }
+        pendingAcceptances: { type: array, items: { $ref: '#/components/schemas/PendingAcceptance' } }
+        exportReady:
+          type: object
+          additionalProperties: false
+          required: [exportId, availableUntil]
+          properties:
+            exportId: { type: string }
+            availableUntil: { type: string, format: date-time }
+        mfaResetPending: { type: boolean, description: 'support reset MFA and the user has not set it up again' }
+    NotifyPreferences:
+      type: object
+      additionalProperties: false
+      required: [emailReminders, sendTime, defaultLeadDays, weeklyDigest, importReadyEmails]
+      properties:
+        emailReminders: { type: boolean, default: true }
+        sendTime: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', default: '09:00' }
+        defaultLeadDays:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items: { type: integer, enum: [0, 1, 3, 7, 14, 30, 60] }
+          default: [7, 0]
+        weeklyDigest: { type: boolean, default: false }
+        importReadyEmails: { type: boolean, default: true }
+    PreferencesUpdate:
+      type: object
+      additionalProperties: false
+      required: [language, timeZone, homeCountry, notify]
+      properties:
+        displayName: { type: [string, 'null'], minLength: 1, maxLength: 80 }
+        language: { $ref: '#/components/schemas/Lang' }
+        timeZone: { type: string, maxLength: 64, description: IANA zone validated with Intl }
+        homeCountry: { type: string, pattern: '^[A-Z]{2}$', description: ISO 3166-1 alpha-2 from the shared list }
+        notify: { $ref: '#/components/schemas/NotifyPreferences' }
+    Preferences:
+      allOf:
+        - { $ref: '#/components/schemas/PreferencesUpdate' }
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, minimum: 1 }
+            pendingEmailChange:
+              type: object
+              additionalProperties: false
+              required: [newEmailMasked, expiresAt]
+              properties:
+                newEmailMasked: { type: string, maxLength: 260 }
+                expiresAt: { type: string, format: date-time }
+    EmailChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [newEmail, password]
+      properties:
+        newEmail: { $ref: '#/components/schemas/Email' }
+        password: { $ref: '#/components/schemas/Password' }
+        mfaCode: { $ref: '#/components/schemas/TotpCode' }
+    EmailChangeAccepted:
+      type: object
+      additionalProperties: false
+      required: [status, expiresAt]
+      properties:
+        status: { type: string, const: code_sent_if_possible }
+        expiresAt: { type: string, format: date-time }
+    EmailChangeVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [code, password]
+      properties:
+        code: { type: string, pattern: '^[0-9]{6}$' }
+        password: { $ref: '#/components/schemas/Password' }
+        mfaCode: { $ref: '#/components/schemas/TotpCode' }
+    EmailChangeVerified:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: email_changed }
+    ExportJob:
+      type: object
+      additionalProperties: false
+      required: [exportId, status, requestedAt]
+      properties:
+        exportId: { type: string }
+        status: { type: string, enum: [pending, ready, failed, cancelled] }
+        requestedAt: { type: string, format: date-time }
+        readyAt: { type: string, format: date-time }
+        availableUntil: { type: string, format: date-time }
+        sizeBytes: { type: integer, minimum: 0 }
+    ExportDownload:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { type: string, format: date-time }
+    DeletionRequest:
+      type: object
+      additionalProperties: false
+      required: [password, confirm]
+      properties:
+        password: { $ref: '#/components/schemas/Password' }
+        mfaCode: { $ref: '#/components/schemas/TotpCode' }
+        confirm: { type: boolean, const: true, description: 'explicit "Delete my account permanently" confirmation (FR-023)' }
+    DeletionAccepted:
+      type: object
+      additionalProperties: false
+      required: [status, requestedAt]
+      properties:
+        status: { type: string, const: deletion_requested }
+        requestedAt: { type: string, format: date-time }
+    AcceptancesRequest:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, minItems: 1, maxItems: 3, items: { $ref: '#/components/schemas/PendingAcceptance' } }
+    AcceptancesResponse:
+      type: object
+      additionalProperties: false
+      required: [pending]
+      properties:
+        pending: { type: array, items: { $ref: '#/components/schemas/PendingAcceptance' } }
+    UserMetadata:
+      type: object
+      additionalProperties: false
+      description: Account metadata only (FR-191). Never pet, record, document or display-name data.
+      required: [userId, createdAt, verification, status, counts, quota, emailDeliveryStatus, mfaEnabled, roles]
+      properties:
+        userId: { type: string }
+        createdAt: { type: string, format: date-time }
+        verification: { type: string, enum: [confirmed, unconfirmed] }
+        lastSignInAt: { type: [string, 'null'], format: date-time }
+        status: { type: string, enum: [active, disabled, deleting] }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [pets, documents, imports]
+          properties:
+            pets: { type: integer, minimum: 0 }
+            documents: { type: integer, minimum: 0 }
+            imports: { type: integer, minimum: 0 }
+        quota:
+          type: object
+          additionalProperties: false
+          required: [used, limit, month]
+          properties:
+            used: { type: integer, minimum: 0 }
+            limit: { type: integer, minimum: 0 }
+            month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+        emailDeliveryStatus: { type: string, enum: [delivering, suppressed] }
+        mfaEnabled: { type: boolean }
+        roles: { type: array, items: { $ref: '#/components/schemas/StaffRole' } }
+    AuditEntryView:
+      type: object
+      additionalProperties: false
+      required: [at, action, actorId, targetType, targetId]
+      properties:
+        at: { type: string, format: date-time }
+        action: { type: string }
+        actorId: { type: string }
+        actorRoles: { type: array, items: { $ref: '#/components/schemas/StaffRole' } }
+        targetType: { type: string }
+        targetId: { type: string }
+        reason: { type: [string, 'null'], maxLength: 500 }
+        correlationId: { type: [string, 'null'] }
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEntryView' } }
+        nextCursor: { type: string }
+    ErrorCode:
+      type: string
+      description: Full enum after 002 (001 codes + INVALID_VERIFICATION_CODE, EXPORT_NOT_READY, EXPORT_EXPIRED, ACCOUNT_STATE_CONFLICT, STAFF_MFA_REQUIRED)
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string, maxLength: 200, description: i18n key resolved by the client }
+        details: { type: object, additionalProperties: true }
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

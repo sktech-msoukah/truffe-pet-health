@@ -5,9 +5,13 @@
 // `tokensValidAfter` (`iat < floor(Date.parse(tokensValidAfter) / 1000)`, second precision because the JWT `iat` is in whole seconds). Sign-out-all, password reset and the
 // deletion flow of 002 bump `tokensValidAfter`; handlers of the same Lambda call `invalidateSession(sub)` so
 // the change is seen at once (other Lambda instances see it within the 30-s TTL).
+// Acceptance gate (002 CL-02, D7): `pendingAcceptances(consents, now)` from the legal manifest; a non-empty list gives
+// 409 `TERMS_ACCEPTANCE_REQUIRED` (`reason: 'acceptance_pending'`, `pending`) unless the route sets
+// `allowPendingAcceptances`. The check runs on every request (the manifest clock moves, the profile is cached).
 // A missing profile gives 409 `TERMS_ACCEPTANCE_REQUIRED` (`details.reason = 'consents_missing'`), except on a route
 // flagged `allowWithoutProfile`. A DynamoDB failure is fail-closed (503); nothing about the profile or the token reaches logs or responses.
 import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { pendingAcceptances, type ConsentsMap } from '@truffe-pet-health/shared/legal/resolve';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from '../ddb.ts';
 import {
@@ -23,6 +27,9 @@ export const SESSION_EXPIRED_KEY = 'errors.sessionExpired';
 /** `details.reason` of the 409 `TERMS_ACCEPTANCE_REQUIRED` returned when the profile is missing. */
 export const CONSENTS_MISSING_REASON = 'consents_missing';
 
+/** `details.reason` of the 409 `TERMS_ACCEPTANCE_REQUIRED` returned when a material document is not accepted (CL-02). */
+export const ACCEPTANCE_PENDING_REASON = 'acceptance_pending';
+
 /** Lifetime of a cached profile summary. */
 export const SESSION_CACHE_TTL_MS = 30_000;
 
@@ -30,6 +37,8 @@ export const SESSION_CACHE_TTL_MS = 30_000;
 export interface SessionProfile {
   readonly status: string;
   readonly tokensValidAfter: string;
+  /** `PROFILE.consents` (accepted seq per document type); empty when absent. */
+  readonly consents?: ConsentsMap;
 }
 
 export type ProfileReader = (sub: string) => Promise<SessionProfile | undefined>;
@@ -39,6 +48,8 @@ export interface SessionGuardOptions {
   public?: boolean;
   /** Route that works without a PROFILE (only `POST /v1/me/consents`, CL-19): a missing profile lets the request through. */
   allowWithoutProfile?: boolean;
+  /** Allow-list route (session, acceptances, consents, language, sign-out-all, exports, deletion): no acceptance gate. */
+  allowPendingAcceptances?: boolean;
   /** Profile reader (default: DynamoDB `GetItem` on `MAIN_TABLE_NAME`). */
   readProfile?: ProfileReader;
   /** Clock in epoch ms (tests). */
@@ -71,7 +82,7 @@ export const dynamoProfileReader =
       new GetCommand({
         TableName: table,
         Key: keys.userProfile(sub),
-        ProjectionExpression: '#s, tokensValidAfter',
+        ProjectionExpression: '#s, tokensValidAfter, consents',
         ExpressionAttributeNames: { '#s': 'status' },
       }),
     );
@@ -79,9 +90,11 @@ export const dynamoProfileReader =
     if (item === undefined) return undefined;
     const status: unknown = item.status;
     const tokensValidAfter: unknown = item.tokensValidAfter;
+    const consents: unknown = item.consents;
     return {
       status: typeof status === 'string' ? status : '',
       tokensValidAfter: typeof tokensValidAfter === 'string' ? tokensValidAfter : '',
+      consents: typeof consents === 'object' && consents !== null ? consents : {},
     };
   };
 
@@ -134,6 +147,14 @@ export const sessionGuard = (options: SessionGuardOptions = {}): PlatformMiddlew
       if (auth.issuedAt === undefined) throw sessionExpired('missing iat claim');
       if (auth.issuedAt < Math.floor(validAfter / 1000))
         throw sessionExpired('token issued before tokensValidAfter');
+
+      if (options.allowPendingAcceptances === true) return;
+      const pending = pendingAcceptances(entry.profile.consents ?? {}, new Date(nowMs));
+      if (pending.length > 0) {
+        throw new TermsAcceptanceRequiredError({
+          details: { reason: ACCEPTANCE_PENDING_REASON, pending },
+        });
+      }
     },
   };
 };

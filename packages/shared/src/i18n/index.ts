@@ -9,16 +9,22 @@
  *
  * The completeness check lives in `./check.ts` (run by `npm run i18n:check`).
  */
+import enAccount from './en/account.json';
+import enAdmin from './en/admin.json';
 import enAuth from './en/auth.json';
 import enCommon from './en/common.json';
 import enEmail from './en/email.json';
+import enLegal from './en/legal.json';
 import enErrors from './en/errors.json';
 import enPwa from './en/pwa.json';
 import enReference from './en/reference.json';
 import enSettings from './en/settings.json';
+import frAccount from './fr/account.json';
+import frAdmin from './fr/admin.json';
 import frAuth from './fr/auth.json';
 import frCommon from './fr/common.json';
 import frEmail from './fr/email.json';
+import frLegal from './fr/legal.json';
 import frErrors from './fr/errors.json';
 import frPwa from './fr/pwa.json';
 import frReference from './fr/reference.json';
@@ -40,6 +46,9 @@ export const NAMESPACES = [
   'errors',
   'reference',
   'email',
+  'account',
+  'legal',
+  'admin',
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
@@ -56,13 +65,22 @@ export interface NamespaceMessages {
   errors: typeof frErrors;
   reference: typeof frReference;
   email: typeof frEmail;
+  account: typeof frAccount;
+  legal: typeof frLegal;
+  admin: typeof frAdmin;
 }
 
 /** Messages of every namespace for one language. */
 export type LanguageResources = { [N in Namespace]: NamespaceMessages[N] };
 
-/** Typed resources, ready for `i18next.init({ resources })`. */
-export const resources: Readonly<Record<SupportedLang, LanguageResources>> = {
+/** Messages of the web app for one language (no server-only `email` namespace). */
+export type WebLanguageResources = Omit<LanguageResources, 'email'>;
+
+/**
+ * Resources for the web app: every namespace except the server-only `email` one, which is
+ * kept out of the browser bundle (a separate object so bundlers can drop the email catalogues).
+ */
+export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>> = {
   fr: {
     common: frCommon,
     auth: frAuth,
@@ -70,7 +88,9 @@ export const resources: Readonly<Record<SupportedLang, LanguageResources>> = {
     pwa: frPwa,
     errors: frErrors,
     reference: frReference,
-    email: frEmail,
+    account: frAccount,
+    legal: frLegal,
+    admin: frAdmin,
   },
   en: {
     common: enCommon,
@@ -79,8 +99,21 @@ export const resources: Readonly<Record<SupportedLang, LanguageResources>> = {
     pwa: enPwa,
     errors: enErrors,
     reference: enReference,
-    email: enEmail,
+    account: enAccount,
+    legal: enLegal,
+    admin: enAdmin,
   },
+};
+
+/** Namespaces shipped to the browser (all but `email`). */
+export const WEB_NAMESPACES = NAMESPACES.filter(
+  (ns): ns is Exclude<Namespace, 'email'> => ns !== 'email',
+);
+
+/** Typed resources of every namespace (API, emails, documents). */
+export const resources: Readonly<Record<SupportedLang, LanguageResources>> = {
+  fr: { ...webResources.fr, email: frEmail },
+  en: { ...webResources.en, email: enEmail },
 };
 
 /** True when `value` is one of the supported language codes. */
@@ -121,3 +154,6 @@ export function resolveVisitorLang(
 ): SupportedLang {
   return isSupportedLang(stored) ? stored : matchSupportedLang(browserTags);
 }
+
+/** Locale-aware formatting helpers (FR-019). */
+export * from './format.ts';

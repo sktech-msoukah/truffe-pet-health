@@ -2,6 +2,18 @@
 # (CDK_DOCKER=false, no context lookups), the scanner image is built and tested locally.
 # Every action (GitHub-owned, AWS and third-party) is pinned to a full commit SHA, with the
 # version in the trailing comment. Dependabot (github-actions) bumps the SHA and the comment.
+#
+# T045 / NFR-032 coverage map (no new job for 002):
+# - Legal manifest integrity (packages/shared/src/legal/manifest.test.ts, sha256 of each legal
+#   document against the frozen manifest) runs in the `quality` job through `npm test`
+#   (workspace `packages/shared`, vitest include src/**/*.test.ts). scripts/rehash-legal.mjs is a
+#   maintainer tool and is not run in CI: a drift fails the manifest test.
+# - Playwright specs (tests/e2e/**/*.spec.ts, testMatch '**/*.spec.ts') are picked up by the `e2e`
+#   matrix (chromium, firefox, webkit, mobile-320) with no change here. tests/e2e-dev is not run in CI.
+# - Manual acceptance variables, NEVER set in CI and never stored as repository secrets or variables:
+#   ACCEPTANCE_STAFF_EMAIL_BASE (base mailbox for the maintainer staff account used by the
+#   back-office acceptance run, RUN_ACCEPTANCE=1). Read only from the maintainer's local profile
+#   for manual runs against dev; the acceptance suites under tests/acceptance are not part of ci.yml.
 name: CI
 
 # TEMPORARY (owner decision 2026-12-16): CI runs on pull requests only, to halve Actions minutes

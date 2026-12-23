@@ -89,6 +89,8 @@ export const ENTITY_TYPES = [
   'MonthlyActive',
   'DataExport',
   'ExportGate',
+  'PendingEmailChange', // 002: email change awaiting the code sent to the new address
+  'LegalNoticeMarker', // 002: one per user and material legal campaign (FR-029), kept with the account
   'PendingSignUp', // 001: consents captured before the Cognito account exists
   'EmailCapFlag', // 001: global flag, Cognito default-email daily cap reached (until 09:00 UTC)
   'SummaryJob',
@@ -115,8 +117,7 @@ export const ENTITY_TYPES = [
   // lookups (own partitions, owned by a user)
   'CalendarFeedLookup', // v1.1
   'ShareInvite', // v1.1
-  // global / staff-managed partitions
-  'LegalDocumentVersion',
+  // global / staff-managed partitions (legal documents are repository content, ADR-0018)
   'RulesVersion',
   'RulesVerificationState',
   'RulesVerification',
@@ -152,7 +153,7 @@ export type NotificationChannel = 'inapp' | 'email' | 'webpush' | 'native';
 /** Lead time in days (FR-090) or an overdue follow-up (FR-098: +1 and +7 days). */
 export type NotificationLead = 0 | 1 | 3 | 7 | 14 | 30 | 60 | 'F1' | 'F7';
 export type ConsentDocType = 'terms' | 'privacy' | 'disc1' | 'disc2' | 'age15';
-export type LegalDocType = 'terms' | 'privacy' | 'ai-disclaimer' | 'legal-notice' | 'accessibility';
+export type ProfileStatus = 'active' | 'disabled' | 'deleting';
 export type Lang = 'fr' | 'en';
 export type FeedbackStatus = 'open' | 'resolved';
 export type AuditTargetType =
@@ -164,6 +165,8 @@ export type AuditTargetType =
   | 'feedback'
   | 'role'
   | 'export'
+  | 'deletion'
+  | 'legal'
   | 'system'
   | 'email';
 
@@ -393,7 +396,6 @@ export const pk = {
   user: (sub: string): string => `USER#${seg(sub, 'sub')}`,
   pet: (petId: string): string => `PET#${seg(petId, 'petId')}`,
   import: (importId: string): string => `IMPORT#${seg(importId, 'importId')}`,
-  legal: (docType: LegalDocType): string => `LEGAL#${docType}`,
   rules: (packId: string): string => `RULES#${seg(packId, 'packId')}`,
   config: (name: 'ai' | 'app'): string => `CONFIG#${name}`,
   aiSpend: (month: string): string => `AISPEND#${monthSeg(month)}`,
@@ -426,6 +428,7 @@ export const SK_PREFIX = {
   notification: 'NOTIF#',
   aiQuota: 'QUOTA#',
   monthlyActive: 'ACTIVE#',
+  legalNotice: 'LEGALNOTICE#',
   dataExport: 'EXPORT#',
   summaryJob: 'SUMMARY#',
   feedback: 'FEEDBACK#',
@@ -514,6 +517,12 @@ export const keys = {
     SK: `EXPORT#${seg(exportId, 'exportId')}`,
   }),
   exportGate: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'EXPORTGATE' }),
+  pendingEmailChange: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'EMAILCHANGE' }),
+  /** 002 legal notice marker (FR-029): `<docType>#<seq4>`, e.g. `LEGALNOTICE#terms#0002`. */
+  legalNotice: (sub: string, docType: string, seq: number): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `LEGALNOTICE#${seg(docType, 'docType')}#${padSeq(seq, 4)}`,
+  }),
   summaryJob: (sub: string, jobId: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `SUMMARY#${seg(jobId, 'jobId')}`,
@@ -604,10 +613,6 @@ export const keys = {
   shareInvite: (tokenHash: string): PrimaryKey => ({ PK: pk.shareInvite(tokenHash), SK: 'INVITE' }),
 
   // ----- global -----
-  legalDocumentVersion: (docType: LegalDocType, lang: Lang, seq: number): PrimaryKey => ({
-    PK: pk.legal(docType),
-    SK: `${lang}#${padSeq(seq, 4)}`,
-  }),
   rulesVersion: (packId: string, version: string): PrimaryKey => ({
     PK: pk.rules(packId),
     SK: `VER#${rulesVersionSortKey(version)}`,
@@ -757,6 +762,16 @@ export const gsi2 = {
     GSI2PK: `PURGEDUE#${dateSeg(purgeDate, 'purgeDate')}`,
     GSI2SK: seg(sub, 'sub'),
   }),
+  /** Deletion evidence while the purge runs (002, reconciler AP-41): sparse, removed at completion. */
+  purgePending: (requestedAt: string, hmac: string): Gsi2Key => ({
+    GSI2PK: 'PURGEPENDING',
+    GSI2SK: `${seg(requestedAt, 'requestedAt')}#${seg(hmac, 'hmac')}`,
+  }),
+  /** In-progress data export (002, reconciler AP-42): sparse, removed when the export leaves `pending`. */
+  exportPending: (requestedAt: string, exportId: string): Gsi2Key => ({
+    GSI2PK: 'EXPORTPENDING',
+    GSI2SK: `${seg(requestedAt, 'requestedAt')}#${seg(exportId, 'exportId')}`,
+  }),
   /** Travel plan month bucket on its last day (AP-35). */
   tripMonth: (lastDay: string, entryAtIso: string, ownerSub: string, tripId: string): Gsi2Key => ({
     GSI2PK: `TRIPMONTH#${monthOf(dateSeg(lastDay, 'lastDay'))}`,
@@ -867,6 +882,7 @@ export const TTL_SECONDS = {
   aiConfigHistory: 365 * 86_400,
   audit: 365 * 86_400,
   deletionEvidence: 3 * 365 * 86_400,
+  pendingEmailChange: 24 * 3_600, // Cognito attribute-verification code validity
   grantAfterEnd: 30 * 86_400, // v1.1
   pushDeviceIdle: 90 * 86_400, // v1.1
 } as const;
@@ -901,6 +917,17 @@ export interface RegistryEntry {
   exported: boolean;
   /** How the account purge removes it (FR-024). */
   purge: string;
+  /** Files stored outside the table that the export copies into the archive (002 data-model.md section 2.11). */
+  files?: ExportFileSource;
+}
+
+/** Export file-source descriptor. 003 (photos) and 006 (vault originals) declare theirs. */
+export interface ExportFileSource {
+  bucket: 'documents' | 'exports';
+  /** Attribute of the item that holds the S3 key. */
+  keyAttribute: string;
+  /** Path of the file inside the archive (`files/...`). */
+  archivePath: (item: Record<string, unknown>) => string;
 }
 
 export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
@@ -940,6 +967,8 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     purge: 'Query USER#<sub> + S3 exports/<sub>/',
   },
   ExportGate: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  PendingEmailChange: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
+  LegalNoticeMarker: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   SummaryJob: {
     location: 'user-partition',
     exported: false,
@@ -989,7 +1018,6 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     exported: false,
     purge: 'DeleteItem from ShareGrant.inviteTokenHash (TTL as backstop)',
   },
-  LegalDocumentVersion: { location: 'global', exported: false, purge: 'none' },
   RulesVersion: { location: 'global', exported: false, purge: 'none' },
   RulesVerificationState: { location: 'global', exported: false, purge: 'none' },
   RulesVerification: {

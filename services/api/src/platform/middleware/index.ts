@@ -15,6 +15,7 @@
 //   3. errorHandler         maps any error to `{ code, message, details? }` with `toApiError()`.
 //   4. authContext          typed claims; 401 before any input is looked at.
 //   4b. sessionGuard        PROFILE epoch check (D6, CL-08): 401 when the session was invalidated.
+//   4c. staffGuard          token role AND live Cognito check (TOTP + group), 404 otherwise (D8), only with `staff`.
 //   5. validate             Zod parsing of path, query and body; 400 `VALIDATION_FAILED`.
 //
 // Three entry points:
@@ -41,6 +42,7 @@ import { errorHandler } from './error-handler.ts';
 import type { AuthContext, HttpEvent, HttpResult, PlatformContext } from './types.ts';
 import { rateLimit, type RateLimitOptions } from './rate-limit.ts';
 import { sessionGuard, type SessionGuardOptions } from './session-guard.ts';
+import { staffGuard, type StaffGuardOptions } from './staff-guard.ts';
 import { validate, type RequestSchemas } from './validate.ts';
 
 export * from './auth-context.ts';
@@ -48,6 +50,7 @@ export * from './correlation-id.ts';
 export * from './error-handler.ts';
 export * from './rate-limit.ts';
 export * from './session-guard.ts';
+export * from './staff-guard.ts';
 export * from './types.ts';
 export * from './validate.ts';
 
@@ -65,8 +68,12 @@ export interface RouteOptions<
   rateLimit?: readonly RateLimitOptions[];
   /** Session guard overrides (profile reader, clock); tests only. Every non-public route is guarded (D6). */
   session?: Pick<SessionGuardOptions, 'readProfile' | 'now'>;
+  /** Back-office route (CL-16, D8): token role AND live Cognito check (TOTP + group), else 404. `readStaff`/`now` for tests. */
+  staff?: Pick<StaffGuardOptions, 'roles' | 'readStaff' | 'now'>;
   /** Works without a PROFILE (only `POST /v1/me/consents`, CL-19): the guard then lets a missing profile through. */
   allowWithoutProfile?: boolean;
+  /** Allow-list route (CL-02, D7): skips the acceptance gate (pending Terms/Privacy/DISC-1 acceptances). */
+  allowPendingAcceptances?: boolean;
 }
 
 export interface PlatformOptions {
@@ -157,16 +164,16 @@ const routeChain = (
   handler: PlatformHandler,
   options: RouteOptions<unknown, unknown, unknown, boolean>,
 ): PlatformHandler => {
-  const chained = handler
-    .use(authContext({ public: options.public === true }))
-    .use(
-      sessionGuard({
-        ...options.session,
-        public: options.public === true,
-        allowWithoutProfile: options.allowWithoutProfile === true,
-      }),
-    )
-    .use(validate(options.schemas ?? {}));
+  handler.use(authContext({ public: options.public === true })).use(
+    sessionGuard({
+      ...options.session,
+      public: options.public === true,
+      allowWithoutProfile: options.allowWithoutProfile === true,
+      allowPendingAcceptances: options.allowPendingAcceptances === true,
+    }),
+  );
+  if (options.staff !== undefined) handler.use(staffGuard(options.staff));
+  const chained = handler.use(validate(options.schemas ?? {}));
   const limits = options.rateLimit ?? [];
   return limits.length === 0 ? chained : chained.use(rateLimit(limits));
 };

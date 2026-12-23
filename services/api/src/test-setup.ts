@@ -3,5 +3,10 @@
 import { setDefaultProfileReader } from './platform/middleware/session-guard.ts';
 
 setDefaultProfileReader(() =>
-  Promise.resolve({ status: 'active', tokensValidAfter: '1970-01-01T00:00:00.000Z' }),
+  Promise.resolve({
+    status: 'active',
+    tokensValidAfter: '1970-01-01T00:00:00.000Z',
+    // Every document accepted at a far-future seq: the acceptance gate (002 CL-02) never fires in unrelated tests.
+    consents: { terms: { seq: 999 }, privacy: { seq: 999 }, disc1: { seq: 999 } },
+  }),
 );

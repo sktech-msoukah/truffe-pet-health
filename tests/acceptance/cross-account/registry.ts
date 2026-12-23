@@ -43,8 +43,28 @@ export interface CrossAccountEntry {
   readonly expectedStatus: 404;
 }
 
-/** Slices append their entries here. Empty in 000: the suite is skipped with a note. */
-export const crossAccountRegistry: CrossAccountEntry[] = [];
+/**
+ * Slices append their entries here. Empty in 000: the suite is skipped with a note.
+ * From 002: the export-by-id routes (user B must get 404 on user A's export, FR-190/NFR-010).
+ */
+export const crossAccountRegistry: CrossAccountEntry[] = [
+  {
+    routeKey: 'GET /v1/me/exports/{exportId}',
+    buildRequest: (owner) => ({
+      method: 'GET',
+      path: `/v1/me/exports/${owner.resourceIds.exportId}`,
+    }),
+    expectedStatus: 404,
+  },
+  {
+    routeKey: 'GET /v1/me/exports/{exportId}/download',
+    buildRequest: (owner) => ({
+      method: 'GET',
+      path: `/v1/me/exports/${owner.resourceIds.exportId}/download`,
+    }),
+    expectedStatus: 404,
+  },
+];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
 
@@ -104,4 +124,33 @@ export const selfOnlyRoutes: readonly string[] = [
   'POST /v1/me/mfa/enable',
   'POST /v1/me/consents',
   'POST /v1/me/mfa/disable',
+  // 002: account privacy. Export-by-id routes are foreign-id entries above, not self-only.
+  'GET /v1/me/preferences',
+  'PUT /v1/me/preferences',
+  'POST /v1/me/email-change',
+  'POST /v1/me/email-change/verify',
+  'POST /v1/me/exports',
+  'GET /v1/me/exports',
+  'POST /v1/me/deletion',
+  'POST /v1/me/acceptances',
+];
+
+/**
+ * Back-office routes of slice 002 [FR-190]: every `/v1/admin/*` route must answer 404 to a caller without a
+ * staff role (the existence of the back office is not revealed). Like `selfOnlyRoutes`, they are listed rather
+ * than built, because the non-staff check needs no resource identifier.
+ */
+export const nonStaffRoutes: readonly string[] = [
+  'GET /v1/admin/me',
+  'POST /v1/admin/users/search',
+  'GET /v1/admin/users/{userId}',
+  'POST /v1/admin/users/{userId}/disable',
+  'POST /v1/admin/users/{userId}/enable',
+  'POST /v1/admin/users/{userId}/resend-verification',
+  'POST /v1/admin/users/{userId}/quota-reset',
+  'POST /v1/admin/users/{userId}/suppression-clear',
+  'POST /v1/admin/users/{userId}/mfa-reset',
+  'POST /v1/admin/users/{userId}/deletion',
+  'PUT /v1/admin/users/{userId}/roles',
+  'GET /v1/admin/audit',
 ];

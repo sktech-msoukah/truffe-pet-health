@@ -56,7 +56,7 @@ describe('createProfileWithConsents', () => {
     const r = await createProfileWithConsents({ sub: SUB, emailHmac: HMAC, pending, now: NOW });
     expect(r).toBe('created');
     const items = ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems ?? [];
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(6);
     const profile = items[0]?.Put;
     expect(profile?.ConditionExpression).toBe('attribute_not_exists(PK)');
     expect(profile?.Item).toMatchObject({
@@ -88,7 +88,7 @@ describe('createProfileWithConsents', () => {
       });
     }
     expect(consents[2]?.SK).toBe(`CONSENT#age15#${ACCEPTED}`);
-    expect(items[4]?.Delete?.Key).toEqual({ PK: `SIGNUP#${HMAC}`, SK: 'SIGNUP' });
+    expect(items[5]?.Delete?.Key).toEqual({ PK: `SIGNUP#${HMAC}`, SK: 'SIGNUP' });
   });
 
   it('[FR-003] [CL-19] first-sign-in: source recorded, no SIGNUP delete, mfaEnabled from Cognito', async () => {
@@ -103,10 +103,29 @@ describe('createProfileWithConsents', () => {
       mfaEnabled: true,
     });
     const items = ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems ?? [];
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
     expect(items.some((i) => i.Delete !== undefined)).toBe(false);
     expect(items[0]?.Put?.Item).toMatchObject({ mfaEnabled: true });
-    for (const i of items.slice(1)) expect(i.Put?.Item).toMatchObject({ source: 'first-sign-in' });
+    for (const i of items.slice(1, 4))
+      expect(i.Put?.Item).toMatchObject({ source: 'first-sign-in' });
+  });
+
+  it('[FR-215] [CL-13] the ACTIVITY item is an unconditional Update upsert with if_not_exists (F-01)', async () => {
+    ddb.on(TransactWriteCommand).resolves({});
+    await createProfileWithConsents({ sub: SUB, emailHmac: HMAC, pending, now: NOW });
+    const items = ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems ?? [];
+    const update = items.find((i) => i.Update !== undefined)?.Update;
+    expect(update?.Key).toEqual({ PK: `USER#${SUB}`, SK: 'ACTIVITY' });
+    expect(update?.ConditionExpression).toBeUndefined();
+    expect(update?.UpdateExpression).toContain('lastSignInAt = if_not_exists(lastSignInAt, :now)');
+    expect(update?.UpdateExpression).toContain('#gsi2pk = if_not_exists(#gsi2pk, :gsi2pk)');
+    expect(update?.UpdateExpression).toContain('#gsi2sk = if_not_exists(#gsi2sk, :gsi2sk)');
+    expect(update?.ExpressionAttributeValues).toMatchObject({
+      ':et': 'UserActivity',
+      ':now': NOW,
+      ':gsi2pk': `INACTIVE#${NOW.slice(0, 7)}`,
+      ':gsi2sk': SUB,
+    });
   });
 
   it('[FR-003] defaults the time zone to Europe/Paris', async () => {
@@ -213,6 +232,15 @@ describe('profile updates', () => {
     expect(
       ddb.commandCalls(UpdateCommand)[0]?.args[0].input.ExpressionAttributeValues?.[':m'],
     ).toBe(true);
+  });
+
+  it('[FR-014] [CL-18] setMfaEnabled(true) removes mfaResetAt, setMfaEnabled(false) does not', async () => {
+    ddb.on(UpdateCommand).resolves({});
+    await setMfaEnabled(SUB, true);
+    await setMfaEnabled(SUB, false);
+    const [on, off] = ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input.UpdateExpression);
+    expect(on).toContain('REMOVE mfaResetAt');
+    expect(off).not.toContain('REMOVE');
   });
 
   it('[FR-034] setLanguage updates PROFILE then the Cognito locale attribute', async () => {

@@ -11,6 +11,13 @@ import {
   SIGN_UP_ROUTE_KEY,
   HEALTH_ROUTE_KEY,
   HEALTH_THROTTLE,
+  ACCOUNT_ROUTES,
+  ADMIN_ROUTES,
+  ACCOUNT_COGNITO_ACTIONS,
+  ADMIN_COGNITO_ACTIONS,
+  ADMIN_LEADING_KEYS,
+  ADMIN_THROTTLE,
+  ACCOUNT_SENSITIVE_THROTTLE,
 } from '../../lib/stacks/api-stack.ts';
 import { synth, TEST_DOMAIN } from '../helpers/synth.ts';
 
@@ -87,6 +94,8 @@ function commonSuite(template: Template, env: Env): void {
         'POST /v1/me/mfa/enable',
         'POST /v1/me/mfa/disable',
         'POST /v1/me/consents',
+        ...ACCOUNT_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...ADMIN_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [HEALTH_ROUTE_KEY, SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY];
@@ -256,8 +265,12 @@ function commonSuite(template: Template, env: Env): void {
       }[];
     const withAction = (a: string) =>
       policies.filter((p) => statementsOf(p).some((s) => [s.Action].flat().includes(a)));
-    const invoke = withAction('lambda:InvokeFunction');
+    // api-identity (replay) and api-account (export worker, 002) are the only invokers.
+    const invoke = withAction('lambda:InvokeFunction').filter((p) =>
+      JSON.stringify(p).includes('IdentityFunction'),
+    );
     expect(invoke).toHaveLength(1);
+    expect(withAction('lambda:InvokeFunction')).toHaveLength(2);
     expect(JSON.stringify(invoke[0])).toContain('IdentityFunction');
     const stmt = statementsOf(invoke[0]!).find((s) =>
       [s.Action].flat().includes('lambda:InvokeFunction'),
@@ -269,13 +282,135 @@ function commonSuite(template: Template, env: Env): void {
     expect(JSON.stringify(del[0])).toContain('SignupReplayFunction');
     expect(JSON.stringify(del[0])).not.toContain('IdentityFunction');
     expect(IDENTITY_COGNITO_ACTIONS).not.toContain('cognito-idp:AdminDeleteUser');
-    expect(withAction('cognito-idp:AdminGetUser')).toHaveLength(2);
+    expect(withAction('cognito-idp:AdminGetUser')).toHaveLength(4); // replay, identity, account, admin
     template.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: `truffe-pet-health-${env}-api-identity`,
       Environment: {
         Variables: Match.objectLike({ SIGNUP_REPLAY_FUNCTION_NAME: Match.anyValue() }),
       },
     });
+  });
+
+  /** Statements of the IAM policies whose logical id mentions  (AccountFunction, AdminFunction). */
+  function statementsOfFunction(fn: string): {
+    Effect: string;
+    Action: string | string[];
+    Resource: unknown;
+    Condition?: Record<string, Record<string, unknown>>;
+  }[] {
+    return Object.values(template.findResources('AWS::IAM::Policy'))
+      .filter((p) => JSON.stringify(p).includes(fn))
+      .flatMap((p) => ((p.Properties as Json).PolicyDocument as { Statement: never[] }).Statement);
+  }
+
+  it('[US-007] [US-065] [FR-190] 002: 22 new routes, every one on the JWT authorizer (none public)', () => {
+    expect(ACCOUNT_ROUTES).toHaveLength(10);
+    expect(ADMIN_ROUTES).toHaveLength(12);
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as Json,
+    );
+    for (const { method, path } of [...ACCOUNT_ROUTES, ...ADMIN_ROUTES]) {
+      const found = routes.filter((r) => r.RouteKey === method + ' ' + path);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.AuthorizationType).toBe('JWT');
+      expect(found[0]!.AuthorizerId).toBeDefined();
+    }
+  });
+
+  it('[NFR-011] 002 route throttles: admin 2/10, deletion and email change 2/5', () => {
+    const stage = props(template, 'AWS::ApiGatewayV2::Stage');
+    const settings = stage.RouteSettings as Record<string, Json>;
+    for (const { method, path } of ADMIN_ROUTES) {
+      expect(settings[method + ' ' + path]).toEqual({
+        ThrottlingRateLimit: ADMIN_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: ADMIN_THROTTLE.burstLimit,
+      });
+    }
+    for (const key of ['POST /v1/me/deletion', 'POST /v1/me/email-change']) {
+      expect(settings[key]).toEqual({
+        ThrottlingRateLimit: ACCOUNT_SENSITIVE_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: ACCOUNT_SENSITIVE_THROTTLE.burstLimit,
+      });
+    }
+  });
+
+  it('[NFR-013] api-account and api-admin: arm64, Node 22, env, Cognito actions, never AdminDeleteUser', () => {
+    for (const name of ['api-account', 'api-admin']) {
+      template.hasResourceProperties('AWS::Lambda::Function', {
+        FunctionName: 'truffe-pet-health-' + env + '-' + name,
+        Runtime: 'nodejs22.x',
+        Architectures: ['arm64'],
+        Environment: {
+          Variables: Match.objectLike({
+            MAIN_TABLE_NAME: Match.anyValue(),
+            AUDIT_TABLE_NAME: Match.anyValue(),
+            USER_POOL_ID: Match.anyValue(),
+            ACCOUNT_PURGE_STATE_MACHINE_ARN: Match.anyValue(),
+          }),
+        },
+      });
+    }
+    const cognitoOf = (fn: string): string[] =>
+      statementsOfFunction(fn)
+        .flatMap((s) => [s.Action].flat())
+        .filter((a) => a.startsWith('cognito-idp:'))
+        .sort();
+    expect(cognitoOf('AccountFunction')).toEqual([...ACCOUNT_COGNITO_ACTIONS].sort());
+    expect(cognitoOf('AdminFunction')).toEqual([...ADMIN_COGNITO_ACTIONS].sort());
+    expect(cognitoOf('AccountFunction')).not.toContain('cognito-idp:AdminDeleteUser');
+    expect(cognitoOf('AdminFunction')).not.toContain('cognito-idp:AdminDeleteUser');
+  });
+
+  it('[FR-191] [FR-194] api-admin main table: own statement, table ARN only, LeadingKeys allow-list plus Null guard; audit separate and unconditioned; no S3/KMS', () => {
+    const statements = statementsOfFunction('AdminFunction');
+    const ddb = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('dynamodb:')));
+    const conditioned = ddb.filter((s) => s.Condition !== undefined);
+    expect(conditioned).toHaveLength(1);
+    const main = conditioned[0]!;
+    expect(main.Condition).toEqual({
+      'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [...ADMIN_LEADING_KEYS] },
+      Null: { 'dynamodb:LeadingKeys': 'false' },
+    });
+    const mainResource = JSON.stringify(main.Resource);
+    expect(mainResource).not.toContain('index');
+    expect(mainResource).not.toContain('audit');
+    expect(main.Resource).toEqual(expect.anything());
+    const unconditioned = ddb.filter((s) => s.Condition === undefined);
+    expect(unconditioned).toHaveLength(1);
+    expect([unconditioned[0]!.Action].flat().sort()).toEqual([
+      'dynamodb:PutItem',
+      'dynamodb:Query',
+    ]);
+    const auditResources = unconditioned[0]!.Resource as unknown[];
+    expect(auditResources).toHaveLength(3);
+    expect(JSON.stringify(auditResources)).not.toContain('MainTable');
+    const all = statements.flatMap((s) => [s.Action].flat());
+    expect(all.some((a) => a.startsWith('s3:') || a.startsWith('kms:'))).toBe(false);
+  });
+
+  it('[FR-191] review m10: no states:DescribeExecution on api-account/api-admin, no SYS# for admin, kms:Decrypt via S3 only', () => {
+    for (const fn of ['AccountFunction', 'AdminFunction']) {
+      const actions = statementsOfFunction(fn).flatMap((s) => [s.Action].flat());
+      expect(actions).not.toContain('states:DescribeExecution');
+    }
+    expect(ADMIN_LEADING_KEYS).not.toContain('SYS#*');
+    const decrypt = statementsOfFunction('AccountFunction').find((s) =>
+      [s.Action].flat().includes('kms:Decrypt'),
+    );
+    expect(decrypt?.Condition).toEqual({
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- asymmetric matcher
+      StringEquals: { 'kms:ViaService': expect.stringMatching(/^s3\..+\.amazonaws\.com$/) },
+    });
+  });
+
+  it('[FR-194] audit table is append-only for api-account and api-admin (no Update/Delete/BatchWrite on it)', () => {
+    for (const fn of ['AccountFunction', 'AdminFunction']) {
+      for (const s of statementsOfFunction(fn)) {
+        if (!JSON.stringify(s.Resource).includes('AuditTable')) continue;
+        const actions = [s.Action].flat();
+        expect(actions.some((a) => /Update|Delete|BatchWrite/.test(a))).toBe(false);
+      }
+    }
   });
 
   it('[FR-001] api-platform gets MAIN_TABLE_NAME and dynamodb:GetItem (session guard)', () => {

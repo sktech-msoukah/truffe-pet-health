@@ -21,6 +21,9 @@ const session = {
   timeZone: 'Europe/Paris',
   mfaEnabled: false,
   createdAt: '2026-12-19T10:00:00.000Z',
+  staffRoles: [],
+  pendingAcceptances: [],
+  mfaResetPending: false,
 };
 
 describe('SessionResponseSchema', () => {
@@ -40,6 +43,36 @@ describe('SessionResponseSchema', () => {
       { ...session, language: 'de' },
       { ...session, extra: 1 },
       { ...session, createdAt: 'yesterday' },
+    ]) {
+      expect(SessionResponseSchema.safeParse(bad).success).toBe(false);
+    }
+  });
+});
+
+describe('[US-007] [US-013] [US-065] SessionResponseSchema 002 fields', () => {
+  it('[US-013] [FR-029] carries staffRoles, pendingAcceptances, exportReady and mfaResetPending', () => {
+    const full = {
+      ...session,
+      sub: '4225a474-1091-7070-d53c-2952ad3366ca',
+      staffRoles: ['support', 'admin'],
+      pendingAcceptances: [
+        { docType: 'terms', seq: 2 },
+        { docType: 'disc1', seq: 1 },
+      ],
+      exportReady: {
+        exportId: '01JFA2B3C4D5E6F7G8H9J0K1L2',
+        availableUntil: '2026-12-29T10:05:00Z',
+      },
+      mfaResetPending: true,
+    };
+    expect(SessionResponseSchema.parse(full)).toEqual(full);
+  });
+  it('[US-007] rejects unknown roles, unacceptable doc types and a missing mfaResetPending', () => {
+    for (const bad of [
+      { ...session, staffRoles: ['root'] },
+      { ...session, pendingAcceptances: [{ docType: 'privacy', seq: 0 }] },
+      { ...session, pendingAcceptances: [{ docType: 'ai-disclaimer', seq: 1 }] },
+      { ...session, mfaResetPending: undefined },
     ]) {
       expect(SessionResponseSchema.safeParse(bad).success).toBe(false);
     }
@@ -132,10 +165,10 @@ describe('identity constants', () => {
     expect(IDENTITY_LIMITS.consents).toEqual({ limit: 5, windowSec: 900 });
     expect(NEUTRAL_RESPONSE_FLOOR_MS).toBe(1500);
   });
-  it('[NFR-014] audit actions are the 14 of data-model §2.7', () => {
-    expect(AUDIT_ACTIONS).toHaveLength(14);
+  it('[NFR-014] [FR-194] 001 audit actions (14) plus the 26 of 002', () => {
+    expect(AUDIT_ACTIONS).toHaveLength(14 + 26);
     expect(isAuditAction('auth.signin.locked')).toBe(true);
     expect(isAuditAction('auth.unknown')).toBe(false);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(14);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(14 + 26);
   });
 });

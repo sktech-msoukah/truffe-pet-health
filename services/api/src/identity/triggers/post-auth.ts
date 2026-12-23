@@ -23,31 +23,59 @@ const clearLockout = async (sub: string): Promise<void> => {
   );
 };
 
-/** Records the last sign-in and moves the activity item to its month bucket (data-model.md 2.5) [FR-007]. */
-const touchActivity = async (sub: string, now: Date): Promise<void> => {
+/**
+ * Records the last sign-in, moves the activity item to its month bucket and clears the inactivity markers
+ * (data-model.md 2.5, CL-13) [FR-007] [FR-215]. The condition skips an account being deleted (ACTIVITY without
+ * `GSI2PK`, F-04): sign-in never fails (returns `false`). Audits `account.inactivity.cancelled` when a pending purge was cancelled.
+ */
+const touchActivity = async (sub: string, now: Date, correlationId: string): Promise<boolean> => {
   const key = keys.userActivity(sub);
   const lastSignInAt = now.toISOString();
   const index = gsi2.inactive(lastSignInAt.slice(0, 7), sub);
-  await getDocClient().send(
-    new UpdateCommand({
-      TableName: mainTableName(),
-      Key: { PK: key.PK, SK: key.SK },
-      UpdateExpression:
-        'SET #et = :et, lastSignInAt = :now, #gsi2pk = :gsi2pk, #gsi2sk = :gsi2sk, #updatedAt = :now',
-      ExpressionAttributeNames: {
-        '#et': ATTR.ENTITY_TYPE,
-        '#gsi2pk': ATTR.GSI2PK,
-        '#gsi2sk': ATTR.GSI2SK,
-        '#updatedAt': ATTR.UPDATED_AT,
+  let result;
+  try {
+    result = await getDocClient().send(
+      new UpdateCommand({
+        TableName: mainTableName(),
+        Key: { PK: key.PK, SK: key.SK },
+        UpdateExpression:
+          'SET #et = :et, lastSignInAt = :now, #gsi2pk = :gsi2pk, #gsi2sk = :gsi2sk, #updatedAt = :now REMOVE inactivityWarnedAt, purgeDueOn, noticeAttempts',
+        ConditionExpression: 'attribute_not_exists(PK) OR attribute_exists(#gsi2pk)',
+        ExpressionAttributeNames: {
+          '#et': ATTR.ENTITY_TYPE,
+          '#gsi2pk': ATTR.GSI2PK,
+          '#gsi2sk': ATTR.GSI2SK,
+          '#updatedAt': ATTR.UPDATED_AT,
+        },
+        ExpressionAttributeValues: {
+          ':et': 'UserActivity',
+          ':now': lastSignInAt,
+          ':gsi2pk': index.GSI2PK,
+          ':gsi2sk': index.GSI2SK,
+        },
+        ReturnValues: 'UPDATED_OLD',
+      }),
+    );
+  } catch (error) {
+    if (errorName(error) === 'ConditionalCheckFailedException') {
+      logger.info('post-auth activity skipped (account deleting)');
+      return false;
+    }
+    throw error;
+  }
+  if (result.Attributes?.purgeDueOn !== undefined) {
+    await writeAudit(
+      {
+        action: AuditAction.INACTIVITY_CANCELLED,
+        actorId: sub,
+        targetType: 'user',
+        targetId: sub,
+        correlationId,
       },
-      ExpressionAttributeValues: {
-        ':et': 'UserActivity',
-        ':now': lastSignInAt,
-        ':gsi2pk': index.GSI2PK,
-        ':gsi2sk': index.GSI2SK,
-      },
-    }),
-  );
+      { bestEffort: true },
+    );
+  }
+  return true;
 };
 
 /** Writes the `auth.signin.success` audit entry (best effort) [NFR-014]. */
@@ -125,8 +153,12 @@ export const handler = async (
   // m3: a server re-authentication (password change, MFA setup/enable/disable) is not a user sign-in: no activity
   // bump, no `auth.signin.success` audit entry.
   if (await isServerReauth(event)) return event;
-  await bestEffort('touch-activity', () => touchActivity(sub, now));
-  await bestEffort('audit', () => auditSignIn(sub, correlationId));
+  let deleting = false;
+  await bestEffort('touch-activity', async () => {
+    deleting = !(await touchActivity(sub, now, correlationId));
+  });
+  // A deleting account (F-04): nothing is written or audited, the sign-in is still allowed.
+  if (!deleting) await bestEffort('audit', () => auditSignIn(sub, correlationId));
 
   return event;
 };

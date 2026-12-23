@@ -5,7 +5,7 @@ import { isIPv4, isIPv6 } from 'node:net';
 import { clearCaches } from '@aws-lambda-powertools/parameters';
 import { getParameter } from '@aws-lambda-powertools/parameters/ssm';
 
-export type SubkeyLabel = 'email-lookup' | 'rate-subject';
+export type SubkeyLabel = 'email-lookup' | 'rate-subject' | 'deletion-evidence';
 
 /** Cache duration of the SSM parameter, in seconds (5 min). */
 export const KEY_CACHE_SECONDS = 300;
@@ -40,6 +40,7 @@ const loadKeys = async (): Promise<CachedKeys> => {
     keys: {
       'email-lookup': derive(root, 'email-lookup'),
       'rate-subject': derive(root, 'rate-subject'),
+      'deletion-evidence': derive(root, 'deletion-evidence'),
     },
   };
 };
@@ -80,6 +81,12 @@ export const emailHmac = async (email: string): Promise<string> =>
 export const subjectHash = async (kind: string, value: string): Promise<string> =>
   createHmac('sha256', await subkey('rate-subject'))
     .update(`${kind}:${value}`)
+    .digest('hex');
+
+/** Hex HMAC-SHA-256 of a Cognito sub with the `deletion-evidence` subkey (DELETION# pseudonym, FR-027). */
+export const deletionEvidenceHmac = async (sub: string): Promise<string> =>
+  createHmac('sha256', await subkey('deletion-evidence'))
+    .update(sub)
     .digest('hex');
 
 const expandIpv6 = (ip: string): number[] => {

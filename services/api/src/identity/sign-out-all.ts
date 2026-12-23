@@ -26,7 +26,7 @@ const userPoolId = (): string => {
 };
 
 export const postSignOutAll = route(
-  { rateLimit: [SIGN_OUT_ALL_RATE_LIMIT] },
+  { allowPendingAcceptances: true, rateLimit: [SIGN_OUT_ALL_RATE_LIMIT] },
   async ({ auth, correlationId }) => {
     const { sub } = auth;
     await adminUserGlobalSignOut(userPoolId(), sub);

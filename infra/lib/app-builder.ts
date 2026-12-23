@@ -171,6 +171,8 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
   const workflows = new WorkflowsStack(app, id('Workflows'), {
     ...stackProps(config, 'Workflows'),
     data,
+    auth,
+    messaging,
   });
   const api = new ApiStack(app, id('Api'), { ...stackProps(config, 'Api'), auth, data, web });
   const observability = new ObservabilityStack(app, id('Observability'), {
@@ -179,6 +181,7 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
     data,
     api,
     auth,
+    workflows,
   });
 
   // Explicit dependencies (plan D7), so the deploy order holds even before any cross-stack token.
@@ -190,12 +193,15 @@ export function buildApp(app: App, options: BuildAppOptions = {}): BuiltApp {
   auth.addStackDependency(data, 'tables of the identity triggers (001 D8)');
   auth.addStackDependency(web, 'callback and logout URLs');
   workflows.addStackDependency(data, 'tables, buckets, scan events');
+  workflows.addStackDependency(auth, 'user pool (account functions, 002)');
+  workflows.addStackDependency(messaging, 'SES identity (account emails, 002)');
   api.addStackDependency(auth, 'JWT authorizer');
   api.addStackDependency(data, 'tables');
   api.addStackDependency(web, 'CORS origin');
   observability.addStackDependency(foundation, 'alarm topic');
   observability.addStackDependency(data, 'table and scanner metrics');
   observability.addStackDependency(api, 'API metrics');
+  observability.addStackDependency(workflows, 'account functions and state machine metrics');
 
   // Roles CDK creates during `prepare` (after the aspects): the cross-region export writer and
   // reader providers of domain mode (EdgeCert, Web). See applyBoundaryToLateRoles.

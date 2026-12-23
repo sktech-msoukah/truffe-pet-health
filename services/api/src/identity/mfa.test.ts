@@ -1,6 +1,7 @@
 // Tests of POST /v1/me/mfa/setup, /enable and /disable [US-006] [FR-013] [FR-015] [NFR-009] [NFR-014].
 import {
   AdminGetUserCommand,
+  AdminListGroupsForUserCommand,
   AdminInitiateAuthCommand,
   AdminRespondToAuthChallengeCommand,
   AdminSetUserMFAPreferenceCommand,
@@ -87,6 +88,7 @@ const auditItems = () => ddb.commandCalls(PutCommand).map((c) => c.args[0].input
 beforeEach(() => {
   ddb.reset();
   cognito.reset();
+  cognito.on(AdminListGroupsForUserCommand).resolves({ Groups: [] });
   send.mockReset().mockResolvedValue('sent');
   clearSessionCache();
   process.env.MAIN_TABLE_NAME = 'main';
@@ -335,6 +337,24 @@ describe('POST /v1/me/mfa/disable', () => {
     cognito.on(RevokeTokenCommand).resolves({});
     cognito.on(AdminSetUserMFAPreferenceCommand).resolves({});
   };
+
+  it('[FR-014] [US-007] staff (live group) get 409 STAFF_MFA_REQUIRED before any re-authentication', async () => {
+    setProfile(true);
+    happyCognito();
+    cognito.on(AdminListGroupsForUserCommand).resolves({ Groups: [{ GroupName: 'support' }] });
+    const out = result(await disable());
+    expect(out.status).toBe(409);
+    expect(out.body).toMatchObject({ code: 'STAFF_MFA_REQUIRED' });
+    expect(cognito.commandCalls(AdminInitiateAuthCommand)).toHaveLength(0);
+    expect(cognito.commandCalls(AdminSetUserMFAPreferenceCommand)).toHaveLength(0);
+  });
+
+  it('[FR-014] a non-staff group does not block disabling MFA', async () => {
+    setProfile(true);
+    happyCognito();
+    cognito.on(AdminListGroupsForUserCommand).resolves({ Groups: [{ GroupName: 'beta' }] });
+    expect(result(await disable()).status).toBe(200);
+  });
 
   it('[US-006] [FR-015] [NFR-014] re-authenticates on the server client, revokes, disables, audits and emails', async () => {
     setProfile(true);

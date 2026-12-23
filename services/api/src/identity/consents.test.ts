@@ -8,7 +8,6 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
-  QueryCommand,
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
@@ -30,6 +29,7 @@ import {
 } from '../platform/middleware/session-guard.ts';
 import * as secrets from '../platform/secrets.ts';
 import { consentsRouteOptions, postConsents } from './consents.ts';
+import { setManifestForTests } from '@truffe-pet-health/shared/legal/manifest';
 import { clearLegalVersionCache } from './legal-versions.ts';
 
 vi.mock('../platform/secrets.ts', async (orig) => ({
@@ -71,7 +71,15 @@ beforeEach(() => {
   }));
   ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
   ddb.on(PutCommand).resolves({});
-  ddb.on(QueryCommand).resolves({ Items: [{ seq: 3, versionLabel: '2026-12' }] });
+  setManifestForTests(
+    (['terms', 'privacy'] as const).map((docType) => ({
+      docType,
+      seq: 3,
+      versionLabel: '2026-12',
+      material: true,
+      effectiveAt: '2026-01-01T00:00:00Z',
+    })),
+  );
   ddb.on(TransactWriteCommand).resolves({});
   cognito.on(AdminGetUserCommand).resolves({
     UserAttributes: [
@@ -96,7 +104,8 @@ describe('postConsents', () => {
       Username: 'jane.doe@example.org',
     });
     const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems ?? [];
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
+    expect(items.some((i) => i.Update?.Key?.SK === 'ACTIVITY')).toBe(true);
     expect(items.some((i) => i.Delete !== undefined)).toBe(false);
     expect(items[0]?.Put?.Item).toMatchObject({
       mfaEnabled: true,
@@ -113,6 +122,19 @@ describe('postConsents', () => {
     });
     const audit = ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item);
     expect(audit.some((i) => JSON.stringify(i).includes('auth.consents.recorded'))).toBe(true);
+  });
+
+  it('[US-002] [FR-215] recovery succeeds when ACTIVITY already exists (F-01 regression): no condition on the ACTIVITY item', async () => {
+    ddb
+      .on(GetCommand)
+      .resolvesOnce({})
+      .resolves({ Item: { ...PROFILE } });
+    const res = asStructured(await call());
+    expect(res.statusCode).toBe(201);
+    const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems ?? [];
+    const activity = items.find((i) => i.Update?.Key?.SK === 'ACTIVITY')?.Update;
+    expect(activity?.ConditionExpression).toBeUndefined();
+    expect(activity?.UpdateExpression).toContain('if_not_exists(lastSignInAt');
   });
 
   it('[FR-003] an existing profile answers 200 without any write', async () => {

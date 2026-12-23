@@ -110,3 +110,51 @@ describe('platform smoke (deployed env)', () => {
     expect(valid).toBe(true);
   });
 });
+
+// 002 smoke additions [NFR-009]: the 22 routes added by 002 (api-account and api-admin) sit behind the JWT
+// authorizer, so each one must answer 401 without a token. The changed GET /v1/me/session is covered above.
+// `/v1/admin/me` with a non-staff token is out of scope here (acceptance suite, T053).
+const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000';
+const NEW_ROUTES_002: readonly (readonly [string, string])[] = [
+  ['GET', '/v1/me/preferences'],
+  ['PUT', '/v1/me/preferences'],
+  ['POST', '/v1/me/email-change'],
+  ['POST', '/v1/me/email-change/verify'],
+  ['POST', '/v1/me/exports'],
+  ['GET', '/v1/me/exports'],
+  ['GET', `/v1/me/exports/${UNKNOWN_ID}`],
+  ['GET', `/v1/me/exports/${UNKNOWN_ID}/download`],
+  ['POST', '/v1/me/deletion'],
+  ['POST', '/v1/me/acceptances'],
+  ['GET', '/v1/admin/me'],
+  ['POST', '/v1/admin/users/search'],
+  ['GET', `/v1/admin/users/${UNKNOWN_ID}`],
+  ['POST', `/v1/admin/users/${UNKNOWN_ID}/disable`],
+  ['POST', `/v1/admin/users/${UNKNOWN_ID}/enable`],
+  ['POST', `/v1/admin/users/${UNKNOWN_ID}/resend-verification`],
+  ['POST', `/v1/admin/users/${UNKNOWN_ID}/quota-reset`],
+  ['POST', `/v1/admin/users/${UNKNOWN_ID}/suppression-clear`],
+  ['POST', `/v1/admin/users/${UNKNOWN_ID}/mfa-reset`],
+  ['POST', `/v1/admin/users/${UNKNOWN_ID}/deletion`],
+  ['PUT', `/v1/admin/users/${UNKNOWN_ID}/roles`],
+  ['GET', '/v1/admin/audit'],
+];
+
+describe('002 account and back-office smoke (deployed env)', () => {
+  it.each(NEW_ROUTES_002)(
+    '[NFR-009] %s %s without a token returns 401 in the error model',
+    async (method, path) => {
+      const res = await fetchWithRetry(
+        `${env.apiUrl}${path}`,
+        { method },
+        { accept: (r) => r.status === 401 },
+      );
+      expect(res.status).toBe(401);
+      const body: unknown = await res.json();
+      const valid =
+        ApiErrorSchema.safeParse(body).success || GatewayErrorSchema.safeParse(body).success;
+      expect(valid).toBe(true);
+      expect(JSON.stringify(body)).not.toMatch(/stack|\.ts:\d+|\.js:\d+/i);
+    },
+  );
+});

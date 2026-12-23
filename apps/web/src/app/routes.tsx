@@ -9,16 +9,16 @@ import type * as AuthPagesModule from '../pages/auth/index.ts';
 import { AppPlaceholder } from '../pages/AppPlaceholder.tsx';
 import { AuthCallback } from '../pages/AuthCallback.tsx';
 import { Home } from '../pages/Home.tsx';
-import { LegalPlaceholder } from '../pages/legal/LegalPlaceholder.tsx';
+import type { LegalSlug } from '../pages/legal/LegalPage.tsx';
 import { ShellLoading } from './Layout.tsx';
 import { NotFound } from './NotFound.tsx';
 import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
 import { ShellRoute } from './ShellRoute.tsx';
 
-/** Loads the admin placeholder chunk on demand (separate bundle, PFR-020). */
+/** Loads the back-office chunk on demand (separate bundle, PFR-020, D14). */
 export async function loadAdminComponent(): Promise<ComponentType> {
-  return (await import('../admin/AdminPlaceholder.tsx')).AdminPlaceholder;
+  return (await import('../admin/AdminApp.tsx')).AdminApp;
 }
 
 type AuthPages = typeof AuthPagesModule;
@@ -37,6 +37,45 @@ export function loadSecuritySettings(env?: 'dev' | 'prod'): () => Promise<Compon
     };
   };
 }
+
+/** Lazy loader of the privacy settings: export and account deletion (chunk `settings`). */
+export async function loadPrivacySettings(): Promise<ComponentType> {
+  return (await import('../pages/settings/PrivacySettings.tsx')).PrivacySettings;
+}
+
+/** Lazy loaders of the settings hub, profile and notification pages (chunk `settings`). */
+export async function loadSettingsHub(): Promise<ComponentType> {
+  return (await import('../pages/settings/SettingsHub.tsx')).SettingsHub;
+}
+export async function loadProfileSettings(): Promise<ComponentType> {
+  return (await import('../pages/settings/ProfileSettings.tsx')).ProfileSettings;
+}
+export async function loadNotificationSettings(): Promise<ComponentType> {
+  return (await import('../pages/settings/NotificationSettings.tsx')).NotificationSettings;
+}
+
+/** Lazy loader of the public account-deleted confirmation page. */
+export async function loadAccountDeleted(): Promise<ComponentType> {
+  return (await import('../pages/AccountDeleted.tsx')).AccountDeleted;
+}
+
+/** Lazy loader of one legal document page (chunk `legal`, public). */
+export function loadLegalPage(slug: LegalSlug): () => Promise<ComponentType> {
+  return async () => {
+    const { LegalPage } = await import('../pages/legal/LegalPage.tsx');
+    return function LegalRoute() {
+      return <LegalPage slug={slug} />;
+    };
+  };
+}
+
+const LEGAL_ROUTES: readonly (readonly [LegalSlug, RouteHandle['titleKey']])[] = [
+  ['terms', 'legal:pages.terms.title'],
+  ['privacy', 'legal:pages.privacy.title'],
+  ['ai-disclaimer', 'legal:pages.aiDisclaimer.title'],
+  ['legal-notice', 'legal:pages.legalNotice.title'],
+  ['accessibility', 'legal:pages.accessibility.title'],
+];
 
 const handle = (titleKey: RouteHandle['titleKey']): RouteHandle => ({ titleKey });
 
@@ -95,13 +134,40 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               children: [
                 { index: true, Component: AppPlaceholder, handle: handle('nav.app') },
                 {
+                  id: 'settings-hub',
+                  path: 'settings',
+                  handle: handle('account:hub.title'),
+                  lazy: { Component: loadSettingsHub },
+                },
+                {
+                  path: 'settings/profile',
+                  handle: handle('account:profile.title'),
+                  lazy: { Component: loadProfileSettings },
+                },
+                {
+                  path: 'settings/notifications',
+                  handle: handle('account:notifications.title'),
+                  lazy: { Component: loadNotificationSettings },
+                },
+                {
                   id: 'settings',
                   path: 'settings/security',
                   handle: handle('settings:security.title'),
                   lazy: { Component: loadSecuritySettings(options.env) },
                 },
+                {
+                  id: 'privacy',
+                  path: 'settings/privacy',
+                  handle: handle('account:privacy.title'),
+                  lazy: { Component: loadPrivacySettings },
+                },
                 { path: '*', Component: NotFound, handle: handle('notFound.title') },
               ],
+            },
+            {
+              path: 'account-deleted',
+              handle: handle('account:deletion.deletedTitle'),
+              lazy: { Component: loadAccountDeleted },
             },
             {
               id: 'admin',
@@ -109,16 +175,11 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               handle: handle('nav.admin'),
               lazy: { Component: loadAdminComponent },
             },
-            {
-              path: 'legal/terms',
-              element: <LegalPlaceholder kind="terms" />,
-              handle: handle('placeholders.legal.terms.title'),
-            },
-            {
-              path: 'legal/privacy',
-              element: <LegalPlaceholder kind="privacy" />,
-              handle: handle('placeholders.legal.privacy.title'),
-            },
+            ...LEGAL_ROUTES.map(([slug, titleKey]): RouteObject => ({
+              path: `legal/${slug}`,
+              handle: handle(titleKey),
+              lazy: { Component: loadLegalPage(slug) },
+            })),
             {
               path: 'auth/callback',
               Component: AuthCallback,

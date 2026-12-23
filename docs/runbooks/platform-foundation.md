@@ -27,6 +27,7 @@ IAM policy details (what each file allows, size budget, maintainer access, Acces
 17. [AV definitions troubleshooting](#17-av-definitions-troubleshooting)
 18. [First deploy fails with AccessDenied](#18-first-deploy-fails-with-accessdenied)
 19. [Identity (feature 001)](#19-identity-feature-001)
+20. [Account, privacy and back office (002)](#20-account-privacy-and-back-office-002)
 
 ## 1. Conventions
 
@@ -962,3 +963,177 @@ The audit trail itself is in the table `truffe-pet-health-<env>-audit`. Event na
 - Quality report with the residual risks: `docs/quality/001-identity-access-i18n-pwa/asvs-l2.md`.
 - Dev verification after the merge (T061 and T085): `docs/quality/001-identity-access-i18n-pwa/deploy-dev-verification.md`.
 - IAM details: [`iam/README.md`](../../iam/README.md).
+
+## 20. Account, privacy and back office (002)
+
+Requirements: FR-192, FR-193, FR-215, FR-029, FR-021, FR-024, FR-025, FR-027 (spec 002, ADR-0018, ADR-0003 amendment). Last updated 2026-12-22.
+
+Names used below: functions `truffe-pet-health-<env>-{export-worker,purge-worker,account-jobs}`, state machine `truffe-pet-health-<env>-account-purge`, SQS queue `truffe-pet-health-<env>-export-failed`, alarm `truffe-pet-health-<env>-account-errors`, schedule `account-jobs-daily` (03:00 Europe/Paris), main table `truffe-pet-health-<env>-main`.
+
+### 20.1 First admin bootstrap (OQ-7)
+
+The back office accepts a staff user only when the token claim, the live Cognito group **and** TOTP are all present, so enable TOTP first. Otherwise every back-office route answers 404.
+
+1. Sign in to the web app with your own account and enable the authenticator app (Settings, Security). Confirm that sign-in now asks for a code.
+2. Read the pool id and your user name (the `sub`) with the admin profile.
+
+   ```bash
+   aws cloudformation describe-stacks --stack-name TruffePetHealth-Dev-Auth --region eu-west-1 --profile <admin-profile> \
+     --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text
+   aws cognito-idp list-users --user-pool-id <user-pool-id> --filter 'email = "<your-email>"' \
+     --region eu-west-1 --profile <operator-profile>
+   ```
+
+3. Add yourself to the group, with the operator profile (group membership is allowed in both envs).
+
+   ```bash
+   aws cognito-idp admin-add-user-to-group --user-pool-id <user-pool-id> --username <username-or-sub> \
+     --group-name admin --region eu-west-1 --profile <operator-profile>
+   ```
+
+4. Sign out and sign in again: the group reaches the token at the next token refresh or sign-in. Open `/admin`.
+
+Expected outcome: `GET /v1/admin/me` returns 200 with the role `admin`. If it returns 404, check that TOTP is enabled (`aws cognito-idp admin-get-user`, `UserMFASettingList` contains `SOFTWARE_TOKEN_MFA`) and that you signed in again.
+
+Use `--group-name support` or `rules-editor` for the other roles. Prod uses the same command with the prod pool id (`TruffePetHealth-Prod-Auth`).
+
+### 20.2 Staff onboarding and offboarding (FR-193)
+
+- **Onboard**: the person signs up like any user and enables TOTP. An `admin` then grants the role in the back office (user page, roles, with a reason). The change is audited (`admin.role.granted`) and takes effect at the person's next token refresh.
+- **Offboard**: an `admin` removes the roles in the back office (`admin.role.removed`). Access stops at once for routes that check the live group, even before the token expires.
+- **If no admin can sign in** (lost device, last admin): the owner uses the CLI with the operator profile: `aws cognito-idp admin-remove-user-from-group` or `admin-add-user-to-group` (same arguments as 20.1). There is no staff list route; read a user's roles on the user page.
+
+### 20.3 Account purge: failed executions and redrive
+
+The `account-purge` state machine (Step Functions Standard) deletes the identity first, then the data units, then the user partition, then completes the evidence. Each task loops on a cursor, so a long purge is normal. Expect minutes in dev because of the 8 WCU table.
+
+List failed executions (the execution name is the `deletionId`):
+
+```bash
+aws stepfunctions list-executions --state-machine-arn <account-purge-arn> --status-filter FAILED \
+  --region eu-west-1 --profile <readonly-profile>
+```
+
+The ARN is the output `AccountPurgeStateMachineArn` of `TruffePetHealth-<Env>-Workflows`.
+
+Redrive a failed execution from the failed step (allowed 14 days after the failure). The operator role can do it in dev and in prod:
+
+```bash
+aws stepfunctions redrive-execution --execution-arn <execution-arn> --region eu-west-1 --profile <operator-profile>
+```
+
+If the execution is older than 14 days or cannot be redriven, do nothing by hand. The **reconciler** (phase `reconcile` of `account-jobs`, daily) finds deletion evidence still in `PURGEPENDING` for more than 1 hour with no live execution and starts a new execution named `<deletionId>-r<n>`. The purge units are idempotent, so a restart is safe. The evidence item loses `pendingSub` only when the purge completes (FR-027).
+
+The failure also raises the `account-errors` alarm (20.6).
+
+### 20.4 Export failures: the `export-failed` queue
+
+`export-worker` is invoked asynchronously (2 retries, 6 hours maximum age). After the last failure Lambda sends the event to the SQS queue `export-failed`. **No code reads this queue** (no polling cost, ADR-0003 amendment). It keeps messages for 14 days. The user sees the export as failed, and the stuck-export sweep of `account-jobs` marks an export that stays `pending` after 24 hours as `failed`, so the user can request a new one.
+
+Inspect it with the operator profile. `--visibility-timeout 0` leaves the message in the queue.
+
+```bash
+aws sqs get-queue-url --queue-name truffe-pet-health-dev-export-failed --region eu-west-1 --profile <operator-profile>
+aws sqs get-queue-attributes --queue-url <queue-url> --attribute-names ApproximateNumberOfMessages \
+  --region eu-west-1 --profile <operator-profile>
+aws sqs receive-message --queue-url <queue-url> --max-number-of-messages 10 --visibility-timeout 0 \
+  --message-attribute-names All --attribute-names All --region eu-west-1 --profile <operator-profile>
+```
+
+The body holds the failed payload (`exportId`, the user `sub`) and the error. The `sub` is a pseudonymous identifier: do not paste it in tickets or chats. Find the cause in the logs of `export-worker` (20.7, log lines carry the error name only).
+
+After fixing the cause, there is nothing to redrive: ask the user to request a new export (the export gate is released on failure). Then delete the handled messages (`aws sqs purge-queue`, or `delete-message`). A message left in the queue keeps the `account-errors` alarm in alarm.
+
+### 20.5 Daily `account-jobs` run, and the dev clock override
+
+`account-jobs` runs every day at 03:00 Europe/Paris from the EventBridge schedule `account-jobs-daily`. One run does four phases in order, with a time budget (about 8 minutes) and a campaign pace of about 3 users per second:
+
+| Phase | What it does |
+|---|---|
+| `inactivity-warn` | warns accounts inactive for 36 months by email and schedules the deletion 30 days later (`PURGEDUE#<date>`) |
+| `inactivity-purge` | starts the deletion of accounts whose `PURGEDUE#` date is reached, from the stored watermark to today |
+| `reconcile` | restarts stuck purges (20.3) and marks stuck exports failed (20.4) |
+| `legal-campaign` | emails users about a material legal version (20.9) |
+
+**Inactivity deletions never start on an environment without an email sender.** The warning email is the legal precondition. When the mailer reports `SecurityEmailSkipped` (no `fallbackFromEmail` and no domain, see 19.3 and OQ-1), the notice is treated as not delivered: the account is not advanced to `PURGEDUE#` and is retried on the next run. So on dev, until OQ-1 is answered, no account is ever deleted for inactivity.
+
+Run the jobs by hand in dev, and use the clock override. The override works only where `ALLOW_CLOCK_OVERRIDE=true` (dev; the config schema refuses it for prod, and the function answers `clock override refused` otherwise). Use the operator profile.
+
+```bash
+aws lambda invoke --function-name truffe-pet-health-dev-account-jobs --region eu-west-1 --profile <operator-profile> \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"phase":"inactivity-warn","asOf":"2029-12-22T03:00:00Z"}' .tmp-out.json && cat .tmp-out.json
+```
+
+- `phase` is one of `inactivity-warn`, `inactivity-purge`, `reconcile`, `legal-campaign`, or `all` (default).
+- With `asOf`, the purge phase queries `asOf - 30 d ... asOf` and does **not** move its watermark.
+- **Warning**: `inactivity-warn` with `asOf` about 37 months ahead warns **every** dev account. Use it only on the synthetic acceptance accounts, and check how many dev accounts exist first.
+- The output is one object per phase (counts only). No address, token or name is logged.
+
+### 20.6 Alarm `account-errors`
+
+Alarm `truffe-pet-health-<env>-account-errors` (NFR-029) goes to the alarm topic. It sums, over 15 minutes: errors of `export-worker`, `purge-worker` and `account-jobs`, failed or timed-out `account-purge` executions, and the number of messages in `export-failed`. Errors of `api-account` and `api-admin` are covered by the `api-5xx-rate` alarm.
+
+1. Open the alarm and look at which metric moved.
+2. Function errors: run the Logs Insights queries in 20.7.
+3. Failed or timed-out purge: 20.3.
+4. Message in `export-failed`: 20.4. Clear the queue when handled, or the alarm stays on.
+
+### 20.7 Logs Insights queries for the jobs
+
+Log groups: `/aws/lambda/truffe-pet-health-<env>-account-jobs`, `...-purge-worker`, `...-export-worker`, and the state machine group (`.../states/account-purge`).
+
+```text
+# Outcome of each phase of the daily run
+fields @timestamp, phase, scanned, sent, skipped, failed
+| filter @message like /account-jobs phase done/
+| sort @timestamp desc
+| limit 50
+
+# Phase failures and error names
+fields @timestamp, phase, errorName, @message
+| filter @message like /phase failed/ or @message like /reconcile failed/
+| sort @timestamp desc
+
+# Skipped notices: an email sender is missing (inactivity does not advance)
+fields @timestamp, @message
+| filter @message like /SecurityEmailSkipped/
+| stats count() by bin(1d)
+```
+
+Field names follow the log lines of `services/api/src/account/jobs.ts`. If a field is empty, open one raw line first.
+
+### 20.8 Emails and the 50 per day Cognito limit (OQ-1)
+
+Two kinds of email leave the platform in 002:
+
+- **Cognito emails** (email-change code, verification, reset): sent with the Cognito default sender while there is no domain. The cap is 50 per day per AWS account, shared by dev and prod (19.3). The email-change request is one more consumer of that cap. Keep acceptance runs low.
+- **App emails** (export ready, deletion confirmation, inactivity warning, legal update, security notices): sent with SES from `fallbackFromEmail` or from the domain sender. Without a sender they are skipped and the mailer logs `SecurityEmailSkipped`. The user flows keep working, but the inactivity deletion does not start (20.5).
+
+OQ-1 stays open: the owner provides the address for `fallbackFromEmail`, then verifies it in SES (10.2). OQ-2 (QA mailbox): the email-change code can only be read manually until it is answered. OQ-3 (support contact) and OQ-5 (publisher identity for the Legal Notice, placeholders in sequence 1) stay open as listed in the spec; OQ-6 (legal review) is needed before launch (slice 011). Do not invent values.
+
+### 20.9 Legal documents: update procedure (ADR-0018)
+
+Legal texts are markdown files in `packages/shared/src/legal/content/{fr,en}/` and a manifest, `packages/shared/src/legal/manifest.ts`, which holds one entry per version with its SHA-256. There is no table and no admin screen.
+
+**Correct a version that has not been published** (no deploy yet, no user has accepted it):
+
+1. Edit the markdown files, in both languages.
+2. Recompute the hashes: `cd packages/shared && node scripts/rehash-legal.mjs`. The script rewrites the hashes of `*.v1.md` files in the manifest.
+3. Run `npm test` in `packages/shared` (the manifest test checks every hash), commit, open a PR, merge. The merge deploys dev.
+
+**Publish a new version** (published text is immutable, never edit it):
+
+1. Add the new markdown files (`<type>.v<seq>.md`, FR and EN) and a new manifest entry with `seq + 1`, `versionLabel`, `effectiveAt` and its hashes. The `rehash-legal.mjs` script covers only the `v1` entries, so compute the new hash by hand (SHA-256 of the file with `\n` line ends) or extend the script.
+2. Set `material: true` only for a change that affects users' rights. A material version has two effects: signed-in users see the acceptance gate until they accept, and the daily `account-jobs` campaign sends each active user one email (FR-029). A non-material version has neither.
+3. PR, merge, deploy. The campaign starts at the next 03:00 run (or run `account-jobs` by hand with `{"phase":"legal-campaign"}` in dev).
+
+The campaign walks the inactivity buckets and the next 30 purge-due days. It keeps a cursor in `SYS#JOBS/legal-notice#<type>#<seq>` and one marker per user, `USER#<sub>/LEGALNOTICE#<type>#<seq>`, so a user is never mailed twice. The marker is kept for the life of the account as proof of notice and goes with the account on purge. A send that is skipped or failed removes the marker, so the user is retried on the next run.
+
+Known limit: a campaign that is still running in the next month does not visit that month's bucket, so a user who signs in during that month, before their old bucket was walked, is not mailed (code review 2, N1). The acceptance gate still applies to them.
+
+### 20.10 Related
+
+- Quality reports: `docs/quality/002-account-privacy-backoffice/` (reviews, ASVS, IAM reconciliation, data model review).
+- Data model of the slice: `specs/002-account-privacy-backoffice/data-model.md`.
+- Operator and admin console policies: [`iam/README.md`](../../iam/README.md).

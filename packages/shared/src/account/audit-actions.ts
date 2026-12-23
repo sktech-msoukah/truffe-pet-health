@@ -1,0 +1,31 @@
+// Audit actions added by 002 (spec CL-22) [FR-194] [NFR-014]. Merged into `AuditAction` (identity/audit-actions.ts).
+export const AccountAuditAction = {
+  PREFERENCES_CHANGED: 'account.preferences.changed',
+  EMAIL_CHANGE_REQUESTED: 'account.email.change.requested',
+  EMAIL_CHANGE_CONFLICT: 'account.email.change.conflict',
+  EMAIL_CHANGED: 'account.email.changed',
+  EXPORT_REQUESTED: 'account.export.requested',
+  EXPORT_READY: 'account.export.ready',
+  EXPORT_FAILED: 'account.export.failed',
+  EXPORT_DOWNLOADED: 'account.export.downloaded',
+  DELETION_REQUESTED: 'account.deletion.requested',
+  DELETION_COMPLETED: 'account.deletion.completed',
+  INACTIVITY_WARNED: 'account.inactivity.warned',
+  INACTIVITY_CANCELLED: 'account.inactivity.cancelled',
+  LEGAL_ACCEPTED: 'account.legal.accepted',
+  LEGAL_NOTICE_SENT: 'account.legal.notice.sent',
+  SUPPORT_USER_SEARCHED: 'support.user.searched',
+  SUPPORT_USER_VIEWED: 'support.user.viewed',
+  SUPPORT_ACCOUNT_DISABLED: 'support.account.disabled',
+  SUPPORT_ACCOUNT_ENABLED: 'support.account.enabled',
+  SUPPORT_VERIFICATION_RESENT: 'support.verification.resent',
+  SUPPORT_QUOTA_RESET: 'support.quota.reset',
+  SUPPORT_SUPPRESSION_CLEARED: 'support.suppression.cleared',
+  SUPPORT_MFA_RESET: 'support.mfa.reset',
+  SUPPORT_ACCOUNT_DELETION: 'support.account.deletion',
+  ADMIN_ROLE_GRANTED: 'admin.role.granted',
+  ADMIN_ROLE_REMOVED: 'admin.role.removed',
+  ADMIN_AUDIT_VIEWED: 'admin.audit.viewed',
+} as const;
+
+export type AccountAuditAction = (typeof AccountAuditAction)[keyof typeof AccountAuditAction];

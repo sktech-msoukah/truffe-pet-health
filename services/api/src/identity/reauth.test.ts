@@ -5,10 +5,11 @@ import {
   CognitoIdentityProviderClient,
   RevokeTokenCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { DeleteCommand, DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { InvalidCredentialsError, RateLimitedError } from '../platform/errors.ts';
-import { reauthenticate, refreshTokenOf, revoke } from './reauth.ts';
+import { clearLockoutAfterReauth, reauthenticate, refreshTokenOf, revoke } from './reauth.ts';
 
 const cognito = mockClient(CognitoIdentityProviderClient);
 const named = (name: string, message = 'x') => Object.assign(new Error(message), { name });
@@ -136,5 +137,43 @@ describe('revoke', () => {
       refreshTokenOf({ kind: 'tokens', accessToken: 'a', refreshToken: 'r', viaMfa: false }),
     ).toBe('r');
     expect(refreshTokenOf({ kind: 'mfa', session: 's' })).toBeUndefined();
+  });
+});
+
+describe('clearLockoutAfterReauth', () => {
+  const ddb = mockClient(DynamoDBDocumentClient);
+  const SUB = 'a0000000-6c1b-4d3e-9f7a-2b1c3d4e5f60';
+
+  beforeEach(() => {
+    ddb.reset();
+    process.env.MAIN_TABLE_NAME = 'main-table';
+  });
+
+  it('[FR-008] decrements the failed-attempt counter by one instead of deleting it', async () => {
+    ddb.on(UpdateCommand).resolves({});
+    await clearLockoutAfterReauth(SUB, { kind: 'mfa', session: 's' });
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(0);
+    const input = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(input.UpdateExpression).toBe('SET failedAttempts = failedAttempts - :one');
+    expect(input.ConditionExpression).toBe(
+      'failedAttempts > :zero AND attribute_not_exists(lockedUntil)',
+    );
+  });
+
+  it('[FR-008] ignores a failed condition (counter already zero or locked)', async () => {
+    ddb.on(UpdateCommand).rejects(named('ConditionalCheckFailedException'));
+    await expect(
+      clearLockoutAfterReauth(SUB, { kind: 'mfa', session: 's' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('[FR-008] does nothing when the result is not an mfa challenge', async () => {
+    await clearLockoutAfterReauth(SUB, {
+      kind: 'tokens',
+      accessToken: 'a',
+      refreshToken: 'r',
+      viaMfa: false,
+    });
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 });

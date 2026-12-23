@@ -131,6 +131,7 @@ export const createProfileWithConsents = async (
   const { terms, privacy, age15 } = pending.consents;
   const at = pending.acceptedAt;
   const lang = pending.language;
+  const inactiveBucket = gsi2.inactive(now.slice(0, 7), sub);
   const consent = (
     docType: 'terms' | 'privacy' | 'age15',
     seq: number,
@@ -183,6 +184,27 @@ export const createProfileWithConsents = async (
           consent('terms', terms.seq, terms.versionLabel, terms.lang),
           consent('privacy', privacy.seq, privacy.versionLabel, privacy.lang),
           consent('age15', age15.seq, String(age15.seq), lang),
+          // CL-13/F-01: unconditional ACTIVITY upsert (post-auth may already have written it before consent recovery).
+          {
+            Update: {
+              TableName: table(),
+              Key: keys.userActivity(sub),
+              UpdateExpression:
+                'SET #et = :et, lastSignInAt = if_not_exists(lastSignInAt, :now), #gsi2pk = if_not_exists(#gsi2pk, :gsi2pk), #gsi2sk = if_not_exists(#gsi2sk, :gsi2sk), #updatedAt = :now',
+              ExpressionAttributeNames: {
+                '#et': ATTR.ENTITY_TYPE,
+                '#gsi2pk': ATTR.GSI2PK,
+                '#gsi2sk': ATTR.GSI2SK,
+                '#updatedAt': ATTR.UPDATED_AT,
+              },
+              ExpressionAttributeValues: {
+                ':et': 'UserActivity',
+                ':now': now,
+                ':gsi2pk': inactiveBucket.GSI2PK,
+                ':gsi2sk': inactiveBucket.GSI2SK,
+              },
+            },
+          },
           ...(pendingKey === null ? [] : [{ Delete: { TableName: table(), Key: pendingKey } }]),
         ],
       }),
@@ -202,6 +224,7 @@ const updateProfile = async (
   setExpr: string,
   values: Record<string, unknown>,
   names: Record<string, string> = {},
+  removeExpr?: string,
 ): Promise<string> => {
   const now = new Date().toISOString();
   try {
@@ -209,7 +232,7 @@ const updateProfile = async (
       new UpdateCommand({
         TableName: table(),
         Key: keys.userProfile(sub),
-        UpdateExpression: `SET ${setExpr}, updatedAt = :now ADD #v :one`,
+        UpdateExpression: `SET ${setExpr}, updatedAt = :now${removeExpr === undefined ? '' : ` REMOVE ${removeExpr}`} ADD #v :one`,
         ConditionExpression: 'attribute_exists(PK)',
         ExpressionAttributeNames: { '#v': ATTR.VERSION, ...names },
         ExpressionAttributeValues: { ...values, ':now': now, ':one': 1 },
@@ -232,7 +255,14 @@ export const bumpTokensValidAfter = async (sub: string): Promise<string> => {
 };
 
 export const setMfaEnabled = async (sub: string, enabled: boolean): Promise<void> => {
-  await updateProfile(sub, 'mfaEnabled = :m', { ':m': enabled });
+  // CL-18: enabling MFA again clears the support reset marker.
+  await updateProfile(
+    sub,
+    'mfaEnabled = :m',
+    { ':m': enabled },
+    {},
+    enabled ? 'mfaResetAt' : undefined,
+  );
 };
 
 /** Writes PROFILE.language then the Cognito `locale` attribute (FR-034). Both writes are idempotent. */

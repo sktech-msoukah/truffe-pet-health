@@ -16,13 +16,13 @@ import {
   DEFAULT_LANG,
   DEFAULT_NAMESPACE,
   LANG_STORAGE_KEY,
-  NAMESPACES,
+  WEB_NAMESPACES,
   NON_SUPPORTED_BROWSER_LANG,
   SUPPORTED_LANGS,
   isSupportedLang,
   matchSupportedLang,
   resolveVisitorLang,
-  resources,
+  webResources,
   type NamespaceMessages,
   type SupportedLang,
 } from '@truffe-pet-health/shared/i18n';
@@ -109,10 +109,10 @@ export async function createI18n(lng: SupportedLang): Promise<I18n> {
   instance.use(new ICU()).use(initReactI18next);
   await instance.init({
     lng,
-    resources,
+    resources: webResources,
     supportedLngs: SUPPORTED_LANGS,
     fallbackLng: DEFAULT_LANG,
-    ns: NAMESPACES,
+    ns: WEB_NAMESPACES,
     defaultNS: DEFAULT_NAMESPACE,
     // React escapes output; i18next-icu does not apply escapeValue anyway.
     interpolation: { escapeValue: false },

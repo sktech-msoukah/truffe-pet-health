@@ -48,6 +48,8 @@ export type PlatformContext = Context & {
   correlationId?: string;
   /** Set by the auth-context middleware on protected routes. */
   auth?: AuthContext;
+  /** Set by the staff-guard middleware: the roles confirmed by both the token and Cognito (D8). */
+  staffRoles?: readonly StaffGroup[];
   /** Set by the validate middleware. */
   input?: ValidatedInput;
 };

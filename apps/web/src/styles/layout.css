@@ -96,6 +96,10 @@
   flex: 1 0 auto;
   width: 100%;
   max-width: var(--content-max);
+  /* The footer starts below the first screen: it never paints in the first viewport (LCP) and never
+     moves visibly when the page content grows (CLS). Short pages simply scroll a little. */
+  min-height: calc(100vh - 2rem);
+  min-height: calc(100svh - 2rem);
   margin: 0 auto;
   padding: var(--space-6) var(--space-4);
 }
@@ -215,4 +219,55 @@ button.shell-nav__link {
 
 .boot-splash p {
   margin: 0;
+}
+
+.shell-footer {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.shell-footer__nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding: 0 var(--space-4);
+  list-style: none;
+  max-width: var(--content-max);
+  margin-inline: auto;
+}
+
+.shell-footer__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.legal-page {
+  overflow-wrap: anywhere;
+}
+
+.legal-page__version {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.legal-table {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.legal-table table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.legal-table th,
+.legal-table td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-2);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: normal;
 }

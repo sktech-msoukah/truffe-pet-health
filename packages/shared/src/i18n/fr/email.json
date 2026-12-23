@@ -59,5 +59,47 @@
     "title": "Authentification à deux facteurs désactivée",
     "body": "L’authentification à deux facteurs a été désactivée sur votre compte le {date} à {time}.",
     "ignore": "Si vous n’êtes pas à l’origine de cette action, réinitialisez votre mot de passe et contactez le support."
+  },
+  "emailChangeRequested": {
+    "subject": "Demande de changement d’adresse e-mail Truffe",
+    "title": "Changement d’adresse demandé",
+    "body": "Une demande de changement de l’adresse e-mail de votre compte Truffe a été faite. Votre adresse actuelle reste active jusqu’à la confirmation de la nouvelle.",
+    "ignore": "Si vous n’êtes pas à l’origine de cette demande, réinitialisez votre mot de passe sans attendre."
+  },
+  "emailChanged": {
+    "subject": "Votre adresse e-mail Truffe a été modifiée",
+    "title": "Adresse e-mail modifiée",
+    "body": "L’adresse e-mail de votre compte Truffe a été modifiée le {date}. Les prochains messages seront envoyés à la nouvelle adresse.",
+    "ignore": "Si vous n’êtes pas à l’origine de ce changement, contactez-nous sans attendre."
+  },
+  "exportReady": {
+    "subject": "Votre export de données Truffe est prêt",
+    "title": "Votre export est prêt",
+    "body": "Votre export de données est prêt. Vous pouvez le télécharger jusqu’au {date} depuis la page Vie privée de votre compte : {url}",
+    "ignore": "Si vous n’avez pas demandé cet export, ignorez ce message."
+  },
+  "deletionConfirmation": {
+    "subject": "Votre compte Truffe a été supprimé",
+    "title": "Compte supprimé",
+    "body": "Votre compte Truffe a été supprimé et ne peut plus être utilisé. Toutes vos données seront définitivement effacées sous 30 jours, et les sauvegardes sous 35 jours. Cette suppression est irréversible.",
+    "ignore": "Si vous n’êtes pas à l’origine de cette demande, contactez le support Truffe sans attendre."
+  },
+  "inactivityWarning": {
+    "subject": "Votre compte Truffe sera supprimé pour inactivité",
+    "title": "Compte inactif",
+    "body": "Votre compte Truffe est inactif depuis un certain temps. Il sera supprimé le {date} si vous ne vous connectez pas d’ici là.",
+    "ignore": "Pour conserver votre compte, il suffit de vous connecter."
+  },
+  "legalMaterialUpdate": {
+    "subject": "Mise à jour de nos documents juridiques Truffe",
+    "title": "Mise à jour importante",
+    "body": "Nous avons mis à jour nos {document}, version {version}, en vigueur depuis le {date}. Vous devrez en prendre connaissance à votre prochaine connexion.",
+    "ignore": "Vous pouvez consulter tous nos documents à tout moment depuis le pied de page de Truffe."
+  },
+  "mfaResetBySupport": {
+    "subject": "L’authentification à deux facteurs de votre compte Truffe a été réinitialisée",
+    "title": "Authentification à deux facteurs réinitialisée",
+    "body": "Notre équipe de support a réinitialisé l’authentification à deux facteurs de votre compte. Configurez-la à nouveau lors de votre prochaine connexion.",
+    "ignore": "Si vous n’avez pas demandé cette réinitialisation, contactez-nous sans attendre."
   }
 }

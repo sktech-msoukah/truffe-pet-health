@@ -43,6 +43,7 @@ import type { AuthStack } from './auth-stack.ts';
 import { TRIGGER_NAMES } from '../constructs/identity-triggers.ts';
 import type { DataStack } from './data-stack.ts';
 import type { FoundationStack } from './foundation-stack.ts';
+import type { WorkflowsStack } from './workflows-stack.ts';
 
 export interface ObservabilityStackProps extends AppStackProps {
   readonly foundation: FoundationStack;
@@ -50,6 +51,8 @@ export interface ObservabilityStackProps extends AppStackProps {
   readonly api: ApiStack;
   /** Identity trigger functions (001 T043). */
   readonly auth: AuthStack;
+  /** Account export / purge / jobs functions and the account-purge state machine (002 T043). */
+  readonly workflows: WorkflowsStack;
 }
 
 /** Metric emitted by the post-confirmation trigger (services/api/src/identity/triggers/post-confirmation.ts). */
@@ -61,6 +64,7 @@ export const OBSERVABILITY_NAMES = {
   api5xxAlarm: 'api-5xx-rate',
   identityErrorsAlarm: 'identity-errors',
   resetSignOutFailedAlarm: 'reset-signout-failed',
+  accountErrorsAlarm: 'account-errors',
   envBudget: 'monthly',
   accountBudget: 'account',
 } as const;
@@ -92,6 +96,8 @@ export class ObservabilityStack extends AppStack {
   public readonly identityErrorsAlarm: Alarm;
   /** Sum of `ResetSignOutFailed` (EMF, post-confirmation) >= 1 over 5 minutes (001, NFR-014). */
   public readonly resetSignOutFailedAlarm: Alarm;
+  /** Account functions errors + purge executions failed/timed out + export-failed depth (002, NFR-029). */
+  public readonly accountErrorsAlarm: Alarm;
   public readonly envBudget: CfnBudget;
   /** Prod only. */
   public readonly accountBudget: CfnBudget | undefined;
@@ -102,6 +108,7 @@ export class ObservabilityStack extends AppStack {
     this.data = props.data;
     this.api = props.api;
     this.auth = props.auth;
+    const account = props.workflows.accountFlows;
     const { config } = this;
     const topic = this.foundation.alarmTopic;
     const httpApi = this.api.httpApi;
@@ -177,6 +184,45 @@ export class ObservabilityStack extends AppStack {
     });
     this.resetSignOutFailedAlarm.addAlarmAction(new SnsAction(topic));
 
+    // --- Account errors alarm (002 T043, NFR-029) ------------------------------------------------
+    // Cost choice: CloudWatch bills an alarm on a metric-math expression per metric it uses
+    // (about USD 0.10 per metric per month, standard resolution). The plan's expression used 8
+    // metrics (5 functions + 2 executions + queue = about USD 0.80). Folded to 6 metrics (about
+    // USD 0.60 per env): Errors of the 3 Workflows functions (export-worker, purge-worker,
+    // account-jobs), ExecutionsFailed + ExecutionsTimedOut of account-purge, and the depth of
+    // export-failed. api-account / api-admin errors surface as 5xx and stay covered by the existing
+    // api-5xx-rate alarm, so they are not repeated here. One alarm keeps the plan's name.
+    const acPeriod = Duration.minutes(15);
+    const acMetrics: Record<string, IMetric> = {
+      e0: account.exportWorker.fn.metricErrors({ period: acPeriod, statistic: 'Sum' }),
+      e1: account.purgeWorker.fn.metricErrors({ period: acPeriod, statistic: 'Sum' }),
+      e2: account.jobs.fn.metricErrors({ period: acPeriod, statistic: 'Sum' }),
+      f0: account.stateMachine.metricFailed({ period: acPeriod, statistic: 'Sum' }),
+      t0: account.stateMachine.metricTimedOut({ period: acPeriod, statistic: 'Sum' }),
+      q0: account.exportFailedQueue.metricApproximateNumberOfMessagesVisible({
+        period: acPeriod,
+        statistic: 'Maximum',
+      }),
+    };
+    this.accountErrorsAlarm = new Alarm(this, 'AccountErrorsAlarm', {
+      alarmName: resourceName(config, OBSERVABILITY_NAMES.accountErrorsAlarm),
+      alarmDescription:
+        'Errors of export-worker, purge-worker or account-jobs, a failed or timed out account-purge execution, or a message in export-failed, over 15 minutes (NFR-029).',
+      metric: new MathExpression({
+        expression: Object.keys(acMetrics)
+          .map((k) => `FILL(${k}, 0)`)
+          .join(' + '),
+        label: 'account errors',
+        period: acPeriod,
+        usingMetrics: acMetrics,
+      }),
+      threshold: 0,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    this.accountErrorsAlarm.addAlarmAction(new SnsAction(topic));
+
     // --- Dashboard ---------------------------------------------------------------------------
     const avMetricsNamespace = avNamespace(config.envName);
     const avService = { service: AV_METRICS_SERVICE };
@@ -222,6 +268,7 @@ export class ObservabilityStack extends AppStack {
         alarms: [
           this.api5xxAlarm,
           this.identityErrorsAlarm,
+          this.accountErrorsAlarm,
           ...this.data.malwareScan.alarms.alarms,
         ],
         width: 8,
@@ -311,6 +358,28 @@ export class ObservabilityStack extends AppStack {
         ],
         view: LogQueryVisualizationType.BAR,
         width: 12,
+        height: 6,
+      }),
+    );
+
+    // Account (002): purge executions, export worker duration, job outcome (structured logs).
+    this.dashboard.addWidgets(
+      widget('account-purge executions', [
+        account.stateMachine.metricStarted({ period, statistic: 'Sum', label: 'started' }),
+        account.stateMachine.metricSucceeded({ period, statistic: 'Sum', label: 'succeeded' }),
+        account.stateMachine.metricFailed({ period, statistic: 'Sum', label: 'failed' }),
+        account.stateMachine.metricTimedOut({ period, statistic: 'Sum', label: 'timed out' }),
+      ]),
+      widget('export-worker duration (ms)', [
+        account.exportWorker.fn.metricDuration({ period, statistic: 'Average', label: 'average' }),
+        account.exportWorker.fn.metricDuration({ period, statistic: 'p95', label: 'p95' }),
+      ]),
+      new LogQueryWidget({
+        title: 'account-jobs outcome (log lines by level)',
+        logGroupNames: [account.jobs.logGroup.logGroupName],
+        queryLines: ['fields @timestamp, level', 'stats count(*) as lines by level, bin(1d)'],
+        view: LogQueryVisualizationType.BAR,
+        width: 8,
         height: 6,
       }),
     );

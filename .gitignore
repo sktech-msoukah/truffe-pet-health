@@ -30,3 +30,6 @@ test-results/
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# Local Lighthouse CI output
+.lighthouseci/

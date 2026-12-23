@@ -42,6 +42,9 @@ describe('i18n catalogues', () => {
       'errors',
       'reference',
       'email',
+      'account',
+      'legal',
+      'admin',
     ]);
     expect(resources.fr.common.skipLink).toBe('Aller au contenu principal');
     expect(resources.en.common.skipLink).toBe('Skip to main content');
@@ -238,6 +241,11 @@ const ERROR_KEYS: Record<(typeof ERROR_CODES)[number], string> = {
   MFA_NOT_ENABLED: 'mfaNotEnabled',
   EMAIL_DELIVERY_UNAVAILABLE: 'emailDeliveryUnavailable',
   MFA_ALREADY_ENABLED: 'mfaAlreadyEnabled',
+  INVALID_VERIFICATION_CODE: 'invalidVerificationCode',
+  EXPORT_NOT_READY: 'exportNotReady',
+  EXPORT_EXPIRED: 'exportExpired',
+  ACCOUNT_STATE_CONFLICT: 'accountStateConflict',
+  STAFF_MFA_REQUIRED: 'staffMfaRequired',
 };
 
 describe('001 catalogues', () => {

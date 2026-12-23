@@ -73,7 +73,7 @@ describe('PostConfirmation_ConfirmSignUp', () => {
     const out: unknown = await run('PostConfirmation_ConfirmSignUp');
     expect(out).toBeDefined();
     const items = ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems ?? [];
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(6);
     expect(writeAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'auth.email.verified',
@@ -96,6 +96,17 @@ describe('PostConfirmation_ConfirmSignUp', () => {
     );
     await expect(run('PostConfirmation_ConfirmSignUp')).resolves.toBeDefined();
     expect(writeAudit).toHaveBeenCalledTimes(1);
+  });
+
+  it('[FR-215] [CL-13] the ACTIVITY write is an unconditional upsert, so an existing ACTIVITY (post-auth first) keeps lastSignInAt and GSI2PK', async () => {
+    ddb.on(GetCommand).resolvesOnce({}).resolvesOnce({ Item: pending });
+    ddb.on(TransactWriteCommand).resolves({});
+    await run('PostConfirmation_ConfirmSignUp');
+    const items = ddb.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems ?? [];
+    const update = items.find((i) => i.Update !== undefined)?.Update;
+    expect(update?.ConditionExpression).toBeUndefined();
+    expect(update?.UpdateExpression).toContain('if_not_exists(lastSignInAt');
+    expect(update?.UpdateExpression).toContain('if_not_exists(#gsi2pk');
   });
 
   it('[FR-003] [NFR-014] profile already exists: info log, no write, no audit', async () => {

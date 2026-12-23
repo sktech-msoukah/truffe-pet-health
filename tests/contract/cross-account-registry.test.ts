@@ -4,12 +4,41 @@ import { describe, expect, it } from 'vitest';
 import {
   assertRegistryValid,
   crossAccountRegistry,
+  nonStaffRoutes,
   selfOnlyRoutes,
   findDuplicateRouteKeys,
   isValidRouteKey,
   validateEntry,
   type CrossAccountEntry,
 } from '../acceptance/cross-account/registry.ts';
+
+/** Every `METHOD /v1/...` pair of an OpenAPI contract (path keys at two-space indent, methods at four). */
+function contractRoutes(specPath: URL): Set<string> {
+  const yaml = readFileSync(specPath, 'utf8');
+  const routes = new Set<string>();
+  let currentPath = '';
+  for (const line of yaml.split('\n')) {
+    const pathMatch = /^ {2}(\/v1\/\S+):\s*$/.exec(line);
+    if (pathMatch) {
+      currentPath = pathMatch[1] ?? '';
+      continue;
+    }
+    const methodMatch = /^ {4}(get|post|put|patch|delete):\s*$/.exec(line);
+    if (methodMatch && currentPath) {
+      routes.add(`${(methodMatch[1] ?? '').toUpperCase()} ${currentPath}`);
+    }
+  }
+  return routes;
+}
+
+const CONTRACT_001 = new URL(
+  '../../specs/001-identity-access-i18n-pwa/contracts/openapi.yaml',
+  import.meta.url,
+);
+const CONTRACT_002 = new URL(
+  '../../specs/002-account-privacy-backoffice/contracts/openapi.yaml',
+  import.meta.url,
+);
 
 const entry = (routeKey: string): CrossAccountEntry => ({
   routeKey,
@@ -58,14 +87,35 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
     expect(selfOnlyRoutes.every((r) => r.includes(' /v1/me/'))).toBe(true);
   });
 
-  it('[NFR-010] every self-only route exists in the 001 contract', () => {
-    const yaml = readFileSync(
-      new URL('../../specs/001-identity-access-i18n-pwa/contracts/openapi.yaml', import.meta.url),
-      'utf8',
-    );
-    const paths = new Set([...yaml.matchAll(/^ {2}(\/v1\/\S+):\s*$/gm)].map((m) => m[1]));
+  it('[NFR-010] every self-only route exists in the 001 or 002 contract (same method)', () => {
+    const known = new Set([...contractRoutes(CONTRACT_001), ...contractRoutes(CONTRACT_002)]);
     for (const route of selfOnlyRoutes) {
-      expect(paths.has(route.split(' ')[1] ?? ''), route).toBe(true);
+      expect(known.has(route), route).toBe(true);
     }
+  });
+
+  it('[NFR-010] no export-by-id route is listed as self-only (they are foreign-id entries)', () => {
+    expect(selfOnlyRoutes.some((r) => r.includes('/v1/me/exports/{exportId}'))).toBe(false);
+    expect(crossAccountRegistry.map((e) => e.routeKey)).toEqual(
+      expect.arrayContaining([
+        'GET /v1/me/exports/{exportId}',
+        'GET /v1/me/exports/{exportId}/download',
+      ]),
+    );
+  });
+});
+
+describe('non-staff routes of slice 002 [FR-190][NFR-010]', () => {
+  it('[FR-190] every entry is a valid unique "METHOD /v1/admin/..." route', () => {
+    expect(nonStaffRoutes.every((r) => isValidRouteKey(r))).toBe(true);
+    expect(new Set(nonStaffRoutes).size).toBe(nonStaffRoutes.length);
+    expect(nonStaffRoutes.every((r) => r.includes(' /v1/admin/'))).toBe(true);
+  });
+
+  it('[FR-190] the list is exactly the 002 contract admin routes (no route missing, none extra)', () => {
+    const contractAdmin = [...contractRoutes(CONTRACT_002)]
+      .filter((r) => r.includes(' /v1/admin/'))
+      .sort();
+    expect([...nonStaffRoutes].sort()).toEqual(contractAdmin);
   });
 });

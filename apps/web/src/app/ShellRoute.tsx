@@ -2,7 +2,7 @@
 // banners into the Layout slots (offline banner, update prompt, sign-in/up or security/sign-out
 // nav items, account language persistence).
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useNavigate } from 'react-router';
 import { persistAccountLanguage } from '../api/language.ts';
@@ -12,9 +12,18 @@ import { OfflineBanner } from '../pwa/OfflineBanner.tsx';
 import { UpdatePrompt } from '../pwa/UpdatePrompt.tsx';
 import { Layout } from './Layout.tsx';
 
+// Signed-in-only banners load on demand: signed-out pages (and the first paint) never pay for them.
+const ExportReadyBanner = lazy(async () => ({
+  default: (await import('../account/ExportReadyBanner.tsx')).ExportReadyBanner,
+}));
+const MfaResetBanner = lazy(async () => ({
+  default: (await import('../account/MfaResetBanner.tsx')).MfaResetBanner,
+}));
+
 export function ShellRoute(): ReactElement {
   const { t } = useTranslation();
-  const { status, signOut } = useAuth();
+  const { status, signOut, account } = useAuth();
+  const isStaff = (account?.staffRoles ?? []).length > 0;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -33,10 +42,17 @@ export function ShellRoute(): ReactElement {
     status === 'signedIn' ? (
       <>
         <li>
-          <NavLink to="/app/settings/security" className="shell-nav__link">
-            {t('nav.security')}
+          <NavLink to="/app/settings" className="shell-nav__link">
+            {t('nav.settings')}
           </NavLink>
         </li>
+        {isStaff ? (
+          <li>
+            <NavLink to="/admin" className="shell-nav__link">
+              {t('nav.admin')}
+            </NavLink>
+          </li>
+        ) : null}
         <li>
           <button type="button" className="shell-nav__link" onClick={onSignOut}>
             {t('nav.signOut')}
@@ -64,6 +80,12 @@ export function ShellRoute(): ReactElement {
         <>
           <OfflineBanner />
           <UpdatePrompt />
+          {status === 'signedIn' ? (
+            <Suspense fallback={null}>
+              <ExportReadyBanner />
+              <MfaResetBanner />
+            </Suspense>
+          ) : null}
         </>
       }
       navExtra={navExtra}

@@ -35,5 +35,17 @@
     "privacyRequired": "Vous devez prendre connaissance de la politique de confidentialité.",
     "ageRequired": "Vous devez avoir 15 ans ou plus pour créer un compte.",
     "tooLong": "Ce champ est trop long (maximum {max} caractères)."
+  },
+  "invalidVerificationCode": "Code incorrect ou expiré. Demandez un nouveau code.",
+  "exportLimit": "Vous avez déjà demandé un export ces dernières 24 heures. Réessayez plus tard.",
+  "exportNotReady": "Votre export n’est pas encore prêt.",
+  "exportExpired": "Ce lien d’export a expiré. Demandez un nouvel export.",
+  "accountStateConflict": "Cette action n’est plus possible dans l’état actuel de votre compte.",
+  "staffMfaRequired": "L’authentification à deux facteurs est requise pour accéder à cet espace.",
+  "reason": {
+    "expired": "Ce code a expiré.",
+    "acceptancePending": "Des documents restent à accepter.",
+    "selfRoleChange": "Vous ne pouvez pas modifier vos propres rôles.",
+    "mfaCodeRequired": "Saisissez le code de votre application d’authentification."
   }
 }

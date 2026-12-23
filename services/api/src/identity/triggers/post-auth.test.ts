@@ -84,6 +84,49 @@ describe('post-auth trigger', () => {
     expect(JSON.stringify(item)).not.toContain('example.com');
   });
 
+  it('[FR-215] [US-011] clears the inactivity markers and audits account.inactivity.cancelled when a purge was pending', async () => {
+    ddb.on(UpdateCommand).resolves({ Attributes: { purgeDueOn: '2027-01-01', noticeAttempts: 1 } });
+    await handler(event(), context);
+    const input = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(input.UpdateExpression).toContain(
+      'REMOVE inactivityWarnedAt, purgeDueOn, noticeAttempts',
+    );
+    expect(input.ReturnValues).toBe('UPDATED_OLD');
+    const actions = ddb
+      .commandCalls(PutCommand)
+      .map((c) => (c.args[0].input.Item as Record<string, unknown>).action);
+    expect(actions).toContain('account.inactivity.cancelled');
+  });
+
+  it('[FR-215] no cancellation audit when nothing was pending', async () => {
+    ddb.on(UpdateCommand).resolves({ Attributes: { lastSignInAt: '2026-11-01T00:00:00.000Z' } });
+    await handler(event(), context);
+    const actions = ddb
+      .commandCalls(PutCommand)
+      .map((c) => (c.args[0].input.Item as Record<string, unknown>).action);
+    expect(actions).not.toContain('account.inactivity.cancelled');
+  });
+
+  it('[FR-215] [US-011] an ACTIVITY without GSI2PK (deleting account): conditional write refused, no audit, sign-in allowed', async () => {
+    ddb
+      .on(UpdateCommand)
+      .rejects(Object.assign(new Error('cond'), { name: 'ConditionalCheckFailedException' }));
+    const input = event();
+    await expect(handler(input, context)).resolves.toBe(input);
+    const update = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(update.ConditionExpression).toBe(
+      'attribute_not_exists(PK) OR attribute_exists(#gsi2pk)',
+    );
+    expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  it('[FR-215] a pre-002 account without ACTIVITY gets it created by the same upsert', async () => {
+    await handler(event(), context);
+    const update = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(update.Key).toEqual({ PK: `USER#${SUB}`, SK: 'ACTIVITY' });
+    expect(update.ConditionExpression).toContain('attribute_not_exists(PK)');
+  });
+
   it('[FR-007] returns the event unchanged so the sign-in proceeds', async () => {
     const input = event();
     await expect(handler(input, context)).resolves.toBe(input);

@@ -26,6 +26,7 @@ const SOFTWARE_TOKEN_MFA = 'SOFTWARE_TOKEN_MFA';
 /** Options of the route: no PROFILE needed (CL-19), `consents-sub` limit (5 per 15 minutes). */
 export const consentsRouteOptions: RouteOptions<undefined, undefined, ConsentsRequest, false> = {
   allowWithoutProfile: true,
+  allowPendingAcceptances: true,
   schemas: { body: ConsentsRequestSchema },
   rateLimit: [{ scope: 'consents-sub', key: 'sub', ...IDENTITY_LIMITS.consents }],
 };
@@ -39,7 +40,8 @@ export const postConsents = route(
     const { sub } = auth;
 
     const existing = await getProfile(sub);
-    if (existing !== undefined) return ok(toSessionResponse(sub, existing), { correlationId });
+    if (existing !== undefined)
+      return ok(toSessionResponse(sub, existing, auth.groups), { correlationId });
 
     const claimed = readJwtClaims(event)?.username;
     const username = typeof claimed === 'string' && claimed !== '' ? claimed : sub;
@@ -80,7 +82,7 @@ export const postConsents = route(
     if (result === 'exists') {
       const profile = await getProfile(sub);
       if (profile === undefined) throw unauthorized('profile vanished after conditional failure');
-      return ok(toSessionResponse(sub, profile), { correlationId });
+      return ok(toSessionResponse(sub, profile, auth.groups), { correlationId });
     }
 
     await writeAudit({
@@ -92,6 +94,6 @@ export const postConsents = route(
     });
     const profile = await getProfile(sub);
     if (profile === undefined) throw unauthorized('profile not readable after creation');
-    return created(toSessionResponse(sub, profile), { correlationId });
+    return created(toSessionResponse(sub, profile, auth.groups), { correlationId });
   },
 );

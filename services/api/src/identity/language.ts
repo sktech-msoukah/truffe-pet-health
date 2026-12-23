@@ -17,7 +17,7 @@ const userPoolId = (): string => {
 
 /** Protected route; body validated with `LanguageRequestSchema` (400 `VALIDATION_FAILED` otherwise). */
 export const putLanguage = route<undefined, undefined, LanguageRequest>(
-  { schemas: { body: LanguageRequestSchema } },
+  { allowPendingAcceptances: true, schemas: { body: LanguageRequestSchema } },
   async ({ auth, body, correlationId }) => {
     const { sub } = auth;
     await setLanguage(userPoolId(), sub, body.language);

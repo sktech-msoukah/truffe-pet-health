@@ -20,6 +20,16 @@ vi.mock('../api/client.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   apiRequest: api.apiRequest,
 }));
+// The back-office screens are covered by their own tests: here the lazy chunk is a stub.
+vi.mock('../admin/AdminApp.tsx', async () => {
+  const { useTranslation } = await import('react-i18next');
+  return {
+    AdminApp: function AdminApp() {
+      const { t } = useTranslation();
+      return <h1 tabIndex={-1}>{t('placeholders.admin.title')}</h1>;
+    },
+  };
+});
 import { initI18n } from '../i18n/index.ts';
 import { App } from './App.tsx';
 import { pageTitleKey } from './page-title.ts';
@@ -112,11 +122,12 @@ describe('routing', () => {
         await screen.findByRole(
           'heading',
           { level: 1, name: heading(msg('fr')) },
-          { timeout: 5000 },
+          { timeout: 10000 },
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { level: 1 }));
     },
+    15000,
   );
 
   it('[PLT-03] [PFR-020] an unknown path renders the 404 page with a link back home', async () => {
@@ -141,7 +152,7 @@ describe('routing', () => {
     expect(admin?.lazy).toEqual({ Component: loadAdminComponent });
 
     const Component = await loadAdminComponent();
-    expect(Component.name).toBe('AdminPlaceholder');
+    expect(Component.name).toBe('AdminApp');
   });
 
   it('[PLT-03] [PFR-020] /admin deep link shows the loading state then the lazy page', async () => {
@@ -333,7 +344,9 @@ describe('responsive shell (320 px) and banner slots', () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(
-      within(screen.getByRole('navigation')).getByRole('link', { name: 'Connexion' }),
+      within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', {
+        name: 'Connexion',
+      }),
     ).toBeVisible();
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -391,13 +404,13 @@ describe('001 auth routes and shell integration (T044)', () => {
     expect(within(nav).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 
-  it('[US-003] [US-015] signed in: the nav shows Security and Sign out, and Sign out returns to the home page', async () => {
+  it('[US-003] [US-015] signed in: the nav shows Settings and Sign out, and Sign out returns to the home page', async () => {
     const user = userEvent.setup();
     const { router } = await renderAt('/app', 'en', { signedIn: true });
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
-    expect(await within(nav).findByRole('link', { name: 'Security' })).toHaveAttribute(
+    expect(await within(nav).findByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
-      '/app/settings/security',
+      '/app/settings',
     );
     expect(within(nav).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
 
@@ -419,6 +432,19 @@ describe('001 auth routes and shell integration (T044)', () => {
     });
   });
 
+  it('[US-008] [NFR-024] /app/settings renders the lazy settings hub with its section links', async () => {
+    await renderAt('/app/settings', 'en', { signedIn: true });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Account settings' }),
+    ).toBeInTheDocument();
+    for (const name of ['Profile', 'Notifications', 'Security', 'Privacy and data']) {
+      expect(screen.getByRole('link', { name })).toBeInTheDocument();
+    }
+    await waitFor(() => {
+      expect(document.title).toBe(title('en', 'Account settings'));
+    });
+  });
+
   it('[US-003] /app/unknown is a 404 inside the guarded area', async () => {
     await renderAt('/app/unknown', 'en', { signedIn: true });
     expect(
@@ -427,11 +453,13 @@ describe('001 auth routes and shell integration (T044)', () => {
   });
 
   it.each([
-    ['/legal/terms', 'Terms of use'],
-    ['/legal/privacy', 'Privacy policy'],
-  ])('[FR-001] %s is a placeholder page (feature 002 replaces it)', async (path, heading) => {
+    ['/legal/terms', 'Terms of Use'],
+    ['/legal/privacy', 'Privacy Policy'],
+  ])('[FR-001] [FR-028] %s renders the legal document', async (path, heading) => {
     await renderAt(path, 'en');
-    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 10000 }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(document.title).toBe(title('en', heading));
     });

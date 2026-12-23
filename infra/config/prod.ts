@@ -38,4 +38,5 @@ export const prodConfig: EnvConfig = {
   },
   extraCorsOrigins: [],
   hstsPreload: true,
+  allowClockOverride: false,
 };
