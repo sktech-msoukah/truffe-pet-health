@@ -7,7 +7,7 @@ export default defineConfig({
     environment: 'node',
     // Installs a permissive session-guard profile reader (unit tests never reach DynamoDB through the guard).
     setupFiles: ['src/test-setup.ts'],
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'test-fixtures/**/*.test.ts'],
     env: {
       APP_ENV: 'dev',
       APP_VERSION: 'local',

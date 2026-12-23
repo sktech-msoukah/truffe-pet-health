@@ -1,0 +1,338 @@
+{
+  "nav": {
+    "title": "My pets"
+  },
+  "list": {
+    "title": "My pets",
+    "add": "Add a pet",
+    "count": "{count, plural, one {# active pet} other {# active pets}}",
+    "limitUsage": "{count} of {max} active pets",
+    "loading": "Loading your pets…",
+    "error": "Your pets could not be loaded. Check your connection and try again.",
+    "retry": "Try again",
+    "archivedLink": "Archived pets",
+    "openProfile": "Open {name}’s profile",
+    "empty": {
+      "title": "No pets yet",
+      "body": "Create a profile for each of your pets to keep their records, reminders and documents together.",
+      "action": "Add your first pet"
+    }
+  },
+  "archived": {
+    "title": "Archived pets",
+    "intro": "Deceased or rehomed pets are hidden from your dashboard and calendar. Their history stays available here in read-only mode.",
+    "back": "Back to my pets",
+    "loading": "Loading archived pets…",
+    "error": "Archived pets could not be loaded. Check your connection and try again.",
+    "empty": {
+      "title": "No archived pets",
+      "body": "Pets you mark as deceased or rehomed appear here."
+    }
+  },
+  "status": {
+    "label": "Status",
+    "active": "Active",
+    "deceased": "Deceased",
+    "rehomed": "Rehomed"
+  },
+  "species": {
+    "label": "Species",
+    "dog": "Dog",
+    "cat": "Cat",
+    "ferret": "Ferret"
+  },
+  "sex": {
+    "label": "Sex",
+    "male": "Male",
+    "female": "Female",
+    "unknown": "Unknown"
+  },
+  "neutered": {
+    "label": "Neutered",
+    "yes": "Yes",
+    "no": "No",
+    "unknown": "Not specified"
+  },
+  "form": {
+    "createTitle": "Add a pet",
+    "editTitle": "Edit {name}’s profile",
+    "requiredNote": "Fields marked with * are required.",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "saved": "Profile saved.",
+    "created": "{name} has been added.",
+    "saveFailed": "The profile could not be saved. Try again.",
+    "loading": "Loading the profile…",
+    "sections": {
+      "identity": "Identity",
+      "photo": "Photo",
+      "identification": "Identification",
+      "passport": "Passport",
+      "frenchCategory": "French category",
+      "notes": "Notes"
+    },
+    "fields": {
+      "name": "Name",
+      "nameHint": "1 to 60 characters.",
+      "species": "Species",
+      "sex": "Sex",
+      "neutered": "Neutered",
+      "birthDate": "Date of birth",
+      "birthDateMode": "Date precision",
+      "birthDateExact": "Exact date",
+      "birthDateApproximate": "Month and year only (approximate)",
+      "birthDateApproximateHint": "Pick the month and year. The profile will show it as approximate.",
+      "birthMonth": "Month of birth",
+      "breed": "Breed",
+      "colour": "Coat colour and markings",
+      "notes": "Notes",
+      "notesHint": "Up to 2,000 characters."
+    },
+    "options": {
+      "choose": "Choose…"
+    },
+    "draftRestored": "We restored what you had typed.",
+    "conflict": {
+      "title": "This profile changed elsewhere",
+      "body": "Another device saved a change to this profile. Reload it to see the latest version before editing.",
+      "reload": "Reload the profile"
+    },
+    "readOnly": {
+      "title": "This profile is read-only",
+      "body": "{name} is archived, so the profile and its records cannot be changed. Reactivate the pet to edit it.",
+      "reactivate": "Reactivate {name}"
+    }
+  },
+  "profile": {
+    "title": "{name}",
+    "loading": "Loading the profile…",
+    "error": "The profile could not be loaded. Check your connection and try again.",
+    "notFound": "This pet does not exist or is no longer available.",
+    "backToList": "Back to my pets",
+    "edit": "Edit profile",
+    "weightLink": "Weight log",
+    "lastModified": "Last modified on {date}",
+    "birthDate": "Born on {date}",
+    "birthDateApproximate": "Born around {date} (approximate)",
+    "birthDateUnknown": "Date of birth not recorded",
+    "notRecorded": "Not recorded",
+    "photoAlt": "Photo of {name}",
+    "photoPlaceholder": "No photo for {name}",
+    "sections": {
+      "about": "About",
+      "identification": "Identification",
+      "passport": "Passport",
+      "frenchCategory": "French category",
+      "notes": "Notes"
+    },
+    "fields": {
+      "species": "Species",
+      "sex": "Sex",
+      "neutered": "Neutered",
+      "breed": "Breed",
+      "colour": "Coat colour and markings",
+      "status": "Status"
+    }
+  },
+  "identification": {
+    "type": "Identification type",
+    "microchip": "Microchip",
+    "tattoo": "Tattoo",
+    "none": "No identification",
+    "number": "Number",
+    "numberHint": "Spaces, dots and dashes are ignored.",
+    "date": "Implantation or application date",
+    "location": "Location on the body",
+    "legible": "The tattoo is clearly legible",
+    "summary": "{type}, {number}",
+    "remove": "Remove the identification",
+    "warnings": {
+      "notIso": "This is not an ISO 11784/11785 number (15 digits). Check the passport. You can still save.",
+      "duplicate": "This number is already used by {names}. You can correct it or continue.",
+      "checking": "Checking the number…",
+      "checkFailed": "The number could not be checked for duplicates."
+    },
+    "tattooStatus": {
+      "accepted": "Applied before 3 July 2011 and clearly legible: acceptable for EU travel.",
+      "acceptedIfLegible": "Applied before 3 July 2011: acceptable for EU travel only if the tattoo is clearly legible.",
+      "notAccepted": "Applied on or after 3 July 2011: not accepted for EU travel.",
+      "dateNeeded": "Enter the application date to know whether this tattoo is accepted for EU travel."
+    }
+  },
+  "passport": {
+    "number": "Passport number",
+    "issueDate": "Issue date",
+    "issuingVet": "Issuing vet",
+    "country": "Issuing country",
+    "countryHint": "Two-letter country code, for example FR.",
+    "model": "Model",
+    "modelDerived": "Model derived from the issue date",
+    "modelOverride": "Model",
+    "modelOverrideHint": "Choose the older or unknown model if the derived model is wrong.",
+    "modelAuto": "Derived from the issue date",
+    "models": {
+      "legacy-577-2013": "Legacy model (Regulation 577/2013)",
+      "reg-2026-705": "Model of Regulation 2026/705",
+      "older-unknown": "Older or unknown model",
+      "unknown": "Model unknown"
+    },
+    "status": {
+      "label": "Acceptance",
+      "accepted": "Accepted",
+      "acceptedTransitional": "Accepted until {date} (transitional rule)",
+      "transitionEnded": "The transitional acceptance has ended.",
+      "undetermined": "Cannot be determined, ask your vet."
+    },
+    "ruleNote": "Rule being verified: this acceptance status is provisional until the rules are confirmed.",
+    "none": "No passport recorded",
+    "add": "Add a passport"
+  },
+  "frenchCategory": {
+    "label": "French category",
+    "none": "None",
+    "category1": "Category 1",
+    "category2": "Category 2",
+    "hint": "Only for dogs when your home country is France.",
+    "linkText": "Official Service-Public page on dangerous dogs",
+    "linkNewTab": "(opens in a new tab)"
+  },
+  "statusActions": {
+    "title": "Status",
+    "markDeceased": "Mark as deceased",
+    "markRehomed": "Mark as rehomed",
+    "reactivate": "Reactivate",
+    "confirmDeceased": "Mark {name} as deceased?",
+    "confirmRehomed": "Mark {name} as rehomed?",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "archiveExplanation": "An archived pet is hidden from your dashboard and calendar, its future reminders are cancelled and its records become read-only. You can still open its history from Archived pets and reactivate it at any time.",
+    "changed": "{name} is now {status}.",
+    "failed": "The status could not be changed. Try again."
+  },
+  "readOnly": {
+    "notice": "{name} is archived. This page is read-only.",
+    "reactivateHint": "Reactivate the pet to make changes."
+  },
+  "limit": {
+    "title": "Active pet limit reached",
+    "body": "An account can have up to {max} active pets. Archive or delete a pet to make room, then try again.",
+    "archivedDoNotCount": "Archived pets do not count toward the limit.",
+    "reactivateBody": "{name} stays archived because you already have {max} active pets. Archive or delete a pet to make room.",
+    "goToList": "Manage my pets"
+  },
+  "delete": {
+    "open": "Delete {name} permanently",
+    "title": "Delete {name} permanently",
+    "warning": "This permanently deletes {name}’s profile, weight entries, reminders, records, travel-plan entries, photo and the documents linked only to this pet. This cannot be undone.",
+    "confirmLabel": "Type {name} to confirm",
+    "confirmHint": "The name must match exactly, including capital letters.",
+    "confirm": "Delete permanently",
+    "cancel": "Cancel",
+    "mismatch": "The name does not match. Nothing was deleted.",
+    "inProgress": "Deleting…",
+    "accepted": "{name} is being deleted. It no longer appears in your lists.",
+    "failed": "The deletion could not be started. Try again."
+  },
+  "photo": {
+    "label": "Photo",
+    "choose": "Choose a file",
+    "take": "Take a photo",
+    "change": "Change the photo",
+    "remove": "Remove the photo",
+    "removed": "Photo removed.",
+    "hint": "JPEG, PNG, HEIC or WebP, maximum 10 MB. Your location data is removed before the photo is stored.",
+    "uploading": "Uploading the photo… {percent}%",
+    "processing": "Checking and preparing the photo…",
+    "done": "Photo saved.",
+    "tooLarge": "This file is too large: maximum 10 MB.",
+    "unsupported": "This file is not a supported image. Use a JPEG, PNG, HEIC or WebP photo.",
+    "infected": "This file failed the security check. It was deleted.",
+    "scanError": "The file could not be checked. Try again.",
+    "superseded": "A more recent photo replaced this one.",
+    "petNotActive": "The photo was discarded because the pet is no longer active.",
+    "stillProcessing": "The photo is still being processed. It will appear on the profile.",
+    "failed": "The photo could not be uploaded. Try again.",
+    "crop": {
+      "title": "Crop the photo",
+      "intro": "Move and resize the square to choose the part of the photo to keep.",
+      "previewUnavailable": "Your browser cannot preview this format. The photo will be centred in a square and you can adjust it afterwards.",
+      "area": "Crop area",
+      "zoom": "Zoom",
+      "apply": "Apply",
+      "cancel": "Cancel",
+      "adjust": "Adjust the crop"
+    }
+  },
+  "weight": {
+    "title": "{name}’s weight",
+    "backToProfile": "Back to the profile",
+    "add": "Add a weight",
+    "loading": "Loading the weight log…",
+    "error": "The weight log could not be loaded. Check your connection and try again.",
+    "empty": {
+      "title": "No weight recorded",
+      "body": "Add a first weight to see its evolution over time.",
+      "action": "Add a weight"
+    },
+    "ranges": {
+      "label": "Time range",
+      "3m": "3 months",
+      "1y": "1 year",
+      "all": "All"
+    },
+    "chart": {
+      "label": "Weight over time",
+      "summary": "{count, plural, one {# entry} other {# entries}} from {first} to {last}. Lowest {min}, highest {max}.",
+      "summarySingle": "One entry on {first}: {value}.",
+      "xAxis": "Date",
+      "yAxis": "Weight (kg)"
+    },
+    "table": {
+      "caption": "{name}’s weight entries, most recent first",
+      "date": "Date",
+      "weight": "Weight",
+      "note": "Note",
+      "actions": "Actions",
+      "edit": "Edit the entry of {date}",
+      "delete": "Delete the entry of {date}"
+    },
+    "value": "{value} kg",
+    "form": {
+      "addTitle": "Add a weight",
+      "editTitle": "Edit a weight",
+      "date": "Date",
+      "dateHint": "Today or earlier.",
+      "kg": "Weight (kg)",
+      "kgHint": "Between 0.1 and 150 kg, one decimal at most. Use {separator} as the decimal separator.",
+      "note": "Note",
+      "noteHint": "Optional, up to 500 characters.",
+      "save": "Save",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "saved": "Weight saved.",
+      "failed": "The weight could not be saved. Try again."
+    },
+    "deleteConfirm": {
+      "title": "Delete this weight?",
+      "body": "The entry of {date} ({value}) will be deleted.",
+      "confirm": "Delete",
+      "cancel": "Cancel",
+      "done": "Weight deleted."
+    },
+    "limit": "This pet has reached the maximum of {max} weight entries. Delete an entry to add another."
+  },
+  "validation": {
+    "required": "This field is required.",
+    "nameRequired": "Enter the pet’s name.",
+    "speciesRequired": "Choose the pet’s species.",
+    "tooLong": "This field is too long (maximum {max} characters).",
+    "dateInFuture": "The date cannot be in the future.",
+    "dateInvalid": "Enter a valid date.",
+    "kgRange": "Enter a weight between 0.1 and 150 kg.",
+    "kgOneDecimal": "One decimal at most.",
+    "kgInvalid": "Enter a number, for example 23.4.",
+    "notApplicable": "This field does not apply to this pet.",
+    "confirmNameMismatch": "The name does not match."
+  }
+}

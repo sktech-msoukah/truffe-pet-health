@@ -16,6 +16,8 @@ import {
   ExportExpiredError,
   AccountStateConflictError,
   StaffMfaRequiredError,
+  LimitReachedError,
+  ResourceReadOnlyError,
   InvalidCursorError,
   MethodNotAllowedError,
   NotFoundError,
@@ -51,6 +53,8 @@ const SUBCLASSES: [new () => AppError, ErrorCode, number][] = [
   [AccountStateConflictError, ErrorCode.ACCOUNT_STATE_CONFLICT, 409],
   [StaffMfaRequiredError, ErrorCode.STAFF_MFA_REQUIRED, 409],
   [MfaAlreadyEnabledError, ErrorCode.MFA_ALREADY_ENABLED, 409],
+  [LimitReachedError, ErrorCode.LIMIT_REACHED, 409],
+  [ResourceReadOnlyError, ErrorCode.RESOURCE_READ_ONLY, 409],
 ];
 
 const httpError = (statusCode: number): Error =>

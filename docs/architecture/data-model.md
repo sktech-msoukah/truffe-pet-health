@@ -1,6 +1,7 @@
 # Global data model: Truffe
 
-> Version 1.4 · 2026-12-22 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Version 1.5 · 2026-12-23 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Changes in 1.5 (T002, slice 003, from `specs/003-pet-profiles-weight/data-model.md` §1 and its review §8): new `PetPhotoUpload` (`PET#<petId>/PHOTOUP#<photoId>`, TTL 1 day; §4.2, §5.2, §8, §11); `Pet` photo attributes and the per-photo folder keys `photos/<sub>/<petId>/<photoId>/{source,display-<rev>,thumb-<rev>}.webp` (§5.2, §11); `Pet` attributes and writers of 003, `PetIdentification.normalisedNumber`, `Passport` model now derived at read time (not stored) (§5.2); sparse GSI2 bucket `PETPURGE` on `Pet` META while `status = deleting` (§3, §4.2, §6, §12); `UserCounters.activePets`/`petsTotal` writers (§5.1); `CONFIG#app` limits `maxActivePets`, `maxWeightEntriesPerPet` (§5.4); 003 rate-limit scopes and audit actions (§5.4); AP-07/07b/08/09/10 refined, AP-48 pet writes (§6); transaction sizes (§9); §11 "Pet deletion" is now the `pet-purge` workflow; note on `Pet` MODIFY stream volume for 010/011 (§14). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.4 (T002, slice 002, from `specs/002-account-privacy-backoffice/data-model.md` §1; ADR-0018): `LegalDocumentVersion` entity, `LEGAL#<type>` keys and the AP-04 query **removed** (legal versions are the repository manifest `packages/shared/src/legal/manifest.ts`; §4.4, §5.4, §6, §9, §11, §12, §15); new `PendingEmailChange` (`USER#<sub>/EMAILCHANGE`, TTL 24 h; §4.1, §5.1, §8, §11); `UserProfile` 002 attributes and writers, `UserActivity` first writers and inactivity attributes, `DataExport` lifecycle attributes and TTL, `AiQuotaUsage` support reset, `ConsentRecord` sources `update`/`first-sign-in` (§5.1); `DeletionEvidence` `pendingSub` + sparse GSI2 `PURGEPENDING` while the purge runs (§3, §4.4, §5.4, §6 AP-41, §11 step 9); 002 `JobWatermark` names, rate-limit scopes and audit actions, `AuditTargetType` `export`/`deletion`/`legal` (§5.4); AP-02 now resolves the email through Cognito (§6); `RegistryEntry.files` and the `api-admin` `LeadingKeys` allow-list (§11); open points 1 and 6 closed (§17). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.2 (T002, slice 001, from `specs/001-identity-access-i18n-pwa/data-model.md` §1): new `PendingSignUp` lookup (§4.4, §5.4, §8, §11); unknown-user `SignInLockout` key `LOCKOUT#<emailHmac>` and the `lockedUntil` attribute (§4.1, §4.4, §5.1, §5.4, §6 AP-05, §8, §11); `ConsentDocType` gains `age15` (§4.1, §5.1); first writers of `UserProfile` and `UserActivity` (§5.1); 001 rate-limit scopes and audit actions, `AuditTargetType` `email` (§5.4); legal baseline sequence 1 contract with 002 (§17). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.1 (T017, slice 000): §15 uses the classic `Table` construct only, open point 5 closed (fixed provisioned dev capacity, 0 auto-scaling alarms), seeds moved to the owning slices (000 plan D14), §2 pointer to the 000 data model for scan tags and `ScanCompleted`.
@@ -64,7 +65,7 @@ The S3 malware-scan object tags (`scan-status`, `scan-engine`, `scan-db`), the s
 | **LSI1** | main | `PK` + `LSI1SK` | ALL | records timeline (AP-11), weights by date (AP-10), occurrences by due date in a pet (AP-15), documents by date (AP-25), contacts by normalised name (AP-32), trips by last day (AP-33), published rules by effective date (AP-36) | the base `SK` holds a stable id, so date or name order needs a second sort key **in the same partition**. An LSI gives it with strongly consistent reads and **no extra provisioned capacity** (important for the 25-unit free tier). Must be created with the table (slice 000) |
 | **LSI2** | main | `PK` + `LSI2SK` | ALL | records by category then date (AP-12 rabies status, AP-14 duplicate detection, FR-066 status per valence) | the rabies path is hot (NFR-004) and needs `category + date` order. Only `HealthRecord` items carry it |
 | **GSI1** "owner collection" | main | `GSI1PK = USER#<sub>`, `GSI1SK` | ALL | pets of an owner (AP-07), identification numbers (AP-09), active reminder series (AP-16), agenda of pending and past occurrences (AP-17, AP-18), imports of a user (AP-27), v1.1 grants received (AP-47), purge and export enumeration (AP-45, 002 export walk) | these items live in `PET#` / `IMPORT#` partitions but must be listed **across pets of a user**. One overloaded GSI covers all of them. ALL projection because the dashboard and calendar render directly from it |
-| **GSI2** "sparse lookups and work queues" | main | `GSI2PK`, `GSI2SK` | KEYS_ONLY | sweep slots (AP-20, AP-22), email lookup key (kept for uniqueness checks and future use; since 002 the support search resolves emails through Cognito, AP-02), inactivity and purge-due buckets (AP-06), legal notice campaign (002), pending purges `PURGEPENDING` (AP-41 reconciler), trips by month (AP-35), feedback inbox (AP-42), unconfirmed import expiry (AP-30), appointment follow-up (FR-077) | global (cross-user) queries for jobs and staff. Every entry is **sparse** (the attribute exists only while the item is in the queue or lookup). KEYS_ONLY keeps the hot sweep writes small; consumers re-read the base item (they must re-check state anyway, ADR-0006) |
+| **GSI2** "sparse lookups and work queues" | main | `GSI2PK`, `GSI2SK` | KEYS_ONLY | sweep slots (AP-20, AP-22), email lookup key (kept for uniqueness checks and future use; since 002 the support search resolves emails through Cognito, AP-02), inactivity and purge-due buckets (AP-06), legal notice campaign (002), pending purges `PURGEPENDING` (AP-41 reconciler), pending pet purges `PETPURGE` (003, AP-48 reconciler), trips by month (AP-35), feedback inbox (AP-42), unconfirmed import expiry (AP-30), appointment follow-up (FR-077) | global (cross-user) queries for jobs and staff. Every entry is **sparse** (the attribute exists only while the item is in the queue or lookup). KEYS_ONLY keeps the hot sweep writes small; consumers re-read the base item (they must re-check state anyway, ADR-0006) |
 | **GSI1** "by actor" | audit | `ACTOR#<actorId>` / ts | ALL | AP-44 by actor | FR-194 filter |
 | **GSI2** "by target" | audit | `TARGET#<type>#<id>` / ts | ALL | AP-44 by target | FR-194 filter. "By action" is a `FilterExpression` on a day or actor/target query, with the API bounding a day range to 31 days (no third GSI) |
 
@@ -74,7 +75,7 @@ Rejected: a separate GSI per job (more capacity units in dev, more write amplifi
 
 ## 4. Key schema per entity
 
-Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.ts` builder in the last column.
+Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. **Deterministic ids** (`petId` and `weightId` from an `Idempotency-Key`, 003 CL-02; import-confirmation `recordId`, §9) are 26 Crockford base32 characters but **not ULIDs** (any first character): validate them with `^[0-9A-HJKMNP-TV-Z]{26}$`, never with a strict ULID check (003 review F-11). `keys.ts` builder in the last column.
 
 ### 4.1 User partition `PK = USER#<sub>`
 
@@ -107,10 +108,11 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. `keys.t
 
 | Entity | SK | LSI1SK | LSI2SK | GSI1 (`GSI1PK = USER#<ownerSub>`) | GSI2 | keys.ts |
 |---|---|---|---|---|---|---|
-| Pet | `META` | | | `PET#<status>#<petId>` | | `keys.pet`, `gsi1.pet` |
+| Pet | `META` | | | `PET#<status>#<petId>` | while `status = deleting` (003): `PETPURGE` / `<deletionRequestedAt>#<petId>` | `keys.pet`, `gsi1.pet`, `gsi2.petPurgePending` |
 | PetIdentification | `IDENT` | | | `CHIP#<normalisedNumber>#<petId>` (when a number exists) | | `keys.petIdentification`, `gsi1.identificationNumber` |
 | Passport | `PASSPORT#<passportId>` | | | | | `keys.passport` |
 | WeightEntry | `WEIGHT#<weightId>` | `WEIGHT#<date>#<weightId>` | | | | `keys.weightEntry`, `lsi1.weightByDate` |
+| PetPhotoUpload (003, TTL 1 day) | `PHOTOUP#<photoId>` | | | | | `keys.petPhotoUpload` |
 | HealthRecord (all subtypes) | `REC#<recordId>` | `REC#<recordDate>#<recordId>` | `REC#<category>#<recordDate>#<recordId>` | | planned appointments only: `APPT#<date>` / `<sub>#<petId>#<recordId>` | `keys.healthRecord`, `lsi1.recordByDate`, `lsi2.recordByCategory`, `gsi2.appointmentDue` |
 | ReminderSeries | `RSER#<seriesId>` | | | active series only: `RSER#<petId>#<seriesId>` | | `keys.reminderSeries`, `gsi1.activeSeries` |
 | ReminderOccurrence | `OCC#<seriesId>#<seq6>` | `OCC#<dueLocal>#<seriesId>#<seq6>` | | `AGD#P#<dueDate>#<HH:MM or --:-->#<petId>#<seriesId>#<seq6>` (pending) / `AGD#H#...` (done, skipped, cancelled) | | `keys.reminderOccurrence`, `lsi1.occurrenceByDue`, `gsi1.agenda` |
@@ -202,6 +204,7 @@ Readers treat a missing `notify` as the spec 002 CL-06 defaults, a missing `emai
   "activePets": 2, "petsTotal": 2, "documents": 12, "imports": 3,
   "storageBytesUsed": 48213990, "unreadNotifications": 1, "updatedAt": "2026-11-28T08:00:00Z" }
 ```
+**Writers added by 003** (FR-057, D15): `activePets` +1 on create and on reactivation (condition `attribute_not_exists(activePets) OR activePets < :max`, in the same transaction as the `META` write), −1 when an active pet is archived or its deletion is requested; `petsTotal` +1 on create, −1 in the pet purge's final transaction with the `META` delete (idempotent on retry, no `> 0` condition; readers clamp at 0). Every update sets `entityType = if_not_exists(entityType, :t)` (the item may not exist yet).
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "ACTIVITY", "entityType": "UserActivity",
   "GSI2PK": "INACTIVE#2026-11", "GSI2SK": "5f0c...5f60",
@@ -348,27 +351,43 @@ On resolve: `status = resolved`, `GSI2PK = FEEDBACK#resolved`, `pagePermissionUn
   "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "PET#active#01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
   "ownerId": "5f0c...5f60", "status": "active", "name": "Truffe", "species": "dog", "sex": "female", "neutered": true,
   "birthDate": "2021-04", "birthDateApproximate": true, "breed": "Lagotto Romagnolo", "colour": "brun",
-  "frenchCategory": "none", "photoKey": "photos/5f0c...5f60/01JDX5K8Q2N3V4W5X6Y7Z8A9BC/01JDY....webp",
+  "frenchCategory": "none",
+  "photoId": "01JFA0P6M3Q8R2S4T6V8W0X2Y4", "photoKey": "photos/5f0c...5f60/01JDX5K8Q2N3V4W5X6Y7Z8A9BC/01JFA0P6M3Q8R2S4T6V8W0X2Y4/source.webp",
+  "photoRev": 2, "photoCrop": { "left": 0.12, "top": 0.05, "size": 0.8 }, "photoWidth": 2048, "photoHeight": 1536,
+  "photoRequestedAt": "2026-11-28T07:58:10.000Z", "photoUpdatedAt": "2026-11-28T08:00:00.000Z", "weightCount": 6,
+  "statusChangedAt": null, "deletionRequestedAt": null,
   "primaryVetContactId": "01JDY1A2B3C4D5E6F7G8H9J0K1", "notes": null,
   "rabiesSnapshot": { "validFrom": "2024-05-02", "validUntil": "2027-04-10", "rulesVersion": "2026.1", "computedAt": "2026-11-28T08:00:00Z" },
   "createdAt": "2026-11-20T10:05:00Z", "updatedAt": "2026-11-28T08:00:00Z", "version": 6 }
 ```
+**003 attributes and writers** (details in `specs/003-pet-profiles-weight/data-model.md` §2): `status` ∈ `active`, `deceased`, `rehomed`, `deleting`; `GSI1SK` rewritten on every status change; `GSI2PK = PETPURGE`, `GSI2SK = <deletionRequestedAt>#<petId>` only while `deleting`. `version` moves on profile and status writes only; identification, passport and photo writes `SET updatedAt` on `META` in the same request (CL-10). `weightCount` is maintained in the weight add/delete transactions (cap `maxWeightEntriesPerPet`). `photo*` attributes are written by `doc-processor` with the condition `ownerId = :sub AND #status = :active AND (attribute_not_exists(photoRequestedAt) OR photoRequestedAt <= :thisRequestedAt)` (newest request wins; ISO strings always from `toISOString()`); photo removal `REMOVE`s them except `photoRequestedAt`, which it sets to now. `photoKey` points at the uncropped sanitised `source` rendition (the exported file). `primaryVetContactId` and `rabiesSnapshot` are not written before 005/009. Every `META` write also writes the GSI1 copy (projection ALL): see the dev capacity notes of the 003 data model §4.
 `rabiesSnapshot` is an optional denormalisation for the dashboard (decided in slice 009). The status for "today" is derived from the dates at read time, so the snapshot does not go stale with the passing of time.
 ```json
 { "PK": "PET#01JDX5...", "SK": "IDENT", "entityType": "PetIdentification",
   "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "CHIP#250269812345678#01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
-  "ownerId": "5f0c...5f60", "type": "microchip", "number": "250269812345678", "date": "2021-06-01", "location": "left neck",
-  "isoCompliant": true, "updatedAt": "2026-11-20T10:06:00Z", "version": 1 }
+  "ownerId": "5f0c...5f60", "type": "microchip", "number": "250 269 812 345 678", "normalisedNumber": "250269812345678",
+  "date": "2021-06-01", "location": "left neck", "isoCompliant": true,
+  "createdAt": "2026-11-20T10:06:00Z", "updatedAt": "2026-11-20T10:06:00Z", "version": 1 }
 ```
 ```json
 { "PK": "PET#01JDX5...", "SK": "PASSPORT#01JDX7...", "entityType": "Passport",
   "ownerId": "5f0c...5f60", "number": "FR-2502698-01234", "issueDate": "2021-06-01", "issuingVet": "Dr Martin", "country": "FR",
-  "model": "legacy-577-2013", "modelDerived": true, "current": true, "version": 1 }
+  "modelOverride": null, "current": true, "createdAt": "2026-11-20T10:06:00Z", "updatedAt": "2026-11-20T10:06:00Z", "version": 1 }
 ```
+(1.5) The passport model and acceptance are **derived at read time** (`passportStatus(passport, today)` in `packages/shared/src/pets/passport.ts`) and never stored, so 009/010 can change the rule source without a backfill; `modelOverride` (`older-unknown` or absent) is the only stored model input. One passport per pet in the MVP (`current: true`).
 ```json
 { "PK": "PET#01JDX5...", "SK": "WEIGHT#01JDY5...", "entityType": "WeightEntry",
-  "LSI1SK": "WEIGHT#2026-11-15#01JDY5...", "ownerId": "5f0c...5f60", "date": "2026-11-15", "kg": 14.2, "note": null, "version": 1 }
+  "LSI1SK": "WEIGHT#2026-11-15#01JDY5...", "ownerId": "5f0c...5f60", "date": "2026-11-15", "kg": 14.2, "note": null,
+  "createdAt": "2026-11-28T08:00:00Z", "updatedAt": "2026-11-28T08:00:00Z", "version": 1 }
 ```
+`kg` 0.1-150 with one decimal; note ≤ 500 chars; `weightId` deterministic from the `Idempotency-Key` (scope `weight#<petId>`); a date change rewrites `LSI1SK` in the same update.
+```json
+{ "PK": "PET#01JDX5...", "SK": "PHOTOUP#01JFA0P6M3Q8R2S4T6V8W0X2Y4", "entityType": "PetPhotoUpload",
+  "ownerId": "5f0c...5f60", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "photoId": "01JFA0P6M3Q8R2S4T6V8W0X2Y4",
+  "status": "pending", "contentType": "image/heic", "sizeBytes": 4194304, "crop": null,
+  "requestedAt": "2026-12-23T09:58:10.000Z", "expiresAt": 1798106290, "version": 1 }
+```
+`PetPhotoUpload` (003, FR-056): one per photo upload request, written by `api-pets` (`attribute_not_exists(PK)`) after the active-pet check; `status` `pending` → `processing` → `ready` | `rejected` (`reason`: `infected`, `scan_error`, `unsupported`, `pet_not_active`, `superseded`), every transition conditional (`doc-processor`; a `processing` item older than 70 s may be taken over). TTL `requestedAt` + 1 day. Not exported (transient processing state); purged with the pet partition.
 HealthRecord, one item per record, subtype attributes depend on `category`:
 ```json
 { "PK": "PET#01JDX5...", "SK": "REC#01JDY6...", "entityType": "HealthRecord",
@@ -522,8 +541,9 @@ Drafts have no `LSI1SK`. Publication is `UpdateItem ... ConditionExpression: #st
 ```
 ```json
 { "PK": "CONFIG#app", "SK": "CURRENT", "entityType": "AppConfig",
-  "maxActivePets": 20, "storageQuotaBytes": 524288000, "announcement": null, "version": 1 }
+  "maxActivePets": 20, "maxWeightEntriesPerPet": 1000, "storageQuotaBytes": 524288000, "announcement": null, "version": 1 }
 ```
+(1.5) 003 reads `maxActivePets` (default 20) and `maxWeightEntriesPerPet` (default 1,000); an absent item or attribute means the default of `packages/shared/src/pets/limits.ts`. Cached 60 s per container, and **re-read uncached before any refusal** (never cache a deny). No seed in 003; operators change it by the runbook (003 OQ-3).
 ```json
 { "PK": "AISPEND#2026-11", "SK": "TOTAL", "entityType": "AiSpend", "spentMicroUsd": 412345, "pages": 812, "updatedAt": "2026-11-28T08:00:00Z" }
 ```
@@ -562,6 +582,15 @@ Rate-limit scopes of 002:
 | `admin-search-sub` | staff sub hash | 3,600 s | 60 | `POST /v1/admin/users/search` |
 | `admin-write-sub` | staff sub hash | 3,600 s | 60 | every admin `POST`/`PUT` |
 | `admin-read-sub` | staff sub hash | 3,600 s | 600 | admin `GET` routes |
+
+Rate-limit scopes of 003 (`PETS_RATE_SCOPES` in `packages/shared/src/pets/limits.ts`):
+
+| Scope | Subject | Window | Limit | Route |
+|---|---|---|---|---|
+| `pet-photo-sub` | sub hash | 3,600 s | 20 | `POST /v1/pets/{petId}/photo/uploads` |
+| `pet-photo-ip` | IP prefix hash | 3,600 s | 60 | same |
+| `pet-create-sub` | sub hash | 3,600 s | 30 | `POST /v1/pets` |
+| `pet-weight-sub` | sub hash | 3,600 s | 120 | weight add, edit and delete |
 
 ```json
 { "PK": "SIGNUP#9b1d0c...e4", "SK": "SIGNUP", "entityType": "PendingSignUp",
@@ -623,6 +652,8 @@ Audit actions of 001 (constants in `packages/shared/src/identity/audit-actions.t
 
 Audit actions of 002 (spec CL-22, constants in `packages/shared/src/account/audit-actions.ts`, merged into the 001 union): `account.preferences.changed`, `account.email.change.requested`, `account.email.change.conflict`, `account.email.changed`, `account.export.requested`, `account.export.ready`, `account.export.failed`, `account.export.downloaded`, `account.deletion.requested`, `account.deletion.completed`, `account.inactivity.warned`, `account.inactivity.cancelled`, `account.legal.accepted`, `account.legal.notice.sent` (one per campaign page, counts only), `support.user.searched`, `support.user.viewed`, `support.account.disabled`, `support.account.enabled`, `support.verification.resent`, `support.quota.reset`, `support.suppression.cleared`, `support.mfa.reset`, `support.account.deletion`, `admin.role.granted`, `admin.role.removed`, `admin.audit.viewed` (26). `AuditTargetType` gains `export` (`<exportId>`), `deletion` (`<hmac>`, completion) and `legal` (`<docType>#<seq>`, campaign). Staff entries carry `actorRoles` and `reason`.
 
+Audit actions of 003 (`packages/shared/src/pets/audit-actions.ts`, merged into `AuditAction`): `pets.pet.deletion.requested` (actor = owner, target `pet:<petId>`, `api-pets`) and `pets.pet.deleted` (actor `system`, target `pet:<petId>`, correlation = execution name, `pet-purge-worker`). Identifiers only.
+
 Failed sign-ins are derived, not written: an `auth.signin.attempt` with no `auth.signin.success` within 5 minutes for the same actor (Logs Insights, 002 audit viewer).
 
 ## 6. Access patterns to operations
@@ -640,10 +671,10 @@ Consistency: **EC** eventual, **SC** strongly consistent (only on the base table
 | AP-06 | job: `Query GSI2 GSI2PK=INACTIVE#<month>` for months ≤ now−36 (from the `inactivity` watermark); then `Query GSI2 GSI2PK=PURGEDUE#<date>` for dates ≤ today (see review finding F-05 on the look-back); then `GetItem ACTIVITY`/`PROFILE` (KEYS_ONLY index, state re-checked) | GSI2 | J daily · EC · bucket size |
 | AP-06b | (002) legal notice campaign: `Query GSI2 GSI2PK=INACTIVE#<month>` for the last 37 months, paged, cursor in the `legal-notice#…` watermark, `GetItem PROFILE` per key | GSI2 + base | J rare · EC · ≤ 2,000 users per run (dev pacing ≤ 3 RCU/s) |
 | AP-06c | (002) preferences, acceptances, email change: `GetItem PROFILE` (+ `GetItem EMAILCHANGE`); `UpdateItem PROFILE … version = :v`; `TransactWriteItems` [≤ 3 `CONSENT#` puts, Update `PROFILE`]; `PutItem EMAILCHANGE`; verify: `UpdateItem PROFILE SET GSI2PK` + `DeleteItem EMAILCHANGE` | base + GSI2 | M · SC on writes · 1-4 |
-| AP-07 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with PET#active#` (all pets: `begins_with PET#`). Count for the limit: `COUNTERS.activePets` | GSI1 | VH · EC · ≤ 20 |
-| AP-08 | `GetItem PK=PET#<petId>, SK=META` then check `ownerId` (v1.1: else `GetItem PET#<petId>/GRANT#<sub>`), mismatch → 404 | base | VH · EC (SC on writes) · 1 |
-| AP-09 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with CHIP#<normalisedNumber>#` | GSI1 | M · EC · 0-2 |
-| AP-10 | `Query LSI1 PK=PET#<petId>, LSI1SK BETWEEN WEIGHT#<from> AND WEIGHT#<to>#~` | LSI1 | H · EC · ≤ 500 |
+| AP-07 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with PET#active#` (all pets: `begins_with PET#`). Count for the limit: `COUNTERS.activePets`. (003) archived view AP-07b: `begins_with PET#deceased#` and `PET#rehomed#`, all pages, sorted by name in memory, signed cursor `{ after: <petId>, off: <n> }` (no name in the cursor) | GSI1 | VH · EC · ≤ 20 (archived: L, all archived pets) |
+| AP-08 | `GetItem PK=PET#<petId>, SK=META` **ConsistentRead** (1.5: on every route, 003 review F-03), then check `ownerId` (v1.1: else `GetItem PET#<petId>/GRANT#<sub>`); mismatch, missing or `status = deleting` → 404; never cached (`platform/ownership.ts#loadOwnedPet`) | base | VH · SC · 1 |
+| AP-09 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with CHIP#<normalisedNumber>#`, then `BatchGetItem` of the hits' `META` (names, status) for the warning | GSI1 + base | M · EC · 0-2 |
+| AP-10 | `Query LSI1 PK=PET#<petId>, LSI1SK BETWEEN WEIGHT#<from> AND WEIGHT#<to>#~` (all pages, bounded) | LSI1 | H · EC · ≤ 1,000 (cap `maxWeightEntriesPerPet`; worst case ≈ 31-100 RCU, burst) |
 | AP-11 | `Query LSI1 PK=PET#<petId>, LSI1SK BETWEEN REC#<from> AND REC#<to>#~, ScanIndexForward=false`, paginated (Limit 50); text search: `FilterExpression contains(searchText, :q)` or in memory | LSI1 | H · EC · ≤ few hundred |
 | AP-12 | `Query LSI2 PK=PET#<petId>, LSI2SK begins_with REC#vaccination#` (+ `FilterExpression isRabies = true` for rabies status), date order | LSI2 | H (NFR-004) · EC · ≤ 30 |
 | AP-13 | `GetItem PET#<petId>/REC#<recordId>`; `UpdateItem ... ConditionExpression version = :v` (`SET version = version + 1`, recompute `LSI1SK`/`LSI2SK` if the date changes); `DeleteItem ... ConditionExpression version = :v` plus its links (TransactWrite) | base | M · SC · 1 |
@@ -681,6 +712,7 @@ Consistency: **EC** eventual, **SC** strongly consistent (only on the base table
 | AP-45 | see section 11: `Query GSI1 GSI1PK=USER#<sub>` (pets, imports, grants received), then `Query PK=PET#<id>` per pet, `Query PK=IMPORT#<id>` per import, `Query PK=USER#<sub>`, then BatchWrite deletes | GSI1 + base | J · SC on base | 
 | AP-45b | (002) support actions: single `UpdateItem` on `PROFILE` or `QUOTA#<month>` | base | L · n/a · 1 |
 | AP-46 | Powertools Idempotency `DynamoDBPersistenceLayer({ tableName, keyAttr: 'PK', sortKeyAttr: 'SK', staticPkValue: 'IDEMP#<functionName>', expiryAttr: 'expiresAt' })`; the idempotency key hashes the caller `sub` + `Idempotency-Key` header + route | base | M · SC · 1 |
+| AP-48 | (003) pet writes, all `TransactWriteItems` ≤ 4 items or `UpdateItem`, conditions `ownerId = :sub AND #status = :active` (+ `version = :v` with `If-Match`): create [Put `META` `attribute_not_exists(PK)`, Put `IDENT`, Put `PASSPORT#`, Update `COUNTERS`]; identification/passport [Put/Update the item, Update `META SET updatedAt`]; status [Update `META`, Update `COUNTERS`]; deletion request [Update `META` → `deleting` + `PETPURGE`, Update `COUNTERS`] then `StartExecution pet-purge`; photo [`PutItem PHOTOUP#`, `UpdateItem META SET photo…`]; weights [Put/Delete `WEIGHT#`, Update `META ADD weightCount`]. Pet purge reconciler: `Query GSI2 GSI2PK=PETPURGE, GSI2SK < <now−1h>` then `GetItem META`. Full table: 003 data model §4 | base + GSI1 + GSI2 | M · SC · 1-4 |
 | AP-47 | (v1.1) grants by pet: `Query PK=PET#<petId>, SK begins_with GRANT#`; by viewer: `Query GSI1 GSI1PK=USER#<viewerSub>, GSI1SK begins_with GRANT#`; ICS token: `GetItem ICS#<sha256(token)>/FEED`; invite: `GetItem INVITE#<sha256(token)>/INVITE`; push devices: `Query PK=USER#<sub>, SK begins_with DEVICE#` | base / GSI1 | M · EC |
 
 There is no `Scan` in this table. The only operations that read more than one partition per request are AP-17 (4 queries in parallel), AP-20 (4 shards per slot) and AP-35 (one query per month), and they are bounded.
@@ -718,6 +750,7 @@ There is no `Scan` in this table. The only operations that read more than one pa
 | Import, ImportFile, ImportPageResult, ExtractionProposal (unconfirmed) | created + 30 days | FR-134 |
 | ImportFile, ImportPageResult, ExtractionProposal (confirmed) | confirmed + 30 days (decisions aggregated into metrics before) | FR-134, architecture §10 |
 | Document (status `pending_upload`) | 1 day, removed when the file becomes available | FR-114 |
+| PetPhotoUpload (003) | `requestedAt` + 1 day (the staging object is deleted after processing, else S3 `uploads/` lifecycle 31 d) | FR-056, NFR-035 |
 | NotificationEntry (sent or cancelled) | 30 days | NFR-006 debugging |
 | SentMarker | 30 days | NFR-006 |
 | Notification | 13 months | NFR-020 |
@@ -735,12 +768,13 @@ TTL deletion is asynchronous (usually within a few days, no guarantee). **Every 
 ## 9. Versioning, optimistic locking, idempotency and transactions
 
 - **Version attribute**: every mutable item starts at `version = 1`. Updates use `ConditionExpression: version = :expected` and `SET version = version + 1, updatedAt = :now`. The API exposes `version` (or an ETag `"v<version>"`) and requires `If-Match`; a `ConditionalCheckFailedException` becomes **409 `VERSION_CONFLICT`** with the current item (read with `ReturnValuesOnConditionCheckFailure: ALL_OLD`) (FR-213, NFR-034).
+- **Cancellation reasons** (003 D4 and review F-10): condition-failure items are read only through `services/api/src/platform/ddb-errors.ts` (wire format unmarshalled). `TransactionConflict`, `ThrottlingError` and capacity reasons are retried (bounded) and never mapped to 404/409.
 - **State transitions** add the state to the condition (`state = :pending AND version = :v`) so two devices cannot both complete an occurrence (FR-093).
 - **Immutability**: published rules versions (`#status = :draft` required on every update), audit entries (IAM). Legal document versions are repository content (ADR-0018): SHA-256 and append-only unit tests on the manifest, no table item.
 - **Deterministic ids**: next occurrence `seq + 1` with `attribute_not_exists(PK)`; notification entries; records created at import confirmation with `recordId = first 26 chars of base32(sha256(importId + '#' + proposalId))` and `attribute_not_exists(PK)` (FR-214).
 - **Import confirmation** (can exceed 100 items: records, links, new pet, contacts, proposal updates): (1) `UpdateItem IMPORT META status ready_for_review → confirming` with the version (a second device gets 409 with the current state); (2) TransactWrite chunks of at most 25 items, each record put conditional on `attribute_not_exists(PK)`; when a chunk is cancelled only because items already exist, they are the same deterministic records, so the chunk is retried without them; (3) `status = confirmed`. A crash leaves `confirming`, and the same user can resume idempotently.
-- **Counters with limits** use one attribute per limit because condition expressions cannot add attributes together: `COUNTERS.activePets < :maxActivePets` (FR-057, in a TransactWrite with the pet put), `QUOTA#<month>.importsCounted < :limit` (reserved at submit, released on failure; `importsCommitted` for display), `COUNTERS.storageBytesUsed <= :quota - :size` checked at presign (fast refusal) and **committed atomically** when the document becomes available (the processor refuses the document if the commit condition fails). This replaces a leak-prone reservation (abandoned uploads never consume quota).
-- **Transaction sizes** (limit 100 items, 4 MB): create pet 2-3, occurrence done/skip 3, record + booster reminder ≤ 5, trip create ≤ 6 (trip + 5 `TRIPREF`), document link 2-3, rules publication 2 (draft → published, previous published → superseded), import confirmation chunks ≤ 25, sign-up confirmation 6 (001, + `ACTIVITY` in 002), consent recovery 5 (001, + `ACTIVITY` in 002), acceptances ≤ 4 (002), deletion start 3 (002). Nothing approaches the limit.
+- **Counters with limits** use one attribute per limit because condition expressions cannot add attributes together: `COUNTERS.activePets < :maxActivePets` (FR-057, in a TransactWrite with the pet put or reactivation), `Pet.weightCount < :maxWeightEntriesPerPet` (003, with the weight put), `QUOTA#<month>.importsCounted < :limit` (reserved at submit, released on failure; `importsCommitted` for display), `COUNTERS.storageBytesUsed <= :quota - :size` checked at presign (fast refusal) and **committed atomically** when the document becomes available (the processor refuses the document if the commit condition fails). This replaces a leak-prone reservation (abandoned uploads never consume quota).
+- **Transaction sizes** (limit 100 items, 4 MB): create pet 1-4 (003: `META`, `IDENT`, `PASSPORT#`, `COUNTERS`), pet identification/passport write 2, pet status change 1-2, pet deletion request 1-2, weight add/delete 2, pet purge final step 2 (`META` delete + `COUNTERS`), occurrence done/skip 3, record + booster reminder ≤ 5, trip create ≤ 6 (trip + 5 `TRIPREF`), document link 2-3, rules publication 2 (draft → published, previous published → superseded), import confirmation chunks ≤ 25, sign-up confirmation 6 (001, + `ACTIVITY` in 002), consent recovery 5 (001, + `ACTIVITY` in 002), acceptances ≤ 4 (002), deletion start 3 (002). Nothing approaches the limit.
 
 ## 10. Pagination cursors
 
@@ -768,7 +802,7 @@ TTL deletion is asynchronous (usually within a few days, no guarantee). **Every 
 
 **Dev capacity (002)**: deletes consume base WCU for the item **and** each LSI copy (LSI1/LSI2 share the base 8 WCU), plus GSI1 WCU (5) for GSI1 items; a GSI that throttles also throttles the base write. A 500-item fixture account costs roughly 700-1,000 base WCU, so 1.5-2 minutes at 8 WCU/s without burst, about 60 s with burst. The purge task uses `BatchWriteItem` with an `UnprocessedItems` exponential-backoff loop and returns a continuation token after about 45 s of work (Step Functions loops), so no task depends on burst capacity.
 
-**`RegistryEntry.files`** (002): optional `{ bucket: 'documents' | 'exports'; keyAttribute: string; archivePath: (item) => string }` used by the export worker to copy S3 files into the archive. 002 declares none with data; 003 (`Pet.photoKey`) and 006 (`Document.s3Key`) add theirs; the worker's IAM read grant on those prefixes is created by 002.
+**`RegistryEntry.files`** (002): optional `{ bucket: 'documents' | 'exports'; keyAttribute: string; archivePath: (item) => string }` used by the export worker to copy S3 files into the archive. 002 declares none with data; 003 declares `Pet.files = { bucket: 'documents', keyAttribute: 'photoKey', archivePath: files/Pet/<petId>/photo.webp }` (1.5; `photoKey` is stripped from the exported JSON and a pet without `photoKey` has no file) and 006 (`Document.s3Key`) adds its own; the worker's IAM read grant on those prefixes is created by 002.
 
 **`api-admin` partition allow-list** (002, plan D10): IAM `ForAllValues:StringLike dynamodb:LeadingKeys` = `USER#*`, `DELETION#*`, `RATE#*`, `CONFIG#*`, `SYS#*` on the main table (pet and import partitions unreachable, FR-191). The user partition still holds `DOC#`/`CONTACT#`/`TRIP#` metadata: the admin code reads only `PROFILE`, `COUNTERS`, `ACTIVITY`, `QUOTA#<month>` and writes `PROFILE`, `QUOTA#<month>` (+ the deletion transaction), asserted by unit tests; `api-admin` has no documents-bucket or KMS grant. Later slices add their partitions to the list (008 `AISPEND#*`, 009 `RULES#*`, 011 `METRICS#*`).
 
@@ -781,7 +815,11 @@ Not deleted by the purge, by design:
 - `MetricAggregate` (no personal data).
 - PITR backups age out within 35 days (FR-024, NFR-020).
 
-**Pet deletion** (FR-055) reuses step 3 for one pet, plus: delete the user-partition `NotificationEntry` items `begins_with NE#<petId>#`; for each `PDOC#<docId>`, delete the `Document` (and its S3 objects) when `petIds` contains only this pet, otherwise remove the pet from `petIds`; for each `TRIPREF#`, remove the pet from the trip's `petIds` (delete the trip if it becomes empty, after asking); decrement `COUNTERS`. The pet is set to `status = deleting` first (hidden at once), and the rest runs as an `account-purge`-style sub-flow so large pets never hit the API timeout.
+**Pet deletion** (FR-055, 1.5: implemented by slice 003 as the Step Functions workflow `truffe-pet-health-<env>-pet-purge` with `pet-purge-worker`, spec 003 CL-12, plan D9):
+1. `POST /v1/pets/{petId}/deletion` (typed name confirmed): one transaction sets `META.status = deleting` (`GSI1SK = PET#deleting#<petId>`, `GSI2PK = PETPURGE`, `GSI2SK = <deletionRequestedAt>#<petId>`) and decrements `COUNTERS.activePets` if the pet was active. The pet is hidden at once (404 on every pet route, skipped by the export). Then `StartExecution` (name = petId).
+2. Units in order, each looping on a continuation token (≤ 200 iterations, execution timeout 1 h): `notifications` (`Query USER#<sub> begins_with NE#<petId>#` + BatchWrite deletes), `documents` (006: delete a `Document` linked only to this pet with its S3 objects, else remove the pet from `petIds`; no-op until 006), `trips` (010: remove the pet from its trips through `TRIPREF#`; no-op until 010), `s3` (every version under `photos/<sub>/<petId>/` and `uploads/<sub>/photos/<petId>/`), `partition` (`Query PET#<petId>` SC, BatchWrite deletes of every item including `PHOTOUP#`, then `TransactWriteItems` [Delete `META` `#status = :deleting`, Update `COUNTERS ADD petsTotal -1`], so a retry never decrements twice), `complete` (audit `pets.pet.deleted`).
+3. Failures: `Catch` → message to SQS `pets-failed` (ids only) → `Fail`. The daily `account-jobs` reconciler restarts pets still in `PETPURGE` after 1 hour without a running execution (`<petId>-r<n>`).
+4. The account purge needs no change: its pet unit finds `deleting` pets through GSI1 like any other.
 
 **Export** (FR-020) walks the same enumeration with `exported: true` entities only.
 
@@ -795,7 +833,8 @@ Not deleted by the purge, by design:
 | ImportPageResult | 5-20 KB | field count and string length capped by the extraction schema (NFR-016) |
 | CheckResult | ≤ 5 pets × ≈ 15 items ≈ 20 KB | fine |
 | Import META | ≤ 10 files inline | fine |
-| HealthRecord, Pet, Document | ≤ 4 KB | notes ≤ 2,000 chars (Zod) |
+| HealthRecord, Pet, Document | ≤ 4 KB (Pet `META` ≤ ≈ 8 KB with 2,000 4-byte characters of notes) | notes ≤ 2,000 chars (Zod) |
+| WeightEntry, PetPhotoUpload (003) | ≤ 1 KB | note ≤ 500 chars |
 
 **Hot partitions**:
 - **Rules catalogue** (`RULES#eu-internal`): every rabies status and travel check needs the effective version. Published versions are immutable, so each Lambda container keeps decoded versions in memory for its lifetime, and the AP-36 "effective at D" lookup is cached for 60 s. Uncached reads happen at cold starts and once a minute per container: at 10x scale, well under 10 reads/s against the 3,000 RCU/s partition limit. Public "Rules and sources" requests use the same cache.
@@ -805,7 +844,7 @@ Not deleted by the purge, by design:
 - **MetricAggregate** (`METRICS#<month>`): the stream aggregator sums each batch in memory and writes one `ADD` per metric per batch, so writes stay low (≤ a few per second).
 - **Idempotency** (`IDEMP#<fn>`): one partition per function (Powertools static PK). Idempotent POSTs are user actions (≤ about 5/s at 10x), against 1,000 WCU/s.
 - **Rate limits**: an abusive IP hammers one item, which is throttled by API Gateway route throttles first. One partition per subject keeps it isolated.
-- **GSI2 job buckets** (`INACTIVE#<month>`, `PURGEDUE#<date>`, `PURGEPENDING`, `EXPORTPENDING`, `TRIPMONTH#<month>`, `FEEDBACK#open`, `IMPEXP#<date>`, `APPT#<date>`): written at user-action rates, read by daily jobs. The biggest is `TRIPMONTH#2027-07` (summer) with a few thousand keys at 10x, read once per publication.
+- **GSI2 job buckets** (`INACTIVE#<month>`, `PURGEDUE#<date>`, `PURGEPENDING`, `PETPURGE` (003, pets being deleted, minutes each), `EXPORTPENDING`, `TRIPMONTH#<month>`, `FEEDBACK#open`, `IMPEXP#<date>`, `APPT#<date>`): written at user-action rates, read by daily jobs. The biggest is `TRIPMONTH#2027-07` (summer) with a few thousand keys at 10x, read once per publication.
 - **GSI1** partitions are per user and small.
 
 ## 13. Capacity plan
@@ -852,6 +891,8 @@ Exact filter JSON for the 000 skeleton (the consumers are added by their slices)
 ] }
 ```
 (Verify the `userIdentity` `exists` matching on the CDK version in use; if the matcher is not supported, filter TTL removals in code.)
+
+(1.5) Since 003, `Pet` `META` is modified by every weight add/delete (`weightCount`) and photo write, so `Pet` MODIFY records are frequent. Event filters cannot compare old and new images: `trip-reevaluator` (010) ignores a `Pet` MODIFY that changes only `weightCount`, `photo*` or `updatedAt` (code check), and `metrics-aggregator` (011) counts pets from INSERT records only.
 
 ## 15. Infrastructure definition for slice 000 (aws-infrastructure-engineer)
 

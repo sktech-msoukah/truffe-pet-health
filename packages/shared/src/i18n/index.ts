@@ -16,6 +16,7 @@ import enCommon from './en/common.json';
 import enEmail from './en/email.json';
 import enLegal from './en/legal.json';
 import enErrors from './en/errors.json';
+import enPets from './en/pets.json';
 import enPwa from './en/pwa.json';
 import enReference from './en/reference.json';
 import enSettings from './en/settings.json';
@@ -26,6 +27,7 @@ import frCommon from './fr/common.json';
 import frEmail from './fr/email.json';
 import frLegal from './fr/legal.json';
 import frErrors from './fr/errors.json';
+import frPets from './fr/pets.json';
 import frPwa from './fr/pwa.json';
 import frReference from './fr/reference.json';
 import frSettings from './fr/settings.json';
@@ -49,6 +51,7 @@ export const NAMESPACES = [
   'account',
   'legal',
   'admin',
+  'pets',
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
@@ -68,6 +71,7 @@ export interface NamespaceMessages {
   account: typeof frAccount;
   legal: typeof frLegal;
   admin: typeof frAdmin;
+  pets: typeof frPets;
 }
 
 /** Messages of every namespace for one language. */
@@ -91,6 +95,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     account: frAccount,
     legal: frLegal,
     admin: frAdmin,
+    pets: frPets,
   },
   en: {
     common: enCommon,
@@ -102,6 +107,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     account: enAccount,
     legal: enLegal,
     admin: enAdmin,
+    pets: enPets,
   },
 };
 
