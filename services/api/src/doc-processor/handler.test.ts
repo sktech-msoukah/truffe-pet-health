@@ -1,0 +1,82 @@
+// Tests of the doc-processor dispatcher [FR-056] [NFR-012] (T018).
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ processScanned: vi.fn(), cropPhoto: vi.fn() }));
+vi.mock('./photo.ts', () => ({ processScanned: h.processScanned, cropPhoto: h.cropPhoto }));
+import { handler } from './handler.ts';
+
+const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
+const PET = '8JDX5K8Q2N3V4W5X6Y7Z8A9BCD';
+const PHOTO = '01JFA0P6M3Q8R2S4T6V8W0X2Y4';
+const BUCKET = 'truffe-pet-health-dev-documents-123456789012';
+const event = (detail: Record<string, unknown> = {}) => ({
+  source: 'truffe.av',
+  'detail-type': 'ScanCompleted',
+  detail: {
+    env: 'dev',
+    bucket: BUCKET,
+    key: `uploads/${SUB}/photos/${PET}/${PHOTO}`,
+    status: 'clean',
+    engine: 'clamav-1.4',
+    dbVersion: 'daily-27000',
+    scannedAt: '2026-12-23T10:00:00Z',
+    ...detail,
+  },
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  process.env.APP_ENV = 'dev';
+  process.env.DOCUMENTS_BUCKET = BUCKET;
+  h.processScanned.mockResolvedValue('ready');
+});
+
+describe('[FR-056] doc-processor handler', () => {
+  it('dispatches a photo staging key', async () => {
+    expect(await handler(event())).toEqual({ outcome: 'ready' });
+    expect(h.processScanned).toHaveBeenCalledWith(
+      { sub: SUB, petId: PET, photoId: PHOTO },
+      'clean',
+    );
+  });
+  it('ignores a foreign env', async () => {
+    expect(
+      await handler(
+        event({ env: 'prod', bucket: 'truffe-pet-health-prod-documents-123456789012' }),
+      ),
+    ).toEqual({ ignored: 'foreign_env' });
+    expect(h.processScanned).not.toHaveBeenCalled();
+  });
+  it('ignores a foreign bucket', async () => {
+    expect(
+      await handler(event({ bucket: 'truffe-pet-health-dev-documents-999999999999' })),
+    ).toEqual({ ignored: 'foreign_bucket' });
+  });
+  it.each([
+    `vault/${SUB}/x`,
+    `uploads/${SUB}/docs/${PET}/${PHOTO}`,
+    `uploads/${SUB}/photos/${PET}/${PHOTO}/extra`,
+  ])('ignores key %s', async (key) => {
+    expect(await handler(event({ key }))).toEqual({
+      ignored: expect.stringMatching(/foreign_key|invalid/) as string,
+    });
+    expect(h.processScanned).not.toHaveBeenCalled();
+  });
+  it('ignores garbage', async () => {
+    expect(await handler({ hello: 1 })).toEqual({ ignored: 'invalid_event' });
+  });
+  it('dispatches the crop invoke and rejects a malformed one', async () => {
+    h.cropPhoto.mockResolvedValue({ ok: true, rev: 2 });
+    const crop = {
+      kind: 'photo-crop',
+      sub: SUB,
+      petId: PET,
+      photoId: PHOTO,
+      crop: { left: 0, top: 0, size: 1 },
+    };
+    expect(await handler(crop)).toEqual({ ok: true, rev: 2 });
+    expect(await handler({ ...crop, crop: { left: 2, top: 0, size: 1 } })).toEqual({
+      ignored: 'invalid_crop_request',
+    });
+  });
+});

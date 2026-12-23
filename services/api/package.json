@@ -25,6 +25,7 @@
     "@aws-sdk/client-ssm": "^3.1194.0",
     "@aws-sdk/lib-dynamodb": "^3.1194.0",
     "@aws-sdk/lib-storage": "^3.1195.0",
+    "@aws-sdk/s3-presigned-post": "^3.1197.0",
     "@aws-sdk/s3-request-presigner": "^3.1195.0",
     "@aws-sdk/util-dynamodb": "^3.996.11",
     "@middy/core": "^7.9.2",

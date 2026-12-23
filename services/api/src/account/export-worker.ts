@@ -205,19 +205,19 @@ export async function walkRegistry(
     ['IMPORT#', 'import-partition'],
   ] as const) {
     for (const partition of partitions.filter((p) => p.startsWith(prefix))) {
-      collect(
-        await queryAll(
-          {
-            TableName,
-            KeyConditionExpression: '#pk = :pk',
-            ExpressionAttributeNames: { '#pk': ATTR.PK },
-            ExpressionAttributeValues: { ':pk': partition },
-            ConsistentRead: true,
-          },
-          deps,
-        ),
-        where,
+      const items = await queryAll(
+        {
+          TableName,
+          KeyConditionExpression: '#pk = :pk',
+          ExpressionAttributeNames: { '#pk': ATTR.PK },
+          ExpressionAttributeValues: { ':pk': partition },
+          ConsistentRead: true,
+        },
+        deps,
       );
+      // 003 (CL-21): a pet whose deletion was requested is no longer part of the user's data.
+      if (items.some((i) => typeOf(i) === 'Pet' && i.status === 'deleting')) continue;
+      collect(items, where);
     }
   }
   return byType;
@@ -257,7 +257,10 @@ const fileRefs = (plan: readonly ExportPlanEntry[], byType: Map<EntityType, Item
       seen.add(path);
       refs.push({
         entityType: entry.entityType,
-        id: String(item[ATTR.SK]).split('#').pop() ?? '',
+        id:
+          entry.location === 'pet-partition'
+            ? String(item[ATTR.PK]).replace(/^PET#/, '')
+            : (String(item[ATTR.SK]).split('#').pop() ?? ''),
         path,
         bucket: entry.files.bucket,
         key,
@@ -385,7 +388,13 @@ export async function runExport(
     const entities: Record<string, Item[]> = {};
     for (const entry of plan) {
       if (FOLDED_TYPES.has(entry.entityType)) continue;
-      entities[entry.entityType] = (byType.get(entry.entityType) ?? []).map(stripInternal);
+      // The storage key of a registered file is internal: the file travels under `files/` (CL-21).
+      const fileKey = entry.files?.keyAttribute;
+      entities[entry.entityType] = (byType.get(entry.entityType) ?? []).map((item) => {
+        const out = stripInternal(item);
+        if (fileKey !== undefined) delete out[fileKey];
+        return out;
+      });
     }
     const preferences: Item = {};
     for (const k of PREFERENCE_KEYS) if (profile[k] !== undefined) preferences[k] = profile[k];

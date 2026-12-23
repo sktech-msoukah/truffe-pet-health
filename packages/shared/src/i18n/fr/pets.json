@@ -11,6 +11,8 @@
     "error": "Vos animaux n’ont pas pu être chargés. Vérifiez votre connexion et réessayez.",
     "retry": "Réessayer",
     "archivedLink": "Animaux archivés",
+    "loadMore": "Afficher plus",
+    "archivedSince": "{status} le {date}",
     "openProfile": "Ouvrir le profil de {name}",
     "empty": {
       "title": "Aucun animal pour le moment",
@@ -259,6 +261,8 @@
       "previewUnavailable": "Votre navigateur ne peut pas afficher ce format. La photo sera centrée dans un carré et vous pourrez l’ajuster ensuite.",
       "area": "Zone de recadrage",
       "zoom": "Zoom",
+      "horizontal": "Position horizontale",
+      "vertical": "Position verticale",
       "apply": "Appliquer",
       "cancel": "Annuler",
       "adjust": "Ajuster le recadrage"

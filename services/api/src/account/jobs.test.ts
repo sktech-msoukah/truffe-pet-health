@@ -26,6 +26,8 @@ const startPurge = vi.fn();
 const describePurge = vi.fn();
 const audit = vi.fn();
 const getEmail = vi.fn();
+const describePetPurge = vi.fn();
+const startPetPurge = vi.fn();
 
 const deps = (over: Partial<JobDeps> = {}): JobDeps => ({
   now: () => TODAY,
@@ -34,6 +36,8 @@ const deps = (over: Partial<JobDeps> = {}): JobDeps => ({
   startDeletion,
   startPurge,
   describePurge,
+  describePetPurge,
+  startPetPurge,
   audit,
   sleep: () => Promise.resolve(),
   env: {},
@@ -64,12 +68,20 @@ beforeEach(() => {
   ddb.on(UpdateCommand).resolves({});
   ddb.on(DeleteCommand).resolves({});
   ddb.on(PutCommand).resolves({});
-  [mailer.send, startDeletion, startPurge, describePurge, audit, getEmail].forEach((m) =>
-    m.mockReset(),
-  );
+  [
+    mailer.send,
+    startDeletion,
+    startPurge,
+    describePurge,
+    audit,
+    getEmail,
+    describePetPurge,
+    startPetPurge,
+  ].forEach((m) => m.mockReset());
   mailer.send.mockResolvedValue('sent');
   startDeletion.mockResolvedValue({ started: true, deletionId: 'x', requestedAt: 'x' });
   startPurge.mockResolvedValue(undefined);
+  startPetPurge.mockResolvedValue(undefined);
   audit.mockResolvedValue(undefined);
   getEmail.mockResolvedValue('claire@example.com');
 });
@@ -337,6 +349,49 @@ describe('[FR-215] reconcile', () => {
     describePurge.mockImplementation(() => Promise.resolve('ABSENT'));
     await run();
     expect(startPurge).toHaveBeenCalledWith(expect.objectContaining({ name: 'D1' }));
+  });
+
+  const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+  const stalePet = () => {
+    ddb.on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'PETPURGE' } as never }).resolves({
+      Items: [{ PK: `PET#${PET}`, SK: 'META', GSI2PK: 'PETPURGE', GSI2SK: `x#${PET}` }],
+    });
+    getFor(`PET#${PET}`, 'META', { ownerId: SUB, status: 'deleting' });
+  };
+
+  it('[FR-055] restarts a stale pet purge (GSI2 PETPURGE older than 1 h, no running execution) with <petId>-r1', async () => {
+    stalePet();
+    describePetPurge.mockImplementation((n: string) =>
+      Promise.resolve(n === PET ? 'FAILED' : 'ABSENT'),
+    );
+    await run();
+    const q = ddb
+      .commandCalls(QueryCommand)
+      .map((c) => c.args[0].input)
+      .find((i) => i.ExpressionAttributeValues?.[':pk'] === 'PETPURGE')!;
+    expect(q).toMatchObject({ IndexName: 'GSI2' });
+    expect(q.ExpressionAttributeValues![':cutoff']).toBe('2026-12-22T02:00:00.000Z');
+    expect(startPetPurge).toHaveBeenCalledWith({
+      name: `${PET}-r1`,
+      input: { sub: SUB, petId: PET },
+    });
+  });
+
+  it('[FR-055] leaves a fresh (running) pet purge alone and starts an absent one under the petId', async () => {
+    stalePet();
+    describePetPurge.mockResolvedValue('RUNNING');
+    await run();
+    expect(startPetPurge).not.toHaveBeenCalled();
+    describePetPurge.mockResolvedValue('ABSENT');
+    await run();
+    expect(startPetPurge).toHaveBeenCalledWith(expect.objectContaining({ name: PET }));
+  });
+
+  it('[FR-055] ignores a pet that is no longer deleting (META gone or other status)', async () => {
+    stalePet();
+    getFor(`PET#${PET}`, 'META', { ownerId: SUB, status: 'active' });
+    await run();
+    expect(describePetPurge).not.toHaveBeenCalled();
   });
 
   const exportQueries = () =>

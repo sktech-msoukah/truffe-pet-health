@@ -11,6 +11,8 @@
     "error": "Your pets could not be loaded. Check your connection and try again.",
     "retry": "Try again",
     "archivedLink": "Archived pets",
+    "loadMore": "Show more",
+    "archivedSince": "{status} on {date}",
     "openProfile": "Open {name}’s profile",
     "empty": {
       "title": "No pets yet",
@@ -259,6 +261,8 @@
       "previewUnavailable": "Your browser cannot preview this format. The photo will be centred in a square and you can adjust it afterwards.",
       "area": "Crop area",
       "zoom": "Zoom",
+      "horizontal": "Horizontal position",
+      "vertical": "Vertical position",
       "apply": "Apply",
       "cancel": "Cancel",
       "adjust": "Adjust the crop"

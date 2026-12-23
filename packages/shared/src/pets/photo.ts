@@ -42,7 +42,7 @@ export const PHOTO_TIMING = {
   pollIntervalMs: 2000,
   pollMaxMs: 120_000,
   /** A `processing` upload older than this is taken over by a retry. */
-  processingTakeoverSeconds: 120,
+  processingTakeoverSeconds: 70,
 } as const;
 
 /** Square crop as fractions of the auto-oriented image. Left, top and size are clamped by the server. */

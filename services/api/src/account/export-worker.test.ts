@@ -306,13 +306,58 @@ describe('export worker', () => {
     expect(data.files).toEqual([
       {
         entityType: 'Pet',
-        id: 'PROFILE',
+        id: PET,
         path: 'files/Pet/Truffe/photo.jpg',
         sizeBytes: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'),
       },
     ]);
     expect(data.entities.Pet?.[0]).not.toHaveProperty('s3Key');
+  });
+
+  it('[FR-055] [NFR-020] 003: skips deleting pets, copies the photo to files/Pet/<petId>/photo.webp and strips photoKey', async () => {
+    wire();
+    const OTHER = '01JFA2B3C4D5E6F7G8H9J0K1N4';
+    const bytes = Buffer.from('webp-bytes');
+    const photoKey = `photos/${SUB}/${PET}/01JFA0P6M3Q8R2S4T6V8W0X2Y4/source.webp`;
+    ddb
+      .on(QueryCommand)
+      .callsFake(
+        (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+          if (input.IndexName === 'GSI1')
+            return { Items: [{ PK: `PET#${PET}` }, { PK: `PET#${OTHER}` }] };
+          const partition = input.ExpressionAttributeValues[':pk']!;
+          if (partition === `PET#${PET}`)
+            return {
+              Items: [
+                { ...pet, SK: 'META', status: 'active', photoKey, photoId: 'p1' },
+                { ...weight, PK: partition },
+                { PK: partition, SK: 'PHOTOUP#x', entityType: 'PetPhotoUpload' },
+              ],
+            };
+          if (partition === `PET#${OTHER}`)
+            return {
+              Items: [
+                { ...pet, PK: partition, SK: 'META', status: 'deleting', photoKey },
+                { ...weight, PK: partition, SK: 'WEIGHT#2026-02-02' },
+              ],
+            };
+          return { Items: [profile] };
+        },
+      );
+    const openFile = vi.fn().mockResolvedValue(Readable.from([bytes]));
+    const c: Collected = { entries: new Map() };
+    await runExport(event, { ...baseDeps(collectingWriter(c)), openFile });
+    expect(openFile).toHaveBeenCalledTimes(1);
+    expect(openFile).toHaveBeenCalledWith('documents', photoKey);
+    expect(c.entries.get(`files/Pet/${PET}/photo.webp`)).toEqual(bytes);
+    const data = ExportArchiveSchema.parse(JSON.parse(c.entries.get('data.json')!.toString()));
+    expect(data.entities.Pet).toHaveLength(1);
+    expect(data.entities.Pet?.[0]).not.toHaveProperty('photoKey');
+    expect(data.entities.Pet?.[0]).toMatchObject({ photoId: 'p1' });
+    expect(data.entities.WeightEntry).toHaveLength(1);
+    expect(data.entities).not.toHaveProperty('PetPhotoUpload');
+    expect(data.files).toMatchObject([{ entityType: 'Pet', id: PET }]);
   });
 
   it('[FR-024] aborts and cancels when the account is deleting', async () => {
