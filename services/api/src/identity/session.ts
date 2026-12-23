@@ -6,7 +6,7 @@ import {
   type SessionResponse,
 } from '@truffe-pet-health/shared/api/me';
 import type { StaffRole } from '@truffe-pet-health/shared/api/admin';
-import { pendingAcceptances, type ConsentsMap } from '@truffe-pet-health/shared/legal/resolve';
+import { pendingAcceptances } from '@truffe-pet-health/shared/legal/resolve';
 import { UnauthorizedError } from '../platform/errors.ts';
 import { ok, parseResponseBody } from '../platform/http.ts';
 import { route } from '../platform/middleware/index.ts';
@@ -44,7 +44,7 @@ export const toSessionResponse = (
     // 002 fields (T031): `staffRoles` is the token claim (display only, CL-16), `exportReady` only while not expired,
     // `mfaResetPending` when support reset MFA (`mfaResetAt`) and the user has not enabled it again (CL-18).
     staffRoles: [...staffRoles],
-    pendingAcceptances: pendingAcceptances((profile.consents ?? {}) as ConsentsMap, now),
+    pendingAcceptances: pendingAcceptances(profile.consents ?? {}, now),
     ...(exportReadyOf(profile, now) === undefined
       ? {}
       : { exportReady: exportReadyOf(profile, now) }),
