@@ -246,11 +246,11 @@ jobs:
       # `type=gha` cache (-c dockerCache=gha) works when invoked by the CDK CLI.
       - name: Expose the GitHub Actions cache runtime to buildx
         if: steps.guard.outputs.ready == 'true'
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Configure AWS credentials (OIDC, no long-lived keys)
         if: steps.guard.outputs.ready == 'true'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
