@@ -103,26 +103,32 @@ export const staffGuard = (options: StaffGuardOptions): PlatformMiddleware => {
       if (claimed.length === 0) throw notFound('no allowed role in token');
 
       const nowMs = now();
+      const readLive = async (): Promise<CacheEntry> => {
+        try {
+          const live = await (options.readStaff ?? cognitoStaffReader)(auth.sub);
+          return { live, expiresAt: nowMs + STAFF_CACHE_TTL_MS };
+        } catch (cause) {
+          throw notFound('cognito check failed', cause);
+        }
+      };
+      const confirmedRoles = (live: LiveStaff): StaffGroup[] =>
+        live.mfaEnabled
+          ? STAFF_GROUPS.filter((group) => claimed.includes(group) && live.groups.includes(group))
+          : [];
+
       let entry = cache.get(auth.sub);
       if (entry !== undefined && entry.expiresAt <= nowMs) {
         cache.delete(auth.sub);
         entry = undefined;
       }
-      if (entry === undefined) {
-        let live: LiveStaff;
-        try {
-          live = await (options.readStaff ?? cognitoStaffReader)(auth.sub);
-        } catch (cause) {
-          throw notFound('cognito check failed', cause);
-        }
-        entry = { live, expiresAt: nowMs + STAFF_CACHE_TTL_MS };
+      let verified = entry === undefined ? [] : confirmedRoles(entry.live);
+      // A cached grant only ever allows: if it does not confirm the claimed role (new role, MFA just enabled),
+      // Cognito is read again before denying, so a change takes effect at once.
+      if (entry === undefined || verified.length === 0) {
+        entry = await readLive();
+        verified = confirmedRoles(entry.live);
       }
-
       if (!entry.live.mfaEnabled) throw notFound('mfa not enabled');
-      const live = entry.live;
-      const verified = STAFF_GROUPS.filter(
-        (group) => claimed.includes(group) && live.groups.includes(group),
-      );
       if (verified.length === 0) throw notFound('role not confirmed by cognito');
       // Only a confirmed grant is cached; negative results are re-checked on every call.
       cache.set(auth.sub, entry);

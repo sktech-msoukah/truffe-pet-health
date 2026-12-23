@@ -141,6 +141,16 @@ describe('staffGuard', () => {
     expect(await run(handler)).toMatchObject({ statusCode: 200 });
   });
 
+  it('[FR-014] [FR-193] a cached grant that misses a newly granted role is re-read before denying', async () => {
+    live(true, ['support']);
+    const support = chain({ roles: ['support'] });
+    await run(support.handler, event('[support]'));
+    live(true, ['support', 'admin']);
+    const admin = chain({ roles: ['admin'] });
+    expect(await run(admin.handler, event('[admin support]'))).toMatchObject({ statusCode: 200 });
+    expect(admin.seen.roles).toEqual(['admin']);
+  });
+
   it('[FR-190] follows group pagination', async () => {
     cognito.reset();
     cognito.on(AdminGetUserCommand).resolves({ UserMFASettingList: ['SOFTWARE_TOKEN_MFA'] });
