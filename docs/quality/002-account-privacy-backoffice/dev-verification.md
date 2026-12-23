@@ -40,3 +40,6 @@ The admin suite (T054) was NOT run (needs ACCEPTANCE_STAFF_BOOTSTRAP=1 and a fir
 - Test fixes (tests/acceptance/admin/admin.acceptance.test.ts, uncommitted): wait 35 s after the acknowledgements, 65 s after MFA enable and after the admin group grant, and re-sign-in the target after enable.
 - Final run: 11/11 passed. Staff and target users cleaned up (pool holds no QA users). The owner's admin account was not used or changed.
 - Product note for backend/architect: the grant-side delay (up to 60 s for MFA enable or a new role, 30 s after accepting terms across Lambdas) is by design but user-visible; consider invalidating on acceptance or not caching negative staff results.
+
+## 6. Final re-run after PR #31 (main 2d2ac82, deploy run 51340762058)
+Smoke 35/35; admin acceptance (T054) 11/11 with no waits; test users cleaned (only the owner account remains, untouched).
