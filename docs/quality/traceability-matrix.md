@@ -213,7 +213,7 @@ Evidence status for this section:
 
 ## 002-account-privacy-backoffice
 
-Last updated: 2026-12-22 by spec-compliance-reviewer, iteration 3, verdict APPROVED (`docs/quality/002-account-privacy-backoffice/spec-compliance-3.md`; earlier: `spec-compliance-1.md`, `spec-compliance-2.md`). Final for the review loop; T063 (technical-writer) adds the full extraction of test names and the `SC-002-xxx` rows after QA (T062). Sources: `specs/002-account-privacy-backoffice/{spec,tasks}.md`, `checklists/requirements.md`, the code on branch `002-account-privacy-backoffice` (HEAD `96bb408` plus the review round 2 fixes). Paths are relative to the repository root; `api/` = `services/api/src/`, `web/` = `apps/web/src/`.
+Last updated: 2026-12-22 by spec-compliance-reviewer, iteration 3, verdict APPROVED (`docs/quality/002-account-privacy-backoffice/spec-compliance-3.md`; earlier: `spec-compliance-1.md`, `spec-compliance-2.md`). Final for the review loop. T063 (technical-writer, 2026-12-23) added the tagged-test counts, the `SC-002-xxx` rows and the dev evidence (T061 `dev-verification.md`, T062 `qa-acceptance.md`). Sources: `specs/002-account-privacy-backoffice/{spec,tasks}.md`, `checklists/requirements.md`, the code on branch `002-account-privacy-backoffice` (HEAD `96bb408` plus the review round 2 fixes). Paths are relative to the repository root; `api/` = `services/api/src/`, `web/` = `apps/web/src/`.
 
 Status vocabulary: IMPLEMENTED+TESTED (unit, component, CDK or contract test passing; the dev acceptance suites T053/T054 are written and run in T061), DEVIATES (built differently from spec), and "deferred part → NNN" for the scenarios the spec scope notes assign to a later slice.
 
@@ -249,11 +249,11 @@ Status vocabulary: IMPLEMENTED+TESTED (unit, component, CDK or contract test pas
 | US-010 | Download all data | F-005 | as FR-020 to FR-022 | as FR-020 to FR-022 | IMPLEMENTED+TESTED (12 documents → 006) |
 | US-011 | Delete account and data | F-006 | as FR-023 to FR-027, FR-215 | as FR-023 to FR-027, FR-215 | IMPLEMENTED+TESTED (→ 004, 014) |
 | US-012 | Legal pages before sign-up | F-007 | as FR-028, FR-030 | as FR-028, FR-030 | IMPLEMENTED+TESTED (e2e at T052/T058) |
-| US-013 | Accept updated terms | F-007 | as FR-029 | as FR-029 | IMPLEMENTED+TESTED |
+| US-013 | Accept updated terms; inactivity warning (FR-215) | F-007 | as FR-029, FR-215 | as FR-029, FR-215; acceptance "[US-013] warn phase writes inactivityWarnedAt" | IMPLEMENTED+TESTED; dev: terms gate pass, **warn phase ENVIRONMENT-BLOCKED** (OQ-1: no SES sender, SSM `from-email` absent, mail 'skipped', job retries by design); purge phase and schedule verified on dev |
 | US-014 | Not a vet (DISC-1) | F-007 | as FR-031 | as FR-031 | IMPLEMENTED+TESTED (→ 005/007/010) |
 | US-065 | Support without pet data | F-041 | as FR-191 to FR-193, FR-195 | as FR-191 to FR-193, FR-195 | IMPLEMENTED+TESTED |
 | US-066 | Immutable audit log | F-041 | as FR-194 | as FR-194 | IMPLEMENTED+TESTED |
-| NFR-001 | p95 of 002 routes (SC-002-009) | — | — | T053 latency assertions | PENDING DEPLOY (T061) |
+| NFR-001 | p95 of 002 routes (SC-002-009) | — | — | acceptance `[NFR-001] latency (SC-002-009)` in `account.acceptance.test.ts:205`, `export.acceptance.suite.ts` | pending: the dev run (20/21, only the US-013 warn phase failed) did not record p95 figures in `dev-verification.md` |
 | NFR-009 | Re-authentication, staff gate, Zod, signed cursors | — | `api/account/{email-change,deletion-route}.ts`, staff guard, `api/platform/cursor.ts` | `email-change.test.ts`, `deletion-route.test.ts`, `cursor.test.ts`; `asvs-l2.md` PASS | IMPLEMENTED+TESTED |
 | NFR-010 | Foreign export id 404; admin 404 for non-staff | — | `api/account/exports.ts`, staff guard | `exports.test.ts` (404), `tests/acceptance/cross-account/registry.ts` (22 routes), `admin/handler.test.ts` | IMPLEMENTED+TESTED |
 | NFR-011 | Rate limits of 002 (CL-23) | — | `packages/shared/src/account/limits.ts`, route options | `users.test.ts:179`, handler tests | IMPLEMENTED+TESTED |
@@ -271,3 +271,44 @@ Status vocabulary: IMPLEMENTED+TESTED (unit, component, CDK or contract test pas
 | (data) | `LegalNoticeMarker` `USER#<sub>` / `LEGALNOTICE#<type>#<seq>` (FR-029 campaign idempotency) | F-007 | `packages/shared/src/model/keys.ts` (`keys.legalNotice`, `ENTITY_TYPES`, `DATA_REGISTRY` user-partition, `exported: false`), `api/account/jobs.ts:725`; spec data-model §2.14, global data-model §4.1/§8/§11; no TTL (data-model-review Arbitration) | `keys.test.ts:351`, `purge-worker.test.ts:500`, `jobs.test.ts:482,498` | IMPLEMENTED+TESTED |
 
 Summary (iteration 3): FR 24/24, US 10/10 IMPLEMENTED+TESTED; NFR 13/15 IMPLEMENTED+TESTED, NFR-001 PENDING DEPLOY (T061), NFR-024 mocked Playwright green (287 passed / 3 skipped, chromium + mobile-320), full matrix re-run at T058. Follow-ups for T064: n1 (deletion email wording for inactivity/support triggers), n3 (`docs/architecture/data-model.md:88` should name `keys.legalNotice`).
+
+### 002 evidence summary (T063, 2026-12-23)
+
+Evidence on dev (main 4e16f2e, deploy run 51297190497): `docs/quality/002-account-privacy-backoffice/dev-verification.md` (T061) and `qa-acceptance.md` (T062).
+
+- Smoke 35/35. Account plus deletion acceptance 20/21 (only the US-013 warn phase, environment-blocked by OQ-1). Admin acceptance (T054) 11/11. QA T062: pass for US-007 to US-012, US-014, US-065, US-066; US-013 ENVIRONMENT-BLOCKED (warn phase).
+- Defects found on dev and fixed by PR #29: export 429 wire format (FR-022), double version bump on preferences (US-008). api-5xx-rate alarm back to OK.
+- Open notes: guard caches (30 s session, 60 s staff, negative results included) are by design but user-visible; US-013 warn phase needs a sender (OQ-1); NFR-001 p95 figures not recorded.
+
+Tagged tests per ID (grep of `[ID]` in `services/api/src`, `apps/web/src`, `packages/shared/src`, `tests`, `infra/test`; counts are tag occurrences, so they include file headers and describe blocks):
+
+| ID | Tags | ID | Tags | ID | Tags |
+|---|---|---|---|---|---|
+| FR-014 | 25 | FR-023 | 27 | FR-193 | 23 |
+| FR-015 (001, shared) | 60 | FR-024 | 46 | FR-194 | 37 |
+| FR-016 | 38 | FR-025 | 19 | FR-195 | 11 |
+| FR-017 | 32 | FR-026 | 3 | FR-215 | 39 |
+| FR-018 | 44 | FR-027 | 10 | US-007 | 30 |
+| FR-019 | 18 | FR-028 | 15 | US-008 | 42 |
+| FR-020 | 36 | FR-029 | 68 | US-009 | 25 |
+| FR-021 | 49 | FR-030 | 9 | US-010 | 38 |
+| FR-022 | 18 | FR-031 | 30 | US-011 | 32 |
+| FR-190 | 46 | FR-191 | 34 | US-012 | 9 |
+| FR-192 | 42 | US-013 | 32 | US-014 | 20 |
+| US-065 | 42 | US-066 | 22 | NFR-001 | 8 |
+
+Every FR and US of the slice has at least one tagged test (SC-002-001 met).
+
+### 002 success criteria (cited `SC-002-xxx`)
+
+| SC | Evidence | Status |
+|---|---|---|
+| SC-002-001 | FR/US to task to tagged test, 24/24 FR and 10/10 US (counts above) | MET |
+| SC-002-002 | export ready within 5 min and `data.json` valid: `export.acceptance.suite.ts` ([FR-020] [FR-021]), `export-archive.test.ts` | verified on dev (account acceptance, export passes after PR #29) |
+| SC-002-003 | deletion: old token 401, re-sign-up, purge SUCCEEDED: `deletion.acceptance` | verified on dev (8/8; state machine SUCCEEDED) |
+| SC-002-004 | staff without MFA, non-staff, role removed give 404: `admin.acceptance.test.ts`, `staff-guard.test.ts` | verified on dev (11/11, with 60 s cache waits) |
+| SC-002-005 | axe on 002 screens: component axe tests, Playwright (T052) | IMPLEMENTED+TESTED (mocked Playwright 287 passed / 3 skipped, chromium + mobile-320; full matrix at T058) |
+| SC-002-006 | `privacy-by-default.spec.ts`, `storage-inventory.test.ts` | IMPLEMENTED+TESTED (e2e at T058) |
+| SC-002-007 | `check.test.ts`, `manifest.test.ts`, `npm run i18n:check` | IMPLEMENTED+TESTED |
+| SC-002-008 | `workflows-stack.test.ts:254`, `config.test.ts:82`, `invariants.test.ts` ([NFR-013] [SC-002]) | IMPLEMENTED+TESTED |
+| SC-002-009 | acceptance `[NFR-001] latency (SC-002-009)` | pending (p95 figures not recorded in dev-verification.md) |

@@ -84,11 +84,11 @@
     {
       "id": "002-account-privacy-backoffice",
       "release": "MVP",
-      "status": "implementing",
+      "status": "done",
       "reviewIteration": 0,
       "pr": null,
       "reports": [],
-      "progress": "2026-12-22: waves 1-3 committed (T002-T037); wave 4 running (T040-T045: routers, infra, alarm, web routing, CI). IAM T008 ready but not applied (owner to run apply-iam.sh or allow it)."
+      "progress": "Merged and deployed to dev; acceptance passed (US-013 warn blocked by OQ-1)"
     },
     {
       "id": "003-pet-profiles-weight",

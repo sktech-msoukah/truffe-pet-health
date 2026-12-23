@@ -122,14 +122,23 @@ describe('staffGuard', () => {
     expect(await run(handler)).toMatchObject({ statusCode: 200 });
   });
 
-  it('[NFR-013] both reads run on every cache miss, and a hit makes none', async () => {
-    live(false, []);
+  it('[NFR-013] both reads run on every cache miss, and a positive hit makes none', async () => {
     const { handler } = chain({ roles: ['admin'] });
-    await rejection(run(handler));
+    await run(handler);
     expect(cognito.commandCalls(AdminGetUserCommand)).toHaveLength(1);
     expect(cognito.commandCalls(AdminListGroupsForUserCommand)).toHaveLength(1);
-    await rejection(run(handler));
+    await run(handler);
     expect(cognito.calls()).toHaveLength(2);
+  });
+
+  it('[US-007] [FR-014] a negative result is not cached: MFA enabled or a role granted is allowed at once', async () => {
+    live(false, []);
+    const { handler } = chain({ roles: ['admin'] });
+    expect(await rejection(run(handler))).toMatchObject({ statusCode: 404 });
+    live(true, []);
+    expect(await rejection(run(handler))).toMatchObject({ statusCode: 404 });
+    live(true, ['admin']);
+    expect(await run(handler)).toMatchObject({ statusCode: 200 });
   });
 
   it('[FR-190] follows group pagination', async () => {

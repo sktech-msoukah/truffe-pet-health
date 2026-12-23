@@ -264,6 +264,19 @@ describe('acceptance gate (CL-02, D7)', () => {
     });
   });
 
+  it('[FR-029] [US-013] a cached acceptance_pending is re-read: an acceptance made elsewhere is allowed at once', async () => {
+    const readProfile = vi
+      .fn<ProfileReader>()
+      .mockResolvedValueOnce(profile({ terms: { seq: 1 }, privacy: { seq: 1 }, disc1: { seq: 1 } }))
+      .mockResolvedValue(profile({ terms: { seq: 2 }, privacy: { seq: 1 }, disc1: { seq: 1 } }));
+    const handler = chain({ readProfile, now: () => NOW });
+    expect(await rejection(call(handler, event()))).toMatchObject({ statusCode: 409 });
+    await expect(call(handler, event())).resolves.toEqual({ statusCode: 200 });
+    expect(readProfile).toHaveBeenCalledTimes(2);
+    await call(handler, event());
+    expect(readProfile).toHaveBeenCalledTimes(2);
+  });
+
   it('[FR-029] allowPendingAcceptances lets the allow-list routes through', async () => {
     const res = await run(
       { terms: { seq: 1 }, privacy: { seq: 1 } },
