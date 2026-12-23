@@ -20,7 +20,7 @@
   "dependencies": {
     "@aws-lambda-powertools/logger": "^2.37.0",
     "@aws-lambda-powertools/metrics": "^2.37.0",
-    "@aws-sdk/client-eventbridge": "^3.1179.0",
+    "@aws-sdk/client-eventbridge": "^3.1191.0",
     "@aws-sdk/client-s3": "^3.1179.0",
     "@truffe-pet-health/shared": "*",
     "zod": "^4.6.7"
