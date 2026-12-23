@@ -20,7 +20,7 @@ vi.mock('../api/client.ts', async (importOriginal) => ({
   apiRequest: api.apiRequest,
 }));
 
-import { notifyConsentsRequired } from '../api/client.ts';
+import { notifyConsentsRequired, notifyUnauthorized } from '../api/client.ts';
 import { createQueryClient } from '../api/queries.ts';
 import { currentLang, initI18n } from '../i18n/index.ts';
 import { AuthProvider, useAuth } from './AuthProvider.tsx';
@@ -79,6 +79,7 @@ beforeEach(() => {
   session.signOutThisDevice.mockReset();
   api.apiRequest.mockReset();
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 describe('AuthProvider', () => {
@@ -110,6 +111,69 @@ describe('AuthProvider', () => {
     expect(router.state.location.search).toBe('?expired=1');
     expect(screen.getByTestId('s')).toHaveTextContent('signedOut:true');
     expect(session.clearLocalSession).toHaveBeenCalled(); // stale tokens dropped (m5)
+  });
+
+  it('[FR-011] [US-003] boot refresh failing (Hub event during the session check) → /sign-in?expired=1', async () => {
+    // Order 1: the revoked refresh token is detected by the boot check itself.
+    session.hasSession.mockImplementation(() => {
+      Hub.dispatch('auth', { event: 'tokenRefresh_failure', data: new Error('revoked') });
+      return Promise.resolve(false);
+    });
+    const { router } = await setup();
+    expect(await screen.findByRole('heading', { name: 'signin' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?expired=1');
+  });
+
+  it('[FR-011] [US-003] API 401 after a refresh attempt → /sign-in?expired=1 (order 2)', async () => {
+    session.hasSession.mockResolvedValue(true);
+    api.apiRequest.mockResolvedValue({ language: 'fr' });
+    const { router } = await setup();
+    await screen.findByRole('heading', { name: 'private' });
+    act(() => {
+      notifyUnauthorized();
+    });
+    await screen.findByRole('heading', { name: 'signin' });
+    expect(router.state.location.search).toBe('?expired=1');
+  });
+
+  it('[FR-011] [US-003] Amplify clearing the tokens (Hub signedOut) before the refresh failure still ends expired', async () => {
+    session.hasSession.mockResolvedValue(true);
+    api.apiRequest.mockResolvedValue({ language: 'fr' });
+    const { router } = await setup();
+    await screen.findByRole('heading', { name: 'private' });
+    act(() => {
+      Hub.dispatch('auth', { event: 'signedOut' });
+    });
+    await screen.findByRole('heading', { name: 'signin' });
+    expect(router.state.location.search).toBe('?expired=1');
+  });
+
+  it('[FR-011] [US-003] Hub signedOut during the boot check (stored session lost) → expired', async () => {
+    session.hasSession.mockImplementation(() => {
+      Hub.dispatch('auth', { event: 'signedOut' });
+      return Promise.resolve(false);
+    });
+    const { router } = await setup();
+    expect(await screen.findByRole('heading', { name: 'signin' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?expired=1');
+  });
+
+  it('[FR-011] [US-003] a reload after the session was expired (tokens already cleared) keeps expired=1', async () => {
+    // Order 3: expire() ran in the previous page load; this one finds no tokens at all.
+    window.sessionStorage.setItem('truffe.session-expired', '1');
+    session.hasSession.mockResolvedValue(false);
+    const { router } = await setup();
+    expect(await screen.findByRole('heading', { name: 'signin' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('?expired=1');
+  });
+
+  it('[FR-007] [US-003] the expired marker is cleared once signed in again', async () => {
+    window.sessionStorage.setItem('truffe.session-expired', '1');
+    session.hasSession.mockResolvedValue(true);
+    api.apiRequest.mockResolvedValue({ language: 'fr' });
+    await setup();
+    expect(await screen.findByRole('heading', { name: 'private' })).toBeInTheDocument();
+    expect(window.sessionStorage.getItem('truffe.session-expired')).toBeNull();
   });
 
   it('[FR-033] [US-015] account language en overrides browser language fr', async () => {

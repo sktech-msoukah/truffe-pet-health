@@ -72,6 +72,11 @@ export function notifyConsentsRequired(): void {
   consentsRequiredHandler?.();
 }
 
+/** Fires the registered unauthorized handler (used by the client and by tests). */
+export function notifyUnauthorized(): void {
+  unauthorizedHandler?.();
+}
+
 /** Sets the API origin from the runtime config (no trailing slash). */
 export function setApiBaseUrl(url: string): void {
   baseUrl = url.replace(/\/+$/, '');
@@ -179,7 +184,7 @@ export async function apiRequest<T = unknown>(
     // One retry with a forced token refresh; still 401 → back to sign-in (FR-011).
     response = await send(path, options, correlationId, true);
     if (response.status === 401) {
-      unauthorizedHandler?.();
+      notifyUnauthorized();
     }
   }
   if (!response.ok) {
