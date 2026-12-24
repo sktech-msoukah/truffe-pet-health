@@ -152,6 +152,6 @@ All QA users and pets deleted (the spec deletes the pets through the API, waits 
 ### Run 2 findings: resolution (orchestrator)
 
 1. "Adjust the crop" oval: FIXED (`align-items: flex-start` on `.pets-photo__actions`). Regression test in `tests/e2e/pets.spec.ts` (button height under 60 px at desktop width): it fails at 94 px without the fix and passes with it.
-2. Date-of-birth focus ring: NOT A BUG. A keyboard test (Tab from the "exact date" radio to `#pet-birth`) shows a non-`none` outline in chromium and at 320 px with the current CSS, so the run-2 reading was a measurement artefact of the dev spec. The keyboard test is kept in `tests/e2e/pets.spec.ts` as a guard [NFR-022].
+2. Date-of-birth focus ring: REAL in WebKit (Safari), not in Chromium. After Tab, WebKit does not match `:focus-visible` on date/month/time inputs, so the global `:focus { outline: none }` hid the ring (the CI webkit e2e caught it). FIXED in `apps/web/src/styles/base.css` (those inputs always show the ring on focus); the keyboard test in `tests/e2e/pets.spec.ts` guards it in all browsers [NFR-022].
 
 T044 verdict: PASS on dev for the automated scope (35 PASS, 0 FAIL, 2 MANUAL-PENDING HEIC). The owner's manual checklist (section above) stays open.
