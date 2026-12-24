@@ -16,6 +16,8 @@
 >
 > **Not a 004 decision: enabling SES (OQ-1).** This means the domain (ADR-0014), production access, the dev allow-list and sending at about USD 0.10 per 1,000 emails (≈ USD 3.20 per month for prod at month 12). It stays an **owner gate outside this slice**: no task enables it. Defaults if there is no answer: CD-1 A, CD-2 A, CD-3 A, CD-4 A. Only T031 waits for CD-2, and nothing else waits.
 
+> **Owner decisions (2026-12-24):** CD-1 A, **CD-2 A approved** (sweep alarm, about USD 0.10 per env per month), **CD-3 A** (SES reputation alarms created together with the SES enablement), CD-4 A.
+
 ## Summary
 
 Owners plan care with recurring reminders. They see every active pet's reminders in a month, week or agenda calendar. They act from a detail panel: done (with the next occurrence and a health-record prefill), snooze, skip, reschedule by drag and drop or keyboard date picker, edit "this" or "this and following", cancel and delete. They also get in-app notifications in a notification centre.
