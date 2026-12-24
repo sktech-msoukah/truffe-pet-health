@@ -8,6 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   SCAN_GATE_READ_ACTIONS,
   DOC_PROCESSOR_GATE_SIDS,
+  REQUEST_TAG_ACTIONS,
+  TAG_DELETE_ACTIONS,
   SCAN_GATE_SIDS,
   SCAN_GATE_TAG_ACTIONS,
 } from '../lib/constructs/malware-scan.ts';
@@ -129,6 +131,26 @@ describe.each(ENVS)('[PFR-011] [NFR-012] scan gate (%s)', (env) => {
     expect(clean.Condition?.StringNotEquals).toEqual({
       's3:RequestObjectTag/scan-status': 'clean',
     });
+    const noDelete = bySid(DOC_PROCESSOR_GATE_SIDS.noTagDelete);
+    expect(noDelete.Effect).toBe('Deny');
+    expect(asArray(noDelete.Action).sort()).toEqual([...TAG_DELETE_ACTIONS].sort());
+    expect(JSON.stringify(noDelete.Resource)).toContain('/photos/*');
+    expect(noDelete.Condition).toEqual({ ArnEquals: { 'aws:PrincipalArn': docProcessor } });
+  });
+
+  it('[NFR-012] a request-tag condition is only used with actions that carry request tags (S3 rejects the policy otherwise)', () => {
+    for (const policy of Object.values(
+      template.findResources('AWS::S3::BucketPolicy') as Record<string, BucketPolicy>,
+    )) {
+      for (const st of policy.Properties.PolicyDocument.Statement) {
+        if (!JSON.stringify(st.Condition ?? {}).includes('s3:RequestObjectTag')) continue;
+        for (const action of asArray(st.Action)) {
+          expect(REQUEST_TAG_ACTIONS as readonly string[], `${st.Sid}: ${action}`).toContain(
+            action,
+          );
+        }
+      }
+    }
   });
 
   it('[NFR-012] every exemption is a plain literal string of this env (no Ref/GetAtt/Join/import)', () => {
