@@ -167,3 +167,20 @@ Then run `npm run synth:all` and `node scripts/check-bundles.mjs` on a clean `cd
 - **technical-writer (optional):** in the runbook `notifications.md` SES checklist step 5, say that the allow-list is enforced at synth (S-2).
 
 Round 3 can be limited to S-11: re-check the config diff, the npm script and a green `synth:all`.
+
+---
+
+## Round 3 (S-11 fix, commit 5beea24)
+
+**Verdict: APPROVED.** S-11 is resolved. All findings that had to be fixed in this slice (S-1, S-2, S-3, S-4, S-11) are closed. S-9 is closed on the frontend, and its residual risk is the owner's product decision R-18. The non-blocking follow-ups from rounds 1 and 2 still apply (S-5, S-8, R-17, and the S-3 Access Analyzer re-run before applying the policy).
+
+| Check | Result | Evidence |
+|---|---|---|
+| Override is local-only | pass | `emailAllowList` is a new key in `CONTEXT_KEYS`, read only through `contextString`. It does not appear in `infra/cdk.json`, `cdk.context.json` or any workflow. `deploy.yml` passes only `-c env`, `-c qualifier`, `-c appVersion` and `-c dockerCache` (lines 272-275). The only user is the `synth:domain` npm script (`-c emailAllowList=qa@allowlist.test`, a reserved `.test` domain, CI synth only, never deployed) |
+| Entries validated | pass | `contextEmailAllowList` splits on commas, trims, and drops blank entries. Each entry is parsed with the email schema of `fallbackFromEmail` (`unwrap()`), so one bad entry throws `ConfigError` naming `context "emailAllowList"` (tested with `ok@…,not-an-email`). The resolved list replaces the config list and is returned in `ResolvedConfig.emailAllowList`, so the Lambdas get the same value the guard checked |
+| Guard still fails without a list | pass | Checked again with `resolveConfig` on the shipped `dev.ts` (`[]`). Domain mode with no override: throws. Domain mode with a blank override `' , '`: throws (a blank override falls back to the empty config list). `fallbackFromEmail` with no override: throws. Domain mode with `qa@allowlist.test`: passes. The message now cites `[NFR-014]`, ADR-0016 and the override (tested) |
+| Fail direction | pass | The override can only supply a non-empty list, so recipients can only be narrowed. It also works for prod, where a local override would only restrict prod recipients (fail closed). This is acceptable |
+| Runbook | pass | Step 5 of the SES checklist in `notifications.md` says the guard is enforced at synth and that the override is local-only and never used by `deploy.yml` |
+| CI | pass (orchestrator) | On a clean `cdk.out`: `npm run synth:all` exits 0, check-bundles imports 23 bundles cleanly, and the full suite, lint and typecheck pass (reported by the orchestrator, not re-run here) |
+
+**Access Analyzer:** I still could not re-run it. The SSO session of `AdministratorAccess-704031302855` has expired. For S-3, this review relies on the IAM engineer's recorded run (`iam/README.md` changelog, 2026-12-24: `validate-policy` IDENTITY_POLICY on the rendered operator policy, **no findings**) and on my local checks (JSON, Version, 20 unique Sids, 5,775 / 6,144 characters). The S-1 trust and the S-4 statement are small CDK-synthesized documents, matching the round-1 patterns, which validated with 0 findings. **Owner, before applying:** run `aws sso login`, re-run `validate-policy` on the rendered operator policy, then run `iam/apply-iam.sh --with-maintainer-roles`.
