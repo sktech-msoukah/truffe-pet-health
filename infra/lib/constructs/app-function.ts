@@ -67,11 +67,18 @@ export const APP_FUNCTION_DEFAULTS = {
 } as const;
 
 /**
- * ESM banner: esbuild ESM output has no `require`, which some CommonJS dependencies still call.
- * The alias avoids clashing with a bundled `createRequire` import.
+ * ESM banner: esbuild ESM output has no `require`, `__filename` or `__dirname`, which some CommonJS
+ * dependencies still use (the Emscripten loader of libheif-js reads `__dirname` at init: without it the
+ * doc-processor failed every invocation on dev, T043). The aliases avoid clashing with bundled imports.
  */
-export const ESM_REQUIRE_BANNER =
-  "import { createRequire as __appCreateRequire } from 'node:module';const require = __appCreateRequire(import.meta.url);";
+export const ESM_REQUIRE_BANNER = [
+  "import { createRequire as __appCreateRequire } from 'node:module';",
+  "import { fileURLToPath as __appFileURLToPath } from 'node:url';",
+  "import { dirname as __appDirname } from 'node:path';",
+  'const require = __appCreateRequire(import.meta.url);',
+  'const __filename = __appFileURLToPath(import.meta.url);',
+  'const __dirname = __appDirname(__filename);',
+].join('');
 
 /** Variables owned by the construct; `environment` may not override them. */
 export const RESERVED_ENV_VARS = [

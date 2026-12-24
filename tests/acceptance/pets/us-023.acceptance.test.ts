@@ -9,6 +9,7 @@ import {
   ifMatch,
   issuePath,
   LATENCY_BUDGET_MS,
+  normIssues,
   p95,
   setPreferences,
   startSuite,
@@ -94,7 +95,7 @@ describe.skipIf(!enabled)('US-023 acceptance (dev)', { timeout: 120_000 }, () =>
       expect(res.body.code).toBe('VALIDATION_FAILED');
       const issues = res.body.details?.issues ?? [];
       if (code === '') expect(issues.map(issuePath)).toContain(path);
-      else expect(issues).toContainEqual({ path, code });
+      else expect(normIssues(issues)).toContainEqual({ path, code });
     }
   });
 

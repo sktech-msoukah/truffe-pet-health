@@ -395,7 +395,10 @@ export const WeightInputSchema = z.strictObject({
     .number({ error: requiredIssue })
     .min(L.weightMinKg)
     .max(L.weightMaxKg)
-    .refine(hasAtMostOneDecimal, { error: ONE_DECIMAL_MAX_ISSUE }),
+    .refine(hasAtMostOneDecimal, {
+      error: ONE_DECIMAL_MAX_ISSUE,
+      params: { code: ONE_DECIMAL_MAX_ISSUE },
+    }),
   note: z.string().max(L.weightNoteMax).nullable().optional(),
 });
 export type WeightInput = z.infer<typeof WeightInputSchema>;

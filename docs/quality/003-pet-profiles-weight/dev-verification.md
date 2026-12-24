@@ -41,3 +41,35 @@ All QA test users (plus-addressed qa@example.com) deleted from the dev pool (4 d
 - tests/acceptance/pets/helpers.ts: ErrBody issue path accepts string or string[]; new `issuePath()` helper.
 - tests/acceptance/pets/us-020.acceptance.test.ts and us-023.acceptance.test.ts: use `issuePath`.
 (tests typecheck clean; not committed.)
+
+## Run 2 (main 21e9f2e, deploy 51535950291), 2026-12-24
+Verdict: the two earlier bugs are fixed (pet create works, rate limit works), but the photo pipeline is down (doc-processor crashes at init) and one validation code differs from the contract. Not accepted yet.
+
+- Smoke: 35/35 passed.
+- Pets acceptance (full run, 813 s): 43 tests, 30 passed, 12 failed, 1 skipped (HEIC, gps.heic not generable on Windows, covered in CI).
+- After the test-only fixes below, the path-format failures were re-run by name: cat category, passport in the future, Belgium category and wrong confirmation pass again; the weight case still fails on the product issue below. A full re-run is still needed after the product fixes.
+- Cross-account: NOT re-run with real ids. Setup got 429 on sign-up (ENVIRONMENT: Cognito sign-up rate limit of 10 per hour per IP, exhausted by the runs above; retried once, same). Run 1 result (19/19 with non-existent ids) stands as weak evidence only.
+
+### Failures
+
+| Failure | Class | Cause / fix |
+|---|---|---|
+| US-020 JPEG with GPS, PDF renamed .jpg, EICAR as image/jpeg, photo of archived pet: all time out (upload never leaves pending) | PRODUCT BUG | doc-processor Lambda fails at init: `ReferenceError: __dirname is not defined in ES module scope` from libheif-js/libheif-wasm/libheif-bundle.js, imported by heic-decode via services/api/src/doc-processor/image.ts:2. The ESM bundle banner in infra/lib/constructs/app-function.ts:73 defines `require` only. Fix: add `__dirname`/`__filename` (fileURLToPath(import.meta.url)) to the banner for this function, or lazy-import heic-decode, or bundle libheif without the Node loader. 16 init errors seen in the log; every upload fails. Also puts messages on pets-failed (see below). Owner: backend-developer / aws-infrastructure-engineer. |
+| US-022 delete permanently: photo never ready (180 s) | PRODUCT BUG (same cause) | same doc-processor crash; the purge itself is fine (pet-purge executions SUCCEEDED, from the cleanup deletions). The "no item, no photo within 15 min" check could not run as written. |
+| US-022 reactivate Mina: 409 instead of 200 | consequence | the slot was never freed because the delete test aborted. |
+| US-023 weight validation: kg 23.45 returns issue code `custom`, contract and test expect `one_decimal_max` | PRODUCT BUG (minor, contract) | packages/shared/src/api/pets.ts:398 `.refine(hasAtMostOneDecimal, { error: ONE_DECIMAL_MAX_ISSUE })` makes zod emit code `custom` with that string as the message; the code on the wire is `custom`. Map to the constant as the code (superRefine with `code: 'custom'` and a mapped wire code, or map in validate middleware). `date_in_future` is correct. Owner: backend-developer. |
+| US-020 cat category, US-021 passport in future / cat category / Belgium, US-022 wrong confirmation, US-023 0 kg: expected `{path:'x'}`, got `{path:['body','x']}` | TEST | the wire format of issue paths is an array with the request part first. Fixed in the tests with `normIssues`. |
+| Cross-account re-run | ENVIRONMENT | sign-up 429 (10 per hour per IP). Re-run after the window resets. |
+
+### AWS (read-only)
+- pet-purge state machine: latest 5 executions SUCCEEDED (the cleanup deletions of this run).
+- api-pets: 0 "Rate limit check failed" entries since the deploy. The IAM fix works.
+- pets-failed queue: depth 5, alarm truffe-pet-health-dev-pets-failed in ALARM (threshold crossed 07:28 UTC). Those are the failed doc-processor/ScanCompleted messages of the photo pipeline; expect them to be redriven or purged after the fix (not purged by me).
+- api-5xx-rate: back to OK (last datapoints 0.0; the 14 5xx of 07:54 UTC were from run 1).
+- api-pets and doc-processor Lambdas: Active; doc-processor invocations fail at init (above).
+
+### Test files changed (test-only, typecheck clean, not committed)
+tests/acceptance/pets/helpers.ts (new `normIssues`), us-020, us-021, us-022, us-023 acceptance tests (use `normIssues` for issue assertions).
+
+### Cleanup
+All QA users deleted; the pool holds 1 user, the owner's account, untouched. Temporary setup test and files removed. No background processes left.

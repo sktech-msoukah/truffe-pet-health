@@ -17,6 +17,7 @@ import {
   getPet,
   ifMatch,
   LATENCY_BUDGET_MS,
+  normIssues,
   p95,
   petItems,
   PURGE_TIMEOUT_MS,
@@ -110,7 +111,7 @@ describe.skipIf(!enabled)('US-022 acceptance (dev)', { timeout: 120_000 }, () =>
   it('[FR-055] wrong confirmation: 400 confirm_name_mismatch and nothing is deleted', async () => {
     const res = await deletePet(s, rexId, 'Rexx');
     expect(res.status).toBe(400);
-    expect(res.body.details?.issues).toContainEqual({
+    expect(normIssues(res.body.details?.issues)).toContainEqual({
       path: 'confirmName',
       code: 'confirm_name_mismatch',
     });
