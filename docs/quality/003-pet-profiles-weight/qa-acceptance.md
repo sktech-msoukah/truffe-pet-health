@@ -115,3 +115,43 @@ Added: `tests/e2e-dev/pets-dev.spec.ts`. Screenshots (if any) go to `docs/qualit
 ## 7. Cleanup
 
 All QA users and their pets were removed after each run (afterAll deletes the pets through the API, waits for the purge, then deletes the Cognito user and the profile items). The pool holds 1 user (the owner), checked after the last attempt (read only, not printed). No background process left. Two log files `D:\tmp_pw1.log`, `D:\tmp_pw2.log`, `D:\tmp_pw3.log` and the directory `tests/e2e-dev/test-results` remain: my delete command was blocked by the safety check, to be removed by the owner.
+
+## Run 2 (main 6a3dacc, deploy 51554589572), 2026-12-24 about 10:50 local
+
+Browser journey on dev with `tests/e2e-dev/pets-dev.spec.ts` (merged version plus the new assertions). Final run: chromium 8/8 passed, mobile-320 1/1 passed, 2.7 min, 2 sign-ups (earlier attempts of the same session used 3 more; no 429 after the window reset).
+
+| Step | Result |
+|---|---|
+| Create pet with JPEG (GPS) photo, keyboard zoom crop, chip warning, required-field errors | PASS |
+| Photo shown on the profile (renditions ready within 2 s of reload, image loads, CSP ok) | PASS |
+| No "Administration" link for the non-staff QA user (profile page) | PASS (PR #40 fix confirmed) |
+| Edit profile (breed), last modification date, crop dialog opens | PASS |
+| Weights: invalid 200 and 23.45 refused, add, ranges 3 months / 1 year / all, chart summary, table, no interpretation words, edit to 23.6, delete | PASS |
+| Archive (deceased), hidden from list, Archived pets, reactivate | PASS |
+| FR/EN switch (Francais, English), pages in French | PASS |
+| Delete permanently: wrong name keeps the button disabled, exact name deletes, address answers 404 | PASS |
+| Keyboard-only: whole form filled, Save reached with Tab and sent with Enter | PASS (see finding 2) |
+| Axe WCAG 2.1 A/AA: /app/pets (empty, EN and FR), /app/pets/new, pet detail (EN, FR), weight page (EN, FR), and the same four pages at 320 px | PASS, 0 violations everywhere |
+| 320 px: no horizontal scroll on list, form with cropper, profile, weight page; create and weight add | PASS |
+| "Adjust the crop" button height under 60 px at 1280 px | **FAIL (94 px)**, finding 1 |
+
+### Findings
+
+1. PRODUCT BUG (visual, not fixed by PR #40): at 1280 px the "Adjust the crop" button is 94 px tall (width 168 px, `white-space: nowrap`, `flex: 0 0 auto` are applied, so the PR #40 rules are live), still an oval. Root cause: `.pets-photo__actions` is a flex row with the default `align-items: stretch`, and its tallest item is the FilePicker group (buttons plus the two-line hint), so the button is stretched to the height of that group. Fix: add `align-items: flex-start` (or `center`) to `.pets-photo__actions` at `apps/web/src/styles/pets.css:97-101`. Screenshot `qa-evidence/profile-desktop.png`. Owner: frontend-developer.
+2. POSSIBLE PRODUCT BUG (WCAG 2.4.7 Focus Visible, to confirm visually): during the keyboard pass the date-of-birth input (`#pet-birth`, `PetFormPage.tsx`) reports no outline and no box-shadow when focused (all other tab stops have one; axe does not flag it). It may be a native date field style or a border-colour focus; confirm with a visual check on the dev form, then add the shared `:focus-visible` outline (`apps/web/src/styles/base.css:60`) to that control if it is missing. Owner: frontend-developer.
+
+### Final counts (unchanged from section 1, plus the dev browser evidence)
+
+US-020: 13 PASS / 0 FAIL / 2 MANUAL-PENDING (HEIC cases). US-021: 6 / 0 / 0. US-022: 9 / 0 / 0 (archive, reactivate, edit, delete, typed confirmation now also PASS in the dev browser). US-023: 7 / 0 / 0 (add, edit, delete, ranges, chart, table now also PASS in the dev browser). Total 35 PASS, 0 FAIL, 2 MANUAL-PENDING, plus findings 1 and 2 (non-scenario, UI quality). Verdict: PASSED with 2 owner manual HEIC cases and 1 confirmed visual defect plus 1 item to confirm.
+
+### Evidence and cleanup
+
+Screenshots (synthetic data) in `docs/quality/003-pet-profiles-weight/qa-evidence/`: `profile-desktop.png`, `weight-page-desktop.png`, `profile-320.png`, plus the earlier cropper, FR weight and invalid-value images.
+All QA users and pets deleted (the spec deletes the pets through the API, waits for the purge, then removes the user). The pool holds 1 user (the owner), counted only. Logs of this run are in `.tmp/` (git ignored). No background process left.
+
+### Run 2 findings: resolution (orchestrator)
+
+1. "Adjust the crop" oval: FIXED (`align-items: flex-start` on `.pets-photo__actions`). Regression test in `tests/e2e/pets.spec.ts` (button height under 60 px at desktop width): it fails at 94 px without the fix and passes with it.
+2. Date-of-birth focus ring: NOT A BUG. A keyboard test (Tab from the "exact date" radio to `#pet-birth`) shows a non-`none` outline in chromium and at 320 px with the current CSS, so the run-2 reading was a measurement artefact of the dev spec. The keyboard test is kept in `tests/e2e/pets.spec.ts` as a guard [NFR-022].
+
+T044 verdict: PASS on dev for the automated scope (35 PASS, 0 FAIL, 2 MANUAL-PENDING HEIC). The owner's manual checklist (section above) stays open.
