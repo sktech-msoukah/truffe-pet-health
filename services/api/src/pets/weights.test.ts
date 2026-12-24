@@ -296,19 +296,40 @@ describe('POST weights', () => {
 });
 
 describe('PUT weights', () => {
+  beforeEach(() => {
+    ddb.on(GetCommand).callsFake((input: { Key: { PK: string; SK: string } }) => {
+      if (input.Key.SK === 'PROFILE') return { Item: { ...profile, ...owner } };
+      if (input.Key.SK === 'META') return { Item: pet };
+      return { Item: stored({ version: 2, date: '2026-11-25', kg: 24 }) };
+    });
+  });
+
   it('[FR-059] edits and moves the LSI1 key', async () => {
     const r = res(await put({ date: '2026-11-25', kg: 24 }));
     expect(r.status).toBe(200);
-    const input = ddb
-      .commandCalls(UpdateCommand)
-      .map((c) => c.args[0].input)
-      .find((i) => i.UpdateExpression?.includes('LSI1SK'))!;
+    const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    const input = items[0]!.Update!;
     expect(input.ExpressionAttributeValues).toMatchObject({
       ':lsi': `WEIGHT#2026-11-25#${WID}`,
       ':v': 1,
       ':next': 2,
     });
     expect(input.UpdateExpression).toContain('REMOVE note');
+  });
+
+  it('[FR-054] [FR-059] the META status check is in the same write as the edit', async () => {
+    await put({ date: '2026-11-25', kg: 24 });
+    const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    expect(items[1]!.ConditionCheck!.ConditionExpression).toContain('#status = :active');
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([
+          { Code: 'None' },
+          { Code: 'ConditionalCheckFailed', Item: wire({ ownerId: SUB, status: 'deceased' }) },
+        ]),
+      );
+    expect(res(await put({ date: '2026-11-25', kg: 24 })).body.code).toBe('RESOURCE_READ_ONLY');
   });
 
   it('[NFR-034] requires If-Match', async () => {
@@ -318,12 +339,14 @@ describe('PUT weights', () => {
   });
 
   it('[NFR-034] stale version gives 409 VERSION_CONFLICT with the current entry', async () => {
-    ddb.on(UpdateCommand).rejects(
-      Object.assign(new Error('x'), {
-        name: 'ConditionalCheckFailedException',
-        Item: wire({ ...stored(), version: 4 }),
-      }),
-    );
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([
+          { Code: 'ConditionalCheckFailed', Item: wire({ ...stored(), version: 4 }) },
+          { Code: 'None' },
+        ]),
+      );
     const r = res(await put({ date: '2026-11-25', kg: 24 }));
     expect(r.status).toBe(409);
     expect(r.body.code).toBe('VERSION_CONFLICT');
@@ -332,8 +355,8 @@ describe('PUT weights', () => {
 
   it('[NFR-010] a missing entry gives 404', async () => {
     ddb
-      .on(UpdateCommand)
-      .rejects(Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' }));
+      .on(TransactWriteCommand)
+      .rejects(cancelled([{ Code: 'ConditionalCheckFailed' }, { Code: 'None' }]));
     expect(res(await put({ date: '2026-11-25', kg: 24 })).status).toBe(404);
   });
 

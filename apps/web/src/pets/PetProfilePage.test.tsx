@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { initI18n } from '../i18n/index.ts';
 
@@ -89,6 +89,9 @@ async function show(lng: 'en' | 'fr' = 'en', state?: unknown) {
 }
 
 beforeEach(() => api.apiRequest.mockReset());
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('PetProfilePage', () => {
   it.each([
@@ -232,5 +235,123 @@ describe('PetProfilePage', () => {
     api.apiRequest.mockResolvedValue(detail());
     await show('fr');
     expect(await screen.findByRole('link', { name: 'Modifier le profil' })).toBeInTheDocument();
+  });
+
+  it('[US-020] [CL-04] [FR-048] shows an approximate birth date as a month and year', async () => {
+    api.apiRequest.mockResolvedValue(detail({}, { birthDate: { month: '2021-04' } }));
+    await show();
+    expect(await screen.findByText('Born around April 2021 (approximate)')).toBeInTheDocument();
+  });
+
+  it('[US-020] [CL-04] [FR-048] approximate birth date in French', async () => {
+    api.apiRequest.mockResolvedValue(detail({}, { birthDate: { month: '2021-04' } }));
+    await show('fr');
+    expect(await screen.findByText('Né vers avril 2021 (approximatif)')).toBeInTheDocument();
+  });
+
+  it('[US-021] [CL-07] [FR-050] passport with the older or unknown model override', async () => {
+    const base = detail();
+    api.apiRequest.mockResolvedValue(
+      detail({
+        passport: { ...base.passport, modelOverride: 'older-unknown' },
+        derived: {
+          ...base.derived,
+          passport: { model: 'older-unknown', modelDerived: false, acceptance: 'undetermined' },
+        },
+      }),
+    );
+    await show();
+    expect(await screen.findByText(/Model: Older or unknown model/)).toBeInTheDocument();
+    expect(screen.getByText(/Cannot be determined, ask your vet\./)).toBeInTheDocument();
+  });
+
+  it('[US-021] [CL-07] [FR-050] shows that the transitional acceptance has ended', async () => {
+    const base = detail();
+    api.apiRequest.mockResolvedValue(
+      detail({
+        derived: {
+          ...base.derived,
+          passport: {
+            model: 'legacy-577-2013',
+            modelDerived: true,
+            acceptance: 'transition_ended',
+            provisional: false,
+          },
+        },
+      }),
+    );
+    await show();
+    expect(await screen.findByText(/The transitional acceptance has ended\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Rule being verified/)).toBeNull();
+  });
+
+  describe('[FR-039] [CL-22] offline: write actions are disabled and nothing is sent', () => {
+    const PHOTO = {
+      photoId: '01HZZZZZZZZZZZZZZZZZZZZZZP',
+      rev: 1,
+      thumbUrl: 'https://img.example/t.jpg',
+      displayUrl: 'https://img.example/d.jpg',
+      sourceUrl: 'https://img.example/s.jpg',
+      sourceWidth: 2000,
+      sourceHeight: 1000,
+      urlsExpireAt: '2026-05-01T11:00:00Z',
+    };
+    const writes = (): unknown[][] =>
+      api.apiRequest.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method);
+
+    it('status actions, delete and photo actions are disabled with the offline explanation', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      api.apiRequest.mockResolvedValue(detail({ photo: PHOTO }));
+      await show();
+      await screen.findByRole('heading', { level: 1, name: 'Rex' });
+      for (const name of [
+        'Mark as deceased',
+        'Mark as rehomed',
+        'Delete Rex permanently',
+        'Remove the photo',
+        'Adjust the crop',
+        'Change the photo',
+        'Take a photo',
+      ]) {
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      }
+      expect(
+        screen.getAllByText('You are offline, try again when connected').length,
+      ).toBeGreaterThan(0);
+      await userEvent.click(screen.getByRole('button', { name: 'Remove the photo' }));
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('reactivation is disabled offline', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      api.apiRequest.mockResolvedValue(
+        detail({ derived: { ...detail().derived, readOnly: true } }, { status: 'deceased' }),
+      );
+      await show();
+      const button = await screen.findByRole('button', { name: 'Reactivate Rex' });
+      expect(button).toBeDisabled();
+      await userEvent.click(button);
+      expect(writes()).toHaveLength(0);
+    });
+
+    it('DeletePetDialog: the confirm button stays disabled offline even with the right name', async () => {
+      api.apiRequest.mockResolvedValue(detail());
+      await show();
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete Rex permanently' }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText('Type Rex to confirm'), 'Rex');
+      const confirm = within(dialog).getByRole('button', { name: 'Delete permanently' });
+      expect(confirm).toBeEnabled();
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      window.dispatchEvent(new Event('offline'));
+      await waitFor(() => {
+        expect(confirm).toBeDisabled();
+      });
+      expect(
+        within(dialog).getByText('You are offline, try again when connected'),
+      ).toBeInTheDocument();
+      await userEvent.click(confirm);
+      expect(writes()).toHaveLength(0);
+    });
   });
 });

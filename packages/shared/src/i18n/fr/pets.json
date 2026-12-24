@@ -297,9 +297,7 @@
       "date": "Date",
       "weight": "Poids",
       "note": "Note",
-      "actions": "Actions",
-      "edit": "Modifier la pesée du {date}",
-      "delete": "Supprimer la pesée du {date}"
+      "actions": "Actions"
     },
     "value": "{value} kg",
     "form": {

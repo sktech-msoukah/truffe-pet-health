@@ -241,6 +241,17 @@ describe('GET /photo/uploads/{photoId}', () => {
 describe('PUT /photo/crop', () => {
   const body = { photoId: PHOTO, crop: { left: 0.1, top: 0, size: 0.8 } };
   const put = (b: unknown = body) => call('PUT', `/v1/pets/${PET}/photo/crop`, b);
+
+  it('[NFR-011] [NFR-031] the crop route is rate limited (pet-photo-sub, pet-photo-ip) and 429 over the limit', async () => {
+    await put();
+    const scopes = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => String((c.args[0].input.Key as { PK: string }).PK));
+    expect(scopes.some((k) => k.includes('pet-photo-sub'))).toBe(true);
+    expect(scopes.some((k) => k.includes('pet-photo-ip'))).toBe(true);
+    ddb.on(UpdateCommand).resolves({ Attributes: { count: 9999 } });
+    expect((await put()).statusCode).toBe(429);
+  });
   const withPhoto = () =>
     ddb.on(GetCommand).resolves({ Item: pet({ photoId: PHOTO, photoRev: 2 }) });
   const reply = (o: unknown) => ({ Payload: Buffer.from(JSON.stringify(o)) }) as never;

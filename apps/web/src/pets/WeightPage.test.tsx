@@ -185,9 +185,7 @@ describe('WeightPage', () => {
     vi.useRealTimers();
     await renderPage();
     const user = userEvent.setup();
-    await user.click(
-      await screen.findByRole('button', { name: 'Delete the entry of 10 Dec 2026' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'Delete 10 Dec 2026' }));
     expect(
       await screen.findByText('The entry of 10 Dec 2026 (24.1 kg) will be deleted.'),
     ).toBeInTheDocument();
@@ -210,7 +208,7 @@ describe('WeightPage', () => {
     await renderPage();
     await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: 'Add a weight' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Edit the entry/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Edit a weight/ })).not.toBeInTheDocument();
   });
 
   it('[FR-061] [NFR-022] renders no interpretation word and is axe clean', async () => {
@@ -223,5 +221,63 @@ describe('WeightPage', () => {
     expect(Object.keys(resources.en.pets.weight).length).toBeGreaterThan(0);
     vi.useRealTimers();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  describe('[FR-039] [CL-22] offline: write actions are disabled and nothing is sent', () => {
+    const writes = (): Call[] => calls().filter((c) => c[1]?.method && c[1].method !== 'GET');
+
+    it('add, edit and delete are disabled with the offline explanation', async () => {
+      route();
+      await renderPage();
+      await screen.findByRole('table');
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      window.dispatchEvent(new Event('offline'));
+      const add = await screen.findByRole('button', { name: 'Add a weight' });
+      await waitFor(() => {
+        expect(add).toBeDisabled();
+      });
+      expect(screen.getAllByRole('button', { name: /^Edit a weight/ })[0]).toBeDisabled();
+      expect(screen.getAllByRole('button', { name: /Delete 10 Dec/ })[0]).toBeDisabled();
+      expect(screen.getByText('You are offline, try again when connected')).toBeInTheDocument();
+      await userEvent.click(add);
+      expect(writes()).toHaveLength(0);
+      vi.restoreAllMocks();
+      window.dispatchEvent(new Event('online'));
+    });
+
+    it('WeightForm: the save button is disabled offline and nothing is sent', async () => {
+      route();
+      await renderPage();
+      await screen.findByRole('table');
+      await userEvent.click(screen.getByRole('button', { name: 'Add a weight' }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText(/^Weight/), '24.5');
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      window.dispatchEvent(new Event('offline'));
+      const save = within(dialog).getByRole('button', { name: 'Save' });
+      await waitFor(() => {
+        expect(save).toBeDisabled();
+      });
+      expect(
+        within(dialog).getByText('You are offline, try again when connected'),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(/^Weight/)).toHaveValue('24.5');
+      await userEvent.click(save);
+      expect(writes()).toHaveLength(0);
+      vi.restoreAllMocks();
+      window.dispatchEvent(new Event('online'));
+    });
+  });
+
+  it('[NFR-022] [WCAG 2.5.3] row action names start with the visible text and add the date', async () => {
+    route();
+    await renderPage();
+    await screen.findByRole('table');
+    const edit = screen.getAllByRole('button', { name: /^Edit a weight/ })[0]!;
+    const del = screen.getAllByRole('button', { name: /^Delete/ })[0]!;
+    expect(edit).not.toHaveAttribute('aria-label');
+    expect(del).not.toHaveAttribute('aria-label');
+    expect(edit).toHaveAccessibleName('Edit a weight 10 Dec 2026');
+    expect(del).toHaveAccessibleName('Delete 10 Dec 2026');
   });
 });

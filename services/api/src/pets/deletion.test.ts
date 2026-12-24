@@ -65,9 +65,10 @@ describe('[FR-055] deletion request', () => {
       ':g2sk': `${NOW.toISOString()}#${PET}`,
       ':name': 'Rex',
       ':sub': SUB,
+      ':from': 'active', // [m-1] the status read is pinned: no double activePets decrement
     });
     expect(meta!.Update!.ConditionExpression).toBe(
-      'ownerId = :sub AND #status <> :deleting AND #name = :name',
+      'ownerId = :sub AND #status = :from AND #name = :name',
     );
     expect(counter!.Update!.ExpressionAttributeValues).toEqual({ ':minusOne': -1 });
     expect(h.audit).toHaveBeenCalledWith(

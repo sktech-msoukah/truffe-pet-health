@@ -10,8 +10,15 @@ import { ATTR, gsi1, keys, type PetStatus } from '@truffe-pet-health/shared/mode
 import { withFreshLimit } from '../platform/app-config.ts';
 import { cancellationReasons, hasRetryableCancellation } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
-import { ConflictError, LimitReachedError, NotFoundError } from '../platform/errors.ts';
+import {
+  ConflictError,
+  LimitReachedError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from '../platform/errors.ts';
 import { loadOwnedPet, type PetMetaItem } from '../platform/ownership.ts';
+import { retryBackoff } from './common.ts';
+import { loadPetDetail } from './pets.ts';
 import { onPetStatusChanged } from './hooks.ts';
 
 /** Bounded retries on `TransactionConflict` / throttling cancellations. */
@@ -90,22 +97,30 @@ async function attempt(
       await getDocClient().send(new TransactWriteCommand({ TransactItems: items }));
       return 'done';
     } catch (error) {
-      if (hasRetryableCancellation(error) && n < MAX_ATTEMPTS) continue;
-      if (hasRetryableCancellation(error)) throw error;
+      if (hasRetryableCancellation(error)) {
+        if (n >= MAX_ATTEMPTS) throw new ServiceUnavailableError({ cause: error });
+        await retryBackoff(n);
+        continue;
+      }
       const reasons = cancellationReasons(error);
       if (reasons.length === 0) throw error;
       if (reasons[0]?.code === 'ConditionalCheckFailed') {
         const current = reasons[0].item;
         if (current?.ownerId !== sub || current.status === 'deleting') throw new NotFoundError();
         if (current.status === status) return 'done'; // a concurrent identical change: no-op
-        throw new ConflictError({
-          details: { currentVersion: current.version, currentStatus: current.status },
-        });
+        throw await versionConflict(sub, petId);
       }
       if (reasons[1]?.code === 'ConditionalCheckFailed') return 'limit';
       throw error;
     }
   }
+}
+
+/** 409 VERSION_CONFLICT with `details.current` = the current pet resource (contract, CL-10). */
+async function versionConflict(sub: string, petId: string): Promise<ConflictError> {
+  const fresh = await loadOwnedPet(sub, petId);
+  const current = await loadPetDetail(sub, fresh, { consistent: true });
+  return new ConflictError({ details: { current } });
 }
 
 export async function changePetStatus(
@@ -117,9 +132,7 @@ export async function changePetStatus(
   const from = pet.status;
   if (from === status) return { pet, changed: false };
   if (pet.version !== expectedVersion) {
-    throw new ConflictError({
-      details: { currentVersion: pet.version, currentStatus: pet.status },
-    });
+    throw await versionConflict(sub, petId);
   }
   const nowIso = (deps.now ?? (() => new Date()))().toISOString();
   let outcome: Attempt;

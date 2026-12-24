@@ -312,3 +312,49 @@ Every FR and US of the slice has at least one tagged test (SC-002-001 met).
 | SC-002-007 | `check.test.ts`, `manifest.test.ts`, `npm run i18n:check` | IMPLEMENTED+TESTED |
 | SC-002-008 | `workflows-stack.test.ts:254`, `config.test.ts:82`, `invariants.test.ts` ([NFR-013] [SC-002]) | IMPLEMENTED+TESTED |
 | SC-002-009 | acceptance `[NFR-001] latency (SC-002-009)` | pending (p95 figures not recorded in dev-verification.md) |
+
+## 003-pet-profiles-weight (DRAFT)
+
+Draft written on 2026-12-24 by spec-compliance-reviewer, iteration 1, verdict CHANGES_REQUESTED (`docs/quality/003-pet-profiles-weight/spec-compliance-1.md`). T045 (technical-writer) finalises it after the dev run (T043) and the QA report (T044). Status vocabulary: IMPLEMENTED+TESTED, IMPLEMENTED-UNTESTED, PARTIAL, PENDING (the code and unit tests are in place; the deciding evidence is in T035 contract/cross-account, T036 Playwright, T037 dev acceptance, T040 security review, or T045), and "deferred part → NNN".
+
+| Req ID | Description | Feature | Code location | Test(s) | Status |
+|---|---|---|---|---|---|
+| FR-048 | Create a pet: name + species required, optional profile fields, exact or approximate birth date; no duplicate on retry | F-011 | `api/pets/pets.ts` (003-B), `shared/api/pets.ts`, `web/pets/PetFormPage.tsx` | `pets.test.ts`, `api/pets.test.ts`, `PetFormPage.test.tsx`; T037 us-020 | IMPLEMENTED+TESTED (approximate-date UI text untested, m-4) |
+| FR-049 | Identification; non-ISO microchip warning; tattoo EU status (provisional) | F-011 | `api/pets/identification.ts`, `shared/pets/identification.ts`, `rule-params.ts` | shared + api `identification.test.ts`, `view.test.ts` | IMPLEMENTED+TESTED (rule source → 009) |
+| FR-050 | Passport; model derived from the issue date, override; acceptance on the profile | F-011 | `api/pets/passport.ts`, `shared/pets/passport.ts`, `web/pets/PetProfilePage.tsx` | shared + api `passport.test.ts`, `PetProfilePage.test.tsx` | IMPLEMENTED+TESTED (rule source → 009/010) |
+| FR-051 | French category for dogs of FR owners, Service-Public link | F-011 | `api/pets/pets.ts`, `api/pets/view.ts`, `shared/pets/species.ts`, `PetFormPage.tsx` | `pets.test.ts` (cat, BE), `species.test.ts`, `PetFormPage.test.tsx` | IMPLEMENTED+TESTED (URL verified at T041) |
+| FR-052 | Duplicate identification warning naming the other pet | F-011 | `api/pets/identification.ts` (AP-09) | `identification.test.ts`, `PetFormPage.test.tsx` | IMPLEMENTED+TESTED |
+| FR-053 | View and edit, last modification date, If-Match, other user 404 | F-011 | `api/platform/ownership.ts`, `api/pets/pets.ts` (`patchPet`) | `ownership.test.ts`, `pets.test.ts`, `PetProfilePage.test.tsx`; T035 | IMPLEMENTED+TESTED (cross-account PENDING T035) |
+| FR-054 | Status active/deceased/rehomed, archived view, read-only, reactivation | F-011 | `api/pets/status.ts`, `api/pets/hooks.ts`, `web/pets/PetListPage.tsx` | `status.test.ts`, read-only cases in `weights`/`identification`/`passport`/`photo-routes` tests, `PetListPage.test.tsx` | IMPLEMENTED+TESTED; deferred part → 004 (reminders, calendar), 005 (dashboard) |
+| FR-055 | Delete after typing the name; pet purge | F-011 | `api/pets/deletion.ts`, `api/pets/pet-purge-worker.ts`, `api/account/jobs.ts`, `infra/lib/constructs/pets.ts` | `deletion.test.ts`, `pet-purge-worker.test.ts`, `jobs.test.ts`, infra `pets.test.ts` | IMPLEMENTED+TESTED; deferred part → 006 (documents), 010 (trips) |
+| FR-056 | Photo JPEG/PNG/HEIC/WebP ≤ 10 MB, square crop, location metadata removed | F-011 | `api/pets/photo-routes.ts`, `api/doc-processor/{handler,photo,image}.ts`, `web/pets/components/PhotoField.tsx` | `photo-routes.test.ts`, `photo.test.ts`, `image.test.ts`, `ui-003.test.tsx`, web `api/pets.test.ts` | IMPLEMENTED-UNTESTED for HEIC (suite skipped, M-2); other formats IMPLEMENTED+TESTED |
+| FR-057 | 20 active pets (configurable), limit explained | F-011 | `api/platform/app-config.ts`, `api/pets/{pets,status}.ts`, `PetListPage.tsx` | `app-config.test.ts`, `pets.test.ts`, `status.test.ts`, `PetListPage.test.tsx` | IMPLEMENTED+TESTED |
+| FR-058 | Species-specific fields (category, echinococcus, valences) | F-011 | `shared/pets/species.ts` | `species.test.ts`, `pets.test.ts`, `PetFormPage.test.tsx` | IMPLEMENTED+TESTED; record screens → 005 |
+| FR-059 | Weight add/edit/delete, date not in the future, 0.1-150 kg with one decimal | F-012 | `api/pets/weights.ts`, `web/pets/components/WeightForm.tsx` | `weights.test.ts`, `WeightPage.test.tsx` | IMPLEMENTED+TESTED (offline gap M-1) |
+| FR-060 | Chart 3 months / 1 year / all + accessible table | F-012 | `weights.ts`, `WeightChart.tsx`, `WeightTable.tsx` | `weights.test.ts`, `WeightPage.test.tsx` | IMPLEMENTED+TESTED |
+| FR-061 | No interpretation of weights | F-012 | `i18n/{fr,en}/pets.json`, `WeightPage.tsx` | `pets-no-interpretation.test.ts`, `WeightPage.test.tsx` | IMPLEMENTED+TESTED |
+| US-020 | Create a profile with identification | F-011 | as FR-048/049/052/056/057/058 | `us-020.acceptance.test.ts`, `pets.spec.ts` | PENDING (T036, T037) |
+| US-021 | Record passport details | F-011 | as FR-050/051 | `us-021.acceptance.test.ts` | PENDING (T036, T037) |
+| US-022 | Edit, archive or delete a pet | F-011 | as FR-053/054/055 | `us-022.acceptance.test.ts` | PENDING (T036, T037); deferred parts → 004/005/006 |
+| US-023 | Log the weight and see its evolution | F-012 | as FR-059/060/061 | `us-023.acceptance.test.ts`, `pets-weight.spec.ts` | PENDING (T036, T037) |
+| NFR-001 | Pet routes p95 | n/a | `infra/lib/stacks/api-stack.ts` (`api-pets`) | `api-stack.test.ts`; T037 latency | PENDING (T037) |
+| NFR-002 | Lazy chunks, Lighthouse on `/app/pets`, CLS | n/a | `web/pets/routes.ts`, `lighthouserc.json` | `routes.test.tsx`, `ui-003.test.tsx`; T036 | PENDING (T036, CI) |
+| NFR-009 | File handling and access control | n/a | `doc-processor/image.ts`, `photo-routes.ts`, `pets/handler.ts` | `image.test.ts`, `photo-routes.test.ts`, `handler.test.ts` | PENDING (T040) |
+| NFR-010 | Zero cross-account access, 404 | n/a | `platform/ownership.ts`, the 19 routes | "another owner" cases in every handler test | IMPLEMENTED+TESTED (unit); PENDING T035 (19 entries) |
+| NFR-011 | Rate limits for photos, creation, weights; upload throttle | n/a | `shared/pets/limits.ts`, `api-stack.ts` | `limits.test.ts`, `photo-routes.test.ts`, `api-stack.test.ts` | IMPLEMENTED+TESTED |
+| NFR-012 | Photos scanned before use | n/a | `doc-processor/photo.ts`, `infra/lib/constructs/pets.ts` | `photo.test.ts`, `handler.test.ts`, infra `pets.test.ts` | IMPLEMENTED+TESTED (EICAR on dev PENDING T037) |
+| NFR-013 | Least privilege of the 003 roles | n/a | `api-stack.ts`, `constructs/pets.ts`, `iam/maintainers/*` | `api-stack.test.ts`, infra `pets.test.ts`, `iam-reconciliation.md` | IMPLEMENTED+TESTED (Access Analyzer to re-run, m-6) |
+| NFR-014 | Deletion audited, ids-only logs | n/a | `deletion.ts`, `pet-purge-worker.ts` | `deletion.test.ts`, `pet-purge-worker.test.ts` | IMPLEMENTED+TESTED |
+| NFR-020 | Registry, staging and replaced-photo retention | n/a | `shared/model/keys.ts`, `account/export-worker.ts`, `doc-processor/photo.ts` | `keys.test.ts`, `registry.test.ts`, `purge-worker.test.ts`, `export-worker.test.ts`, `photo.test.ts` | IMPLEMENTED+TESTED |
+| NFR-021 | No location metadata, no new browser storage | n/a | `doc-processor/image.ts` | `image.test.ts`, `PetFormPage.test.tsx`, `storage-inventory.test.ts` unchanged | IMPLEMENTED+TESTED for JPEG/PNG/WebP; HEIC under M-2 |
+| NFR-022 | WCAG 2.1 AA on the pet screens | n/a | `components/ui/{ImageCropper,PetAvatar,SegmentedControl,ConfirmByTyping}.tsx`, pet pages | `ui-003.test.tsx`, axe cases in the page tests | IMPLEMENTED+TESTED (manual pass T044) |
+| NFR-023 | FR/EN, time-zone-safe today, leap years | n/a | `shared/pets/dates.ts`, catalogues | `check.test.ts`, `dates.test.ts`, `weights.test.ts` | IMPLEMENTED+TESTED |
+| NFR-024 | 320 px, browser projects | n/a | `styles/pets.css` | T036 | PENDING (T036) |
+| NFR-029 | Logs, `pets-failed` alarm, dashboard | n/a | `observability-stack.ts`, `constructs/pets.ts` | `observability-stack.test.ts`, infra `pets.test.ts` | IMPLEMENTED+TESTED |
+| NFR-031 | Cost: no event source mapping, no always-on resource | n/a | `constructs/pets.ts` | infra `pets.test.ts`, `observability-stack.test.ts` | IMPLEMENTED+TESTED |
+| NFR-032 | Traceability | n/a | this section | n/a | PENDING (T045) |
+| NFR-034 | Deterministic ids, If-Match, wire-format conflicts | n/a | `platform/{deterministic-id,ddb-errors}.ts`, `pets/common.ts` | `ddb-errors.test.ts`, `deterministic-id.test.ts`, replay and conflict cases | IMPLEMENTED+TESTED (m-1, m-2) |
+| NFR-035 | Staging objects deleted, lifecycle for abandoned ones | n/a | `doc-processor/photo.ts` | `photo.test.ts` | IMPLEMENTED+TESTED |
+| FR-039 (001, applied by CL-22) | Offline writes disabled on the new screens | F-009 | `PetFormPage.tsx` only | `PetFormPage.test.tsx` | PARTIAL (M-1: WeightPage, PetProfilePage) |
+
+Later-slice re-runs: 004 (FR-099 on `onPetStatusChanged`, reminders and calendar parts of US-022), 005 (dashboard part, FR-058 record screens), 006 (`documents` purge unit, "kept for Max"), 009/010 (`rule-params.ts` replaced, US-021 re-run), 010 (`trips` unit).

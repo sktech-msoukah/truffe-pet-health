@@ -80,12 +80,18 @@ const putRendition = (Key: string, Body: Buffer): Promise<unknown> =>
     }),
   );
 
-const deleteObject = (Key: string): Promise<unknown> =>
-  s3Client().send(new DeleteObjectCommand({ Bucket: bucket(), Key }));
+const deleteObject = (Key: string, versionId?: string): Promise<unknown> =>
+  s3Client().send(
+    new DeleteObjectCommand({
+      Bucket: bucket(),
+      Key,
+      ...(versionId !== undefined && { VersionId: versionId }),
+    }),
+  );
 
 /** Best effort: a failed delete is logged with ids only and left to the pet or account purge (data-model section 3). */
 async function deleteQuietly(label: string, ref: PhotoRef, objectKeys: string[]): Promise<void> {
-  const results = await Promise.allSettled(objectKeys.map(deleteObject));
+  const results = await Promise.allSettled(objectKeys.map((key) => deleteObject(key)));
   const failed = results.filter((r) => r.status === 'rejected').length;
   if (failed > 0) {
     logger.warn('PhotoCleanupFailed', { label, petId: ref.petId, photoId: ref.photoId, failed });
@@ -106,6 +112,8 @@ interface UploadItem {
   crop?: SharedCrop | null;
   ownerId?: string;
   requestedAt?: string;
+  previousPhotoId?: string;
+  previousPhotoRev?: number;
 }
 
 async function loadUpload(ref: PhotoRef): Promise<UploadItem | undefined> {
@@ -192,13 +200,22 @@ async function reject(
   reason: PhotoRejectReason,
   now: Date,
   deleteStaging = true,
+  versionId?: string,
 ): Promise<void> {
-  if (deleteStaging) await deleteObject(photoKeys.staging(ref.sub, ref.petId, ref.photoId));
+  if (deleteStaging) {
+    await deleteObject(photoKeys.staging(ref.sub, ref.petId, ref.photoId), versionId);
+  }
   await finishUpload(ref, 'rejected', now, reason);
 }
 
-async function readObject(Key: string): Promise<Buffer> {
-  const out = await s3Client().send(new GetObjectCommand({ Bucket: bucket(), Key }));
+async function readObject(Key: string, versionId?: string): Promise<Buffer> {
+  const out = await s3Client().send(
+    new GetObjectCommand({
+      Bucket: bucket(),
+      Key,
+      ...(versionId !== undefined && { VersionId: versionId }),
+    }),
+  );
   if (out.Body === undefined) throw new Error('empty S3 body');
   return Buffer.from(await out.Body.transformToByteArray());
 }
@@ -210,6 +227,39 @@ function logOutcome(outcome: PhotoOutcome, startedAt: number, ref: PhotoRef): vo
     petId: ref.petId,
     photoId: ref.photoId,
   });
+}
+
+/** Stores the pet's current photo folder on the upload item before the switch (first attempt only). */
+async function recordPreviousPhoto(ref: PhotoRef): Promise<void> {
+  const out = await getDocClient().send(
+    new GetCommand({
+      TableName: mainTableName(),
+      Key: keys.pet(ref.petId),
+      ConsistentRead: true,
+      ProjectionExpression: 'photoId, photoRev',
+    }),
+  );
+  const cur = out.Item as { photoId?: string; photoRev?: number } | undefined;
+  if (cur?.photoId === undefined || typeof cur.photoRev !== 'number') return;
+  if (cur.photoId === ref.photoId) return; // already switched: keep what was recorded
+  try {
+    await getDocClient().send(
+      new UpdateCommand({
+        TableName: mainTableName(),
+        Key: keys.petPhotoUpload(ref.petId, ref.photoId),
+        UpdateExpression: 'SET previousPhotoId = :p, previousPhotoRev = :r',
+        ConditionExpression: 'attribute_exists(PK) AND #status = :processing',
+        ExpressionAttributeNames: { '#status': 'status' },
+        ExpressionAttributeValues: {
+          ':p': cur.photoId,
+          ':r': cur.photoRev,
+          ':processing': 'processing',
+        },
+      }),
+    );
+  } catch (err) {
+    if (!isConditionFailure(err)) throw err;
+  }
 }
 
 /** Switches `META` to the new photo when the pet is the owner's, active, and this upload is the newest. */
@@ -270,14 +320,21 @@ async function applyToPet(
 }
 
 /** Handles the scan verdict of one staging object. Throws `PhotoInProgressError` when another attempt is running. */
-export async function processScanned(ref: PhotoRef, scanStatus: ScanStatus): Promise<PhotoOutcome> {
+export async function processScanned(
+  ref: PhotoRef,
+  scanStatus: ScanStatus,
+  versionId?: string,
+): Promise<PhotoOutcome> {
+  if (versionId === undefined) {
+    logger.warn('PhotoStagingVersionMissing', { petId: ref.petId, photoId: ref.photoId });
+  }
   const startedAt = Date.now();
   const now = deps.now();
   const stagingKey = photoKeys.staging(ref.sub, ref.petId, ref.photoId);
 
   const upload = await loadUpload(ref);
   if (upload?.ownerId !== ref.sub || isExpired(upload.expiresAt, now)) {
-    await deleteObject(stagingKey); // the request is gone: write nothing
+    await deleteObject(stagingKey, versionId); // the request is gone: write nothing
     logOutcome('gone', startedAt, ref);
     return 'gone';
   }
@@ -289,18 +346,18 @@ export async function processScanned(ref: PhotoRef, scanStatus: ScanStatus): Pro
   if (scanStatus !== ScanStatus.CLEAN) {
     const reason: PhotoRejectReason =
       scanStatus === ScanStatus.INFECTED ? 'infected' : 'scan_error';
-    await reject(ref, reason, now);
+    await reject(ref, reason, now, true, versionId);
     logOutcome(reason, startedAt, ref);
     return reason;
   }
 
-  const input = await readObject(stagingKey);
+  const input = await readObject(stagingKey, versionId);
   let renditions;
   try {
     renditions = await renderPhoto(await decode(input), upload.crop ?? undefined);
   } catch (err) {
     if (!(err instanceof ImageError)) throw err;
-    await reject(ref, 'unsupported', now);
+    await reject(ref, 'unsupported', now, true, versionId);
     logOutcome('unsupported', startedAt, ref);
     return 'unsupported';
   }
@@ -316,13 +373,26 @@ export async function processScanned(ref: PhotoRef, scanStatus: ScanStatus): Pro
 
   const requestedAt = upload.requestedAt;
   if (typeof requestedAt !== 'string') throw new Error('upload item without requestedAt');
+  await recordPreviousPhoto(ref); // crash recovery (CR-03): the retry still knows which folder to delete
   const result = await applyToPet(ref, upload, dims, requestedAt, now);
   if (!result.applied) {
     if (result.alreadyApplied !== true) {
       await deleteQuietly('rollback', ref, written);
-      await reject(ref, result.reason, now);
+      await reject(ref, result.reason, now, true, versionId);
       logOutcome(result.reason, startedAt, ref);
       return result.reason;
+    }
+    const recorded = await loadUpload(ref);
+    if (
+      recorded?.previousPhotoId !== undefined &&
+      typeof recorded.previousPhotoRev === 'number' &&
+      recorded.previousPhotoId !== ref.photoId
+    ) {
+      await deleteQuietly(
+        'previous-photo',
+        ref,
+        photoFolderKeys(ref.sub, ref.petId, recorded.previousPhotoId, recorded.previousPhotoRev),
+      );
     }
   } else if (result.previous !== undefined && result.previous.photoId !== ref.photoId) {
     await deleteQuietly(
@@ -331,7 +401,7 @@ export async function processScanned(ref: PhotoRef, scanStatus: ScanStatus): Pro
       photoFolderKeys(ref.sub, ref.petId, result.previous.photoId, result.previous.photoRev),
     );
   }
-  await deleteObject(stagingKey);
+  await deleteObject(stagingKey, versionId);
   await finishUpload(ref, 'ready', now);
   logOutcome('ready', startedAt, ref);
   return 'ready';

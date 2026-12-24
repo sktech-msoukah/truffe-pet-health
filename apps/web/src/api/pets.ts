@@ -137,6 +137,13 @@ function setDetail(queryClient: QueryClient, detail: PetDetail): void {
   void queryClient.invalidateQueries({ queryKey: ['pets', 'list'] });
 }
 
+/** Never cache a deny: after LIMIT_REACHED the pet limits are refetched, so no stale count/max stays shown. */
+function refetchLimitsOnDeny(queryClient: QueryClient, error: unknown): void {
+  if (petErrorState(error).kind === 'limit_reached') {
+    void queryClient.invalidateQueries({ queryKey: ['pets', 'list'] });
+  }
+}
+
 function invalidateDetail(queryClient: QueryClient, petId: string): void {
   void queryClient.invalidateQueries({ queryKey: petKeys.detail(petId) });
   void queryClient.invalidateQueries({ queryKey: ['pets', 'list'] });
@@ -192,6 +199,9 @@ export function useCreatePet(): UseMutationResult<
     onSuccess: (detail) => {
       setDetail(queryClient, detail);
     },
+    onError: (error) => {
+      refetchLimitsOnDeny(queryClient, error);
+    },
   });
 }
 
@@ -227,6 +237,9 @@ export function useChangePetStatus(
       }),
     onSuccess: (detail) => {
       setDetail(queryClient, detail);
+    },
+    onError: (error) => {
+      refetchLimitsOnDeny(queryClient, error);
     },
   });
 }
@@ -536,6 +549,11 @@ export function useAddWeight(
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: petKeys.weights(petId) });
     },
+    onError: (error) => {
+      if (petErrorState(error).kind === 'limit_reached') {
+        void queryClient.invalidateQueries({ queryKey: petKeys.weights(petId) });
+      }
+    },
   });
 }
 
@@ -553,6 +571,11 @@ export function useUpdateWeight(
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: petKeys.weights(petId) });
+    },
+    onError: (error) => {
+      if (petErrorState(error).kind === 'limit_reached') {
+        void queryClient.invalidateQueries({ queryKey: petKeys.weights(petId) });
+      }
     },
   });
 }

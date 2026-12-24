@@ -190,9 +190,28 @@ describe('ConfirmByTyping', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('[FR-055] a trailing space is not an exact match', async () => {
+  it('[FR-055] [CL-12] trims the surrounding spaces and stays case-sensitive', async () => {
     setup();
-    await userEvent.type(screen.getByLabelText('Type the name'), 'Rex ');
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    const button = screen.getByRole('button', { name: 'Delete' });
+    await userEvent.type(screen.getByLabelText('Type the name'), '  Rex ');
+    expect(button).toBeEnabled();
+    await userEvent.clear(screen.getByLabelText('Type the name'));
+    await userEvent.type(screen.getByLabelText('Type the name'), 'REX');
+    expect(button).toBeDisabled();
+  });
+
+  it('[FR-055] [CL-12] compares in Unicode NFC (decomposed e + accent equals the composed letter)', async () => {
+    render(
+      <ConfirmByTyping
+        label="Type the name"
+        expected={'Ren\u00e9e'}
+        confirmLabel="Delete"
+        matchStatus="Name matches"
+        mismatchStatus="Name does not match"
+        onConfirm={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText('Type the name'), ' Rene\u0301e ');
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
 });

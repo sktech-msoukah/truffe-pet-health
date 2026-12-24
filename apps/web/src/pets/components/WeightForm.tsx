@@ -10,6 +10,8 @@ import { PETS_FIELD_LIMITS } from '@truffe-pet-health/shared/pets/limits';
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, TextField } from '../../components/ui/index.ts';
+import { useOfflineAwareSubmit } from '../../forms/useOfflineAwareSubmit.ts';
+import { OfflineNote } from './OfflineNote.tsx';
 
 export interface WeightFormProps {
   initial?: WeightEntry;
@@ -53,8 +55,7 @@ export function WeightForm({
   const [note, setNote] = useState(initial?.note ?? '');
   const [errors, setErrors] = useState<{ date?: string; kg?: string; note?: string }>({});
 
-  function submit(event: FormEvent): void {
-    event.preventDefault();
+  function validateAndSend(): void {
     const next: typeof errors = {};
     if (!isValidLocalDate(date)) next.date = t('validation.dateInvalid');
     else if (isAfterToday(date, today)) next.date = t('validation.dateInFuture');
@@ -69,6 +70,12 @@ export function WeightForm({
     setErrors(next);
     if (Object.keys(next).length > 0 || parsed.value === undefined) return;
     onSubmit({ date, kg: parsed.value, note: note.trim() === '' ? null : note.trim() });
+  }
+
+  const offline = useOfflineAwareSubmit(validateAndSend);
+  function submit(event: FormEvent): void {
+    event.preventDefault();
+    void offline.submit();
   }
 
   return (
@@ -106,12 +113,18 @@ export function WeightForm({
           setNote(e.target.value);
         }}
       />
+      <OfflineNote offline={offline.offline} />
       {serverError ? <p role="alert">{serverError}</p> : null}
       <div className="ui-dialog__actions">
         <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
           {t('weight.form.cancel')}
         </Button>
-        <Button type="submit" loading={busy} loadingLabel={t('weight.form.saving')}>
+        <Button
+          type="submit"
+          disabled={offline.disabled}
+          loading={busy}
+          loadingLabel={t('weight.form.saving')}
+        >
           {t('weight.form.save')}
         </Button>
       </div>

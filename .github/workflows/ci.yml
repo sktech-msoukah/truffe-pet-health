@@ -55,6 +55,16 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      # FR-056: the HEIC tests require services/api/test-fixtures/photos/gps.heic when CI is set.
+      # Encoder and exiftool come from the runner's Ubuntu packages (no secrets, no third-party action).
+      - name: Generate the synthetic gps.heic fixture
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libheif-examples libimage-exiftool-perl
+          bash services/api/test-fixtures/photos/generate-heic.sh
+          test -s services/api/test-fixtures/photos/gps.heic || { echo "gps.heic was not produced" >&2; exit 1; }
+          exiftool -GPSLatitude -GPSLongitude services/api/test-fixtures/photos/gps.heic | grep -q GPS || { echo "gps.heic has no GPS" >&2; exit 1; }
+
       - run: npm test -- --coverage
       - run: npm run i18n:check -w packages/shared
 

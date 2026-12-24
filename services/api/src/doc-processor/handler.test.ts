@@ -37,6 +37,7 @@ describe('[FR-056] doc-processor handler', () => {
     expect(h.processScanned).toHaveBeenCalledWith(
       { sub: SUB, petId: PET, photoId: PHOTO },
       'clean',
+      undefined,
     );
   });
   it('ignores a foreign env', async () => {

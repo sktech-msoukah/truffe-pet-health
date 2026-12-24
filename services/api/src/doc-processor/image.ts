@@ -70,18 +70,57 @@ export async function sniffImage(buffer: Buffer): Promise<SniffResult | null> {
   return { mime: t.mime, heic: HEIC_MIMES.has(t.mime) };
 }
 
-/** Largest `ispe` (image spatial extents) box found in a HEIF container: header-only dimension check. */
-function heicDimensions(buffer: Buffer): { width: number; height: number } | null {
-  const tag = Buffer.from('ispe');
-  let best: { width: number; height: number } | null = null;
-  let at = buffer.indexOf(tag);
-  while (at !== -1) {
-    if (at + 16 <= buffer.length) {
-      const width = buffer.readUInt32BE(at + 8);
-      const height = buffer.readUInt32BE(at + 12);
-      if (!best || width * height > best.width * best.height) best = { width, height };
+interface Box {
+  type: string;
+  start: number; // first content byte
+  end: number;
+}
+
+/** Child boxes of an ISO-BMFF range. Stops at the first malformed header (bounds-checked, never throws). */
+function childBoxes(buffer: Buffer, from: number, to: number): Box[] {
+  const boxes: Box[] = [];
+  let at = from;
+  while (at + 8 <= to) {
+    let size = buffer.readUInt32BE(at);
+    const type = buffer.toString('latin1', at + 4, at + 8);
+    let header = 8;
+    if (size === 1) {
+      if (at + 16 > to) break;
+      const big = buffer.readBigUInt64BE(at + 8);
+      if (big > BigInt(to - at)) break;
+      size = Number(big);
+      header = 16;
+    } else if (size === 0) {
+      size = to - at;
     }
-    at = buffer.indexOf(tag, at + 4);
+    if (size < header || at + size > to) break;
+    boxes.push({ type, start: at + header, end: at + size });
+    at += size;
+  }
+  return boxes;
+}
+
+/** Largest `ispe` (image spatial extents) in `meta/iprp/ipco`, read by walking the box tree: header-only check. */
+export function heicDimensions(buffer: Buffer): { width: number; height: number } | null {
+  let best: { width: number; height: number } | null = null;
+  for (const meta of childBoxes(buffer, 0, buffer.length).filter((b) => b.type === 'meta')) {
+    // `meta` is a full box: 4 bytes of version and flags before its children.
+    for (const iprp of childBoxes(buffer, meta.start + 4, meta.end).filter(
+      (b) => b.type === 'iprp',
+    )) {
+      for (const ipco of childBoxes(buffer, iprp.start, iprp.end).filter(
+        (b) => b.type === 'ipco',
+      )) {
+        for (const ispe of childBoxes(buffer, ipco.start, ipco.end).filter(
+          (b) => b.type === 'ispe',
+        )) {
+          if (ispe.end - ispe.start < 12) continue; // version/flags + width + height
+          const width = buffer.readUInt32BE(ispe.start + 4);
+          const height = buffer.readUInt32BE(ispe.start + 8);
+          if (!best || width * height > best.width * best.height) best = { width, height };
+        }
+      }
+    }
   }
   return best;
 }

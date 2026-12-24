@@ -297,9 +297,7 @@
       "date": "Date",
       "weight": "Weight",
       "note": "Note",
-      "actions": "Actions",
-      "edit": "Edit the entry of {date}",
-      "delete": "Delete the entry of {date}"
+      "actions": "Actions"
     },
     "value": "{value} kg",
     "form": {

@@ -27,7 +27,9 @@ import {
   UserText,
   type DescriptionItem,
 } from '../components/ui/index.ts';
+import { useOfflineAwareSubmit } from '../forms/useOfflineAwareSubmit.ts';
 import { DeletePetDialog } from './components/DeletePetDialog.tsx';
+import { OfflineNote } from './components/OfflineNote.tsx';
 import '../styles/pets.css';
 
 type TFn = TFunction<'pets'>;
@@ -194,6 +196,33 @@ function PhotoManager({ detail, name }: { detail: PetDetail; name: string }): Re
 
   const canAdjust = Boolean(photo?.sourceUrl && photo.sourceWidth && photo.sourceHeight);
 
+  function removePhoto(): void {
+    remove.mutate(undefined, {
+      onSuccess: () => {
+        setMessage({ tone: 'success', text: t('photo.removed') });
+      },
+      onError: () => {
+        setMessage({ tone: 'danger', text: t('photo.failed') });
+      },
+    });
+  }
+
+  function applyCrop(): void {
+    if (!cropRef.current || !photo) return;
+    cropMutation.mutate(
+      { photoId: photo.photoId, crop: cropRef.current },
+      {
+        onSuccess: () => {
+          setCropOpen(false);
+          setMessage({ tone: 'success', text: t('photo.done') });
+        },
+        onError: () => {
+          setMessage({ tone: 'danger', text: t('photo.failed') });
+        },
+      },
+    );
+  }
+
   function onFiles(files: File[]): void {
     const file = files[0];
     if (!file) return;
@@ -217,6 +246,11 @@ function PhotoManager({ detail, name }: { detail: PetDetail; name: string }): Re
     );
   }
 
+  const filesOffline = useOfflineAwareSubmit(onFiles);
+  const removeOffline = useOfflineAwareSubmit(removePhoto);
+  const cropOffline = useOfflineAwareSubmit(applyCrop);
+  const photoOffline = filesOffline.offline;
+
   return (
     <div className="pets-photo">
       <div className="pets-photo__image">
@@ -235,12 +269,15 @@ function PhotoManager({ detail, name }: { detail: PetDetail; name: string }): Re
             chooseFilesLabel={photo ? t('photo.change') : t('photo.choose')}
             accept="image/jpeg,image/png,image/heic,image/heif,image/webp"
             hint={t('photo.hint')}
-            disabled={upload.isPending}
-            onFiles={onFiles}
+            disabled={upload.isPending || photoOffline}
+            onFiles={(files) => {
+              void filesOffline.submit(files);
+            }}
           />
           {canAdjust ? (
             <Button
               variant="secondary"
+              disabled={photoOffline}
               onClick={() => {
                 setCropOpen(true);
               }}
@@ -251,17 +288,11 @@ function PhotoManager({ detail, name }: { detail: PetDetail; name: string }): Re
           {photo ? (
             <Button
               variant="ghost"
+              disabled={removeOffline.disabled}
               loading={remove.isPending}
               loadingLabel={t('photo.processing')}
               onClick={() => {
-                remove.mutate(undefined, {
-                  onSuccess: () => {
-                    setMessage({ tone: 'success', text: t('photo.removed') });
-                  },
-                  onError: () => {
-                    setMessage({ tone: 'danger', text: t('photo.failed') });
-                  },
-                });
+                void removeOffline.submit();
               }}
             >
               {t('photo.remove')}
@@ -269,6 +300,7 @@ function PhotoManager({ detail, name }: { detail: PetDetail; name: string }): Re
           ) : null}
         </div>
       )}
+      {readOnly ? null : <OfflineNote offline={photoOffline} />}
       <div className="pets-photo__status" role="status">
         {message ? (
           <Alert tone={message.tone} role={message.tone === 'danger' ? 'alert' : 'status'}>
@@ -297,22 +329,11 @@ function PhotoManager({ detail, name }: { detail: PetDetail; name: string }): Re
                 {t('photo.crop.cancel')}
               </Button>
               <Button
+                disabled={cropOffline.disabled}
                 loading={cropMutation.isPending}
                 loadingLabel={t('photo.processing')}
                 onClick={() => {
-                  if (!cropRef.current) return;
-                  cropMutation.mutate(
-                    { photoId: photo.photoId, crop: cropRef.current },
-                    {
-                      onSuccess: () => {
-                        setCropOpen(false);
-                        setMessage({ tone: 'success', text: t('photo.done') });
-                      },
-                      onError: () => {
-                        setMessage({ tone: 'danger', text: t('photo.failed') });
-                      },
-                    },
-                  );
+                  void cropOffline.submit();
                 }}
               >
                 {t('photo.crop.apply')}
@@ -356,6 +377,7 @@ function StatusActions({
   const [pending, setPending] = useState<Exclude<PetVisibleStatus, 'active'> | null>(null);
   const [announce, setAnnounce] = useState('');
   const error = change.isError ? petErrorState(change.error) : null;
+  const offline = useOfflineAwareSubmit(apply);
 
   function apply(status: PetVisibleStatus): void {
     change.mutate(
@@ -380,6 +402,7 @@ function StatusActions({
           <>
             <Button
               variant="secondary"
+              disabled={offline.disabled}
               onClick={() => {
                 setPending('deceased');
               }}
@@ -388,6 +411,7 @@ function StatusActions({
             </Button>
             <Button
               variant="secondary"
+              disabled={offline.disabled}
               onClick={() => {
                 setPending('rehomed');
               }}
@@ -397,19 +421,21 @@ function StatusActions({
           </>
         ) : (
           <Button
+            disabled={offline.disabled}
             loading={change.isPending}
             loadingLabel={t('form.saving')}
             onClick={() => {
-              apply('active');
+              void offline.submit('active');
             }}
           >
             {t('form.readOnly.reactivate', { name })}
           </Button>
         )}
-        <Button variant="danger" onClick={onDelete}>
+        <Button variant="danger" disabled={offline.disabled} onClick={onDelete}>
           {t('delete.open', { name })}
         </Button>
       </div>
+      <OfflineNote offline={offline.offline} />
       <div role="status" className="pets-section__live">
         {announce}
       </div>
@@ -454,10 +480,11 @@ function StatusActions({
               {t('statusActions.cancel')}
             </Button>
             <Button
+              disabled={offline.disabled}
               loading={change.isPending}
               loadingLabel={t('form.saving')}
               onClick={() => {
-                if (pending) apply(pending);
+                if (pending) void offline.submit(pending);
               }}
             >
               {t('statusActions.confirm')}

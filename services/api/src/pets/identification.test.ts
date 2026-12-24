@@ -117,6 +117,26 @@ describe('PUT /v1/pets/{petId}/identification', () => {
     );
   });
 
+  it('[FR-052] retries BatchGet UnprocessedKeys (bounded)', async () => {
+    ddb.on(QueryCommand).resolves({ Items: [{ GSI1SK: `CHIP#X#${PET_ID_2}` }] });
+    ddb
+      .on(BatchGetCommand)
+      .resolvesOnce({
+        Responses: { main: [] },
+        UnprocessedKeys: { main: { Keys: [{ PK: `PET#${PET_ID_2}`, SK: 'META' }] } },
+      })
+      .resolvesOnce({
+        Responses: {
+          main: [{ PK: `PET#${PET_ID_2}`, ownerId: SUB, name: 'Rex', status: 'active' }],
+        },
+      });
+    const res = asStructured(await putCall({ type: 'tattoo', number: 'X', date: '2010-01-01' }));
+    expect(ddb.commandCalls(BatchGetCommand)).toHaveLength(2);
+    expect(bodyOf(res)).toMatchObject({
+      warnings: [{ code: 'identification_duplicate', pets: [{ petId: PET_ID_2, name: 'Rex' }] }],
+    });
+  });
+
   it('[FR-049] excludes deleting pets and the edited pet from duplicates', async () => {
     ddb.on(QueryCommand).resolves({
       Items: [{ GSI1SK: `CHIP#X#${PET_ID}` }, { GSI1SK: `CHIP#X#${PET_ID_2}` }],

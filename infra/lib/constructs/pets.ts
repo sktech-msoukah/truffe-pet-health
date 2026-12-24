@@ -14,7 +14,8 @@
 // Permissions only through explicit statements on literal ARNs; the env boundary caps them (no change).
 import { ArnFormat, Duration, Size, Stack } from 'aws-cdk-lib';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
-import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
+import { EventField, RuleTargetInput } from 'aws-cdk-lib/aws-events';
+import { LambdaFunction, SqsQueue } from 'aws-cdk-lib/aws-events-targets';
 import { Effect, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import type { IKey } from 'aws-cdk-lib/aws-kms';
 import { SqsDestination } from 'aws-cdk-lib/aws-lambda-destinations';
@@ -55,7 +56,11 @@ export const PETS_NAMES = {
   stateMachine: 'pet-purge',
   failedQueue: 'pets-failed',
   photoRule: 'scan-completed-photos',
+  purgeFailureRule: 'pet-purge-failed',
 } as const;
+
+/** Terminal execution statuses that must reach `pets-failed` (the Catch covers task errors only). */
+export const PET_PURGE_FAILURE_STATUSES = ['FAILED', 'TIMED_OUT', 'ABORTED'] as const;
 
 /** Segments of the state machine log group (`/truffe-pet-health/<env>/states/pet-purge`). */
 export const PET_PURGE_LOG_GROUP_SEGMENTS = ['states', 'pet-purge'] as const;
@@ -94,6 +99,7 @@ export class Pets extends Construct {
   public readonly purgeWorker: AppFunction;
   public readonly failedQueue: Queue;
   public readonly photoRule: EnvScopedRule;
+  public readonly purgeFailureRule: EnvScopedRule;
   public readonly stateMachine: StateMachine;
   public readonly stateMachineLogGroup: LogGroup;
 
@@ -294,7 +300,8 @@ export class Pets extends Construct {
       const label = unit.charAt(0).toUpperCase() + unit.slice(1);
       const init = new Pass(this, `${label}Init`, {
         stateName: `${unit} start`,
-        result: Result.fromObject({ count: 0 }),
+        // The first call is already counted: at most MAX_UNIT_ITERATIONS calls in total (CR-08).
+        result: Result.fromObject({ count: 1 }),
         resultPath: '$.iter',
       });
       const first = call(`${label}First`, unit, base);
@@ -338,6 +345,33 @@ export class Pets extends Construct {
         level: LogLevel.ERROR,
         includeExecutionData: false,
       },
+    });
+
+    // CR-08: a Catch cannot see the 1 h timeout (or an abort / runtime failure): an EventBridge rule on the
+    // execution status reaches pets-failed too (ids only; no paid alarm, rule + SQS target are free).
+    const stateMachineArn = `arn:aws:states:${config.region}:${config.account}:stateMachine:${resourceName(config, PETS_NAMES.stateMachine)}`;
+    this.purgeFailureRule = new EnvScopedRule(this, 'PurgeExecutionFailedRule', {
+      config,
+      name: PETS_NAMES.purgeFailureRule,
+      description: `Sends ${config.envName} pet-purge executions that failed, timed out or were aborted to pets-failed (FR-055).`,
+      eventPattern: {
+        source: ['aws.states'],
+        detailType: ['Step Functions Execution Status Change'],
+        detail: {
+          status: [...PET_PURGE_FAILURE_STATUSES],
+          stateMachineArn: [stateMachineArn],
+        },
+      },
+      envField: { path: ['detail', 'stateMachineArn'], value: stateMachineArn },
+      targets: [
+        new SqsQueue(this.failedQueue, {
+          message: RuleTargetInput.fromObject({
+            kind: 'pet-purge',
+            status: EventField.fromPath('$.detail.status'),
+            executionArn: EventField.fromPath('$.detail.executionArn'),
+          }),
+        }),
+      ],
     });
 
     // --- account-jobs reconciler (restarts stale PETPURGE pets, plan D9) -------------------------

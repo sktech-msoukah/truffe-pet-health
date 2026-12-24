@@ -136,6 +136,28 @@ describe('platform logger', () => {
     expect(line.error.message).toBe('boom');
   });
 
+  it('[CL-20] [NFR-014] redacts pet fields', () => {
+    createLogger().info('x', {
+      confirmName: 'Rex',
+      identificationNumber: '250268500123456',
+      passport_number: 'P1',
+      notes: 'allergic',
+      breed: 'Lab',
+      colour: 'black',
+    });
+    const line = out.lines()[0]!;
+    for (const k of [
+      'confirmName',
+      'identificationNumber',
+      'passport_number',
+      'notes',
+      'breed',
+      'colour',
+    ]) {
+      expect(line[k]).toBe(REDACTED);
+    }
+  });
+
   it('[PFR-015] [NFR-029] never logs the incoming event and lists the PII keys normalised', () => {
     expect(LOG_EVENT).toBe(false);
     for (const key of PII_LOG_KEYS) expect(key).toMatch(/^[a-z0-9]+$/);

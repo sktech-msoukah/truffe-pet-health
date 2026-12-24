@@ -5,6 +5,7 @@ import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
+import { useOfflineAwareSubmit } from '../forms/useOfflineAwareSubmit.ts';
 import { useUserFormat } from '../account/useUserFormat.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
 import {
@@ -20,6 +21,7 @@ import { Alert, Button, Dialog, SegmentedControl } from '../components/ui/index.
 import { WeightChart } from './components/WeightChart.tsx';
 import { WeightForm } from './components/WeightForm.tsx';
 import { WeightTable } from './components/WeightTable.tsx';
+import { OfflineNote } from './components/OfflineNote.tsx';
 import { rangeStart, WEIGHT_RANGES, type WeightRange } from './components/weightRange.ts';
 
 type Editing = { kind: 'add' } | { kind: 'edit'; entry: WeightEntry } | null;
@@ -39,6 +41,7 @@ export function WeightPage(): ReactElement {
   const [deleting, setDeleting] = useState<WeightEntry | null>(null);
   const [formError, setFormError] = useState<string | undefined>(undefined);
   const [message, setMessage] = useState<string | null>(null);
+  const offlineDelete = useOfflineAwareSubmit(confirmDelete);
 
   const name = pet.data?.pet.name ?? '';
   const today = todayInZone(format.timeZone);
@@ -153,6 +156,7 @@ export function WeightPage(): ReactElement {
   const addButton =
     !readOnly && !limitReached ? (
       <Button
+        disabled={offlineDelete.disabled}
         onClick={() => {
           setMessage(null);
           setEditing({ kind: 'add' });
@@ -167,6 +171,7 @@ export function WeightPage(): ReactElement {
       {heading}
       {back}
       <div aria-live="polite">{message ? <Alert tone="success">{message}</Alert> : null}</div>
+      <OfflineNote offline={offlineDelete.offline} />
       {limitReached && !readOnly ? (
         <Alert tone="warning">{t('weight.limit', { max: weights.data.max })}</Alert>
       ) : null}
@@ -208,6 +213,7 @@ export function WeightPage(): ReactElement {
                 petName={name}
                 entries={sorted}
                 readOnly={readOnly}
+                disabled={offlineDelete.disabled}
                 onEdit={(entry) => {
                   setMessage(null);
                   setEditing({ kind: 'edit', entry });
@@ -265,12 +271,20 @@ export function WeightPage(): ReactElement {
             >
               {t('weight.deleteConfirm.cancel')}
             </Button>
-            <Button variant="danger" loading={remove.isPending} onClick={confirmDelete}>
+            <Button
+              variant="danger"
+              disabled={offlineDelete.disabled}
+              loading={remove.isPending}
+              onClick={() => {
+                void offlineDelete.submit();
+              }}
+            >
               {t('weight.deleteConfirm.confirm')}
             </Button>
           </>
         }
       >
+        <OfflineNote offline={offlineDelete.offline} />
         {remove.isError ? <p role="alert">{t('weight.form.failed')}</p> : null}
       </Dialog>
     </section>

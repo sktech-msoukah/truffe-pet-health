@@ -484,7 +484,7 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
     expect(upload.with?.path).toBe('.tmp/lighthouse/');
   });
 
-  it('[NFR-002] lighthouserc.json asserts the SC-007 budget on /, /sign-in and /app with 3 runs', () => {
+  it('[NFR-002] lighthouserc.json asserts the SC-007 budget on /, /sign-in, /app and the 003 pet pages with 3 runs', () => {
     const rc = JSON.parse(read('lighthouserc.json')) as {
       ci: {
         collect: { url: string[]; numberOfRuns: number; settings: Record<string, unknown> };
@@ -494,7 +494,13 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
     };
     const { collect, assert, upload } = rc.ci;
     expect(collect.numberOfRuns).toBe(3);
-    expect(collect.url.map((u) => new URL(u).pathname)).toEqual(['/', '/sign-in', '/app']);
+    expect(collect.url.map((u) => new URL(u).pathname)).toEqual([
+      '/',
+      '/sign-in',
+      '/app',
+      '/app/pets',
+      '/app/pets/new',
+    ]);
     expect(collect.settings.formFactor).toBe('mobile');
     expect(collect.settings.throttlingMethod).toBe('simulate');
     expect(assert.assertions['largest-contentful-paint']).toEqual([

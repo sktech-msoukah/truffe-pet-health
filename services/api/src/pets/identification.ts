@@ -2,7 +2,12 @@
 // PUT|DELETE /v1/pets/{petId}/identification (transaction 003-D: IDENT + META `updatedAt`, GSI1 `CHIP#` rewrite) and
 // POST /v1/pets/identification-check (AP-09 + BatchGetItem of the names). Warnings never block a save.
 // Logs: ids and counts only, never the number (CL-20).
-import { BatchGetCommand, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  BatchGetCommand,
+  GetCommand,
+  QueryCommand,
+  type BatchGetCommandOutput,
+} from '@aws-sdk/lib-dynamodb';
 import {
   IdentificationCheckRequestSchema,
   IdentificationInputSchema,
@@ -38,8 +43,11 @@ import {
   optionalVersion,
   readOwnerToday,
   transact,
+  retryBackoff,
 } from './common.ts';
 import { identificationWarnings, toIdentification } from './view.ts';
+
+const BATCH_ATTEMPTS = 3;
 
 type PetRef = z.infer<typeof PetRefSchema>;
 
@@ -80,18 +88,26 @@ export const findDuplicates = async (
   const unique = [...new Set(petIds)].slice(0, 20);
   if (unique.length === 0) return [];
   const table = mainTableName();
-  const batch = await client.send(
-    new BatchGetCommand({
-      RequestItems: {
-        [table]: {
-          Keys: unique.map((id) => keys.pet(id)),
-          ProjectionExpression: 'PK, ownerId, #n, #s',
-          ExpressionAttributeNames: { '#n': 'name', '#s': 'status' },
+  const responses: Record<string, unknown>[] = [];
+  let pending: Record<string, unknown>[] | undefined = unique.map((id) => ({ ...keys.pet(id) }));
+  for (let attempt = 1; pending !== undefined && pending.length > 0; attempt += 1) {
+    const batch: BatchGetCommandOutput = await client.send(
+      new BatchGetCommand({
+        RequestItems: {
+          [table]: {
+            Keys: pending,
+            ProjectionExpression: 'PK, ownerId, #n, #s',
+            ExpressionAttributeNames: { '#n': 'name', '#s': 'status' },
+          },
         },
-      },
-    }),
-  );
-  return (batch.Responses?.[table] ?? [])
+      }),
+    );
+    responses.push(...(batch.Responses?.[table] ?? []));
+    pending = batch.UnprocessedKeys?.[table]?.Keys;
+    if (pending === undefined || pending.length === 0 || attempt >= BATCH_ATTEMPTS) break;
+    await retryBackoff(attempt); // bounded: the warning is best effort after the last attempt
+  }
+  return responses
     .filter((item) => item.ownerId === sub && item.status !== 'deleting')
     .map((item) => ({ petId: String(item.PK).replace(/^PET#/, ''), name: String(item.name) }));
 };

@@ -60,6 +60,18 @@ export const PII_LOG_KEYS: readonly string[] = [
   'ip',
   'useragent',
   'xforwardedfor',
+  // pet data (CL-20)
+  // (bare `name` stays readable: Powertools error objects use it; error item images are stripped by the error handler)
+  'confirmname',
+  'petname',
+  'identificationnumber',
+  'passportnumber',
+  'passportid',
+  'notes',
+  'note',
+  'breed',
+  'colour',
+  'color',
   // free-form request or response payloads (may hold health data)
   'body',
 ];

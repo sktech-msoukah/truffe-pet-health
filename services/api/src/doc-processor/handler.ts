@@ -51,5 +51,5 @@ export const handler = async (event: unknown): Promise<DocProcessorResult> => {
     logger.warn('PhotoEventIgnored', { reason: 'foreign_key' });
     return { ignored: 'foreign_key' };
   }
-  return { outcome: await processScanned(ref, detail.status) };
+  return { outcome: await processScanned(ref, detail.status, detail.versionId) };
 };

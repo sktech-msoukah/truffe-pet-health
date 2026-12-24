@@ -54,6 +54,17 @@ beforeEach(() => {
 });
 
 describe('[FR-056] processScanned', () => {
+  it('[NFR-021] reads and deletes the staging object by the scanned versionId', async () => {
+    s3.on(GetObjectCommand).resolves({ Body: body('plain.png') });
+    expect(await processScanned(ref, 'clean', 'v-123')).toBe('ready');
+    const del = s3
+      .commandCalls(DeleteObjectCommand)
+      .map((c) => c.args[0].input)
+      .find((i) => i.Key === STAGING);
+    expect(del?.VersionId).toBe('v-123');
+    expect(s3.commandCalls(GetObjectCommand)[0]!.args[0].input.VersionId).toBe('v-123');
+  });
+
   it('clean: writes three tagged renditions, switches META, deletes staging, ready', async () => {
     s3.on(GetObjectCommand).resolves({ Body: body('plain.png') });
     ddb

@@ -19,6 +19,7 @@ import { writeAudit } from '../platform/audit.ts';
 import { cancellationReasons, hasRetryableCancellation } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
+import { retryBackoff } from './common.ts';
 import {
   BATCH,
   deleteKeys,
@@ -138,8 +139,9 @@ async function deleteMetaWithCounter(sub: string, petId: string): Promise<void> 
       return;
     } catch (error) {
       if (hasRetryableCancellation(error)) {
-        if (n < MAX_FINAL_ATTEMPTS) continue;
-        throw error;
+        if (n >= MAX_FINAL_ATTEMPTS) throw error;
+        await retryBackoff(n);
+        continue;
       }
       const reasons = cancellationReasons(error);
       // META already gone (a retried unit): nothing was written, nothing to decrement.

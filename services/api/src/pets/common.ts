@@ -66,6 +66,10 @@ export const setTransactSleep = (fn: (ms: number) => Promise<void>): void => {
   sleep = fn;
 };
 
+/** Jittered exponential backoff between retries (50-150 ms, then 100-300 ms, ...). Uses the test-hookable sleep. */
+export const retryBackoff = (attempt: number): Promise<void> =>
+  sleep(50 * 2 ** attempt * (0.5 + Math.random()));
+
 /**
  * `TransactWriteItems` with the bounded retry of F-10: a conflict, throttle or capacity reason is retried (3 attempts,
  * jittered backoff) then becomes 503. Any other error, condition failures included, is rethrown untouched for the
@@ -83,7 +87,7 @@ export const transact = async (
       if (attempt >= TRANSACTION_ATTEMPTS) {
         throw new ServiceUnavailableError({ cause: err });
       }
-      await sleep(50 * 2 ** attempt * (0.5 + Math.random()));
+      await retryBackoff(attempt);
     }
   }
 };

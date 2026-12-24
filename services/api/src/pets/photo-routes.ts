@@ -212,7 +212,10 @@ async function invokeCrop(payload: Record<string, unknown>): Promise<CropInvokeR
 }
 
 export const putPhotoCrop = route<{ petId: string }, undefined, { photoId: string; crop: Crop }>(
-  { schemas: { path: PetIdParamsSchema, body: CropRequestSchema } },
+  {
+    schemas: { path: PetIdParamsSchema, body: CropRequestSchema },
+    rateLimit: PHOTO_UPLOAD_RATE_LIMITS, // each call is a synchronous 1.5 GB render (CR-02)
+  },
   async ({ auth, path, body, correlationId }) => {
     const { sub } = auth;
     const pet = await loadOwnedPet(sub, path.petId, { requireActive: true });

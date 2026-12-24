@@ -6,17 +6,21 @@ export interface ConfirmByTypingProps {
   /** Label of the input (e.g. "Type the pet's name to confirm"). */
   label: ReactNode;
   hint?: ReactNode;
-  /** Exact text that must be typed (case and spaces matter). */
+  /** Text that must be typed: compared after trim + Unicode NFC, case-sensitive (CL-12, as the server). */
   expected: string;
   confirmLabel: ReactNode;
   onConfirm: () => void;
   /** Announced (polite) when the input starts to match / stops matching. */
   matchStatus: string;
   mismatchStatus: string;
+  /** Extra reason to keep the confirm action disabled (e.g. offline). */
+  disabled?: boolean;
   loading?: boolean;
   loadingLabel?: string;
   className?: string;
 }
+
+const normalise = (value: string): string => value.trim().normalize('NFC');
 
 /** ConfirmByTyping [T007] [FR-055] [NFR-022]: the confirm action stays disabled until the input equals `expected`. */
 export function ConfirmByTyping({
@@ -27,13 +31,14 @@ export function ConfirmByTyping({
   onConfirm,
   matchStatus,
   mismatchStatus,
+  disabled = false,
   loading = false,
   loadingLabel,
   className,
 }: ConfirmByTypingProps): ReactElement {
   const auto = useId();
   const [typed, setTyped] = useState('');
-  const matches = expected !== '' && typed === expected;
+  const matches = normalise(expected) !== '' && normalise(typed) === normalise(expected);
   const hintId = hint ? `${auto}-hint` : null;
   const status = typed === '' ? '' : matches ? matchStatus : mismatchStatus;
   return (
@@ -64,7 +69,7 @@ export function ConfirmByTyping({
       </div>
       <Button
         variant="danger"
-        disabled={!matches}
+        disabled={!matches || disabled}
         loading={loading}
         {...(loadingLabel ? { loadingLabel } : {})}
         onClick={onConfirm}

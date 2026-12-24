@@ -4,6 +4,8 @@ import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDeletePet } from '../../api/pets.ts';
 import { Alert, Button, ConfirmByTyping, Dialog } from '../../components/ui/index.ts';
+import { useOfflineAwareSubmit } from '../../forms/useOfflineAwareSubmit.ts';
+import { OfflineNote } from './OfflineNote.tsx';
 
 export interface DeletePetDialogProps {
   open: boolean;
@@ -23,6 +25,9 @@ export function DeletePetDialog({
 }: DeletePetDialogProps): ReactElement {
   const { t } = useTranslation('pets');
   const del = useDeletePet(petId);
+  const offline = useOfflineAwareSubmit(() => {
+    del.mutate(name, { onSuccess: onDeleted });
+  });
   return (
     <Dialog
       open={open}
@@ -45,10 +50,12 @@ export function DeletePetDialog({
         mismatchStatus={t('delete.mismatch')}
         loading={del.isPending}
         loadingLabel={t('delete.inProgress')}
+        disabled={offline.disabled}
         onConfirm={() => {
-          del.mutate(name, { onSuccess: onDeleted });
+          void offline.submit();
         }}
       />
+      <OfflineNote offline={offline.offline} />
       {del.isError ? <Alert tone="danger">{t('delete.failed')}</Alert> : null}
     </Dialog>
   );

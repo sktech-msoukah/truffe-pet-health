@@ -101,10 +101,31 @@ for (const env of ['dev', 'prod'] as const) {
       );
       expect(configs).toHaveLength(1);
       expect((configs[0]![1].Properties as Json).MaximumRetryAttempts).toBe(2);
+      // CR-13: 6 h max event age (decision recorded by the code review).
+      expect((configs[0]![1].Properties as Json).MaximumEventAgeInSeconds).toBe(21600);
       expect(text((configs[0]![1].Properties as Json).DestinationConfig)).toContain(
         'PetsFailedQueue',
       );
       expect(resourcesOf(template, 'AWS::Lambda::EventSourceMapping')).toHaveLength(0);
+    });
+
+    it('[FR-055] [NFR-031] CR-08: pet-purge FAILED/TIMED_OUT/ABORTED executions reach pets-failed via an env-scoped rule', () => {
+      const rule = resourcesOf(template, 'AWS::Events::Rule').find(
+        ([, r]) => (r.Properties as Json).Name === `${prefix}-pet-purge-failed`,
+      )!;
+      const props = rule[1].Properties as Json;
+      expect(props.EventPattern).toEqual({
+        source: ['aws.states'],
+        'detail-type': ['Step Functions Execution Status Change'],
+        detail: {
+          status: ['FAILED', 'TIMED_OUT', 'ABORTED'],
+          stateMachineArn: [`arn:aws:states:eu-west-1:${ACCOUNT}:stateMachine:${prefix}-pet-purge`],
+        },
+      });
+      const targets = props.Targets as Json[];
+      expect(targets).toHaveLength(1);
+      expect(text(targets[0]!.Arn)).toContain('PetsFailedQueue');
+      expect(text(targets[0]!.InputTransformer)).toContain('$.detail.executionArn');
     });
 
     it('[NFR-029] [NFR-031] pets-failed: SSE-SQS, 14 days, TLS only, no consumer', () => {
@@ -251,6 +272,7 @@ for (const env of ['dev', 'prod'] as const) {
       expect(parsed.States['Pet purge failed']!.Type).toBe('Fail');
       // Loop cap: 200 iterations, then the failure notice.
       const check = parsed.States['s3 finished?'] as { Choices: Json[]; Default: string };
+      expect(parsed.States['s3 start']).toMatchObject({ Result: { count: 1 } });
       expect(check.Choices).toHaveLength(2);
       expect(check.Choices[1]).toMatchObject({
         Variable: '$.iter.count',

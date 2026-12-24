@@ -11,9 +11,10 @@ import { ATTR, gsi1, gsi2, keys } from '@truffe-pet-health/shared/model/keys';
 import { writeAudit } from '../platform/audit.ts';
 import { cancellationReasons, hasRetryableCancellation } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
-import { NotFoundError, ValidationError } from '../platform/errors.ts';
+import { NotFoundError, ServiceUnavailableError, ValidationError } from '../platform/errors.ts';
 import { logger } from '../platform/logger.ts';
 import { loadOwnedPet } from '../platform/ownership.ts';
+import { retryBackoff } from './common.ts';
 import { startPetPurgeExecution, type StartPurge } from './deletion-sfn.ts';
 
 /** Bounded re-checks after a concurrent write (rename, throttling) on the pet. */
@@ -78,7 +79,7 @@ export async function deletePet(
                 Key: keys.pet(petId),
                 UpdateExpression:
                   'SET #status = :deleting, #g1 = :g1sk, #g2pk = :g2pk, #g2sk = :g2sk, deletionRequestedAt = :now, #u = :now',
-                ConditionExpression: 'ownerId = :sub AND #status <> :deleting AND #name = :name',
+                ConditionExpression: 'ownerId = :sub AND #status = :from AND #name = :name',
                 ExpressionAttributeNames: {
                   '#status': 'status',
                   '#name': 'name',
@@ -95,6 +96,7 @@ export async function deletePet(
                   ':now': nowIso,
                   ':sub': sub,
                   ':name': name,
+                  ':from': pet.status,
                 },
                 ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
               },
@@ -119,13 +121,14 @@ export async function deletePet(
       const reason = cancellationReasons(error)[0];
       if (reason === undefined) throw error;
       if (hasRetryableCancellation(error)) {
-        if (n === MAX_ATTEMPTS) throw error;
+        if (n === MAX_ATTEMPTS) throw new ServiceUnavailableError({ cause: error });
+        await retryBackoff(n);
         continue;
       }
       if (reason.code === 'ConditionalCheckFailed') {
         if (reason.item?.ownerId !== sub) throw new NotFoundError();
         if (reason.item.status === 'deleting') throw new NotFoundError();
-        if (n === MAX_ATTEMPTS) throw error;
+        if (n === MAX_ATTEMPTS) throw new ServiceUnavailableError({ cause: error });
         continue; // renamed in between: re-read and compare again
       }
       throw error;

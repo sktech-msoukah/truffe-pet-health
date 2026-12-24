@@ -202,9 +202,9 @@ describe('openapi 002 component schemas vs Zod [NFR-032]', () => {
 
 describe('openapi 002 ErrorCode (full enum after 002) [CL-25]', () => {
   const codes = asObj(schemas.ErrorCode, 'ErrorCode').enum as string[];
-  it('[CL-25] equals the ErrorCode object, in order', () => {
-    expect(codes).toEqual(Object.values(ErrorCode));
-    expect([...codes].sort()).toEqual([...ErrorCodeSchema.options].sort());
+  it('[CL-25] is the ErrorCode object as of 002, in order (later slices only append codes)', () => {
+    expect(Object.values(ErrorCode).slice(0, codes.length)).toEqual(codes);
+    expect(ErrorCodeSchema.options.slice(0, codes.length).sort()).toEqual([...codes].sort());
   });
   it('[CL-25] adds the 5 codes of 002', () => {
     for (const c of [

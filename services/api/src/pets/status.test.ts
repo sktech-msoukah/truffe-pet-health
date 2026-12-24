@@ -7,6 +7,12 @@ import { getDocClient } from '../platform/ddb.ts';
 import { registerPetStatusListener, onPetStatusChanged } from './hooks.ts';
 import { changePetStatus } from './status.ts';
 
+vi.mock('./pets.ts', () => ({
+  loadPetDetail: vi.fn((_sub: string, m: { version: number; status: string }) =>
+    Promise.resolve({ version: m.version, status: m.status }),
+  ),
+}));
+
 const ddb = mockClient(getDocClient());
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
 const OTHER = '0b5e7c2d-9a1f-0c3e-c4d5-6e7f8a9b0c1d';
@@ -121,7 +127,7 @@ describe('[FR-054] status change', () => {
     arrange(meta({ version: 5 }));
     await expect(changePetStatus(input('deceased', 3))).rejects.toMatchObject({
       code: 'VERSION_CONFLICT',
-      details: { currentVersion: 5 },
+      details: { current: { version: 5, status: 'active' } },
     });
     expect(calls()).toHaveLength(0);
   });
@@ -144,7 +150,7 @@ describe('[FR-054] status change', () => {
     );
     await expect(changePetStatus(input('deceased'))).rejects.toMatchObject({
       code: 'VERSION_CONFLICT',
-      details: { currentVersion: 4 },
+      details: { current: { status: 'active' } }, // [m-2] contract: details.current
     });
   });
 

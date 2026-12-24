@@ -35,7 +35,11 @@ function ruleNamed(template: Template, name: string): [string, Resource] {
     template.findResources('AWS::Events::Rule') as Record<string, Resource>,
   );
   expect(entries.map(([, r]) => r.Properties.Name).sort()).toEqual(
-    [name, name.replace('scan-completed-log', 'scan-completed-photos')].sort(),
+    [
+      name,
+      name.replace('scan-completed-log', 'scan-completed-photos'),
+      name.replace('scan-completed-log', 'pet-purge-failed'),
+    ].sort(),
   );
   return entries.find(([, r]) => r.Properties.Name === name)!;
 }

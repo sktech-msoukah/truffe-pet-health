@@ -15,12 +15,14 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
 /** Files that must exist after the install, per top-level module (relative to `node_modules`). */
@@ -64,6 +66,39 @@ export function verify(nodeModulesDir, names) {
   }
   return problems;
 }
+
+/**
+ * Supply-chain check (CR-12): every package npm installed (hidden lockfile `.package-lock.json` holds the
+ * `integrity` of each downloaded tarball) must carry the same version and `integrity` as the root
+ * package-lock.json, which is what the unit tests and CI audit ran against.
+ */
+export function verifyIntegrity(nodeModulesDir, rootLockFile) {
+  const problems = [];
+  const hiddenFile = path.join(nodeModulesDir, '.package-lock.json');
+  if (!existsSync(hiddenFile)) return [`missing ${hiddenFile}: cannot verify integrity`];
+  const installed = JSON.parse(readFileSync(hiddenFile, 'utf8')).packages ?? {};
+  const root = JSON.parse(readFileSync(rootLockFile, 'utf8')).packages ?? {};
+  const keys = Object.keys(installed).filter((k) => k.startsWith('node_modules/'));
+  if (!keys.some((k) => k.startsWith('node_modules/@img/sharp-linux-arm64')))
+    problems.push('integrity: @img/sharp-linux-arm64 is not in the installed lockfile');
+  if (!keys.some((k) => k.startsWith('node_modules/@img/sharp-libvips-linux-arm64')))
+    problems.push('integrity: @img/sharp-libvips-linux-arm64 is not in the installed lockfile');
+  for (const key of keys) {
+    const got = installed[key];
+    // Same name@version anywhere in the root lockfile (hoisting differs between the two trees).
+    const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    const same = Object.entries(root).filter(
+      ([k, v]) => k.endsWith(`node_modules/${name}`) && v.version === got.version,
+    );
+    if (!got.integrity || same.length === 0 || !same.some(([, v]) => v.integrity === got.integrity))
+      problems.push(
+        `integrity mismatch for ${name}@${String(got.version)} against the root lockfile`,
+      );
+  }
+  return problems;
+}
+
+const ROOT_LOCK = fileURLToPath(new URL('../../package-lock.json', import.meta.url));
 
 function main() {
   const [outputDir, ...specs] = process.argv.slice(2);
@@ -117,7 +152,10 @@ function main() {
   cpSync(path.join(cache, 'node_modules'), path.join(outputDir, 'node_modules'), {
     recursive: true,
   });
-  const problems = verify(path.join(outputDir, 'node_modules'), names);
+  const problems = [
+    ...verify(path.join(outputDir, 'node_modules'), names),
+    ...verifyIntegrity(path.join(outputDir, 'node_modules'), ROOT_LOCK),
+  ];
   if (problems.length > 0)
     throw new Error(`native modules check failed in ${outputDir}: ${problems.join('; ')}`);
   console.error(`native modules ready (linux-arm64): ${specs.join(', ')}`);

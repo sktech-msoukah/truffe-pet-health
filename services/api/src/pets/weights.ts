@@ -5,9 +5,9 @@
 //   DELETE /v1/pets/{petId}/weights/{weightId}  transaction 003-K (If-Match, weightCount - 1)
 // Never logs the kg, the note or the date (CL-20): ids and counts only.
 import {
+  GetCommand,
   QueryCommand,
   TransactWriteCommand,
-  UpdateCommand,
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import {
@@ -28,7 +28,6 @@ import { getAppLimits, withFreshLimit } from '../platform/app-config.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import {
   cancellationReasons,
-  conditionFailedItem,
   hasRetryableCancellation,
   type PlainItem,
 } from '../platform/ddb-errors.ts';
@@ -318,41 +317,65 @@ export const updateWeight = async (
   const now = new Date().toISOString();
   const note = typeof input.note === 'string' ? input.note : undefined;
   try {
-    const out = await getDocClient().send(
-      new UpdateCommand({
-        TableName: mainTableName(),
-        Key: keys.weightEntry(petId, weightId),
-        UpdateExpression:
-          `SET #date = :date, kg = :kg, ${ATTR.LSI1SK} = :lsi, updatedAt = :now, #version = :next` +
-          (note === undefined ? ' REMOVE note' : ', note = :note'),
-        ConditionExpression: 'attribute_exists(PK) AND ownerId = :sub AND #version = :v',
-        ExpressionAttributeNames: { '#date': 'date', '#version': 'version' },
-        ExpressionAttributeValues: {
-          ':date': input.date,
-          ':kg': oneDecimal(input.kg),
-          ':lsi': lsi1.weightByDate(input.date, weightId).LSI1SK,
-          ':now': now,
-          ':next': expected + 1,
-          ':sub': sub,
-          ':v': expected,
-          ...(note === undefined ? {} : { ':note': note }),
+    // Transaction: the META status check sits in the same write as the edit (FR-054, F-09).
+    await transact(() => ({
+      TransactItems: [
+        {
+          Update: {
+            TableName: mainTableName(),
+            Key: keys.weightEntry(petId, weightId),
+            UpdateExpression:
+              `SET #date = :date, kg = :kg, ${ATTR.LSI1SK} = :lsi, updatedAt = :now, #version = :next` +
+              (note === undefined ? ' REMOVE note' : ', note = :note'),
+            ConditionExpression: 'attribute_exists(PK) AND ownerId = :sub AND #version = :v',
+            ExpressionAttributeNames: { '#date': 'date', '#version': 'version' },
+            ExpressionAttributeValues: {
+              ':date': input.date,
+              ':kg': oneDecimal(input.kg),
+              ':lsi': lsi1.weightByDate(input.date, weightId).LSI1SK,
+              ':now': now,
+              ':next': expected + 1,
+              ':sub': sub,
+              ':v': expected,
+              ...(note === undefined ? {} : { ':note': note }),
+            },
+            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          },
         },
-        ReturnValues: 'ALL_NEW',
-        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
-      }),
-    );
-    logger.info('weight updated', { correlationId, petId, weightId });
-    return toWeightEntry(out.Attributes ?? {});
+        {
+          ConditionCheck: {
+            TableName: mainTableName(),
+            Key: keys.pet(petId),
+            ConditionExpression: 'attribute_exists(PK) AND ownerId = :sub AND #status = :active',
+            ExpressionAttributeNames: { '#status': 'status' },
+            ExpressionAttributeValues: { ':sub': sub, ':active': 'active' },
+            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          },
+        },
+      ],
+    }));
   } catch (err) {
-    if (isConditionalFailure(err)) return weightConflict(sub, conditionFailedItem(err));
+    const [weightReason, metaReason] = cancellationReasons(err);
+    if (weightReason === undefined || metaReason === undefined) throw err;
+    if (weightReason.code === 'ConditionalCheckFailed')
+      return weightConflict(sub, weightReason.item);
+    if (metaReason.code === 'ConditionalCheckFailed') {
+      const meta = metaReason.item;
+      if (meta?.ownerId !== sub || meta.status === 'deleting') throw new NotFoundError();
+      throw new ResourceReadOnlyError({ details: { reason: 'pet_not_active' } });
+    }
     throw err;
   }
+  const out = await getDocClient().send(
+    new GetCommand({
+      TableName: mainTableName(),
+      Key: keys.weightEntry(petId, weightId),
+      ConsistentRead: true,
+    }),
+  );
+  logger.info('weight updated', { correlationId, petId, weightId });
+  return toWeightEntry(out.Item ?? {});
 };
-
-const isConditionalFailure = (err: unknown): boolean =>
-  typeof err === 'object' &&
-  err !== null &&
-  (err as { name?: unknown }).name === 'ConditionalCheckFailedException';
 
 export const updateWeightRoute = route(
   {

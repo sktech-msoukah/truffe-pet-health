@@ -9,6 +9,8 @@ export interface WeightTableProps {
   petName: string;
   entries: readonly WeightEntry[];
   readOnly: boolean;
+  /** Offline: the write actions stay visible but disabled (CL-22). */
+  disabled?: boolean;
   onEdit: (entry: WeightEntry) => void;
   onDelete: (entry: WeightEntry) => void;
 }
@@ -17,6 +19,7 @@ export function WeightTable({
   petName,
   entries,
   readOnly,
+  disabled = false,
   onEdit,
   onDelete,
 }: WeightTableProps): ReactElement {
@@ -46,21 +49,23 @@ export function WeightTable({
         <>
           <Button
             variant="ghost"
-            aria-label={t('weight.table.edit', { date: format.formatDate(e.date) })}
+            disabled={disabled}
             onClick={() => {
               onEdit(e);
             }}
           >
-            {t('weight.form.editTitle')}
+            {t('weight.form.editTitle')}{' '}
+            <span className="visually-hidden">{format.formatDate(e.date)}</span>
           </Button>
           <Button
             variant="ghost"
-            aria-label={t('weight.table.delete', { date: format.formatDate(e.date) })}
+            disabled={disabled}
             onClick={() => {
               onDelete(e);
             }}
           >
-            {t('weight.deleteConfirm.confirm')}
+            {t('weight.deleteConfirm.confirm')}{' '}
+            <span className="visually-hidden">{format.formatDate(e.date)}</span>
           </Button>
         </>
       ),

@@ -3,7 +3,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { cropRect, decode, ImageError, renderPhoto, sniffImage, type Renditions } from './image';
+import {
+  cropRect,
+  decode,
+  heicDimensions,
+  ImageError,
+  renderPhoto,
+  sniffImage,
+  type Renditions,
+} from './image';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '../../test-fixtures/photos');
 const read = (n: string) => readFileSync(join(dir, n));
@@ -140,10 +148,39 @@ describe('cropRect', () => {
   });
 });
 
-describe.skipIf(!existsSync(join(dir, 'gps.heic')))('[FR-056] HEIC', () => {
+// Skipped only outside CI: in CI ci.yml generates gps.heic, a missing file must fail, not skip.
+describe.skipIf(!existsSync(join(dir, 'gps.heic')) && !process.env.CI)('[FR-056] HEIC', () => {
   it('decodes, strips GPS from every output', async () => {
     const buf = read('gps.heic');
     expect((await sniffImage(buf))?.heic).toBe(true);
     await expectClean(await renderPhoto(await decode(buf)));
+  });
+});
+
+describe('[NFR-009] heicDimensions walks the box tree', () => {
+  const box = (type: string, ...children: Buffer[]): Buffer => {
+    const body = Buffer.concat(children);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + body.length, 0);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body]);
+  };
+  const ispe = (w: number, h: number): Buffer => {
+    const b = Buffer.alloc(12);
+    b.writeUInt32BE(w, 4);
+    b.writeUInt32BE(h, 8);
+    return box('ispe', b);
+  };
+  it('reads ispe in meta/iprp/ipco and ignores an ispe tag in other boxes', () => {
+    const real = box('meta', Buffer.alloc(4), box('iprp', box('ipco', ispe(4000, 3000))));
+    const decoy = box('free', ispe(9, 9));
+    expect(heicDimensions(Buffer.concat([box('ftyp', Buffer.from('heic')), decoy, real]))).toEqual({
+      width: 4000,
+      height: 3000,
+    });
+  });
+  it('returns null for a truncated or ispe-less file', () => {
+    expect(heicDimensions(box('ftyp', Buffer.from('heic')))).toBeNull();
+    expect(heicDimensions(Buffer.from('....ispe'))).toBeNull();
   });
 });
