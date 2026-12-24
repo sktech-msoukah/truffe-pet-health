@@ -1,0 +1,120 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { renderApp } from './notifications-test-utils.tsx';
+
+interface Init {
+  method?: string;
+  body?: unknown;
+}
+const api = vi.hoisted(() => ({
+  apiRequest: vi.fn<(path: string, init?: Init) => Promise<unknown>>(),
+}));
+vi.mock('../api/client.ts', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  apiRequest: api.apiRequest,
+}));
+
+import { NotificationCentrePage } from './NotificationCentrePage.tsx';
+
+const ID1 = '01HZZZZZZZZZZZZZZZZZZZZZZ1';
+const ID2 = '01HZZZZZZZZZZZZZZZZZZZZZZ2';
+const item = (id: string, read: boolean, extra: Record<string, unknown> = {}): unknown => ({
+  notificationId: id,
+  type: 'security_password_changed',
+  titleKey: 'security.passwordChanged',
+  params: {},
+  read,
+  createdAt: '2026-03-01T10:00:00Z',
+  ...extra,
+});
+
+beforeEach(() => {
+  api.apiRequest.mockReset();
+});
+
+describe('NotificationCentrePage', () => {
+  it('[US-036] [FR-100] lists notifications, marks one read and updates the list', async () => {
+    const user = userEvent.setup();
+    let read = false;
+    api.apiRequest.mockImplementation((path, init) => {
+      if (path === '/v1/notifications/read') {
+        read = true;
+        return Promise.resolve({ unread: 0 });
+      }
+      void init;
+      return Promise.resolve({
+        items: [item(ID1, read, { link: '/app/settings/security' }), item(ID2, true)],
+        nextCursor: null,
+        unread: read ? 0 : 1,
+      });
+    });
+    const { container } = await renderApp(<NotificationCentrePage />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+    expect(await screen.findAllByText('Your password was changed')).toHaveLength(2);
+    expect(screen.getByText('1 unread notification')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute(
+      'href',
+      '/app/settings/security',
+    );
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(screen.getByRole('button', { name: 'Mark as read' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+    });
+    const call = api.apiRequest.mock.calls.find(([p]) => p === '/v1/notifications/read');
+    expect(call?.[1]?.body).toEqual({ ids: [ID1] });
+  });
+
+  it('[US-036] [FR-100] marks all as read and confirms', async () => {
+    const user = userEvent.setup();
+    let read = false;
+    api.apiRequest.mockImplementation((path) => {
+      if (path === '/v1/notifications/read') {
+        read = true;
+        return Promise.resolve({ unread: 0 });
+      }
+      return Promise.resolve({ items: [item(ID1, read)], nextCursor: null, unread: read ? 0 : 1 });
+    });
+    await renderApp(<NotificationCentrePage />);
+    await user.click(await screen.findByRole('button', { name: 'Mark all as read' }));
+    expect(await screen.findByText('All notifications are marked as read.')).toBeInTheDocument();
+    const call = api.apiRequest.mock.calls.find(([p]) => p === '/v1/notifications/read');
+    expect(call?.[1]?.body).toEqual({ all: true });
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument();
+  });
+
+  it('[US-036] [FR-100] shows the empty state', async () => {
+    api.apiRequest.mockResolvedValue({ items: [], nextCursor: null, unread: 0 });
+    await renderApp(<NotificationCentrePage />);
+    expect(await screen.findByText('No notifications yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument();
+  });
+
+  it('[US-036] [FR-100] shows an error with a retry, and an unknown type as a neutral text', async () => {
+    const user = userEvent.setup();
+    api.apiRequest.mockRejectedValueOnce(new Error('boom'));
+    api.apiRequest.mockResolvedValue({
+      items: [item(ID1, true, { type: 'future', titleKey: 'future.unheard' })],
+      nextCursor: null,
+      unread: 0,
+    });
+    await renderApp(<NotificationCentrePage />);
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('New notification')).toBeInTheDocument();
+  });
+
+  it('[US-036] [FR-100] reports a failed mark-read', async () => {
+    const user = userEvent.setup();
+    api.apiRequest.mockImplementation((path) =>
+      path === '/v1/notifications/read'
+        ? Promise.reject(new Error('x'))
+        : Promise.resolve({ items: [item(ID1, false)], nextCursor: null, unread: 1 }),
+    );
+    await renderApp(<NotificationCentrePage />);
+    await user.click(await screen.findByRole('button', { name: 'Mark as read' }));
+    expect(await screen.findByText('Notifications could not be updated. Try again.')).toBeVisible();
+  });
+});

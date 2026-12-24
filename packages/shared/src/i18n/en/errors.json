@@ -27,7 +27,11 @@
     "range_inverted": "The end date must be on or after the start date.",
     "no_changes": "There is nothing to save.",
     "field_not_allowed_for_scope": "This field cannot be changed for this scope.",
-    "invalid_token": "This link is not valid."
+    "invalid_token": "This link is not valid.",
+    "duplicate_channel": "Each channel can only be chosen once.",
+    "too_many_overrides": "This repeating reminder has too many individually changed dates. Edit the whole series instead.",
+    "invalid_date": "Enter a valid date.",
+    "invalid_time": "Enter a valid time (HH:MM)."
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",

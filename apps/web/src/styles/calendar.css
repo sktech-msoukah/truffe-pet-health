@@ -1,0 +1,331 @@
+/*
+ * Calendar screens [T023] [US-031] [FR-083] [FR-084] [NFR-002] [NFR-022] [NFR-024].
+ * No inline style anywhere: sizes are reserved here so the grid never shifts when data arrives (no CLS).
+ */
+
+.calendar {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+
+.calendar-toolbar__nav {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.calendar-toolbar__period {
+  flex: 1 1 10rem;
+  min-height: var(--target-min);
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  text-transform: capitalize;
+  display: flex;
+  align-items: center;
+}
+
+.calendar-toolbar__jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.calendar-toolbar__jump input {
+  min-height: var(--target-min);
+}
+
+/* Filters */
+.calendar-filter__summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target-min);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.calendar-filter__body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.calendar-filter__group {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.calendar-filter__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.calendar-filter__error {
+  margin: 0;
+  color: var(--color-danger);
+}
+
+/* Status area: space reserved for the loading line, the error or the empty state. */
+.calendar-status {
+  min-height: 3rem;
+}
+
+.calendar-status > * {
+  margin: 0;
+}
+
+.calendar-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-accent-soft);
+  border-radius: var(--radius);
+}
+
+.calendar-view {
+  min-width: 0;
+}
+
+/* Grid: 7 equal columns, fixed row heights. */
+.calendar-grid {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.calendar-grid__row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendar-grid__head {
+  padding: var(--space-1);
+  font-weight: 600;
+  text-align: center;
+  text-transform: capitalize;
+}
+
+.calendar-grid--month .ui-day-cell {
+  height: 5.5rem;
+  padding-inline: 0;
+  overflow: hidden;
+}
+
+.calendar-grid--week .ui-day-cell {
+  min-height: 9rem;
+}
+
+.calendar-grid .ui-day-cell:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+.calendar-grid__more,
+.calendar-grid__badge {
+  min-height: var(--target-min);
+  padding: 0 var(--space-2);
+  background: transparent;
+  border: 0;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The badge replaces the item list in the narrow month grid. */
+.calendar-grid__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.calendar-grid__more {
+  display: none;
+}
+
+/* Items */
+.calendar-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.calendar-item:hover {
+  background: var(--color-accent-soft);
+}
+
+.calendar-item:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.calendar-item__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.calendar-item__title {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.calendar-item__meta,
+.calendar-item__state {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.calendar-item.is-closed .calendar-item__title {
+  text-decoration: line-through;
+}
+
+.calendar-item.is-overdue {
+  border-width: 2px;
+  border-color: var(--color-danger);
+}
+
+/* Month, narrow: the items give way to the count badge. */
+.calendar-grid--month .calendar-item {
+  display: none;
+}
+
+.calendar-grid--month .ui-day-cell__number {
+  min-width: 1.5rem;
+}
+
+.calendar-grid--month .ui-day-cell {
+  align-items: center;
+}
+
+/* Week, narrow: the days stack, one per line. */
+.calendar-grid--week .calendar-grid__row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.calendar-grid--week .calendar-grid__row--head {
+  display: none;
+}
+
+/* Agenda */
+.calendar-agenda,
+.calendar-agenda__items {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.calendar-agenda {
+  min-height: 12rem;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.calendar-agenda__heading {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+  text-transform: capitalize;
+}
+
+@media (min-width: 48rem) {
+  .calendar-grid--month .ui-day-cell {
+    height: 8rem;
+    align-items: stretch;
+  }
+
+  .calendar-grid--month .calendar-item {
+    display: flex;
+  }
+
+  .calendar-grid--month .calendar-item__meta,
+  .calendar-grid--month .calendar-item__state,
+  .calendar-grid--month .calendar-item__category {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .calendar-grid--month .calendar-item {
+    min-height: 1.75rem;
+    padding: 0 var(--space-1);
+    align-items: center;
+  }
+
+  .calendar-grid--month .calendar-grid__badge {
+    display: none;
+  }
+
+  .calendar-grid__more {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .calendar-grid--week .calendar-grid__row {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .calendar-grid--week .calendar-grid__row--head {
+    display: grid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar *,
+  .calendar *::before {
+    transition: none;
+    animation: none;
+    scroll-behavior: auto;
+  }
+}
+
+/* Drag to reschedule [FR-088] */
+[data-draggable='true'] {
+  touch-action: none;
+  cursor: grab;
+}
+
+.is-dragging {
+  opacity: 0.6;
+}
+
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

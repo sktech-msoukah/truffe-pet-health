@@ -27,7 +27,11 @@
     "range_inverted": "La date de fin doit être postérieure ou égale à la date de début.",
     "no_changes": "Aucune modification à enregistrer.",
     "field_not_allowed_for_scope": "Ce champ ne peut pas être modifié pour cette portée.",
-    "invalid_token": "Ce lien n’est pas valide."
+    "invalid_token": "Ce lien n’est pas valide.",
+    "duplicate_channel": "Chaque canal ne peut être choisi qu’une fois.",
+    "too_many_overrides": "Ce rappel récurrent a trop de dates modifiées une à une. Modifiez plutôt toute la série.",
+    "invalid_date": "Saisissez une date valide.",
+    "invalid_time": "Saisissez une heure valide (HH:MM)."
   },
   "termsAcceptanceRequired": "Avant de continuer, vous devez accepter les conditions d’utilisation et la politique de confidentialité.",
   "rateLimited": "Trop de demandes. Réessayez dans quelques instants.",

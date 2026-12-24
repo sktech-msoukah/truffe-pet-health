@@ -124,6 +124,12 @@ function NotificationForm({
         onCheckedChange={(weeklyDigest) => setNotify((n) => ({ ...n, weeklyDigest }))}
       />
       <Switch
+        label={t('account:notifications.overdueFollowUps')}
+        hint={t('account:notifications.overdueFollowUpsHint')}
+        checked={notify.overdueFollowUps !== false}
+        onCheckedChange={(overdueFollowUps) => setNotify((n) => ({ ...n, overdueFollowUps }))}
+      />
+      <Switch
         label={t('account:notifications.importReady')}
         checked={notify.importReadyEmails}
         onCheckedChange={(importReadyEmails) => setNotify((n) => ({ ...n, importReadyEmails }))}

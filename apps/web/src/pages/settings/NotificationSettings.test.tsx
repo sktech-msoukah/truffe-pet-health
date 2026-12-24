@@ -19,12 +19,18 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
   apiRequest: api.apiRequest,
 }));
 
-const puts = (): { headers: Record<string, string>; body: { notify: typeof PREFS.notify } }[] =>
+const puts = (): {
+  headers: Record<string, string>;
+  body: { notify: typeof PREFS.notify & { overdueFollowUps?: boolean } };
+}[] =>
   api.apiRequest.mock.calls
     .filter(([, init]) => init?.method === 'PUT')
     .map(
       ([, init]) =>
-        init as { headers: Record<string, string>; body: { notify: typeof PREFS.notify } },
+        init as {
+          headers: Record<string, string>;
+          body: { notify: typeof PREFS.notify & { overdueFollowUps?: boolean } };
+        },
     );
 
 beforeEach(() => {
@@ -80,5 +86,17 @@ describe('NotificationSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Save notifications' }));
     expect(await screen.findAllByText('Choose at least one reminder time.')).not.toHaveLength(0);
     expect(puts()).toHaveLength(0);
+  });
+
+  it('[FR-098] the follow-ups switch is on by default and is saved when turned off', async () => {
+    const user = userEvent.setup();
+    await renderEn(<NotificationSettings />);
+    const follow = await screen.findByRole('switch', { name: 'Overdue follow-ups' });
+    expect(follow).toBeChecked();
+    await user.click(follow);
+    expect(follow).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save notifications' }));
+    expect(await screen.findByText('Preferences saved.')).toBeInTheDocument();
+    expect(puts()[0]?.body.notify.overdueFollowUps).toBe(false);
   });
 });

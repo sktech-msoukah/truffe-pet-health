@@ -274,6 +274,50 @@ describe('[FR-055] pet purge units', () => {
     expect(upd!.Update!.ConditionExpression).toBeUndefined(); // no "> 0" condition (F-04)
   });
 
+  it('[FR-055] [FR-099] [NFR-020] 004: the full pet purge removes entries, notifications, series and occurrences, leaving META last', async () => {
+    const SERIES = '01JFA2B3C4D5E6F7G8H9J0K1S1';
+    const entry = { PK: `USER#${SUB}`, SK: `NE#${PET}#${SERIES}#00000001#7` };
+    const seriesKey = key(`RSER#${SERIES}`);
+    const occKeys = [1, 2].map((n) => key(`OCC#${SERIES}#0000000${String(n)}`));
+    const deletedKeys: { PK: string; SK: string }[] = [];
+    ddb.on(BatchWriteCommand).callsFake((i: { RequestItems: Record<string, unknown[]> }) => {
+      for (const r of i.RequestItems['main-table']! as {
+        DeleteRequest: { Key: { PK: string; SK: string } };
+      }[])
+        deletedKeys.push(r.DeleteRequest.Key);
+      return {};
+    });
+
+    // notifications: the NE# entries by prefix, then the pet NOTIF# items (none left here)
+    ddb
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [entry] })
+      .resolves({ Items: [] });
+    await expect(purgePetUnit(ev('notifications'), deps())).resolves.toEqual({ done: true });
+    expect(deletedKeys).toEqual([entry]);
+
+    // partition: series and occurrences go in the child batch, META last in the transaction
+    ddb.reset();
+    ddb.on(BatchWriteCommand).callsFake((i: { RequestItems: Record<string, unknown[]> }) => {
+      for (const r of i.RequestItems['main-table']! as {
+        DeleteRequest: { Key: { PK: string; SK: string } };
+      }[])
+        deletedKeys.push(r.DeleteRequest.Key);
+      return {};
+    });
+    ddb.on(TransactWriteCommand).resolves({});
+    ddb
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [key('META'), seriesKey, ...occKeys] })
+      .resolvesOnce({ Items: [key('META')] })
+      .resolves({ Items: [] });
+    await expect(purgePetUnit(ev('partition'), deps())).resolves.toEqual({ done: true });
+    expect(deletedKeys.slice(1)).toEqual([seriesKey, ...occKeys]);
+    expect(deletedKeys.some((k) => k.SK === 'META')).toBe(false);
+    const [del] = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    expect(del!.Delete).toMatchObject({ Key: key('META') });
+  });
+
   it('[FR-055] a retried partition unit finds META gone (condition fails): done, counter not decremented twice', async () => {
     ddb.on(QueryCommand).resolves({ Items: [key('META')] });
     ddb.on(TransactWriteCommand).rejects(

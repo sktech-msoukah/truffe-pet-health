@@ -121,3 +121,91 @@ export async function writeNotification(
     }
   }
 }
+
+/** Puts per transaction (one slot is kept for the `COUNTERS` update): data-model section 4, ≤ 99 + 1. */
+export const GROUPED_PUTS_MAX = 99;
+
+/**
+ * Writes the in-app notifications of one user group in **one** `TransactWriteItems` (T002, F-09): ≤ 99 `NOTIF`
+ * puts (each `attribute_not_exists(PK)`) and one `COUNTERS ADD unreadNotifications :n`, that is `2n + 2` WCU instead
+ * of `4n`. When the transaction is cancelled because some `NOTIF` already exists (a retried group), it falls back to
+ * one `writeNotification` per entry (the existing ones are no-ops). Inputs with the same id are written once.
+ * Every input must belong to `sub`.
+ */
+export async function writeNotifications(
+  sub: string,
+  inputs: readonly NotificationInput[],
+): Promise<WriteNotificationResult[]> {
+  const unique = new Map<string, NotificationInput>();
+  for (const input of inputs) {
+    if (input.sub !== sub) throw new Error('writeNotifications: input of another user');
+    const id = notificationIdAt(input.at, input.dedupeKey);
+    if (!unique.has(id)) unique.set(id, input);
+  }
+  const all = [...unique.entries()];
+  if (all.length === 0) return [];
+  const results: WriteNotificationResult[] = [];
+  for (let i = 0; i < all.length; i += GROUPED_PUTS_MAX) {
+    results.push(...(await writeChunk(sub, all.slice(i, i + GROUPED_PUTS_MAX))));
+  }
+  return results;
+}
+
+async function writeChunk(
+  sub: string,
+  chunk: readonly (readonly [string, NotificationInput])[],
+): Promise<WriteNotificationResult[]> {
+  const [[, first]] = chunk as [readonly [string, NotificationInput]];
+  if (chunk.length === 1) return [await writeNotification(first)];
+  const table = mainTableName();
+  let createdAt = first.now ?? new Date();
+  for (let attempt = 1; ; attempt += 1) {
+    const createdIso = createdAt.toISOString();
+    const puts = chunk.map(([id, input]) => buildItems(input, id, createdAt)[0]!);
+    const counter = {
+      Update: {
+        TableName: table,
+        Key: keys.userCounters(sub),
+        UpdateExpression: 'SET #et = if_not_exists(#et, :et) ADD #un :n',
+        ConditionExpression: 'attribute_not_exists(#rb) OR #rb < :createdAt',
+        ExpressionAttributeNames: {
+          '#et': ATTR.ENTITY_TYPE,
+          '#un': 'unreadNotifications',
+          '#rb': READ_BEFORE,
+        },
+        ExpressionAttributeValues: {
+          ':et': 'UserCounters',
+          ':n': chunk.length,
+          ':createdAt': createdIso,
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD' as const,
+      },
+    };
+    try {
+      await transact([...puts, counter]);
+      return chunk.map(([notificationId]) => ({ notificationId, created: true }));
+    } catch (error) {
+      if (!isCancelled(error)) throw error;
+      const reasons = cancellationReasons(error);
+      const counters = reasons[chunk.length];
+      const someExists = reasons
+        .slice(0, chunk.length)
+        .some((r) => r.code === 'ConditionalCheckFailed');
+      if (someExists) {
+        // A retried group: the first commit counted the existing ones, so go one by one.
+        const out: WriteNotificationResult[] = [];
+        for (const [, input] of chunk) out.push(await writeNotification(input));
+        return out;
+      }
+      if (counters?.code === 'ConditionalCheckFailed' && attempt === 1) {
+        const readBefore = counters.item?.[READ_BEFORE];
+        const floor = typeof readBefore === 'string' ? Date.parse(readBefore) + 1 : Number.NaN;
+        createdAt = new Date(
+          Math.max(createdAt.getTime(), Number.isFinite(floor) ? floor : createdAt.getTime() + 1),
+        );
+        continue;
+      }
+      throw error;
+    }
+  }
+}
