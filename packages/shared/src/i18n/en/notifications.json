@@ -1,0 +1,48 @@
+{
+  "title": "Notifications",
+  "intro": "Reminders, the availability of your exports and the security events of your account.",
+  "loading": "Loading notifications…",
+  "error": "Notifications could not be loaded. Check your connection and try again.",
+  "retry": "Try again",
+  "loadMore": "Show more",
+  "empty": {
+    "title": "No notifications yet",
+    "body": "Your reminders and alerts will appear here."
+  },
+  "unreadCount": "{count, plural, =0 {No unread notifications} one {# unread notification} other {# unread notifications}}",
+  "status": {
+    "unread": "Unread",
+    "read": "Read"
+  },
+  "markRead": "Mark as read",
+  "markAllRead": "Mark all as read",
+  "markFailed": "Notifications could not be updated. Try again.",
+  "allMarked": "All notifications are marked as read.",
+  "open": "Open",
+  "reminder": {
+    "lead": "{petName}: “{title}” is due on {dueDate}",
+    "due": "{petName}: “{title}” is due today",
+    "followup": "{petName}: “{title}” is overdue (due on {dueDate})",
+    "snooze": "{petName}: “{title}” still needs your attention"
+  },
+  "export": {
+    "ready": "Your data export is ready to download"
+  },
+  "security": {
+    "passwordChanged": "Your password was changed",
+    "emailChanged": "Your account email address was changed",
+    "mfaChanged": "Two-factor authentication was changed",
+    "signedOutAll": "You were signed out of all your devices"
+  },
+  "unknown": "New notification",
+  "unsubscribe": {
+    "title": "Unsubscribe from reminder emails",
+    "working": "Unsubscribing…",
+    "success": "You will no longer receive reminder emails. Reminders stay visible in the app, and emails about your account security are still sent.",
+    "manage": "Manage my notification preferences",
+    "invalid": "This unsubscribe link is not valid. Open your notification preferences to turn reminder emails off.",
+    "failed": "Unsubscribing did not work. Try again or use your notification preferences.",
+    "retry": "Try again",
+    "home": "Go to the home page"
+  }
+}

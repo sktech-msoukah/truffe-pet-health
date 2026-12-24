@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   AUDIT_SHARDS,
@@ -28,6 +29,8 @@ import {
   nextSlotAfter,
   normaliseIdNumber,
   normaliseName,
+  notificationIdAt,
+  parseLeadSeg,
   padSeq,
   pk,
   rulesVersionSortKey,
@@ -468,13 +471,14 @@ describe('[PFR-021] builders produce the formats of data-model section 4', () =>
   });
 
   it('[PFR-021] notification entry and digest keys', () => {
-    expect(keys.notificationEntry(SUB, OCC, 30, 'email')).toEqual({
+    expect(keys.notificationEntry(SUB, OCC, 30)).toEqual({
       PK: `USER#${SUB}`,
-      SK: `NE#${PET}#${SERIES}#000003#L030#email`,
+      SK: `NE#${PET}#${SERIES}#000003#L030`,
     });
-    expect(keys.notificationEntry(SUB, OCC, 'F7', 'inapp').SK).toMatch(/#000003#F007#inapp$/);
-    expect(keys.digestEntry(SUB, '2026-11-30', 'email').SK).toBe('NE#DIGEST#2026-11-30#email');
-    expect(() => keys.digestEntry(SUB, '30-11-2026', 'email')).toThrow(KeyFormatError);
+    expect(keys.notificationEntry(SUB, OCC, 'F7').SK).toMatch(/#000003#F007$/);
+    expect(keys.notificationEntry(SUB, OCC, 'SNOOZE').SK).toMatch(/#000003#S001$/);
+    expect(keys.digestEntry(SUB, '2026-11-30').SK).toBe('NE#DIGEST#2026-11-30');
+    expect(() => keys.digestEntry(SUB, '30-11-2026')).toThrow(KeyFormatError);
   });
 
   it('[PFR-021] pet partition primary keys', () => {
@@ -700,5 +704,78 @@ describe('[FR-055] [FR-056] [NFR-020] keys of 003 (pet photo upload, pet purge b
     expect(files?.archivePath({ PK: `PET#${PET}`, photoKey: 'photos/x' })).toBe(
       `files/Pet/${PET}/photo.webp`,
     );
+  });
+});
+
+describe('[FR-094] [FR-100] [FR-101] [FR-085] 004 key deltas', () => {
+  it('[FR-094] S001 round trip and every lead segment parses back', () => {
+    expect(leadSeg('SNOOZE')).toBe('S001');
+    expect(parseLeadSeg('S001')).toBe('SNOOZE');
+    for (const lead of [0, 1, 3, 7, 14, 30, 60, 'F1', 'F7', 'SNOOZE'] as const) {
+      expect(parseLeadSeg(leadSeg(lead))).toBe(lead);
+    }
+  });
+
+  it('[FR-094] parseLeadSeg rejects unknown segments', () => {
+    for (const bad of ['', 'L002', 'L7', 'X001', 'S002', 'F002', 'L007#email']) {
+      expect(() => parseLeadSeg(bad), bad).toThrow(KeyFormatError);
+    }
+  });
+
+  it('[FR-101] entry keys carry no channel segment', () => {
+    expect(keys.notificationEntry(SUB, OCC, 0).SK).toBe(`NE#${PET}#${SERIES}#000003#L000`);
+    expect(keys.digestEntry(SUB, '2026-11-30').SK).toBe('NE#DIGEST#2026-11-30');
+  });
+
+  it('[FR-085] calendar filter key and registry entry', () => {
+    expect(keys.calendarFilter(SUB)).toEqual({ PK: `USER#${SUB}`, SK: 'CALFILTER' });
+    expect(ENTITY_TYPES).toContain('CalendarFilter');
+    expect(DATA_REGISTRY.CalendarFilter).toMatchObject({
+      location: 'user-partition',
+      exported: true,
+    });
+  });
+
+  it('[FR-101] pending entries expire 30 days after their send instant', () => {
+    expect(TTL_SECONDS.pendingEntry).toBe(30 * 86_400);
+  });
+
+  it('[FR-100] notificationIdAt is a deterministic, time-ordered Id26', () => {
+    const at = '2026-11-24T08:00:41.000Z';
+    const id = notificationIdAt(at, 'NE#a#b#000001#L007#2026-11-24T08:00');
+    expect(id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(notificationIdAt(at, 'NE#a#b#000001#L007#2026-11-24T08:00')).toBe(id);
+    expect(notificationIdAt(at, 'other')).not.toBe(id);
+    expect(notificationIdAt(at, 'other').slice(0, 10)).toBe(id.slice(0, 10));
+    const later = notificationIdAt('2026-11-24T08:00:41.001Z', 'x');
+    const earlier = notificationIdAt('2026-11-24T08:00:41.000Z', 'x');
+    expect(later > earlier).toBe(true);
+    expect(
+      notificationIdAt('2027-01-01T00:00:00Z', 'a') > notificationIdAt('2026-12-31T23:59:59Z', 'z'),
+    ).toBe(true);
+  });
+
+  it('[FR-100] the hash part is the first 80 bits of SHA-256 in Crockford base32', () => {
+    const key = 'export#01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+    const digest = createHash('sha256').update(key, 'utf8').digest();
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    let bits = '';
+    for (const b of digest.subarray(0, 10)) bits += b.toString(2).padStart(8, '0');
+    let expected = '';
+    for (let i = 0; i < 80; i += 5) expected += alphabet[parseInt(bits.slice(i, i + 5), 2)];
+    expect(notificationIdAt('2026-11-24T08:00:00Z', key).slice(10)).toBe(expected);
+    // multi-block input (> 55 bytes) and non-ASCII
+    const long = `é${'x'.repeat(200)}`;
+    const d2 = createHash('sha256').update(long, 'utf8').digest();
+    let b2 = '';
+    for (const b of d2.subarray(0, 10)) b2 += b.toString(2).padStart(8, '0');
+    let e2 = '';
+    for (let i = 0; i < 80; i += 5) e2 += alphabet[parseInt(b2.slice(i, i + 5), 2)];
+    expect(notificationIdAt('2026-11-24T08:00:00Z', long).slice(10)).toBe(e2);
+  });
+
+  it('[FR-100] notificationIdAt rejects an invalid instant or an empty key', () => {
+    expect(() => notificationIdAt('not a date', 'k')).toThrow(KeyFormatError);
+    expect(() => notificationIdAt('2026-11-24T08:00:00Z', '')).toThrow(KeyFormatError);
   });
 });

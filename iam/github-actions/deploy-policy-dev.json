@@ -61,6 +61,21 @@
       "Effect": "Allow",
       "Action": "lambda:InvokeFunction",
       "Resource": "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-av-selftest"
+    },
+    {
+      "Sid": "InvokeDevNotificationSmoke",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": [
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-notification-sweep",
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-ses-events"
+      ]
+    },
+    {
+      "Sid": "ReadDevNotificationSweepSchedule",
+      "Effect": "Allow",
+      "Action": "scheduler:GetSchedule",
+      "Resource": "arn:aws:scheduler:eu-west-1:<AWS_ACCOUNT_ID>:schedule/truffe-pet-health-dev-jobs/truffe-pet-health-dev-notification-sweep"
     }
   ]
 }

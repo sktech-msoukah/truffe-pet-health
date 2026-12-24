@@ -1,0 +1,158 @@
+{
+  "state": {
+    "scheduled": "Planifié",
+    "due_soon": "Bientôt dû",
+    "due_today": "À faire aujourd’hui",
+    "overdue": "En retard",
+    "done": "Fait",
+    "skipped": "Ignoré",
+    "cancelled": "Annulé"
+  },
+  "seriesState": {
+    "active": "Actif",
+    "ended": "Terminé",
+    "cancelled": "Annulé"
+  },
+  "form": {
+    "titleNew": "Nouveau rappel",
+    "titleEdit": "Modifier le rappel",
+    "pet": "Animal",
+    "petPlaceholder": "Choisir un animal",
+    "title": "Titre",
+    "titleHint": "120 caractères au maximum.",
+    "category": "Catégorie",
+    "dueDate": "Date d’échéance",
+    "dueTime": "Heure (facultatif)",
+    "dueTimeHint": "Format HH:mm. Laissez vide pour une échéance sur la journée.",
+    "notes": "Notes (facultatif)",
+    "submit": "Enregistrer le rappel",
+    "saving": "Enregistrement…",
+    "cancel": "Annuler",
+    "created": "Rappel créé.",
+    "updated": "Rappel modifié.",
+    "loading": "Chargement du rappel…",
+    "loadError": "Le rappel n’a pas pu être chargé. Réessayez.",
+    "notFound": "Ce rappel est introuvable.",
+    "back": "Retour au calendrier",
+    "conflict": "Ce rappel a été modifié ailleurs. Rechargez-le puis réessayez.",
+    "reload": "Recharger",
+    "serverError": "Le rappel n’a pas pu être enregistré. Réessayez.",
+    "offline": "Vous êtes hors ligne : l’enregistrement est désactivé.",
+    "noActivePet": "Aucun animal actif : ajoutez ou réactivez un animal pour créer un rappel."
+  },
+  "recurrence": {
+    "label": "Répétition",
+    "none": "Ne se répète pas",
+    "every": "Se répète",
+    "everyN": "Tous les",
+    "unit": "Unité",
+    "units": {
+      "day": "{count, plural, one {jour} other {jours}}",
+      "week": "{count, plural, one {semaine} other {semaines}}",
+      "month": "{count, plural, one {mois} other {mois}}",
+      "year": "{count, plural, one {an} other {ans}}"
+    },
+    "ends": {
+      "label": "Fin de la répétition",
+      "never": "Jamais",
+      "after": "Après un nombre d’occurrences",
+      "on": "À une date",
+      "count": "Nombre d’occurrences",
+      "date": "Date de fin"
+    }
+  },
+  "repeatFrom": {
+    "label": "Prochaine échéance calculée à partir de",
+    "completion": "La date où je marque le rappel comme fait",
+    "due": "La date d’échéance prévue",
+    "hint": "Par exemple, pour un vermifuge fait avec quelques jours de retard."
+  },
+  "leadDays": {
+    "label": "Me prévenir",
+    "hint": "Choisissez zéro, un ou plusieurs délais. Chaque délai doit être plus court que l’intervalle de répétition.",
+    "d0": "Le jour même",
+    "d1": "1 jour avant",
+    "d3": "3 jours avant",
+    "d7": "7 jours avant",
+    "d14": "14 jours avant",
+    "d30": "30 jours avant",
+    "d60": "60 jours avant"
+  },
+  "channels": {
+    "label": "Canaux de notification",
+    "inapp": "Dans l’application",
+    "email": "Par e-mail",
+    "inappRequired": "Les notifications dans l’application restent toujours activées.",
+    "emailOffGlobal": "Les e-mails de rappel sont désactivés dans vos paramètres.",
+    "emailSuppressed": "Nous ne pouvons pas vous écrire : les e-mails de rappel sont suspendus."
+  },
+  "scope": {
+    "title": "Quelles échéances modifier ?",
+    "body": "Ce rappel se répète.",
+    "this": "Cette échéance uniquement",
+    "following": "Cette échéance et les suivantes",
+    "confirm": "Continuer",
+    "cancel": "Annuler"
+  },
+  "done": {
+    "title": "Marquer comme fait",
+    "completedOn": "Date de réalisation",
+    "completedOnHint": "Aujourd’hui par défaut. Pas de date dans le futur.",
+    "submit": "Marquer comme fait",
+    "submitting": "Enregistrement…",
+    "success": "Marqué comme fait.",
+    "next": "Prochaine échéance : {date}.",
+    "ended": "C’était la dernière occurrence : le rappel est terminé.",
+    "offer": {
+      "title": "Enregistrer dans le carnet de santé ?",
+      "body": "Nous pouvons préparer l’enregistrement « {title} » pour {petName}, daté du {date}.",
+      "accept": "Préparer l’enregistrement",
+      "decline": "Plus tard"
+    }
+  },
+  "snooze": {
+    "title": "Reporter les rappels",
+    "body": "L’échéance et l’état ne changent pas : seules les notifications sont repoussées.",
+    "preset": {
+      "1d": "1 jour",
+      "3d": "3 jours",
+      "1w": "1 semaine"
+    },
+    "custom": "Jusqu’à une date",
+    "until": "Reporter jusqu’au",
+    "submit": "Reporter",
+    "success": "Rappels reportés jusqu’au {date}.",
+    "unsnoozed": "Rappels réactivés."
+  },
+  "skip": {
+    "title": "Ignorer cette échéance",
+    "body": "La prochaine échéance reste planifiée.",
+    "reason": "Motif (facultatif)",
+    "reasonHint": "200 caractères au maximum.",
+    "submit": "Ignorer",
+    "success": "Échéance ignorée."
+  },
+  "reschedule": {
+    "title": "Déplacer l’élément",
+    "dueDate": "Nouvelle date",
+    "dueTime": "Nouvelle heure (facultatif)",
+    "submit": "Déplacer",
+    "success": "Élément déplacé au {date}."
+  },
+  "cancelSeries": {
+    "title": "Annuler ce rappel ?",
+    "body": "Plus aucune notification ne sera envoyée. L’historique reste visible.",
+    "confirm": "Annuler le rappel",
+    "keep": "Conserver",
+    "success": "Rappel annulé."
+  },
+  "deleteSeries": {
+    "title": "Supprimer ce rappel ?",
+    "body": "Le rappel et son historique disparaîtront du calendrier. Cette action est irréversible.",
+    "confirm": "Supprimer le rappel",
+    "keep": "Conserver",
+    "success": "Rappel supprimé."
+  },
+  "actionFailed": "L’action a échoué. Réessayez.",
+  "actionConflict": "Cet élément a changé entre-temps. Le calendrier a été actualisé : vérifiez puis recommencez."
+}

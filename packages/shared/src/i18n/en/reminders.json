@@ -1,0 +1,158 @@
+{
+  "state": {
+    "scheduled": "Scheduled",
+    "due_soon": "Due soon",
+    "due_today": "Due today",
+    "overdue": "Overdue",
+    "done": "Done",
+    "skipped": "Skipped",
+    "cancelled": "Cancelled"
+  },
+  "seriesState": {
+    "active": "Active",
+    "ended": "Ended",
+    "cancelled": "Cancelled"
+  },
+  "form": {
+    "titleNew": "New reminder",
+    "titleEdit": "Edit reminder",
+    "pet": "Pet",
+    "petPlaceholder": "Choose a pet",
+    "title": "Title",
+    "titleHint": "120 characters at most.",
+    "category": "Category",
+    "dueDate": "Due date",
+    "dueTime": "Time (optional)",
+    "dueTimeHint": "HH:mm format. Leave empty for an all-day item.",
+    "notes": "Notes (optional)",
+    "submit": "Save reminder",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "created": "Reminder created.",
+    "updated": "Reminder updated.",
+    "loading": "Loading the reminder…",
+    "loadError": "The reminder could not be loaded. Try again.",
+    "notFound": "This reminder cannot be found.",
+    "back": "Back to the calendar",
+    "conflict": "This reminder was changed elsewhere. Reload it, then try again.",
+    "reload": "Reload",
+    "serverError": "The reminder could not be saved. Try again.",
+    "offline": "You are offline: saving is disabled.",
+    "noActivePet": "No active pet: add or reactivate a pet to create a reminder."
+  },
+  "recurrence": {
+    "label": "Repeat",
+    "none": "Does not repeat",
+    "every": "Repeats",
+    "everyN": "Every",
+    "unit": "Unit",
+    "units": {
+      "day": "{count, plural, one {day} other {days}}",
+      "week": "{count, plural, one {week} other {weeks}}",
+      "month": "{count, plural, one {month} other {months}}",
+      "year": "{count, plural, one {year} other {years}}"
+    },
+    "ends": {
+      "label": "End of the repetition",
+      "never": "Never",
+      "after": "After a number of occurrences",
+      "on": "On a date",
+      "count": "Number of occurrences",
+      "date": "End date"
+    }
+  },
+  "repeatFrom": {
+    "label": "Next due date is calculated from",
+    "completion": "The date I mark the reminder as done",
+    "due": "The planned due date",
+    "hint": "For example, for a deworming done a few days late."
+  },
+  "leadDays": {
+    "label": "Notify me",
+    "hint": "Choose none, one or several lead times. Each lead time must be shorter than the repeat interval.",
+    "d0": "On the day",
+    "d1": "1 day before",
+    "d3": "3 days before",
+    "d7": "7 days before",
+    "d14": "14 days before",
+    "d30": "30 days before",
+    "d60": "60 days before"
+  },
+  "channels": {
+    "label": "Notification channels",
+    "inapp": "In the app",
+    "email": "By email",
+    "inappRequired": "In-app notifications always stay on.",
+    "emailOffGlobal": "Reminder emails are turned off in your settings.",
+    "emailSuppressed": "We cannot email you: reminder emails are paused."
+  },
+  "scope": {
+    "title": "Which occurrences should change?",
+    "body": "This reminder repeats.",
+    "this": "This occurrence only",
+    "following": "This and following occurrences",
+    "confirm": "Continue",
+    "cancel": "Cancel"
+  },
+  "done": {
+    "title": "Mark as done",
+    "completedOn": "Completion date",
+    "completedOnHint": "Today by default. No future date.",
+    "submit": "Mark as done",
+    "submitting": "Saving…",
+    "success": "Marked as done.",
+    "next": "Next due date: {date}.",
+    "ended": "That was the last occurrence: the reminder has ended.",
+    "offer": {
+      "title": "Save to the health record?",
+      "body": "We can prepare the “{title}” entry for {petName}, dated {date}.",
+      "accept": "Prepare the entry",
+      "decline": "Later"
+    }
+  },
+  "snooze": {
+    "title": "Snooze reminders",
+    "body": "The due date and state do not change: only the notifications are pushed back.",
+    "preset": {
+      "1d": "1 day",
+      "3d": "3 days",
+      "1w": "1 week"
+    },
+    "custom": "Until a date",
+    "until": "Snooze until",
+    "submit": "Snooze",
+    "success": "Reminders snoozed until {date}.",
+    "unsnoozed": "Reminders turned back on."
+  },
+  "skip": {
+    "title": "Skip this occurrence",
+    "body": "The next occurrence stays scheduled.",
+    "reason": "Reason (optional)",
+    "reasonHint": "200 characters at most.",
+    "submit": "Skip",
+    "success": "Occurrence skipped."
+  },
+  "reschedule": {
+    "title": "Reschedule item",
+    "dueDate": "New date",
+    "dueTime": "New time (optional)",
+    "submit": "Reschedule",
+    "success": "Item moved to {date}."
+  },
+  "cancelSeries": {
+    "title": "Cancel this reminder?",
+    "body": "No more notifications will be sent. The history stays visible.",
+    "confirm": "Cancel reminder",
+    "keep": "Keep it",
+    "success": "Reminder cancelled."
+  },
+  "deleteSeries": {
+    "title": "Delete this reminder?",
+    "body": "The reminder and its history will disappear from the calendar. This cannot be undone.",
+    "confirm": "Delete reminder",
+    "keep": "Keep it",
+    "success": "Reminder deleted."
+  },
+  "actionFailed": "The action failed. Try again.",
+  "actionConflict": "This item changed in the meantime. The calendar was refreshed: check it and try again."
+}

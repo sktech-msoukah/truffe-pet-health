@@ -73,8 +73,9 @@ const ZOD_BY_SCHEMA: Record<string, z.ZodType> = {
   StaffRole: StaffRoleSchema,
   StaffReason: StaffReasonSchema,
   PendingAcceptance: PendingAcceptanceSchema,
-  SessionResponse: SessionResponseSchema,
-  NotifyPreferences: NotifyPreferencesSchema,
+  // 002 views: 004 adds emailDeliveryIssue and notify.overdueFollowUps (checked by the 004 contract test).
+  SessionResponse: SessionResponseSchema.omit({ emailDeliveryIssue: true }),
+  NotifyPreferences: NotifyPreferencesSchema.omit({ overdueFollowUps: true }),
   PreferencesUpdate: PreferencesUpdateSchema,
   EmailChangeRequest: EmailChangeRequestSchema,
   EmailChangeAccepted: EmailChangeAcceptedSchema,

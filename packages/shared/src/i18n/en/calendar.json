@@ -1,0 +1,109 @@
+{
+  "title": "Calendar",
+  "views": {
+    "label": "View",
+    "month": "Month",
+    "week": "Week",
+    "agenda": "Agenda"
+  },
+  "nav": {
+    "label": "Calendar navigation",
+    "today": "Today",
+    "previous": "Previous period",
+    "next": "Next period",
+    "jumpToDate": "Jump to date",
+    "jumpLabel": "Date to show",
+    "jumpApply": "Show",
+    "add": "Add a reminder",
+    "showing": "Showing: {range}"
+  },
+  "filters": {
+    "title": "Filters",
+    "pets": "Pets",
+    "categories": "Categories",
+    "allPets": "All pets",
+    "allCategories": "All categories",
+    "reset": "Reset filters",
+    "active": "{count, plural, one {# active filter} other {# active filters}}",
+    "noPets": "No active pet to show.",
+    "saveFailed": "Your filters could not be saved on the server. They stay applied on this screen."
+  },
+  "category": {
+    "vaccination": "Vaccination",
+    "antiparasitic": "Antiparasitic",
+    "medication": "Medication",
+    "appointment": "Appointment",
+    "travel": "Travel",
+    "weight": "Weight check",
+    "other": "Other"
+  },
+  "item": {
+    "recurring": "Recurring",
+    "projected": "Planned",
+    "snoozedUntil": "Snoozed until {date}",
+    "atTime": "at {time}",
+    "petColour": "Colour of {name}",
+    "label": "{title}, {petName}, {category}, {state}, on {date}",
+    "more": "{count, plural, one {# more item} other {# more items}}",
+    "dayLabel": "{date}: {count, plural, =0 {no items} one {# item} other {# items}}"
+  },
+  "loading": "Loading the calendar…",
+  "error": "The calendar could not be loaded. Check your connection and try again.",
+  "retry": "Try again",
+  "empty": {
+    "title": "Nothing planned",
+    "body": "No items in this period. Add a reminder so nothing slips.",
+    "action": "Add a reminder",
+    "filtered": "No item matches your filters in this period."
+  },
+  "truncated": "Only the first items are shown. Narrow the period or add a filter to see the rest.",
+  "offline": "You are offline. The calendar shows the last loaded data and changes are disabled.",
+  "detail": {
+    "title": "Item details",
+    "close": "Close",
+    "pet": "Pet",
+    "category": "Category",
+    "due": "Due date",
+    "time": "Time",
+    "state": "State",
+    "notes": "Notes",
+    "recurrence": "Repeats",
+    "noNotes": "No notes",
+    "actions": {
+      "done": "Mark as done",
+      "snooze": "Snooze reminders",
+      "unsnooze": "Turn reminders back on",
+      "skip": "Skip this occurrence",
+      "reschedule": "Reschedule",
+      "edit": "Edit",
+      "openRecord": "Open record",
+      "cancelSeries": "Cancel reminder",
+      "deleteSeries": "Delete reminder"
+    },
+    "actionsLabel": "Actions on this item",
+    "notFound": "This item no longer exists.",
+    "projectedHint": "This occurrence is calculated from the reminder’s repetition."
+  },
+  "quickAdd": {
+    "title": "Add a reminder",
+    "forDay": "Add a reminder on {date}",
+    "submit": "Add",
+    "saving": "Adding…",
+    "cancel": "Cancel",
+    "success": "Reminder added.",
+    "noActivePet": "Add a pet first to create a reminder.",
+    "moreOptions": "More options"
+  },
+  "drag": {
+    "instructions": "Drag the item to another day, or use “Reschedule” to pick a date with the keyboard.",
+    "grabbed": "{title} picked up. Drop it on another day.",
+    "moved": "{title} moved to {date}.",
+    "notMovable": "This item is done or cancelled and can no longer be moved.",
+    "failed": "The move failed. The item keeps its date.",
+    "readOnly": "This item can no longer be changed."
+  },
+  "announce": {
+    "loaded": "Calendar updated: {range}.",
+    "filtered": "Filters applied."
+  }
+}

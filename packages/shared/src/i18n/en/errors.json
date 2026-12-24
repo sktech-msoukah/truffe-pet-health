@@ -15,7 +15,19 @@
     "not_applicable": "This field does not apply to this pet.",
     "date_in_future": "The date cannot be in the future.",
     "one_decimal_max": "One decimal at most.",
-    "identification_not_iso": "This is not an ISO 11784/11785 number (15 digits). Check the passport."
+    "identification_not_iso": "This is not an ISO 11784/11785 number (15 digits). Check the passport.",
+    "too_long": "This text is too long.",
+    "invalid_characters": "This field contains characters that are not allowed.",
+    "out_of_range": "This value is outside the allowed range.",
+    "duplicate_lead": "Each lead time can only be chosen once.",
+    "lead_exceeds_interval": "The lead time must be shorter than the repetition interval.",
+    "ends_before_start": "The end date must be on or after the due date.",
+    "inapp_required": "In-app notifications must stay on.",
+    "range_too_large": "The requested period is too long (92 days at most).",
+    "range_inverted": "The end date must be on or after the start date.",
+    "no_changes": "There is nothing to save.",
+    "field_not_allowed_for_scope": "This field cannot be changed for this scope.",
+    "invalid_token": "This link is not valid."
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
@@ -56,6 +68,9 @@
     "expired": "This code has expired.",
     "acceptancePending": "Some documents still need to be accepted.",
     "selfRoleChange": "You cannot change your own roles.",
-    "mfaCodeRequired": "Enter the code from your authenticator app."
+    "mfaCodeRequired": "Enter the code from your authenticator app.",
+    "petNotActive": "This pet is archived: its reminders are read-only.",
+    "occurrenceClosed": "This occurrence is done, skipped or cancelled and can no longer be changed.",
+    "occurrenceNotCurrent": "This action only applies to the reminder’s current occurrence."
   }
 }

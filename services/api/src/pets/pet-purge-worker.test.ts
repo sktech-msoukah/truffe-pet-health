@@ -2,7 +2,8 @@
 import { DeleteObjectsCommand, ListObjectVersionsCommand, S3Client } from '@aws-sdk/client-s3';
 import { BatchWriteCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { getDocClient } from '../platform/ddb.ts';
 
 const h = vi.hoisted(() => ({ audit: vi.fn() }));
@@ -18,6 +19,9 @@ import {
 } from './pet-purge-worker.ts';
 
 const ddb = mockClient(getDocClient());
+
+// Reserved-word guard (NFR-006): every command a test sent must keep names in ExpressionAttributeNames.
+afterEach(() => expectAllCommandsSafe(ddb));
 const s3Client = new S3Client({});
 const s3 = mockClient(s3Client);
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';

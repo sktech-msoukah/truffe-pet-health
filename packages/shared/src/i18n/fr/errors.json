@@ -15,7 +15,19 @@
     "not_applicable": "Ce champ ne s’applique pas à cet animal.",
     "date_in_future": "La date ne peut pas être dans le futur.",
     "one_decimal_max": "Une décimale au maximum.",
-    "identification_not_iso": "Ce n’est pas un numéro ISO 11784/11785 (15 chiffres). Vérifiez le passeport."
+    "identification_not_iso": "Ce n’est pas un numéro ISO 11784/11785 (15 chiffres). Vérifiez le passeport.",
+    "too_long": "Ce texte est trop long.",
+    "invalid_characters": "Ce champ contient des caractères non autorisés.",
+    "out_of_range": "Cette valeur est en dehors de la plage autorisée.",
+    "duplicate_lead": "Chaque délai de rappel ne peut être choisi qu’une fois.",
+    "lead_exceeds_interval": "Le délai de rappel doit être plus court que l’intervalle de répétition.",
+    "ends_before_start": "La date de fin doit être égale ou postérieure à la date d’échéance.",
+    "inapp_required": "Les notifications dans l’application doivent rester activées.",
+    "range_too_large": "La période demandée est trop longue (92 jours au maximum).",
+    "range_inverted": "La date de fin doit être postérieure ou égale à la date de début.",
+    "no_changes": "Aucune modification à enregistrer.",
+    "field_not_allowed_for_scope": "Ce champ ne peut pas être modifié pour cette portée.",
+    "invalid_token": "Ce lien n’est pas valide."
   },
   "termsAcceptanceRequired": "Avant de continuer, vous devez accepter les conditions d’utilisation et la politique de confidentialité.",
   "rateLimited": "Trop de demandes. Réessayez dans quelques instants.",
@@ -56,6 +68,9 @@
     "expired": "Ce code a expiré.",
     "acceptancePending": "Des documents restent à accepter.",
     "selfRoleChange": "Vous ne pouvez pas modifier vos propres rôles.",
-    "mfaCodeRequired": "Saisissez le code de votre application d’authentification."
+    "mfaCodeRequired": "Saisissez le code de votre application d’authentification.",
+    "petNotActive": "Cet animal est archivé : ses rappels sont en lecture seule.",
+    "occurrenceClosed": "Cette échéance est terminée, ignorée ou annulée : elle ne peut plus être modifiée.",
+    "occurrenceNotCurrent": "Cette action ne s’applique qu’à l’échéance en cours du rappel."
   }
 }

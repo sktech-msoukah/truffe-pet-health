@@ -1,6 +1,7 @@
 # Global data model: Truffe
 
-> Version 1.5 · 2026-12-23 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Version 1.6 · 2026-12-24 · Author: dynamodb-data-modeler · Status: baseline for slice 000 and every later slice
+> Changes in 1.6 (T002, slice 004, from `specs/004-reminders-calendar-email/data-model.md` §1 and its review §9): `NotificationEntry` is one item per occurrence × lead with a `channels` attribute, SK `NE#<petId>#<seriesId>#<seq6>#<lead>` and digest `NE#DIGEST#<monday>` (no channel segment; no entry existed before 004, no migration), new lead `S001` (snooze), attributes `outcomes`, `retrySlot`, `computedWith`, `localDate`/`localTime`, pending TTL `sendAtUtc + 30 d` (§4.1, §5.1, §7, §8); `Notification` id is deterministic and time-ordered (`ulidTime(at)` + 16 hash characters, `Id26`), single writer `writeNotification(s)`, reminder notifications carry `petId` (§4.1, §5.1, §9); new `CalendarFilter` (`USER#<sub>/CALFILTER`, exported; §4.1, §5.1, §11); `UserCounters.notificationsReadBefore` (§5.1); `SweepWatermark` lease (§5.4); `ReminderSeries` anchor attributes `anchorDate`, `anchorSeq`, `currentSeq`, `endsBeforeSeq` replace `firstDue`/`nextSeq` (§5.2); `PROFILE` 004 writers (`emailDeliveryStatus = suppressed`, `emailSuppressedAt`, `emailSuppressedReason`, `notify.overdueFollowUps`) (§5.1); 004 rate-limit scopes (§5.4); AP-16 to AP-24 refined (§6); §7 rewritten for the in-process sender (CD-1 A, no `email-send` queue), email retries through re-queued slots and the month-12 peak; pet purge deletes the pet's reminder notifications (§11); open point 2 closed (D14: `AdminGetUser` at send time, no email copy). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.5 (T002, slice 003, from `specs/003-pet-profiles-weight/data-model.md` §1 and its review §8): new `PetPhotoUpload` (`PET#<petId>/PHOTOUP#<photoId>`, TTL 1 day; §4.2, §5.2, §8, §11); `Pet` photo attributes and the per-photo folder keys `photos/<sub>/<petId>/<photoId>/{source,display-<rev>,thumb-<rev>}.webp` (§5.2, §11); `Pet` attributes and writers of 003, `PetIdentification.normalisedNumber`, `Passport` model now derived at read time (not stored) (§5.2); sparse GSI2 bucket `PETPURGE` on `Pet` META while `status = deleting` (§3, §4.2, §6, §12); `UserCounters.activePets`/`petsTotal` writers (§5.1); `CONFIG#app` limits `maxActivePets`, `maxWeightEntriesPerPet` (§5.4); 003 rate-limit scopes and audit actions (§5.4); AP-07/07b/08/09/10 refined, AP-48 pet writes (§6); transaction sizes (§9); §11 "Pet deletion" is now the `pet-purge` workflow; note on `Pet` MODIFY stream volume for 010/011 (§14). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.4 (T002, slice 002, from `specs/002-account-privacy-backoffice/data-model.md` §1; ADR-0018): `LegalDocumentVersion` entity, `LEGAL#<type>` keys and the AP-04 query **removed** (legal versions are the repository manifest `packages/shared/src/legal/manifest.ts`; §4.4, §5.4, §6, §9, §11, §12, §15); new `PendingEmailChange` (`USER#<sub>/EMAILCHANGE`, TTL 24 h; §4.1, §5.1, §8, §11); `UserProfile` 002 attributes and writers, `UserActivity` first writers and inactivity attributes, `DataExport` lifecycle attributes and TTL, `AiQuotaUsage` support reset, `ConsentRecord` sources `update`/`first-sign-in` (§5.1); `DeletionEvidence` `pendingSub` + sparse GSI2 `PURGEPENDING` while the purge runs (§3, §4.4, §5.4, §6 AP-41, §11 step 9); 002 `JobWatermark` names, rate-limit scopes and audit actions, `AuditTargetType` `export`/`deletion`/`legal` (§5.4); AP-02 now resolves the email through Cognito (§6); `RegistryEntry.files` and the `api-admin` `LeadingKeys` allow-list (§11); open points 1 and 6 closed (§17). No table, index, capacity, stream or TTL setting change.
 > Changes in 1.2 (T002, slice 001, from `specs/001-identity-access-i18n-pwa/data-model.md` §1): new `PendingSignUp` lookup (§4.4, §5.4, §8, §11); unknown-user `SignInLockout` key `LOCKOUT#<emailHmac>` and the `lockedUntil` attribute (§4.1, §4.4, §5.1, §5.4, §6 AP-05, §8, §11); `ConsentDocType` gains `age15` (§4.1, §5.1); first writers of `UserProfile` and `UserActivity` (§5.1); 001 rate-limit scopes and audit actions, `AuditTargetType` `email` (§5.4); legal baseline sequence 1 contract with 002 (§17). No table, index, capacity, stream or TTL setting change.
@@ -65,7 +66,7 @@ The S3 malware-scan object tags (`scan-status`, `scan-engine`, `scan-db`), the s
 | **LSI1** | main | `PK` + `LSI1SK` | ALL | records timeline (AP-11), weights by date (AP-10), occurrences by due date in a pet (AP-15), documents by date (AP-25), contacts by normalised name (AP-32), trips by last day (AP-33), published rules by effective date (AP-36) | the base `SK` holds a stable id, so date or name order needs a second sort key **in the same partition**. An LSI gives it with strongly consistent reads and **no extra provisioned capacity** (important for the 25-unit free tier). Must be created with the table (slice 000) |
 | **LSI2** | main | `PK` + `LSI2SK` | ALL | records by category then date (AP-12 rabies status, AP-14 duplicate detection, FR-066 status per valence) | the rabies path is hot (NFR-004) and needs `category + date` order. Only `HealthRecord` items carry it |
 | **GSI1** "owner collection" | main | `GSI1PK = USER#<sub>`, `GSI1SK` | ALL | pets of an owner (AP-07), identification numbers (AP-09), active reminder series (AP-16), agenda of pending and past occurrences (AP-17, AP-18), imports of a user (AP-27), v1.1 grants received (AP-47), purge and export enumeration (AP-45, 002 export walk) | these items live in `PET#` / `IMPORT#` partitions but must be listed **across pets of a user**. One overloaded GSI covers all of them. ALL projection because the dashboard and calendar render directly from it |
-| **GSI2** "sparse lookups and work queues" | main | `GSI2PK`, `GSI2SK` | KEYS_ONLY | sweep slots (AP-20, AP-22), email lookup key (kept for uniqueness checks and future use; since 002 the support search resolves emails through Cognito, AP-02), inactivity and purge-due buckets (AP-06), legal notice campaign (002), pending purges `PURGEPENDING` (AP-41 reconciler), pending pet purges `PETPURGE` (003, AP-48 reconciler), trips by month (AP-35), feedback inbox (AP-42), unconfirmed import expiry (AP-30), appointment follow-up (FR-077) | global (cross-user) queries for jobs and staff. Every entry is **sparse** (the attribute exists only while the item is in the queue or lookup). KEYS_ONLY keeps the hot sweep writes small; consumers re-read the base item (they must re-check state anyway, ADR-0006) |
+| **GSI2** "sparse lookups and work queues" | main | `GSI2PK`, `GSI2SK` | KEYS_ONLY | sweep slots (AP-20, AP-22), email lookup key (read by 004 `ses-events` to map an SES bounce or complaint to a user, and kept for uniqueness checks; since 002 the support search resolves emails through Cognito, AP-02), inactivity and purge-due buckets (AP-06), legal notice campaign (002), pending purges `PURGEPENDING` (AP-41 reconciler), pending pet purges `PETPURGE` (003, AP-48 reconciler), trips by month (AP-35), feedback inbox (AP-42), unconfirmed import expiry (AP-30), appointment follow-up (FR-077) | global (cross-user) queries for jobs and staff. Every entry is **sparse** (the attribute exists only while the item is in the queue or lookup). KEYS_ONLY keeps the hot sweep writes small; consumers re-read the base item (they must re-check state anyway, ADR-0006) |
 | **GSI1** "by actor" | audit | `ACTOR#<actorId>` / ts | ALL | AP-44 by actor | FR-194 filter |
 | **GSI2** "by target" | audit | `TARGET#<type>#<id>` / ts | ALL | AP-44 by target | FR-194 filter. "By action" is a `FilterExpression` on a day or actor/target query, with the API bounding a day range to 31 days (no third GSI) |
 
@@ -75,7 +76,7 @@ Rejected: a separate GSI per job (more capacity units in dev, more write amplifi
 
 ## 4. Key schema per entity
 
-Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. **Deterministic ids** (`petId` and `weightId` from an `Idempotency-Key`, 003 CL-02; import-confirmation `recordId`, §9) are 26 Crockford base32 characters but **not ULIDs** (any first character): validate them with `^[0-9A-HJKMNP-TV-Z]{26}$`, never with a strict ULID check (003 review F-11). `keys.ts` builder in the last column.
+Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. **Deterministic ids** (`petId` and `weightId` from an `Idempotency-Key`, 003 CL-02; (1.6) reminder `seriesId`, 004 CL-02; import-confirmation `recordId`, §9) are 26 Crockford base32 characters but **not ULIDs** (any first character): validate them with `^[0-9A-HJKMNP-TV-Z]{26}$`, never with a strict ULID check (003 review F-11). `keys.ts` builder in the last column.
 
 ### 4.1 User partition `PK = USER#<sub>`
 
@@ -92,9 +93,10 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. **Deter
 | VetContact | `CONTACT#<contactId>` | `CONTACT#<normClinic>#<contactId>` | | | | `keys.vetContact`, `lsi1.contactByName` |
 | TravelPlan | `TRIP#<tripId>` | `TRIP#<lastDay>#<tripId>` | | `TRIPMONTH#<yyyy-mm of lastDay>` / `<entryAtUtc>#<sub>#<tripId>` | | `keys.travelPlan`, `lsi1.tripByLastDay`, `gsi2.tripMonth` |
 | CheckResult (last 10 per plan) | `TRIP#<tripId>#RES#<evaluatedAtIso>` | | | | | `keys.checkResult` |
-| NotificationEntry | `NE#<petId>#<seriesId>#<seq6>#<lead>#<channel>`, digest `NE#DIGEST#<monday>#<channel>` | | | pending only: `SLOT#<utcSlot>#<shard>` / `<sub>#<SK>` | 30 days after sent/cancelled | `keys.notificationEntry`, `keys.digestEntry`, `gsi2.slot` |
-| SentMarker (dedupe user × slot × channel) | `SENT#<utcSlot>#<channel>` | | | | 30 days | `keys.sentMarker` |
-| Notification (in-app centre) | `NOTIF#<ulid>` | | | | 13 months | `keys.notification` |
+| NotificationEntry (1.6: one per occurrence × lead, `channels` attribute) | `NE#<petId>#<seriesId>#<seq6>#<lead>` (lead `L000`-`L060`, `F001`, `F007`, `S001`), digest `NE#DIGEST#<monday>` | | | pending only: `SLOT#<utcSlot>#<shard>` / `<sub>#<SK>` (a retried email points to its retry slot) | pending: `sendAtUtc` + 30 d; processed: + 30 d | `keys.notificationEntry`, `keys.digestEntry`, `gsi2.slot` |
+| SentMarker (dedupe user × planned slot × channel; 004 writes `email` only) | `SENT#<utcSlot>#<channel>` | | | | 30 days | `keys.sentMarker` |
+| Notification (in-app centre) | `NOTIF#<notificationId>` (1.6: `ulidTime(at)` + 16 Crockford characters of `sha256(dedupeKey)`, `Id26`; 002 items `NOTIF#<exportId>` stay valid) | | | | 13 months | `keys.notification`, `notificationIdAt` |
+| CalendarFilter (004, last write wins) | `CALFILTER` | | | | none | `keys.calendarFilter` |
 | AiQuotaUsage | `QUOTA#<yyyy-mm>` | | | | 13 months | `keys.aiQuotaUsage` |
 | MonthlyActive (MAU marker) | `ACTIVE#<yyyy-mm>` | | | | 13 months | `keys.monthlyActive` |
 | DataExport | `EXPORT#<exportId>` | | | | `pending`: requested + 8 d; `ready`: `availableUntil` + 1 d | `keys.dataExport` |
@@ -171,7 +173,7 @@ Shared example ids: owner `sub = 5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60`, pet `01J
   "displayName": "Claire", "language": "fr", "timeZone": "Europe/Paris", "homeCountry": "FR",
   "notify": { "emailReminders": true, "sendTime": "09:00", "defaultLeadDays": [7, 0], "weeklyDigest": false,
               "importReadyEmails": true, "overdueFollowUps": true },
-  "emailDeliveryStatus": "delivering", "emailSuppressedAt": null,
+  "emailDeliveryStatus": "delivering", "emailSuppressedAt": null, "emailSuppressedReason": null,
   "consents": { "terms": { "seq": 3, "at": "2026-11-20T10:01:00Z" }, "privacy": { "seq": 2, "at": "2026-11-20T10:01:00Z" },
                 "disc1": { "seq": 1, "at": "2026-11-20T10:02:00Z" }, "disc2": { "seq": 1, "processor": "bedrock-eu", "at": "2026-11-21T08:00:00Z" } },
   "exportReady": { "exportId": "01JFA2B3C4D5E6F7G8H9J0K1L2", "availableUntil": "2026-12-29T10:05:00Z" },
@@ -179,7 +181,7 @@ Shared example ids: owner `sub = 5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60`, pet `01J
   "createdAt": "2026-11-20T09:58:00Z", "updatedAt": "2026-11-21T08:00:00Z", "version": 4 }
 ```
 `status` ∈ `active`, `disabled` (support), `deleting` (002). `emailDeliveryStatus` ∈ `delivering` (default when absent), `suppressed` (004).
-The email itself is **not** stored in the table (Cognito is the source; the email-sender reads it with `AdminGetUser` or from a cached `email` attribute if spec 004 measures a need, then it MUST be kept in sync on email change). Only the HMAC lookup key is stored.
+The email itself is **not** stored in the table (Cognito is the source). (1.6) The 004 sender reads it with `AdminGetUser` once per user group at send time (plan D14, open point 2 closed); there is no cached `email` attribute. Only the HMAC lookup key is stored.
 
 **First writer (001)**: the post-confirmation trigger (`PostConfirmation_ConfirmSignUp`) creates `PROFILE` with `ConditionExpression: attribute_not_exists(PK)` (a retried invocation is a no-op) in one `TransactWriteItems` with the consent records and the deletion of the `PendingSignUp` item (AP-05b below, 5 items). It writes `status: active`, `emailVerified: true`, `language`, `timeZone` (default `Europe/Paris`), `homeCountry: FR`, `consents.terms` / `consents.privacy` (`{ seq, at }`), `tokensValidAfter` (= confirmation instant), `mfaEnabled: false`, `GSI2PK`/`GSI2SK`, `createdAt`, `updatedAt`, `version: 1`. 001 later updates `tokensValidAfter` (sign-out-all, password reset), `mfaEnabled` (a UI cache; staff gates read Cognito) and `language` (kept in sync with the Cognito `locale` attribute through `services/api/src/identity/profile.ts#setLanguage`). These updates are server-driven, single-attribute and last-writer-wins: `ConditionExpression attribute_exists(PK)`, `ADD version :1`, `SET updatedAt`, with no `If-Match`. The version still increments so that 002 `If-Match` writers detect the change. `notify` is not written by 001: readers treat a missing `notify` as the FR-017 defaults, and 002/004 write it lazily. `age15` is recorded only as a `ConsentRecord`, never in `PROFILE.consents`.
 
@@ -197,13 +199,26 @@ The email itself is **not** stored in the table (Cognito is the source; the emai
 | `mfaEnabled = false`, `mfaResetAt` | support MFA reset | blind; `mfaResetAt` removed by `POST /v1/me/mfa/enable` |
 | `emailDeliveryStatus = delivering` | support suppression clear | blind; `suppressed` is written by 004 (`ses-events`) |
 
+**Writers added by 004** (details in `specs/004-reminders-calendar-email/data-model.md` §2.9):
+
+| Attributes | Writer | Rule |
+|---|---|---|
+| `notify.overdueFollowUps` | `PUT /v1/me/preferences` (002 schema extended) | optional, absent = `true` |
+| `notify.emailReminders = false` | `POST /v1/email/unsubscribe` (public, HMAC token) | `#v = :v` condition on the read version, one retry |
+| `emailDeliveryStatus = suppressed`, `emailSuppressedAt`, `emailSuppressedReason` | `ses-events` (bounce or complaint, user found through GSI2 `EMAIL#`) | blind, `attribute_exists(PK)`, `ADD version :1` |
+| `emailDeliveryStatus = delivering`, `REMOVE emailSuppressedAt, emailSuppressedReason` | email-change verify (002, changed), support clear (002) | blind |
+
+A change of `timeZone`, `notify.sendTime` or `notify.weeklyDigest` re-plans the user's pending entries (AP-21) through the 002 `onNotifyPreferencesChanged` hook. `emailReminders`, `overdueFollowUps` and the suppression are read at send time.
+
 Readers treat a missing `notify` as the spec 002 CL-06 defaults, a missing `emailDeliveryStatus` as `delivering`, a missing `consents.disc1` as "not acknowledged". The session guard (AP-01) projects `status, tokensValidAfter, consents`.
 
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "COUNTERS", "entityType": "UserCounters",
   "activePets": 2, "petsTotal": 2, "documents": 12, "imports": 3,
-  "storageBytesUsed": 48213990, "unreadNotifications": 1, "updatedAt": "2026-11-28T08:00:00Z" }
+  "storageBytesUsed": 48213990, "unreadNotifications": 1, "notificationsReadBefore": "2026-11-27T19:00:00.000Z",
+  "updatedAt": "2026-11-28T08:00:00Z" }
 ```
+**Writers added by 004** (FR-100): `unreadNotifications` `ADD :n` in the `writeNotification(s)` transaction with the `NOTIF` puts (condition `attribute_not_exists(notificationsReadBefore) OR notificationsReadBefore < :createdAt`, one retry with a later `createdAt`); mark one read `ADD -1` in a transaction with the `NOTIF` update; "mark all read" `SET unreadNotifications = :zero, notificationsReadBefore = :now` (O(1): every `NOTIF` with `createdAt ≤ notificationsReadBefore` is shown as read); self-heal `SET unreadNotifications = :actual` when the centre has read the whole list (TTL removes unread notifications without a decrement); the pet purge `ADD -k` for the deleted unread reminder notifications. Readers clamp at 0.
 **Writers added by 003** (FR-057, D15): `activePets` +1 on create and on reactivation (condition `attribute_not_exists(activePets) OR activePets < :max`, in the same transaction as the `META` write), −1 when an active pet is archived or its deletion is requested; `petsTotal` +1 on create, −1 in the pet purge's final transaction with the `META` delete (idempotent on retry, no `> 0` condition; readers clamp at 0). Every update sets `entityType = if_not_exists(entityType, :t)` (the item may not exist yet).
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "ACTIVITY", "entityType": "UserActivity",
@@ -278,30 +293,42 @@ At sign-up (001) three records are written (`terms`, `privacy`, `age15`), all wi
         "legalBasis": "Reg. (EU) 2018/772", "lastVerified": "2026-11-10" } ] } ] }
 ```
 ```json
-{ "PK": "USER#5f0c...5f60", "SK": "NE#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000003#L030#email", "entityType": "NotificationEntry",
-  "GSI2PK": "SLOT#2027-02-12T08:00#0", "GSI2SK": "5f0c...5f60#NE#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000003#L030#email",
-  "status": "pending", "channel": "email", "lead": "L030", "kind": "reminder",
-  "occurrenceId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC.01JDX6A0R3MS7Z2C1B4E5F6G7H.000003", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
-  "sendAtUtc": "2027-02-12T08:00:00Z", "computedWith": { "timeZone": "Europe/Paris", "sendTime": "09:00" },
-  "createdAt": "2026-11-28T08:00:00Z", "version": 1 }
+{ "PK": "USER#5f0c...5f60", "SK": "NE#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001#L030", "entityType": "NotificationEntry",
+  "GSI2PK": "SLOT#2027-03-11T08:00#0", "GSI2SK": "5f0c...5f60#NE#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001#L030",
+  "kind": "reminder", "status": "pending", "channels": ["email", "inapp"],
+  "occurrenceId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC.01JDX6A0R3MS7Z2C1B4E5F6G7H.000001", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC",
+  "localDate": "2027-03-11", "sendAtUtc": "2027-03-11T08:00:00Z", "slot": "2027-03-11T08:00",
+  "computedWith": { "timeZone": "Europe/Paris", "sendTime": "09:00" }, "attempts": 0,
+  "expiresAt": 1807344000, "createdAt": "2026-11-21T08:21:00Z", "version": 1 }
 ```
-After sending: `status = "sent"`, `sentAt`, `GSI2PK`/`GSI2SK` removed, `expiresAt = sentAt + 30 d`.
+(1.6) One entry per occurrence × lead (spec 004 plan D5): the channels are an attribute, and the preferences (`emailReminders`, follow-ups, suppression) are checked at send time. `localDate` (and `localTime` for lead 0 on a timed occurrence) lets AP-21 re-plan without reading the occurrence. `slot` is the **planned** slot: it names the email marker and the in-app dedupe key and guards every sender write (`#status = :pending AND #slot = :slot`). After an SES error the entry is re-queued in a later slot through `GSI2PK` only (`retrySlot`, `attempts` ≤ 3, within 24 h of `slot`). After processing: `status = sent | skipped`, `reason`, `outcomes` (per channel, for example `{ "inapp": "sent", "email": "skipped:NO_SENDER" }`), `sentAt`, `GSI2PK`/`GSI2SK`/`retrySlot` removed, `expiresAt = sentAt + 30 d`. Pending `expiresAt` = `sendAtUtc + 30 d`, recomputed on re-plan.
 ```json
-{ "PK": "USER#5f0c...5f60", "SK": "NE#DIGEST#2026-11-30#email", "entityType": "NotificationEntry",
-  "GSI2PK": "SLOT#2026-11-30T08:00#0", "GSI2SK": "5f0c...5f60#NE#DIGEST#2026-11-30#email",
-  "status": "pending", "channel": "email", "kind": "digest", "sendAtUtc": "2026-11-30T08:00:00Z", "version": 1 }
-```
-```json
-{ "PK": "USER#5f0c...5f60", "SK": "SENT#2027-02-12T08:00#email", "entityType": "SentMarker",
-  "state": "sent", "entrySks": ["NE#01JD...#000003#L030#email"], "sesMessageId": "0102018f...", "at": "2027-02-12T08:01:12Z",
-  "expiresAt": 1773907272 }
+{ "PK": "USER#5f0c...5f60", "SK": "NE#DIGEST#2026-11-30", "entityType": "NotificationEntry",
+  "GSI2PK": "SLOT#2026-11-30T08:00#0", "GSI2SK": "5f0c...5f60#NE#DIGEST#2026-11-30",
+  "kind": "digest", "status": "pending", "channels": ["email"], "localDate": "2026-11-30",
+  "sendAtUtc": "2026-11-30T08:00:00Z", "slot": "2026-11-30T08:00", "computedWith": { "timeZone": "Europe/Paris", "sendTime": "09:00" },
+  "expiresAt": 1798617600, "version": 1 }
 ```
 ```json
-{ "PK": "USER#5f0c...5f60", "SK": "NOTIF#01JE0A1B2C3D4E5F6G7H8J9K0L", "entityType": "Notification",
-  "type": "import-ready", "channel": "inapp", "read": false, "titleKey": "notif.import.ready",
-  "params": { "importId": "01JDXZ9C2D3E4F5G6H7J8K9M0N" }, "link": "/app/imports/01JDXZ9C2D3E4F5G6H7J8K9M0N",
-  "createdAt": "2026-11-21T08:12:00Z", "expiresAt": 1829553120 }
+{ "PK": "USER#5f0c...5f60", "SK": "SENT#2027-03-11T08:00#email", "entityType": "SentMarker",
+  "state": "sent", "entrySks": ["NE#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001#L030"], "includesDigest": false,
+  "attempts": 1, "sesMessageId": "0102018f...", "at": "2027-03-11T08:01:12Z", "expiresAt": 1807344072 }
 ```
+`state`: `sending` (put with `attribute_not_exists(PK)`) → `sent` | `skipped` | `failed`. `failed` only when SES answered with an error; a timeout or unknown outcome leaves `sending`, which is never resent (alarm after 15 min). `failed → sending` with `attempts < 3` by the run that reads the re-queued entries. A `sent`/`skipped` marker with pending entries (crash after the send) makes the sender finalise the `entrySks` without calling SES.
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "NOTIF#01M8693800Q3V8X1B6N9R2T5W7", "entityType": "Notification",
+  "type": "reminder", "channel": "inapp", "read": false, "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "titleKey": "notifications.reminder.lead",
+  "params": { "occurrenceId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC.Z7Q2M9C1K8T3N6V0B5X2R7W1HA.000001", "dueDate": "2026-12-01", "leadDays": 7,
+              "petName": "Rex", "title": "Vermifuge" },
+  "link": "/app/calendar?occurrence=01JDX5K8Q2N3V4W5X6Y7Z8A9BC.Z7Q2M9C1K8T3N6V0B5X2R7W1HA.000001",
+  "createdAt": "2026-11-24T08:00:41Z", "expiresAt": 1829721641 }
+```
+(1.6) `notificationId = ulidTime(at) + crockford(sha256(dedupeKey))[0..16]` (`notificationIdAt` in `keys.ts`). `at` always comes from persisted or event data (reminders: the entry's planned slot; exports: `DataExport.readyAt`; security events: the instant captured with the event id), so a retry rewrites the same key and the `attribute_not_exists(PK)` put is a no-op. `dedupeKey`: `<entrySK>#<slot>`, `export#<exportId>`, `security#<action>#<eventId>`. Newest first with `ScanIndexForward=false`. Every writer goes through `notifications/write.ts` (`writeNotification`, or `writeNotifications` for a sender group: ≤ 99 puts + one `COUNTERS ADD :n`). `type` values: spec 004 CL-17 (`export_ready`, …); the 002 items `NOTIF#<exportId>` with `type: "export-ready"` are read as `export_ready` (dev only, no migration). `petId` is set on reminder types only (pet purge, §11).
+```json
+{ "PK": "USER#5f0c...5f60", "SK": "CALFILTER", "entityType": "CalendarFilter",
+  "petIds": ["01JDX5K8Q2N3V4W5X6Y7Z8A9BC"], "categories": ["medication"], "updatedAt": "2026-12-24T10:00:00Z" }
+```
+`CalendarFilter` (004, FR-085, spec CL-14): ≤ 20 `petIds`, categories among the 7; `PutItem` (last write wins, no `version`), no TTL; unknown or archived pets are ignored on read. Exported (a user preference), purged with `USER#<sub>`.
 ```json
 { "PK": "USER#5f0c...5f60", "SK": "QUOTA#2026-11", "entityType": "AiQuotaUsage",
   "importsCounted": 3, "importsCommitted": 2, "pages": 9, "resetBy": null, "resetAt": null, "expiresAt": 1829000000 }
@@ -433,12 +460,13 @@ When completed or cancelled: `status` changes, `GSI2PK`/`GSI2SK` removed.
 { "PK": "PET#01JDX5...", "SK": "RSER#01JDX6A0R3MS7Z2C1B4E5F6G7H", "entityType": "ReminderSeries",
   "GSI1PK": "USER#5f0c...5f60", "GSI1SK": "RSER#01JDX5K8Q2N3V4W5X6Y7Z8A9BC#01JDX6A0R3MS7Z2C1B4E5F6G7H",
   "ownerId": "5f0c...5f60", "petId": "01JDX5K8Q2N3V4W5X6Y7Z8A9BC", "kind": "reminder", "title": "Rappel rage", "category": "vaccination",
-  "firstDue": "2027-04-10", "dueTime": null, "recurrence": { "every": 3, "unit": "year", "ends": { "type": "never" } },
-  "repeatFrom": "completion", "leadDays": [60, 30, 7, 0], "channels": ["inapp", "email"],
-  "sourceRecordId": "01JDY6...", "sourceTripId": null, "nextSeq": 1, "state": "active", "splitFrom": null,
+  "anchorDate": "2027-04-10", "anchorSeq": 1, "dueTime": null,
+  "recurrence": { "type": "every", "every": 3, "unit": "year", "ends": { "type": "never" } },
+  "repeatFrom": "completion", "leadDays": [60, 30, 7, 0], "channels": ["email", "inapp"],
+  "sourceRecordId": "01JDY6...", "sourceTripId": null, "currentSeq": 1, "state": "active", "splitFrom": null,
   "createdAt": "2026-11-21T08:21:00Z", "updatedAt": "2026-11-21T08:21:00Z", "version": 1 }
 ```
-Ended or cancelled series: `state` changes, `GSI1PK`/`GSI1SK` removed (sparse).
+Ended or cancelled series: `state` changes, `GSI1PK`/`GSI1SK` removed (sparse). (1.6, slice 004) `anchorDate`/`anchorSeq` replace `firstDue`: occurrence `seq` falls on `anchorDate + (seq − anchorSeq) × interval`, computed from the anchor with Luxon clamping (spec 004 CL-03), and `repeatFrom = completion` moves the anchor to `completedOn`. `currentSeq` (the pending occurrence, absent when ended) replaces `nextSeq`. A "this and following" split sets `endsBeforeSeq` on the old series and creates a new one (`splitFrom`). `cancelReason`, `notes` (≤ 2,000) and `kind` (`reminder`; 005 adds `dose`) complete the item. Series ids are deterministic (`idFromKey(sub, 'reminder', <Idempotency-Key>)`, not ULIDs: `Id26`).
 ```json
 { "PK": "PET#01JDX5...", "SK": "OCC#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001", "entityType": "ReminderOccurrence",
   "LSI1SK": "OCC#2027-04-10#01JDX6A0R3MS7Z2C1B4E5F6G7H#000001",
@@ -447,6 +475,7 @@ Ended or cancelled series: `state` changes, `GSI1PK`/`GSI1SK` removed (sparse).
   "title": "Rappel rage", "category": "vaccination", "dueDate": "2027-04-10", "dueTime": null,
   "state": "pending", "snoozedUntil": null, "completedOn": null, "skipReason": null, "version": 1 }
 ```
+(1.6) Only the **current** occurrence (lowest pending `seq`), closed occurrences and overrides (≤ 50 per series, `overrides` lists the changed fields) are stored; later ones are projected on read by `expandSeries` and materialised on demand with `attribute_not_exists(PK)`. `doneKey` (hashed `Idempotency-Key` of "done"), `closedAt`, `cancelReason` (`user`, `pet_inactive`, `series_cancelled`) and `notes` (override only) are set when relevant. `state` is a reserved word: always `#state`.
 ```json
 { "PK": "PET#01JDX5...", "SK": "PDOC#01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "entityType": "PetDocumentLink",
   "ownerId": "5f0c...5f60", "docId": "01JDY0Q4ZB7K2M3N4P5Q6R7S8T", "title": "Passeport européen", "docDate": "2026-03-14", "docType": "eu-passport" }
@@ -551,8 +580,10 @@ Drafts have no `LSI1SK`. Publication is `UpdateItem ... ConditionExpression: #st
 { "PK": "METRICS#2026-11", "SK": "signups#_", "entityType": "MetricAggregate", "value": 187, "updatedAt": "2026-11-28T08:00:00Z" }
 ```
 ```json
-{ "PK": "SYS#JOBS", "SK": "notification-sweep", "entityType": "SweepWatermark", "lastSlot": "2026-11-28T08:55", "runAt": "2026-11-28T08:55:04Z", "version": 105120 }
+{ "PK": "SYS#JOBS", "SK": "notification-sweep", "entityType": "SweepWatermark", "lastSlot": "2026-11-28T08:55",
+  "leaseUntil": "2026-11-28T08:59:34Z", "leaseOwner": "<Lambda request id>", "runAt": "2026-11-28T08:55:04Z", "version": 105120 }
 ```
+(1.6, slice 004) Lease: `SET leaseUntil = now + 270 s, leaseOwner, runAt` with `attribute_not_exists(leaseUntil) OR leaseUntil < :now`; advance per fully processed slot: `SET lastSlot ADD version` with `lastSlot = :old AND leaseOwner = :me` (`attribute_not_exists(lastSlot)` on the first advance); release: `REMOVE leaseUntil` with `leaseOwner = :me`. First run (item absent): `lastSlot = slotFloor(now) − 1 slot`, no back-fill. The dev test mode never touches the item.
 `JobWatermark` names added by 002 (`account-jobs`): `inactivity` (`lastBucketDone` yyyy-mm, `runAt`), `legal-notice#<docType>#<seq4>` (`startedAt`, `bucket`, `lastKey` = GSI2 `LastEvaluatedKey`, `sent`, `skipped`, `completedAt`; `lastKey` holds a pseudonymous `sub` and is removed at completion), `reconcile` (`runAt`, counts). Global items, not exported, not purged.
 ```json
 { "PK": "RATE#signup-ip#3f9a...", "SK": "W#1795334400", "entityType": "RateLimitWindow", "count": 3, "expiresAt": 1795341600 }
@@ -591,6 +622,15 @@ Rate-limit scopes of 003 (`PETS_RATE_SCOPES` in `packages/shared/src/pets/limits
 | `pet-photo-ip` | IP prefix hash | 3,600 s | 60 | same |
 | `pet-create-sub` | sub hash | 3,600 s | 30 | `POST /v1/pets` |
 | `pet-weight-sub` | sub hash | 3,600 s | 120 | weight add, edit and delete |
+
+Rate-limit scopes of 004 (`REMINDER_RATE_SCOPES` in `packages/shared/src/reminders/limits.ts`):
+
+| Scope | Subject | Window | Limit | Route |
+|---|---|---|---|---|
+| `reminder-write-sub` | sub hash | 3,600 s | 300 | every reminder, occurrence and calendar filter write |
+| `unsubscribe-ip` | IP prefix hash | 3,600 s | 30 | `POST /v1/email/unsubscribe` (public) |
+
+004 adds no audit action: an unsubscribe writes `account.preferences.changed` (002) with `reason = changed=notify.emailReminders;via=unsubscribe`.
 
 ```json
 { "PK": "SIGNUP#9b1d0c...e4", "SK": "SIGNUP", "entityType": "PendingSignUp",
@@ -680,15 +720,15 @@ Consistency: **EC** eventual, **SC** strongly consistent (only on the base table
 | AP-13 | `GetItem PET#<petId>/REC#<recordId>`; `UpdateItem ... ConditionExpression version = :v` (`SET version = version + 1`, recompute `LSI1SK`/`LSI2SK` if the date changes); `DeleteItem ... ConditionExpression version = :v` plus its links (TransactWrite) | base | M · SC · 1 |
 | AP-14 | `Query LSI2 PK=PET#<petId>, LSI2SK begins_with REC#<category>#<date>#`, compare product/batch in memory | LSI2 | M (import aggregate) · EC · 0-3 |
 | AP-15 | course: `GetItem REC#<courseId>`; doses in range: `Query LSI1 PK=PET#<petId>, LSI1SK BETWEEN OCC#<from> AND OCC#<to>~` with `FilterExpression seriesId = :doseSeriesId`; future doses expanded from the series | LSI1 | H · EC · ≤ 3/day × days |
-| AP-16 | by pet: `Query PK=PET#<petId>, SK begins_with RSER#`; by user (active): `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with RSER#` | base / GSI1 | H · EC · ≤ 100 |
-| AP-17 | in parallel: (1) `Query GSI1 USER#<sub>, GSI1SK BETWEEN AGD#P#<from> AND AGD#P#<to>#~`, (2) same with `AGD#H#` (past done/skipped), (3) `Query GSI1 begins_with RSER#` (expand series in [from, to] on read, skipping seqs already materialised), (4) `Query LSI1 PK=USER#<sub>, LSI1SK BETWEEN TRIP#<from> AND TRIP#~` (trips whose last day is on or after `from`; keep those with entry ≤ `to`). Pet filter in memory | GSI1 + LSI1 | VH · EC · ≤ 200 per month view |
-| AP-18 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with AGD#P#` (every pending occurrence: one per active series plus pending doses), bucket overdue / today / next 30 days in the user's zone; "next 3 per pet" adds series expansion from AP-16 | GSI1 | VH · EC · ≤ 150 |
-| AP-19 | `GetItem PET#<petId>/OCC#<seriesId>#<seq>` (id decoded from `<petId>.<seriesId>.<seq>`, ConsistentRead) then `TransactWrite`: Update OCC (`state = :pending AND version = :v` → done/skipped, `GSI1SK` to `AGD#H#...`), Put next OCC (`attribute_not_exists(PK)`, deterministic seq + 1), Update RSER (`nextSeq`, `version`). Then BatchWrite the entries (delete old, put new). Snooze: Update OCC `snoozedUntil` + re-slot its entries. Idempotency-Key on the route | base | M · SC · 3 + entries |
-| AP-20 | per slot from watermark to now (max 24 h back) and per shard 0..3: `Query GSI2 GSI2PK=SLOT#<slot>#<shard>` (results sorted by `<sub>#...`, so grouped by user), then `BatchGetItem` of the entries per user in the sender | GSI2 | J every 5 min · EC · peak ≈ 2,500 per shard at 10x |
-| AP-21 | `Query PK=USER#<sub>, SK begins_with NE#` (all), or `begins_with NE#<petId>#` (one pet), then BatchWrite (re-slot = update `GSI2PK`; cancel = delete) | base | M · SC · ≤ 100 |
-| AP-22 | digest entries are `NE#DIGEST#<monday>#email` items in the same AP-20 slot query; after sending, the sender puts next Monday's entry | GSI2 | J · EC |
-| AP-23 | `Query PK=USER#<sub>, SK begins_with NOTIF#, ScanIndexForward=false, Limit 20` + cursor; unread from `COUNTERS.unreadNotifications`; mark read: TransactWrite (Update NOTIF `read = false` → true, Update COUNTERS `ADD unreadNotifications -1`) | base | H · EC · ≤ 20 per page |
-| AP-24 | `GetItem USER#<sub>/PROFILE` (`emailDeliveryStatus`, `emailSuppressedHash`); account-level SES suppression list as second guard | base | M · EC · 1 |
+| AP-16 | by pet: `Query PK=PET#<petId>, SK begins_with RSER#`; by user (active): `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with RSER#`. (1.6) create (004-A): `loadOwnedPet` then `TransactWriteItems` [ConditionCheck `META` owner + active, Put `RSER` `attribute_not_exists(PK)` (deterministic id: a failure with the same owner is a replay, and that reason wins), Put `OCC#…#000001`], then `BatchWriteItem` ≤ 9 entries; cancel / delete / split / pet inactive: spec 004 data model §3 (004-E to 004-H) | base / GSI1 | H · EC · ≤ 100 (create: M · SC, ≈ 16-22 base + 2 GSI1 + ≤ 9 GSI2 WCU) |
+| AP-17 | in parallel: (1) `Query GSI1 USER#<sub>, GSI1SK BETWEEN AGD#P#<from> AND AGD#P#<to>#~`, (2) same with `AGD#H#` (past done/skipped/cancelled), (3) `Query GSI1 begins_with RSER#` (expand series in [from, to] on read, skipping seqs already materialised, ≤ 24 months ahead, ≤ 500 items), (4) `Query GSI1 begins_with PET#active#` (names, colours; items of other pets dropped), (5, slice 010) `Query LSI1 PK=USER#<sub>, LSI1SK BETWEEN TRIP#<from> AND TRIP#~` (trips whose last day is on or after `from`; keep those with entry ≤ `to`). Pet and category filters in memory (filter stored in `CALFILTER`); range ≤ 92 days; ≤ 5 pages per query | GSI1 + LSI1 | VH · EC · ≤ 200 per month view (≈ 4 GSI1 RCU typical, ≈ 38 for 200 items, more with long notes because GSI1 projects ALL) |
+| AP-18 | `Query GSI1 GSI1PK=USER#<sub>, GSI1SK begins_with AGD#P#` (every pending occurrence: one per active series plus overrides and pending doses), bucket overdue / today / next 30 days in the user's zone; "next 3 per pet" adds series expansion from AP-16 | GSI1 | VH · EC · ≤ 150 |
+| AP-19 | (1.6) `BatchGetItem` `OCC` + `RSER` (ConsistentRead; id decoded from `<petId>.<seriesId>.<seq6>`), then done/skip: `TransactWrite` [Update OCC (`#state = :pending AND #version = :v` → done/skipped, `GSI1SK` to `AGD#H#…`, `doneKey`, `ReturnValuesOnConditionCheckFailure: ALL_OLD`), Put next OCC (`attribute_not_exists(PK)`, deterministic seq; ConditionCheck instead when an override already holds it), Update RSER (`currentSeq`, anchor, `state`, `#version = :v`), ConditionCheck `META` active], then the **pending** entries of the closed occurrence are deleted and ≤ 9 entries of the next one are put. Snooze: `UpdateItem OCC SET snoozedUntil` (`#state = :pending AND #version = :v`; current checked on the SC read) + entries before `snoozedUntil` cancelled + one `S001` wake-up entry. Reschedule / edit `this`: `UpdateItem OCC` (rewrites `LSI1SK`, `GSI1SK`, `overrides`) or a materialising `PutItem`. Idempotency-Key on create and done | base | M · SC · ≤ 4 + entries (done ≈ 10-16 base + 4 GSI1 + ≤ 18 GSI2 WCU) |
+| AP-20 | (1.6) per slot in `(max(lastSlot, now − 24 h), slotFloor(now)]`, oldest first, and per shard 0..3: `Query GSI2 GSI2PK=SLOT#<slot>#<shard>` (KEYS_ONLY, all pages; a user group split by a page boundary is merged with the next page). Groups by the `<sub>#` prefix are handed **in-process** to the sender (CD-1 A, no queue), which re-reads the entries, `PROFILE`, occurrences, series and pets with `ConsistentRead` and sub-groups by the entries' planned `slot` | GSI2 + base | J every 5 min · EC · idle 4 queries ≈ 2 RCU; peak §7 |
+| AP-21 | (1.6) re-plan on `timeZone`/`sendTime` change: `Query PK=USER#<sub>, SK begins_with NE#`, `FilterExpression #status = :pending` (≤ 200), nearest send time first, `UpdateItem` each (`#status = :pending`: `SET sendAtUtc, slot, GSI2PK, GSI2SK, computedWith, expiresAt`; a new slot in the past → `skipped: TOO_LATE`), within a 5-s budget; the rest is re-planned lazily by the sender (`computedWith` mismatch). One pet: `begins_with NE#<petId>#`; one occurrence: `begins_with NE#<petId>#<seriesId>#<seq6>#` (replace = delete pending + put; cancel = delete) | base + GSI2 | M · SC · ≤ 200 (each update = 1 base + 2 GSI2 WCU: key moved) |
+| AP-22 | digest entries are `NE#DIGEST#<monday>` items in the same AP-20 slot query; content at send time: `Query GSI1 USER#<sub> BETWEEN AGD#P# AND AGD#P#<today+7>#~` + `begins_with RSER#` (projection) + active pets; empty → `skipped: empty`; after processing, next Monday's entry `PutItem` `attribute_not_exists(PK)` | GSI2 + GSI1 | J weekly · EC · ≈ 3-6 GSI1 RCU per user |
+| AP-23 | `Query PK=USER#<sub>, SK begins_with NOTIF#, ScanIndexForward=false, Limit 20` (max 50) + signed cursor; shown as read when `read = true` or `createdAt ≤ COUNTERS.notificationsReadBefore`; unread count: `GetItem COUNTERS` (`unreadNotifications`, clamped ≥ 0); mark read: TransactWrite (Update NOTIF `#read = :false` → true, Update COUNTERS `ADD -1` with `notificationsReadBefore < :createdAt`, else a plain NOTIF update); mark all: one `UpdateItem COUNTERS SET unreadNotifications = 0, notificationsReadBefore = :now` | base | H · EC · ≤ 20 per page |
+| AP-24 | `GetItem USER#<sub>/PROFILE` (`emailDeliveryStatus`; `emailSuppressedAt`, `emailSuppressedReason` for support) by the sender and the session route (`emailDeliveryIssue`); writer `ses-events`: `Query GSI2 GSI2PK=EMAIL#<emailHmac>` → `UpdateItem PROFILE`; the account-level SES suppression list is the second guard | base + GSI2 | M · SC · 1 |
 | AP-25 | user: `Query LSI1 PK=USER#<sub>, LSI1SK begins_with DOC#, ScanIndexForward=false`; pet: `Query PK=PET#<petId>, SK begins_with PDOC#` (title and date denormalised); get: `GetItem USER#<sub>/DOC#<docId>`; usage: `COUNTERS.storageBytesUsed` | LSI1 / base | H · EC · ≤ 500 |
 | AP-26 | record → docs: `Query PK=PET#<petId>, SK begins_with LINK#REC#<recordId>#`; doc → records: for each `petId` in `Document.petIds`, `Query PK=PET#<petId>, SK begins_with LINK#DOC#<docId>#` | base | M · SC · ≤ 20 |
 | AP-27 | import: `Query PK=IMPORT#<id>` (META, FILE#, PAGE#, PROP#; or `SK = META` + `begins_with FILE#` for the status poll); list: `Query GSI1 USER#<sub>, GSI1SK begins_with IMPORT#, ScanIndexForward=false`, pending-review first in memory | base / GSI1 | H (poll every 3-10 s) · SC on poll · ≤ 50 |
@@ -715,24 +755,27 @@ Consistency: **EC** eventual, **SC** strongly consistent (only on the base table
 | AP-48 | (003) pet writes, all `TransactWriteItems` ≤ 4 items or `UpdateItem`, conditions `ownerId = :sub AND #status = :active` (+ `version = :v` with `If-Match`): create [Put `META` `attribute_not_exists(PK)`, Put `IDENT`, Put `PASSPORT#`, Update `COUNTERS`]; identification/passport [Put/Update the item, Update `META SET updatedAt`]; status [Update `META`, Update `COUNTERS`]; deletion request [Update `META` → `deleting` + `PETPURGE`, Update `COUNTERS`] then `StartExecution pet-purge`; photo [`PutItem PHOTOUP#`, `UpdateItem META SET photo…`]; weights [Put/Delete `WEIGHT#`, Update `META ADD weightCount`]. Pet purge reconciler: `Query GSI2 GSI2PK=PETPURGE, GSI2SK < <now−1h>` then `GetItem META`. Full table: 003 data model §4 | base + GSI1 + GSI2 | M · SC · 1-4 |
 | AP-47 | (v1.1) grants by pet: `Query PK=PET#<petId>, SK begins_with GRANT#`; by viewer: `Query GSI1 GSI1PK=USER#<viewerSub>, GSI1SK begins_with GRANT#`; ICS token: `GetItem ICS#<sha256(token)>/FEED`; invite: `GetItem INVITE#<sha256(token)>/INVITE`; push devices: `Query PK=USER#<sub>, SK begins_with DEVICE#` | base / GSI1 | M · EC |
 
-There is no `Scan` in this table. The only operations that read more than one partition per request are AP-17 (4 queries in parallel), AP-20 (4 shards per slot) and AP-35 (one query per month), and they are bounded.
+There is no `Scan` in this table. The only operations that read more than one partition per request are AP-17 (4 queries in parallel, 5 with 010), AP-20 (4 shards per slot, then the sender's `BatchGetItem` across the user's pet partitions) and AP-35 (one query per month), and they are bounded. The full 004 operation table (004-A to 004-M) with dev capacity is in `specs/004-reminders-calendar-email/data-model.md` §3.
 
 ## 7. Due-notification index (AP-20 to AP-22, ADR-0006)
 
-**Writing entries** (materialiser, in `services/api/src/reminders`):
-- One `NotificationEntry` per pending occurrence × lead time × channel, plus the overdue follow-ups `F1` and `F7` (FR-098, unless disabled), plus one `DIGEST` entry per opted-in user. The SK is deterministic (`keys.notificationEntry`), so re-materialising is an idempotent `PutItem`.
-- `sendAtUtc` is computed with Luxon from the local due date, the user's `sendTime` and IANA zone (or the due time for lead 0 on timed items), then `GSI2PK = SLOT#<sendSlot(sendAt, now)>#<slotShard(sub)>`. `sendSlot` never returns a slot at or before the current slot, so a slot the sweep has passed never receives a new entry.
-- Channel `inapp` entries always exist (they feed the notification centre, FR-100). `email` entries exist only when email reminders are on globally and on the reminder (FR-101, FR-072 for doses). `webpush`/`native` (v1.1/v2) are extra channels on the same index, with no new scheduler.
-- Entries are written in the same request that changes the occurrence, after its TransactWrite (BatchWrite, at most about 40 items per occurrence). The sender re-checks the occurrence, so a stale entry can never send a wrong email.
+(1.6) Implemented by slice 004. Details and the review in `specs/004-reminders-calendar-email/data-model.md` §2.3-§2.5, §5 and §9.
 
-**Sweep** (`notification-sweep`, every 5 min): read `SYS#JOBS/notification-sweep.lastSlot`; for each slot in `slotsBetween(max(lastSlot, now-24h), slotFloor(now))` and each shard `0..SLOT_SHARDS-1`: `Query GSI2 GSI2PK=SLOT#<slot>#<shard>` (paginate). Group the keys by the `<sub>#` prefix of `GSI2SK`, enqueue **one SQS message per user and slot**, then advance the watermark with `UpdateItem ... ConditionExpression lastSlot = :old` (a concurrent run cannot double-advance). Entries older than 24 h are never queried again; they stay visible in-app (FR-107).
+**Writing entries** (`services/api/src/notifications/materialise.ts`, called by `reminders/*`):
+- One `NotificationEntry` per **current** occurrence × lead: leads `L<d>` (`leadDays`), the overdue follow-ups `F001` and `F007` (FR-098, checked against `overdueFollowUps` at send time), and the snooze wake-up `S001`. At most 10 entries per occurrence (≤ 7 leads + 2 follow-ups + 1 wake-up). Plus one `DIGEST` entry per opted-in user. Channels are an attribute (`inapp` always, `email` from the series), and `email` is kept even when `notify.emailReminders` is off: preferences, suppression and user and pet status are checked at send time (plan D6). `webpush` (012) and `native` (v2) become extra channels on the same entry, with no new scheduler.
+- The SK is deterministic (`keys.notificationEntry`), so re-materialising is an idempotent `PutItem`.
+- `sendAtUtc` is computed with Luxon from the local send date (due date − lead, + 1 or + 7 for follow-ups, `snoozedUntil` for `S001`), the user's `sendTime` (or the due time for lead 0 on timed items) and IANA zone (nonexistent times move forward, ambiguous times take the earlier offset). Then `GSI2PK = SLOT#<slotFloor(sendAt)>#<slotShard(sub)>`. An entry whose slot is not after the current slot is **dropped**, not moved forward, so a slot the sweep has passed never receives a new entry.
+- Entries are written in the same request that changes the occurrence, after its transaction. Replacement deletes only the **pending** entries of the old plan; processed entries stay for their 30-day TTL. The sender re-checks everything, so a stale entry can never send a wrong email.
 
-**Sender** (`email-sender`): `BatchGetItem` the entries, `GetItem PROFILE`, then for each entry `GetItem` its occurrence (state pending, not snoozed past the slot, pet active, user active, email not suppressed, preferences on). Then:
-1. `PutItem USER#<sub>/SENT#<slot>#<channel>` with `attribute_not_exists(PK)`, `state = sending`. If it exists, stop (NFR-006: never twice; a `sending` marker older than 15 minutes raises an alarm instead of a resend).
-2. Send the grouped email through SES, then update the marker `state = sent`.
-3. For each entry: `UpdateItem ... ConditionExpression status = :pending SET status = :sent, sentAt, expiresAt REMOVE GSI2PK, GSI2SK`. Write the `Notification` items for `inapp` entries and `ADD unreadNotifications`.
+**Sweep and sender** (`notification-sweep`, EventBridge Scheduler every 5 min, CD-1 A: the sender runs in the same Lambda; there is no `email-send` queue):
+1. Lease on `SYS#JOBS/notification-sweep` (§5.4), so runs never overlap.
+2. For each slot in `slotsBetween(max(lastSlot, now − 24 h), slotFloor(now))` and each shard `0..SLOT_SHARDS-1`: `Query GSI2 GSI2PK=SLOT#<slot>#<shard>` (all pages; a user group split by a page boundary is merged). Each user group goes to the sender, paced by the SES token bucket (dev 1/s, prod 10/s) and, for groups without email, by `SWEEP_GROUPS_PER_SECOND` (dev 1, prod 20).
+3. Sender per group: `GetItem PROFILE`, `BatchGetItem` of the entries, occurrences, series and pets (all SC), `AdminGetUser` for the email (no copy in the table, open point 2 closed). Checks per entry: occurrence pending and current, not snoozed past the slot, series and pet active, user active, entry not expired. In-app: one grouped `writeNotifications` transaction. Email: `PutItem USER#<sub>/SENT#<slot>#email` with `attribute_not_exists(PK)` and `state = sending`; if it exists in `sending`, `sent` or `skipped`, no send (NFR-006; a `sending` marker older than 15 min raises the CD-2 alarm, never a resend; a `sent`/`skipped` marker with pending entries is finalised). Send through SES, then the marker becomes `sent`. Degraded modes (no sender, not on the dev allow-list, suppressed, unverified) give `skipped` with a reason and no retry.
+4. Every entry write is `#status = :pending AND #slot = :slot` (a re-planned entry is left alone): `SET status, reason, outcomes, sentAt, expiresAt REMOVE GSI2PK, GSI2SK`.
+5. **Retries**: on an SES error response the marker is `failed` and each entry is re-queued (`attempts + 1`, `retrySlot`, `GSI2PK` of a later slot) while `attempts < 3` and `slot` is ≤ 24 h old, else `skipped: SES_ERROR`. The retry run uses the marker of the entry's planned slot (`failed → sending`). Old slots are never re-queried.
+6. The watermark advances after each fully processed slot (`lastSlot = :old`); a run that hits its 240 s budget stops mid-slot safely. Entries older than 24 h are never queried again; they stay visible in-app and in the calendar (FR-107). A run that ends with `lastSlot < slotFloor(now − 15 min)` fails with `NotificationBacklogError` (CD-2 alarm).
 
-**Hot-partition analysis**: the 09:00 Europe/Paris slot (`SLOT#...T08:00` in winter, `T07:00` in summer) concentrates most entries. At 5x month-12 (NFR-008) about 10,000 entries fall into one slot, so 2,500 per shard. Reads: 2,500 keys-only items (≈ 200 bytes each) ≈ 0.5 MB per shard ≈ 63 RCU eventually consistent, read over several pages. Writes: the removal of the GSI2 attributes on send (≈ 10,000 GSI writes over the 1-2 minutes of SES sending ≈ 100-170 WCU/s in total, 25-45 per shard), far under the 1,000 WCU/s per-partition limit. Without sharding the numbers would also fit, but the shards keep headroom for 10x growth, allow parallel sweep pages, and keep one user's entries together (the shard is `fnv1a32(sub) % 4`). **Changing `SLOT_SHARDS`** later: the sweep must query `max(old, new)` shards for 24 h after the change; the materialiser uses the new value at once.
+**Hot-partition analysis (1.6, month-12 volumes of NFR-008)**: the 09:00 Europe/Paris slot (`SLOT#…T08:00` in winter, `T07:00` in summer) concentrates most entries. At month 12 (≈ 1,000 emails) it holds ≈ 1,500 entries, ≈ 375 per shard × ≈ 0.35 KB ≈ 130 KB: one page per shard, ≈ 66 RRU per run. The sender then works for ≈ 100 s at 10 emails/s, at ≈ 130 RRU/s and ≈ 130 WRU/s spread over the users' own partitions, and ≈ 15 WRU/s on GSI2 (≈ 4 per shard partition). At 5x (≈ 7,500 entries, ≈ 650 KB per shard, still one page), the slot takes 2-3 runs at the same per-second rates, because sending is paced. All of this is far under the per-partition limits (3,000 RCU, 1,000 WCU) and under the prod on-demand maximum of 1,000 WRU/s. The 4 shards are more than needed today and keep headroom for 10x growth and parallel pages. **Dev** (base 8, GSI2 3 WCU) carries ≈ 20 users (≈ 260 base WCU per busy slot, absorbed by burst) and must not be load-tested at prod volume. **Changing `SLOT_SHARDS`** later: the sweep must query `max(old, new)` shards for 24 h after the change; the materialiser uses the new value at once.
 
 ## 8. TTL (`expiresAt`, epoch seconds)
 
@@ -751,9 +794,11 @@ There is no `Scan` in this table. The only operations that read more than one pa
 | ImportFile, ImportPageResult, ExtractionProposal (confirmed) | confirmed + 30 days (decisions aggregated into metrics before) | FR-134, architecture §10 |
 | Document (status `pending_upload`) | 1 day, removed when the file becomes available | FR-114 |
 | PetPhotoUpload (003) | `requestedAt` + 1 day (the staging object is deleted after processing, else S3 `uploads/` lifecycle 31 d) | FR-056, NFR-035 |
-| NotificationEntry (sent or cancelled) | 30 days | NFR-006 debugging |
+| NotificationEntry, pending (1.6) | `sendAtUtc` + 30 days (recomputed on re-plan; an entry never processed after an outage longer than 24 h expires) | FR-107, NFR-020 |
+| NotificationEntry, processed | 30 days after processing | NFR-006 debugging |
 | SentMarker | 30 days | NFR-006 |
-| Notification | 13 months | NFR-020 |
+| Notification | 13 months (396 days) | NFR-020 |
+| CalendarFilter (004), ReminderSeries, ReminderOccurrence | none (with the account or the pet) | entity table |
 | AiQuotaUsage, MonthlyActive | 13 months | entity table |
 | Feedback | 12 months after resolution | FR-212 |
 | AiConfigHistory | 1 year | FR-198 |
@@ -771,10 +816,10 @@ TTL deletion is asynchronous (usually within a few days, no guarantee). **Every 
 - **Cancellation reasons** (003 D4 and review F-10): condition-failure items are read only through `services/api/src/platform/ddb-errors.ts` (wire format unmarshalled). `TransactionConflict`, `ThrottlingError` and capacity reasons are retried (bounded) and never mapped to 404/409.
 - **State transitions** add the state to the condition (`state = :pending AND version = :v`) so two devices cannot both complete an occurrence (FR-093).
 - **Immutability**: published rules versions (`#status = :draft` required on every update), audit entries (IAM). Legal document versions are repository content (ADR-0018): SHA-256 and append-only unit tests on the manifest, no table item.
-- **Deterministic ids**: next occurrence `seq + 1` with `attribute_not_exists(PK)`; notification entries; records created at import confirmation with `recordId = first 26 chars of base32(sha256(importId + '#' + proposalId))` and `attribute_not_exists(PK)` (FR-214).
+- **Deterministic ids**: next occurrence `seq + 1` with `attribute_not_exists(PK)`; notification entries; (1.6) reminder series `idFromKey(sub, 'reminder', <Idempotency-Key>)` and split series `idFromKey(sub, 'split', '<seriesId>#<seq>')`; notifications `ulidTime(at) + sha256(dedupeKey)` with `at` taken from persisted or event data (§5.1); records created at import confirmation with `recordId = first 26 chars of base32(sha256(importId + '#' + proposalId))` and `attribute_not_exists(PK)` (FR-214).
 - **Import confirmation** (can exceed 100 items: records, links, new pet, contacts, proposal updates): (1) `UpdateItem IMPORT META status ready_for_review → confirming` with the version (a second device gets 409 with the current state); (2) TransactWrite chunks of at most 25 items, each record put conditional on `attribute_not_exists(PK)`; when a chunk is cancelled only because items already exist, they are the same deterministic records, so the chunk is retried without them; (3) `status = confirmed`. A crash leaves `confirming`, and the same user can resume idempotently.
 - **Counters with limits** use one attribute per limit because condition expressions cannot add attributes together: `COUNTERS.activePets < :maxActivePets` (FR-057, in a TransactWrite with the pet put or reactivation), `Pet.weightCount < :maxWeightEntriesPerPet` (003, with the weight put), `QUOTA#<month>.importsCounted < :limit` (reserved at submit, released on failure; `importsCommitted` for display), `COUNTERS.storageBytesUsed <= :quota - :size` checked at presign (fast refusal) and **committed atomically** when the document becomes available (the processor refuses the document if the commit condition fails). This replaces a leak-prone reservation (abandoned uploads never consume quota).
-- **Transaction sizes** (limit 100 items, 4 MB): create pet 1-4 (003: `META`, `IDENT`, `PASSPORT#`, `COUNTERS`), pet identification/passport write 2, pet status change 1-2, pet deletion request 1-2, weight add/delete 2, pet purge final step 2 (`META` delete + `COUNTERS`), occurrence done/skip 3, record + booster reminder ≤ 5, trip create ≤ 6 (trip + 5 `TRIPREF`), document link 2-3, rules publication 2 (draft → published, previous published → superseded), import confirmation chunks ≤ 25, sign-up confirmation 6 (001, + `ACTIVITY` in 002), consent recovery 5 (001, + `ACTIVITY` in 002), acceptances ≤ 4 (002), deletion start 3 (002). Nothing approaches the limit.
+- **Transaction sizes** (limit 100 items, 4 MB): create pet 1-4 (003: `META`, `IDENT`, `PASSPORT#`, `COUNTERS`), pet identification/passport write 2, pet status change 1-2, pet deletion request 1-2, weight add/delete 2, pet purge final step 2 (`META` delete + `COUNTERS`), occurrence done/skip 3, record + booster reminder ≤ 5, trip create ≤ 6 (trip + 5 `TRIPREF`), document link 2-3, rules publication 2 (draft → published, previous published → superseded), import confirmation chunks ≤ 25, sign-up confirmation 6 (001, + `ACTIVITY` in 002), consent recovery 5 (001, + `ACTIVITY` in 002), acceptances ≤ 4 (002), deletion start 3 (002), (1.6, 004) reminder create 3, done/skip ≤ 4, split ≤ 55 (≤ 50 overrides, enforced when an override is created), mark one read 2, `writeNotification` 2, grouped sender notifications ≤ 100 (≤ 99 puts + `COUNTERS`), pet purge notification deletes ≤ 26. Nothing exceeds the limit.
 
 ## 10. Pagination cursors
 
@@ -796,7 +841,7 @@ TTL deletion is asynchronous (usually within a few days, no guarantee). **Every 
 4. **Each import**: `Query PK=IMPORT#<importId>`, delete, `META` last.
 5. **Grants received** (v1.1): `DeleteItem PET#<otherPet>/GRANT#<sub>`.
 6. **Lookups owned by the user**: for each `CalendarFeed` item, `DeleteItem ICS#<tokenHash>/FEED`; for each pending `ShareGrant.inviteTokenHash`, `DeleteItem INVITE#<hash>/INVITE`.
-7. **User partition**: `Query PK=USER#<sub>` (all items: counters, activity, consents, documents, contacts, trips and results, entries, markers, notifications, quotas, MAU markers, jobs, feedback, devices), delete, **`PROFILE` last**.
+7. **User partition**: `Query PK=USER#<sub>` (all items: counters, activity, consents, documents, contacts, trips and results, entries, markers, notifications, calendar filter (004), quotas, MAU markers, jobs, feedback, devices), delete, **`PROFILE` last**.
 8. **S3**: list and delete `vault/<sub>/`, `uploads/<sub>/`, `photos/<sub>/`, `exports/<sub>/`, `summaries/<sub>/` (including noncurrent versions where versioning is on).
 9. **Evidence**: `UpdateItem DELETION#<hmac(sub)>/EVIDENCE SET completedAt REMOVE pendingSub, deletionId, GSI2PK, GSI2SK` (leaves `requestedAt`, `completedAt`, `trigger`, `expiresAt`; FR-027). Evidence still in `PURGEPENDING` after 1 hour with a failed or absent execution is restarted by the daily reconciler (AP-41).
 
@@ -817,7 +862,7 @@ Not deleted by the purge, by design:
 
 **Pet deletion** (FR-055, 1.5: implemented by slice 003 as the Step Functions workflow `truffe-pet-health-<env>-pet-purge` with `pet-purge-worker`, spec 003 CL-12, plan D9):
 1. `POST /v1/pets/{petId}/deletion` (typed name confirmed): one transaction sets `META.status = deleting` (`GSI1SK = PET#deleting#<petId>`, `GSI2PK = PETPURGE`, `GSI2SK = <deletionRequestedAt>#<petId>`) and decrements `COUNTERS.activePets` if the pet was active. The pet is hidden at once (404 on every pet route, skipped by the export). Then `StartExecution` (name = petId).
-2. Units in order, each looping on a continuation token (≤ 200 iterations, execution timeout 1 h): `notifications` (`Query USER#<sub> begins_with NE#<petId>#` + BatchWrite deletes), `documents` (006: delete a `Document` linked only to this pet with its S3 objects, else remove the pet from `petIds`; no-op until 006), `trips` (010: remove the pet from its trips through `TRIPREF#`; no-op until 010), `s3` (every version under `photos/<sub>/<petId>/` and `uploads/<sub>/photos/<petId>/`), `partition` (`Query PET#<petId>` SC, BatchWrite deletes of every item including `PHOTOUP#`, then `TransactWriteItems` [Delete `META` `#status = :deleting`, Update `COUNTERS ADD petsTotal -1`], so a retry never decrements twice), `complete` (audit `pets.pet.deleted`).
+2. Units in order, each looping on a continuation token (≤ 200 iterations, execution timeout 1 h): `notifications` (`Query USER#<sub> begins_with NE#<petId>#` + BatchWrite deletes; (1.6, 004 review F-14) also the pet's reminder `Notification` items, which hold the pet name and reminder title: `Query USER#<sub> begins_with NOTIF#` with `FilterExpression #petId = :petId`, deleted in transactions of ≤ 25 deletes + `COUNTERS ADD unreadNotifications -<unread hits>`), `documents` (006: delete a `Document` linked only to this pet with its S3 objects, else remove the pet from `petIds`; no-op until 006), `trips` (010: remove the pet from its trips through `TRIPREF#`; no-op until 010), `s3` (every version under `photos/<sub>/<petId>/` and `uploads/<sub>/photos/<petId>/`), `partition` (`Query PET#<petId>` SC, BatchWrite deletes of every item including `PHOTOUP#`, then `TransactWriteItems` [Delete `META` `#status = :deleting`, Update `COUNTERS ADD petsTotal -1`], so a retry never decrements twice), `complete` (audit `pets.pet.deleted`).
 3. Failures: `Catch` → message to SQS `pets-failed` (ids only) → `Fail`. The daily `account-jobs` reconciler restarts pets still in `PETPURGE` after 1 hour without a running execution (`<petId>-r<n>`).
 4. The account purge needs no change: its pet unit finds `deleting` pets through GSI1 like any other.
 
@@ -835,6 +880,9 @@ Not deleted by the purge, by design:
 | Import META | ≤ 10 files inline | fine |
 | HealthRecord, Pet, Document | ≤ 4 KB (Pet `META` ≤ ≈ 8 KB with 2,000 4-byte characters of notes) | notes ≤ 2,000 chars (Zod) |
 | WeightEntry, PetPhotoUpload (003) | ≤ 1 KB | note ≤ 500 chars |
+| ReminderSeries, ReminderOccurrence (004) | ≈ 1 KB, ≤ ≈ 9 KB with 2,000-character notes (copied to GSI1, projection ALL) | notes ≤ 2,000 chars (Zod) |
+| NotificationEntry, Notification, CalendarFilter (004) | ≤ 1 KB | title ≤ 120, ≤ 20 pet ids |
+| SentMarker (004) | ≈ 80 bytes per grouped entry, ≤ 8 KB for 100 entries | entries per user and slot are bounded by active series |
 
 **Hot partitions**:
 - **Rules catalogue** (`RULES#eu-internal`): every rabies status and travel check needs the effective version. Published versions are immutable, so each Lambda container keeps decoded versions in memory for its lifetime, and the AP-36 "effective at D" lookup is cached for 60 s. Uncached reads happen at cold starts and once a minute per container: at 10x scale, well under 10 reads/s against the 3,000 RCU/s partition limit. Public "Rules and sources" requests use the same cache.
@@ -940,7 +988,7 @@ Use the classic CDK `aws-dynamodb.Table` construct in both envs (000 plan D9, AD
 | # | Point | Slice |
 |---|---|---|
 | 1 | ~~Audit entries keep the `sub` of deleted users for 1 year: confirm the legitimate-interest wording in the record of processing~~ **Closed (002, v1.4)**: stated in the Privacy Policy (spec CL-12); final legal wording tracked as OQ-6 | 002 |
-| 2 | Whether the email-sender caches the email on `PROFILE` (then sync on FR-018 email change) or calls `AdminGetUser` per message | 004 |
+| 2 | ~~Whether the email-sender caches the email on `PROFILE` (then sync on FR-018 email change) or calls `AdminGetUser` per message~~ **Closed (004, v1.6, plan D14)**: `AdminGetUser` once per user group at send time (≤ 1,000 calls at the month-12 peak, within Cognito's `UserRead` quota); no email copy in the table | 004 |
 | 3 | `Pet.rabiesSnapshot` denormalisation for the dashboard (recommended) or per-pet LSI2 queries on read | 009 |
 | 4 | Travel plan horizon cap (`TRIP_HORIZON_MONTHS = 24`), enforced by validation | 010 |
 | 5 | ~~Dev capacity: fixed provisioned or capped auto scaling~~ **Closed (000, v1.1)**: fixed provisioned, no auto scaling, 0 auto-scaling alarms (ADR-0002 orchestrator note, 000 plan D9) | 000 |

@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { setManifestForTests } from '@truffe-pet-health/shared/legal/manifest';
 import { resetAppLimitsCache } from '../platform/app-config.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
@@ -25,6 +26,9 @@ import {
 import { addWeightRoute, deleteWeightRoute, listWeights, updateWeightRoute } from './weights.ts';
 
 const ddb = mockClient(DynamoDBDocumentClient);
+
+// Reserved-word guard (NFR-006): every command a test sent must keep names in ExpressionAttributeNames.
+afterEach(() => expectAllCommandsSafe(ddb));
 const PET = '8ABCDEFGHJKMNPQRSTVWXYZ012';
 const WID = '4Q7Z2M9C1K8T3N6V0B5X2R7W1H';
 const OTHER = '7c0d1e2f-3a4b-4c5d-8e6f-0a1b2c3d4e5f';

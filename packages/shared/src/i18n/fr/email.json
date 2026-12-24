@@ -101,5 +101,37 @@
     "title": "Authentification à deux facteurs réinitialisée",
     "body": "Notre équipe de support a réinitialisé l’authentification à deux facteurs de votre compte. Configurez-la à nouveau lors de votre prochaine connexion.",
     "ignore": "Si vous n’avez pas demandé cette réinitialisation, contactez-nous sans attendre."
+  },
+  "reminderState": {
+    "scheduled": "Planifié",
+    "due_soon": "Bientôt dû",
+    "due_today": "À faire aujourd’hui",
+    "overdue": "En retard",
+    "done": "Fait",
+    "skipped": "Ignoré",
+    "cancelled": "Annulé"
+  },
+  "reminder": {
+    "subject": "Truffe : {count, plural, one {# rappel de soin} other {# rappels de soin}}",
+    "title": "Vos rappels de soin",
+    "intro": "Voici ce qui demande votre attention pour vos animaux.",
+    "petHeading": "{petName}",
+    "dueOn": "Échéance le {date}",
+    "dueOnAt": "Échéance le {date} à {time}",
+    "openItem": "Ouvrir dans Truffe",
+    "manage": "Gérer mes préférences de notification"
+  },
+  "digest": {
+    "subject": "Votre récapitulatif hebdomadaire Truffe",
+    "title": "Votre semaine avec vos animaux",
+    "intro": "Voici les éléments en retard et les échéances des 7 prochains jours.",
+    "overdueHeading": "En retard",
+    "upcomingHeading": "À venir dans les 7 jours",
+    "openCalendar": "Ouvrir le calendrier"
+  },
+  "unsubscribe": {
+    "footer": "Vous recevez cet e-mail car les rappels par e-mail sont activés sur votre compte Truffe.",
+    "link": "Se désabonner des rappels par e-mail",
+    "manageHint": "Vous pouvez aussi modifier vos préférences dans Truffe, à tout moment."
   }
 }

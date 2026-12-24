@@ -10,11 +10,16 @@ import { IntlMessageFormat } from 'intl-messageformat';
 
 const catalogue = resources.fr.email;
 
-/** Template names of the `email` namespace (everything but the shared `common` block). */
-export type EmailTemplateName = Exclude<keyof typeof catalogue, 'common'>;
+/** Groups of the `email` namespace rendered by 004 `notifications/templates.ts`, not by this mailer. */
+const NOTIFICATION_EMAIL_GROUPS = ['reminderState', 'reminder', 'digest', 'unsubscribe'] as const;
+type NotificationEmailGroup = (typeof NOTIFICATION_EMAIL_GROUPS)[number];
+
+/** Template names of the `email` namespace (everything but `common` and the 004 notification groups). */
+export type EmailTemplateName = Exclude<keyof typeof catalogue, 'common' | NotificationEmailGroup>;
 
 export const EMAIL_TEMPLATE_NAMES = Object.keys(catalogue).filter(
-  (name): name is EmailTemplateName => name !== 'common',
+  (name): name is EmailTemplateName =>
+    name !== 'common' && !(NOTIFICATION_EMAIL_GROUPS as readonly string[]).includes(name),
 );
 
 /** ICU values: `{code}`, `{date}`, `{time}`. */

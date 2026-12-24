@@ -49,7 +49,12 @@
     "save": "Save notifications",
     "saved": "Preferences saved.",
     "loadError": "Cannot load your notification preferences.",
-    "leadTimeError": "Choose at least one reminder time."
+    "leadTimeError": "Choose at least one reminder time.",
+    "emailRemindersHint": "When off, no reminder is sent by email. Account security emails are always sent.",
+    "overdueFollowUps": "Overdue follow-ups",
+    "overdueFollowUpsHint": "One follow-up 1 day and another 7 days after the due date of an unfinished reminder.",
+    "weeklyDigestHint": "Every Monday at your sending time: overdue items and items due in the next 7 days. Nothing is sent when there is nothing to report.",
+    "emailSuppressed": "Reminder emails are paused because your address could not be reached. They resume after you change your address."
   },
   "preferences": {
     "conflict": "Your preferences were changed elsewhere. Reload the page before saving.",

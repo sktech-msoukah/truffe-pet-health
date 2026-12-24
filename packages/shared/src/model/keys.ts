@@ -85,6 +85,7 @@ export const ENTITY_TYPES = [
   'NotificationEntry',
   'SentMarker',
   'Notification',
+  'CalendarFilter', // 004: persisted calendar filter (CL-14)
   'AiQuotaUsage',
   'MonthlyActive',
   'DataExport',
@@ -152,7 +153,7 @@ export type ReminderCategory =
 export type OccurrenceState = 'pending' | 'done' | 'skipped' | 'cancelled';
 export type NotificationChannel = 'inapp' | 'email' | 'webpush' | 'native';
 /** Lead time in days (FR-090) or an overdue follow-up (FR-098: +1 and +7 days). */
-export type NotificationLead = 0 | 1 | 3 | 7 | 14 | 30 | 60 | 'F1' | 'F7';
+export type NotificationLead = 0 | 1 | 3 | 7 | 14 | 30 | 60 | 'F1' | 'F7' | 'SNOOZE';
 export type ConsentDocType = 'terms' | 'privacy' | 'disc1' | 'disc2' | 'age15';
 export type ProfileStatus = 'active' | 'disabled' | 'deleting';
 export type Lang = 'fr' | 'en';
@@ -252,11 +253,133 @@ export function padSeq(n: number, width = 6): string {
   return s.padStart(width, '0');
 }
 
-/** Lead time segment: L000..L060 for days, F001/F007 for overdue follow-ups. */
+/** Lead time segment: L000..L060 for days, F001/F007 for overdue follow-ups, S001 for a snooze wake-up (004). */
 export function leadSeg(lead: NotificationLead): string {
   if (lead === 'F1') return 'F001';
   if (lead === 'F7') return 'F007';
+  if (lead === 'SNOOZE') return 'S001';
   return `L${padSeq(lead, 3)}`;
+}
+
+const DAY_LEADS: readonly number[] = [0, 1, 3, 7, 14, 30, 60];
+
+/** Inverse of `leadSeg`. Throws `KeyFormatError` for any other segment. */
+export function parseLeadSeg(value: string): NotificationLead {
+  if (value === 'F001') return 'F1';
+  if (value === 'F007') return 'F7';
+  if (value === 'S001') return 'SNOOZE';
+  const m = /^L(\d{3})$/.exec(value);
+  const days = m?.[1] === undefined ? -1 : Number(m[1]);
+  if (!DAY_LEADS.includes(days)) throw new KeyFormatError('invalid lead segment');
+  return days as NotificationLead;
+}
+
+// ---------------------------------------------------------------------------
+// Time-ordered deterministic notification id (004, data-model 2.5)
+// ---------------------------------------------------------------------------
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+/** Pure SHA-256 of a UTF-8 string (keys.ts must stay free of Node-only APIs; the test compares with node:crypto). */
+function sha256(input: string): Uint8Array {
+  const data = new TextEncoder().encode(input);
+  const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);
+  padded.set(data);
+  padded[data.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor((data.length * 8) / 0x100000000));
+  view.setUint32(padded.length - 4, (data.length * 8) >>> 0);
+  const h = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const w = new Uint32Array(64);
+  const rotr = (x: number, n: number): number => (x >>> n) | (x << (32 - n));
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15]!;
+      const b = w[i - 2]!;
+      const s0 = rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3);
+      const s1 = rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10);
+      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, hh] = h as unknown as number[] as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    for (let i = 0; i < 64; i++) {
+      const t1 =
+        (hh +
+          (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) +
+          ((e & f) ^ (~e & g)) +
+          SHA256_K[i]! +
+          w[i]!) >>>
+        0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      hh = g;
+      g = f;
+      f = e;
+      e = (d + t1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) >>> 0;
+    }
+    const add = [a, b, c, d, e, f, g, hh];
+    for (let i = 0; i < 8; i++) h[i] = (h[i]! + add[i]!) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  const ov = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) ov.setUint32(i * 4, h[i]!);
+  return out;
+}
+
+/**
+ * Deterministic, time-ordered `Id26` of a notification: 10 Crockford characters of the instant (48-bit
+ * milliseconds, as a ULID) + 16 characters of SHA-256(dedupeKey). A retry with the same inputs rewrites the
+ * same key; newer notifications sort later (read newest first with `ScanIndexForward=false`).
+ */
+export function notificationIdAt(atIso: string, dedupeKey: string): string {
+  const ms = Date.parse(atIso);
+  if (!Number.isFinite(ms) || ms < 0 || ms >= 2 ** 48) throw new KeyFormatError('invalid instant');
+  if (dedupeKey.length === 0) throw new KeyFormatError('empty dedupe key');
+  let time = '';
+  let rest = ms;
+  for (let i = 0; i < 10; i++) {
+    time = CROCKFORD.charAt(rest % 32) + time;
+    rest = Math.floor(rest / 32);
+  }
+  const digest = sha256(dedupeKey);
+  let bits = 0;
+  let acc = 0;
+  let tail = '';
+  for (let i = 0; i < 10; i++) {
+    acc = (acc << 8) | digest[i]!;
+    bits += 8;
+    while (bits >= 5) {
+      tail += CROCKFORD.charAt((acc >>> (bits - 5)) & 31);
+      bits -= 5;
+    }
+    acc &= (1 << bits) - 1;
+  }
+  return time + tail;
 }
 
 /** 'YYYY-MM' of a 'YYYY-MM-DD' local date or an ISO instant. */
@@ -485,19 +608,17 @@ export const keys = {
     PK: pk.user(sub),
     SK: `TRIP#${seg(tripId, 'tripId')}#RES#${seg(evaluatedAtIso, 'evaluatedAt')}`,
   }),
-  notificationEntry: (
-    sub: string,
-    occ: OccurrenceRef,
-    lead: NotificationLead,
-    channel: NotificationChannel,
-  ): PrimaryKey => ({
+  /** One entry per occurrence x lead (004 plan D5: the channels are an attribute, not a key segment). */
+  notificationEntry: (sub: string, occ: OccurrenceRef, lead: NotificationLead): PrimaryKey => ({
     PK: pk.user(sub),
-    SK: `NE#${seg(occ.petId, 'petId')}#${seg(occ.seriesId, 'seriesId')}#${padSeq(occ.seq)}#${leadSeg(lead)}#${channel}`,
+    SK: `NE#${seg(occ.petId, 'petId')}#${seg(occ.seriesId, 'seriesId')}#${padSeq(occ.seq)}#${leadSeg(lead)}`,
   }),
-  digestEntry: (sub: string, mondayDate: string, channel: NotificationChannel): PrimaryKey => ({
+  digestEntry: (sub: string, mondayDate: string): PrimaryKey => ({
     PK: pk.user(sub),
-    SK: `NE#DIGEST#${dateSeg(mondayDate, 'mondayDate')}#${channel}`,
+    SK: `NE#DIGEST#${dateSeg(mondayDate, 'mondayDate')}`,
   }),
+  /** Persisted calendar filter (004 CL-14). */
+  calendarFilter: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'CALFILTER' }),
   sentMarker: (sub: string, slot: string, channel: NotificationChannel): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `SENT#${slotSeg(slot)}#${channel}`,
@@ -889,6 +1010,8 @@ export const TTL_SECONDS = {
   dataExport: 7 * 86_400,
   sentMarker: 30 * 86_400,
   sentEntry: 30 * 86_400,
+  /** Pending NotificationEntry, counted from its `sendAtUtc` (004). */
+  pendingEntry: 30 * 86_400,
   unconfirmedImport: 30 * 86_400,
   proposalsAfterConfirm: 30 * 86_400,
   notification: 396 * 86_400, // 13 months
@@ -976,6 +1099,7 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
   },
   SentMarker: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   Notification: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  CalendarFilter: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
   AiQuotaUsage: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   MonthlyActive: { location: 'user-partition', exported: false, purge: 'Query USER#<sub>' },
   DataExport: {
