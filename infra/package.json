@@ -11,7 +11,7 @@
     "cdk": "cdk",
     "synth": "cdk synth -c env=dev --quiet",
     "synth:prod": "cdk synth -c env=prod -c allowNoDomain=true --quiet",
-    "synth:domain": "cdk synth -c env=dev -c domainName=example.org -c hostedZoneId=Z0000000000000000TEST --quiet"
+    "synth:domain": "cdk synth -c env=dev -c domainName=example.org -c hostedZoneId=Z0000000000000000TEST -c emailAllowList=qa@allowlist.test --quiet"
   },
   "dependencies": {
     "@truffe-pet-health/av-scanner": "*",

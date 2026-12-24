@@ -317,7 +317,8 @@ export const selfOnlyRoutes: readonly string[] = [
   'POST /v1/pets',
   'POST /v1/pets/identification-check',
   // 004: calendar and notification routes act on the token `sub` only; `GET /v1/reminders` lists the caller's series.
-  // The 11 series/occurrence routes, `POST /v1/reminders` and `GET /v1/reminders?petId` (foreign petId) are entries above. The public
+  // The 10 series/occurrence routes (3 series, 7 occurrence), `POST /v1/reminders` and `GET /v1/reminders?petId` (foreign petId) are
+  // entries above: 12 foreign-id entries in total. The public
   // `POST /v1/email/unsubscribe` is not authenticated and is not listed.
   'GET /v1/calendar',
   'GET /v1/calendar/filter',

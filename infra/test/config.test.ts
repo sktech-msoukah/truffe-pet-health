@@ -470,4 +470,34 @@ describe('resolveConfig: [S-2] non-prod SES identity requires an email allow lis
   it('does not apply to prod', () => {
     expect(() => resolve({ env: 'prod', ...DOMAIN }, withList([]))).not.toThrow();
   });
+  it('names NFR-014 and ADR-0016 and the context override in the error', () => {
+    expect(() => resolve(domainCtx, withList([]))).toThrow(/NFR-014.*ADR-0016/s);
+    expect(() => resolve(domainCtx, withList([]))).toThrow(/-c emailAllowList/);
+  });
+
+  describe('-c emailAllowList override', () => {
+    it('parses, trims and replaces the config value', () => {
+      const config = resolve(
+        { ...domainCtx, emailAllowList: ' a@allowlist.test , b@allowlist.test ,' },
+        withList(['other@allowlist.test']),
+      );
+      expect(config.emailAllowList).toEqual(['a@allowlist.test', 'b@allowlist.test']);
+    });
+    it('makes the guard pass with an empty config list', () => {
+      const config = resolve({ ...domainCtx, emailAllowList: 'qa@allowlist.test' }, withList([]));
+      expect(config.emailAllowList).toEqual(['qa@allowlist.test']);
+    });
+    it('fails on an invalid entry', () => {
+      expect(() =>
+        resolve({ ...domainCtx, emailAllowList: 'ok@allowlist.test,not-an-email' }, withList([])),
+      ).toThrow(/context "emailAllowList"/);
+    });
+    it('an empty override keeps the config value', () => {
+      const config = resolve(
+        { ...domainCtx, emailAllowList: ' , ' },
+        withList(['k@allowlist.test']),
+      );
+      expect(config.emailAllowList).toEqual(['k@allowlist.test']);
+    });
+  });
 });

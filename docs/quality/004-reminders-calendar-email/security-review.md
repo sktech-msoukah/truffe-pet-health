@@ -124,3 +124,46 @@ All 4 roles carry the env permissions boundary. There is no `iam.User`, no acces
 - **technical-writer**: runbook §6.5 (no move task; replay option (b)), SES checklist refers to the S-2 guard, S-8 in the privacy register.
 - **backend-developer** (follow-up, after OQ-1): S-5, e.g. watch 429s on the route, and consider keying the limit on the token `sub` after the signature check.
 - **frontend-developer** (follow-up): S-9, `history.replaceState` to strip the fragment after reading it.
+
+---
+
+## Round 2 (fixes 6150881..774e17f)
+
+**Verdict: CHANGES_REQUESTED (one small, blocking fix: S-11).** S-1, S-3, S-4 and S-9 are fixed and verified. The S-2 guard is correct, but it now fails the CI synth `npm run synth:all` (S-11). The fix is a few lines in the infra config or the npm script. No IAM JSON change is needed.
+
+### Results
+
+| ID | Result | Evidence |
+|---|---|---|
+| S-1 | **Fixed** | `reminders.ts`: the trust has `StringEquals` with `aws:SourceAccount` and `aws:SourceArn` = `stack.formatArn({service:'scheduler', resource:'schedule-group', resourceName: <prefix>-jobs})`. Fresh dev synth (`TruffePetHealth-Dev-Workflows`, `RemindersSweepScheduleRoleE28DC48A`): `arn:aws:scheduler:eu-west-1:<acct>:schedule-group/truffe-pet-health-dev-jobs`, which matches the `GroupName` of `RemindersSweepScheduleB7315F10` and the `JobsScheduleGroup` in Foundation. The env boundary is still attached. Test `[S-1]` runs in the 3 synth modes and asserts both keys, the group ARN, and that no `schedule/<prefix>` ARN is used |
+| S-2 | **Fixed, with a regression (S-11)** | `resolveConfig` throws `ConfigError` when `envName !== 'prod'`, an identity exists (resolved `domain`, from context or `shared.ts`, or `fallbackFromEmail` from context or the env file) and `emailAllowList` is empty. It runs before any construct is built, so it is deterministic. 5 tests: domain plus empty list throws, fallback sender plus empty list throws, domain plus list passes, no identity passes, prod is exempt. The message does not carry the `[NFR-014]` / ADR-0016 reference I suggested (cosmetic, optional). Runbook `notifications.md` §SES step 5 still describes the allow-list as a manual step. Add "enforced at synth (S-2)" when S-11 is fixed (technical-writer, optional) |
+| S-3 | **Fixed** | `DeadLetterQueueRedriveBothEnvs` (receive, delete, move tasks) now covers only `truffe-pet-health-*-dlq`. New `FailureQueueTriageBothEnvs` (`ReceiveMessage`, `DeleteMessage`, `GetQueueAttributes`) covers `*-pets-failed` and `*-notifications-failed`. No `ses-events` invoke was added (option (b)). Checked locally: valid JSON, `Version` 2012-10-17, 20 unique Sids, 5,775 characters rendered without whitespace (369 left of 6,144), which matches the README. Access Analyzer: the IAM engineer reports **0 findings** (README changelog, 2026-12-24). My re-run in this round was **not possible**: the SSO token of `AdministratorAccess-704031302855` has expired. Re-run it before `apply-iam.sh --with-maintainer-roles` (MANUAL). Follow-up R-17 (`export-failed` triage) is recorded |
+| S-4 | **Fixed** | Synthesized `RemindersSesEventsFunctionServiceRoleDefaultPolicy`: `dynamodb:UpdateItem` on the main table with `ForAllValues:StringLike dynamodb:LeadingKeys ["USER#*"]` and `Null dynamodb:LeadingKeys false`. This is the only UpdateItem statement (test `[S-4]`). The handler `suppress()` updates `Key {PK: <USER#sub from the GSI2 match>, SK: 'PROFILE'}`, and `findProfileKey` keeps only items where `PK` starts with `USER#` and `SK = PROFILE`. The PROFILE update is still allowed, and no other partition can be written. The `Query` on `index/GSI2` is unchanged and needs no LeadingKeys condition (the key is `EMAIL#<hmac>`) |
+| S-9 | **Fixed (frontend), with the residual risk accepted as a product choice** | `UnsubscribePage.tsx`: the token is read once into state, then `history.replaceState` drops the fragment and keeps the path and query. The POST runs only after `UNSUBSCRIBE_DELAY_MS` = 1,000 ms in a **visible** tab. The timer is cancelled when the tab is hidden and re-armed when it is visible again, `started` makes it run once, and the cleanup clears the timer and the listener. Tests: `[S-9]` fragment removal with the path kept, and no POST while hidden then one POST when visible. Residual risk: a scanner that runs JS in a visible tab can still unsubscribe. It is recorded as **R-18** in `orchestrator-notes.md` (owner decision: keep one-click, FR-103/US-037, or switch to a confirm button). The impact is low: it only switches reminder emails off, the user can switch them back on, and the account is not affected |
+| Sender/sweep fixes | **No new IAM impact** | `parkFailedGroup` (sender.ts) runs only `UpdateCommand` on `USER#<sub>` / entry SK, conditioned on status, the GSI2 read partition, the window and `groupFailures`, with `ReturnValuesOnConditionCheckFailure: ALL_OLD` (no extra permission). The fallback `finaliseSenderError` is also an UpdateItem. Across sender.ts and sweep.ts, the commands are Get (incl. ConsistentRead), BatchGet, Put, Update, Query on GSI2, and `AdminGetUser`. All of them are already in the sweep grant (Get, BatchGet, Query, Put, Update, Delete, BatchWrite on main, GSI1 and GSI2). There is no Scan, no TransactWrite and no ConditionCheck. The sweep role and the boundary need no change. Logs: `parkGroup` results are counts only |
+
+### New finding
+
+| ID | Severity | Area | Finding | Owner | Blocking |
+|---|---|---|---|---|---|
+| S-11 | Medium (CI break) | S-2 guard vs `synth:domain` | `infra/config/dev.ts` ships `emailAllowList: []`. `npm run synth:domain -w infra` (`-c env=dev -c domainName=example.org ...`), which is part of `synth:all` and run by `ci.yml` "CDK synth (dev, prod, domain) with cdk-nag", now throws `TruffePetHealth-Dev has an SES identity ... but an empty emailAllowList`. This was reproduced by calling `resolveConfig` with that exact context. The unit tests pass only because `test/helpers/synth.ts` injects `qa@allowlist.test`. The guard works as designed, but the shipped tooling does not satisfy it | aws-infrastructure-engineer | **yes** |
+
+Required fix for S-11 (either option keeps the guard intact):
+- (a) **Preferred:** add an optional context override `emailAllowList` (a comma-separated list, each entry validated with the schema's string rule) in `resolveConfig`, read before the guard. Append `-c emailAllowList=qa@example.org` to the `synth:domain` script. `deploy.yml` passes only `env`, `qualifier`, `appVersion` and `dockerCache`, so CI deploys cannot use it, and a local override can only make the list non-empty, which is the purpose of the guard.
+- (b) Alternatively, set `emailAllowList` in `infra/config/dev.ts` to the owner's test address now. This fails closed and is inert until SES is enabled, but it puts an address in a public repo. Not recommended (public repo).
+
+Then run `npm run synth:all` and `node scripts/check-bundles.mjs` on a clean `cdk.out`. Add a config test for the override (a valid list passes the guard, an empty value is rejected or ignored).
+
+### Validation in this round
+
+- Fresh dev `cdk.out` (8 templates) read directly for S-1 and S-4.
+- Operator policy: JSON, Version, Sids, size checked locally.
+- Access Analyzer `validate-policy`: **skipped (SSO token expired)**. I ran it on the operator policy, the new trust (`AWS::IAM::AssumeRolePolicyDocument`) and the ses-events statement, and all 3 calls failed with `Token has expired and refresh failed`. I made no AWS changes.
+
+### Hand-offs (round 2)
+
+- **aws-infrastructure-engineer:** S-11 (context override plus `synth:domain` script plus test). Optional: add the `[NFR-014]`/ADR-0016 reference to the S-2 message.
+- **Owner (MANUAL):** `aws sso login --profile AdministratorAccess-704031302855`, then re-run Access Analyzer on the rendered operator policy and apply it with `iam/apply-iam.sh --with-maintainer-roles`. Decide R-18 at the end of the project.
+- **technical-writer (optional):** in the runbook `notifications.md` SES checklist step 5, say that the allow-list is enforced at synth (S-2).
+
+Round 3 can be limited to S-11: re-check the config diff, the npm script and a green `synth:all`.

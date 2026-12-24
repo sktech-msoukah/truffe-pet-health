@@ -972,7 +972,7 @@ async function processSlot(
   let attempts = 1;
   if (!created) {
     const existing = await readMarker(sub, slot);
-    if (existing === undefined) return settleUnknown(ctx, slot, emailList);
+    if (existing === undefined) throw new MarkerMissingError();
     if (existing.state !== 'failed') {
       return handleExisting(ctx, slot, emailList, undefined, existing);
     }
@@ -1134,6 +1134,29 @@ async function deferEntry(ctx: Ctx, e: Entry): Promise<void> {
   }
 }
 
+/**
+ * The marker lost between a failed `attribute_not_exists` put and the consistent read (it cannot happen: the marker
+ * TTL is 30 days). Thrown so the group is parked and ends `SENDER_ERROR` after 3 tries (10.2 A), never looped (CR-16).
+ */
+class MarkerMissingError extends Error {
+  constructor() {
+    super('email marker missing after a failed put');
+    this.name = 'MarkerMissingError';
+  }
+}
+
+/** 10.3 rule 2 for one entry that the existing marker does not list. */
+async function deferUnlisted(
+  ctx: Ctx,
+  d: Deliverable,
+  skipReason: string | undefined,
+): Promise<void> {
+  if (skipReason !== undefined) await settleOne(ctx, d, `skipped:${skipReason}`);
+  else if (slotToDate(d.entry.slot).getTime() < ctx.now.getTime() - CATCH_UP_MS) {
+    await settleOne(ctx, d, 'skipped:TOO_LATE');
+  } else await deferEntry(ctx, d.entry);
+}
+
 /** An existing marker: finalise from it, defer what it does not list, or settle an unknown outcome. */
 async function handleExisting(
   ctx: Ctx,
@@ -1143,7 +1166,7 @@ async function handleExisting(
   known?: Marker,
 ): Promise<void> {
   const marker = known ?? (await readMarker(ctx.sub, slot));
-  if (marker === undefined) return settleUnknown(ctx, slot, emailList);
+  if (marker === undefined) throw new MarkerMissingError();
   if (marker.state === 'sent' || marker.state === 'skipped') {
     // F-06: a run crashed after SES and before the entry updates: finalise from `entrySks`, no SES call.
     const listed = new Set(marker.entrySks);
@@ -1155,21 +1178,26 @@ async function handleExisting(
       marker.state === 'sent' ? 'sent' : `skipped:${marker.reason ?? skipReason ?? 'NOT_PENDING'}`,
     );
     // 10.3 rule 2: entries the marker does not list are never lost.
-    for (const d of other) {
-      if (skipReason !== undefined) await settleOne(ctx, d, `skipped:${skipReason}`);
-      else if (slotToDate(d.entry.slot).getTime() < ctx.now.getTime() - CATCH_UP_MS) {
-        await settleOne(ctx, d, 'skipped:TOO_LATE');
-      } else await deferEntry(ctx, d.entry);
-    }
+    for (const d of other) await deferUnlisted(ctx, d, skipReason);
     return;
   }
-  if (marker.state === 'sending') return settleUnknown(ctx, slot, emailList, marker);
-  // failed
-  if (skipReason !== undefined) {
-    await setMarker(ctx, slot, 'skipped', { reason: skipReason });
-    return settleMany(ctx, emailList, `skipped:${skipReason}`);
+  if (marker.state === 'sending') {
+    // CR-15: only the entries the `sending` marker lists are part of the unknown email. The others never reached SES:
+    // rule 2 (a skip reason, TOO_LATE, or deferred to the next slot).
+    const listed = new Set(marker.entrySks);
+    const own = emailList.filter((d) => listed.has(d.entry.sk));
+    const other = emailList.filter((d) => !listed.has(d.entry.sk));
+    if (own.length > 0) await settleUnknown(ctx, slot, own, marker);
+    for (const d of other) await deferUnlisted(ctx, d, skipReason);
+    return;
   }
-  return settleUnknown(ctx, slot, emailList, marker);
+  // marker.state === 'failed'. CR-16: the only caller that can see a `failed` marker here is the skip path of
+  // `processSlot`, which always passes a `skipReason`; the send path handles `failed` itself (retryMarker) and hands
+  // over non-failed markers only. Without a reason this is a programming error: fail the group (parked, 3 tries).
+  if (skipReason === undefined)
+    throw new Error('handleExisting: failed marker without a skip reason');
+  await setMarker(ctx, slot, 'skipped', { reason: skipReason });
+  return settleMany(ctx, emailList, `skipped:${skipReason}`);
 }
 
 // ---------------------------------------------------------------------------

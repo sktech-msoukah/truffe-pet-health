@@ -118,3 +118,69 @@ The template request type is still accepted, and all 8 `send()` call sites are u
 | aws-infrastructure-engineer | CR-06, CR-07 (decision in T040), CR-11 |
 | test-writer | the tests named in CR-01, CR-02, CR-03 and CR-05, if backend-developer does not add them with the fix |
 | frontend-developer | none |
+
+## Round 2 (T038, fixes of `6150881..774e17f`)
+
+- **Reviewer:** code-reviewer (opus)
+- **Date:** 2026-12-24
+- **Scope:** `git diff 6150881 774e17f`, checked against data-model v1.2 §10 (§10.1 to §10.5). Focus: the sweep and sender state machine (`parkFailedGroup`, `settleUnknown`, `deferEntry`, the breaker, the throw order) and the `materialisedSeqs` `ADD`/`DELETE`/`size()` expressions.
+
+### Verdict: APPROVED
+
+Every finding from round 1 is resolved as §10 designed it. I found no regression in the sweep or the sender. One new finding (CR-15, minor, low likelihood) and one new nit (CR-16) can be tracked as follow-ups. Neither blocks the merge.
+
+### Quality gates run (read-only)
+
+| Gate | Result |
+|---|---|
+| `vitest run src/notifications src/reminders src/account/export-worker.test.ts src/platform/ddb-reserved.test.ts` (services/api) | **29 files, 586 tests passed** |
+| `vitest run src/notifications/scenarios` | 28 tests passed |
+| `vitest run test/constructs/reminders.test.ts test/config.test.ts` (infra) | **2 files, 87 tests passed** |
+| `expectAllCommandsSafe` in the touched suites (`sweep`, `sender`, `sender-idempotency`, `scenarios/idempotency`, `occurrences`, `occurrence-actions`, `calendar`, `digest`) | present in all 8 |
+| `grep ScanCommand / ExecuteStatement / Scan:` in the changed non-test sources | **none** |
+
+The orchestrator runs the full typecheck, the build and `cdk synth`, so I did not run them.
+
+### Resolution of the round-1 findings
+
+| ID | Resolution | Evidence |
+|---|---|---|
+| CR-01 | **Fixed** (§10.1 option a) | `materialise()` changes the `RSER` `ConditionCheck` into `Update` `ADD #ms :seq` with the condition `#version = :v AND #state = :active AND (attribute_not_exists(#ms) OR size(#ms) < :cap)`. There is no version bump and no `updatedAt` (`occurrences.ts:586-606`). `closeCurrent` sends `DELETE #ms :passed` with `{seq..candidate.seq}`, recomputed on each loop turn, or `REMOVE …, #ms` when the series ends. No path appears in two clauses (`occurrences.ts:348-385`, `passedSeqs` `:284-288`). The split sends `size(#ms) = :n` or `attribute_not_exists(#ms)`, plus `DELETE #ms :gone` (omitted when the set is empty) or `REMOVE #ms` when the old series ends (`occurrences.ts:1073-1103`). `#ms` is declared in every branch and used there, so DynamoDB raises no unused-name error. The calendar unions `storedSeqs` with `series.materialisedSeqs` (`calendar.ts:191-194`). No other writer replaces a whole existing `RSER` item: the only series `Put`s are creations (`series.ts:450`, split `occurrences.ts:1109`), and cancel is an `Update`. Tests: calendar (February to April reschedule; rescheduled then skipped), occurrences (ADD without a version bump, same If-Match after a materialisation, size failure 400, version failure 409, other owner 404, passed-seqs loop, ended `REMOVE`, split `DELETE`/size/409) |
+| CR-02 | **Fixed** (§10.2 A and B) | `GroupResult.status` is always `done`, and `in_flight` and `held` are gone. **A:** `flush` catches the throw, increments `consecutiveFailures` and halts on the 3rd failure **without** parking that group; otherwise it calls `parkGroup` and halts if the park throws (`sweep.ts:293-337`). A group that returns resets the counter (`:295`). `parkFailedGroup` matches §10.2 A step for step: `GSI2PK = :readPk` guard, `#slot >= :oldest`, `groupFailures < 2`, `ALL_OLD` through `conditionFailedItem`, "leave it" on non-pending or moved, else `finaliseSenderError`, which keeps a delivered in-app as `sent` and adds `ADD groupFailures` (`sender.ts:1197-1293`). The slot loop breaks only on `halted` or the budget (`sweep.ts:425-432`). **B:** all 6 former `in_flight` sites go through `settleUnknown` (`sender.ts:975, 984, 1026, 1146, 1166, 1172`). There is no SES call on that path. The move-aside is guarded by `GUARD` and persists `outcomes` (`sender.ts:1045-1095`). The account read, `signUnsubscribeToken` and the render now run before `putMarker('sending')`/`retryMarker`, so only `sendPace()` sits between the marker and `deliver()` (`sender.ts:945-1008`). The loop is bounded: `nextSlotAfter` is strictly after its argument (`keys.ts:440-443`), and the marker's `updatedAt` equals the `ctx.now` used for `touched`, so the retry slot always sees an age > 15 min and ends as `stuck`. Tests: poison group in N with B in N and N+1, third failure `SENDER_ERROR`, > 24 h terminal, both park guards, breaker (halt, reset, across shards), park throws, `deliver()` at most once across unknown → park → stuck |
+| CR-03 | **Fixed** | `lastSlot = if_not_exists(lastSlot, :seed)` in the lease update; `advance` is now `lastSlot = :old AND #lo = :me` with no `attribute_not_exists` branch (`sweep.ts:159, 193`). Test `sweep.test.ts:281` |
+| CR-04 | **Fixed** | `readMarker` projects `updatedAt` (`sender.ts:504`), and `settleUnknown` measures from `updatedAt ?? at` (`:1052`). An unreadable timestamp counts as old. Tests `sender.test.ts` "[CR-04]" ×2 |
+| CR-05 | **Fixed** (§10.3) | Rule 1: `retrySlot` is projected, and an entry whose `retrySlot ?? slot` is after `slotFloor(deps.now())` is dropped with no write (`sender.ts:661, 676-689`). Rule 2: `handleExisting` splits `own` from `other`; `other` gets `skipReason`, `TOO_LATE` (> 24 h on the planned slot) or `deferEntry`. `deferEntry` writes `#slot`, `sendAtUtc`, `GSI2*`, `computedWith` and `outcomes`, removes `retrySlot`, and is F-08 guarded (`sender.ts:1102-1163`). Tests cover the future-slot drop, the clock, the mixed group, the deferral (no second in-app notification), the skip reason and `TOO_LATE` |
+| CR-06 | **Fixed** | Trust `StringEquals` on `aws:SourceAccount` and `aws:SourceArn` = the **schedule group** ARN (`reminders.ts:160-170`), which is the form the EventBridge Scheduler docs give. Template assertion `reminders.test.ts` "[S-1]" (passes in dev, prod and dev-domain) |
+| CR-07 | **Fixed** | `resolveConfig` refuses a non-prod env that has an SES identity (domain or `fallbackFromEmail`) and an empty `emailAllowList` (`infra/config/index.ts:232-244`). 5 tests in `config.test.ts` |
+| CR-08 | **Fixed** | `assertOverrideCapacity` is deleted. The cap is the `size(#ms) < :cap` condition in the same transaction, so it is exact. A size-only failure (`ALL_OLD` version and state equal) maps to 400 `too_many_overrides` (`occurrences.ts:612-620`). Test "the 51st override is refused" |
+| CR-09 | **Accepted, runbook line present** | `docs/runbooks/notifications.md:410`. After §10.3 rule 2, the entries that a `TEST_CAPTURE` marker does not list are deferred, not lost (test "[CR-09]") |
+| CR-10 | **Fixed** (folded into §10.2 B) | A stuck group finalises each entry as `email: skipped:SES_UNKNOWN`, with status `sent` when its in-app was delivered. The marker stays `sending`, and the `StuckSending` metric and log are emitted (`sender.ts:1054-1060`) |
+| CR-11 | **Fixed (documented limit)** | The script header now says it is import-time only and checks the assets of the current templates only (`check-bundles.mjs:6-10`). This was the "document the limit" option |
+| CR-12 | Open (nit) | Unchanged |
+| CR-13 | Open (nit) | Unchanged |
+| CR-14 | Open (nit) | Unchanged. The new code adds `isConditionFailed` in `sender.ts:243` and the `error.name` tests stay in `sweep.ts:180, 205, 225`. Fold them in when the helper lands |
+
+### State-machine regression check
+
+| Point | Result |
+|---|---|
+| Throw order | `SweepGroupError` (halted, failed park or `SENDER_ERROR`; `failure` is the first cause), then `StuckSendingError`, then `NotificationBacklogError`, all after `release` (`sweep.ts:437-454`). A park with `finalised = 0` sets no failure, as §10.2 says. Test "end-of-run error order" |
+| Breaker | It is per run (`RunState`), so it spans shards and slots. Only run mode counts it; test mode records the error and keeps going. The 3rd group of a streak stays in its partition and is retried by the next run from the same slot. The parked groups have left that partition, so every run makes progress even with persistent per-user errors |
+| Partial group before a throw | The in-app ids are deterministic and `writeNotifications` falls back to per-item puts that are no-ops (`write.ts:107-110`), so the parked retry writes no duplicate. Entries already finalised fail the park guard and are left alone |
+| `materialisedSeqs` expressions | `ADD` with `new Set([seq])` (NS), `DELETE` with non-empty sets only (`passedSeqs` always contains `seq`; `:gone` is omitted when empty), `size()` guarded by `attribute_not_exists` (`size` of an absent path is false). The three DynamoDB behaviours that the fake table only emulates are listed in §10.1 for the T043 acceptance run |
+| Reserved words | New expressions alias `#status`, `#slot`, `#outcomes`, `#reason`, `#state`, `#version`, `#ms`, `#attempts`. Every other name used bare (`GSI2PK`, `GSI2SK`, `retrySlot`, `groupFailures`, `sentAt`, `expiresAt`, `sendAtUtc`, `computedWith`, `currentSeq`, `endsBeforeSeq`, `lastSlot`, `runAt`, `updatedAt`) is not reserved, and `expectAllCommandsSafe` passes on every touched suite |
+| No Scan | Confirmed |
+
+### New findings
+
+| ID | Severity | File:line | Finding | Fix | Owner |
+|---|---|---|---|---|---|
+| CR-15 | minor (low likelihood, non-blocking) | `services/api/src/notifications/sender.ts:1166` (`handleExisting`, `sending` branch) → `settleUnknown` `:1045-1063` | `settleUnknown(…, marker)` treats the **whole** `emailList` as part of the unknown email, including entries that the `sending` marker does not list in `entrySks`. They are moved aside, and at the stuck point they are finalised `skipped:SES_UNKNOWN`, although SES never received them, so their email is lost. §10.3 rule 2 protects unlisted entries for `sent`/`skipped` markers only. Today an unlisted entry can reach a `sending` marker only through the lazy catch-up (`eff` = an earlier slot whose outcome is unknown, after a time-zone or send-time change within those 15 minutes), so the likelihood is very low | In the `sending` branch, split `own`/`other` as the `sent`/`skipped` branch does: `own` → `settleUnknown(…, marker)`; `other` → the rule-2 handling (`TOO_LATE` after 24 h, else `deferEntry`). Add a sender test: a `sending` marker that does not list an entry → that entry is deferred, not parked | backend-developer |
+| CR-16 | nit | `sender.ts:975`, `:1146`; `:1172` | (a) The marker put fails its condition but the consistent read finds nothing: `settleUnknown` without a marker uses `touched = now`, so this case never reaches the stuck branch and would move aside forever until the entry TTL. In practice it cannot happen (the read is strongly consistent and the marker TTL is 30 days). (b) The last `failed` branch of `handleExisting` (`skipReason` undefined) is unreachable, because `processSlot` handles `failed` itself. If it were reached, it would treat a `failed` marker as an unknown outcome | Optional: treat (a) as `SES_UNKNOWN` (or throw, so the group is parked and ends `SENDER_ERROR` after 3 tries), and replace (b) with an explicit `throw new Error('unreachable')` | backend-developer |
+
+### Round-2 routing
+
+| Owner | Findings |
+|---|---|
+| backend-developer | CR-15 (follow-up, can ride with T042 or later), CR-16, CR-12, CR-13, CR-14 (nits) |
+| aws-infrastructure-engineer | none |

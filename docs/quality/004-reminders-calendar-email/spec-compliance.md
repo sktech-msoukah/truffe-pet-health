@@ -151,3 +151,66 @@ T001-T034, T036, T037 and T041 are `[X]` with their artifacts present. T035 (Pla
 ## Follow-ups that can be deferred (minor)
 
 m-1 to m-5 above. m-2 and m-3 can be closed by the T040 decision. m-4 and m-5 are wording fixes.
+
+---
+
+## Round 2 (fixes `6150881..774e17f`, review iteration 2)
+
+- **Date**: 2026-12-24 · **Reviewed**: commit `774e17f`, plus the uncommitted working tree at review time (S-11 and CR-16 in progress, see the Checks section below) · **Against**: spec.md, checklists/requirements.md, contracts/openapi.yaml, data-model.md **v1.2 §10**, the code-review and security-review reports.
+
+### Verdict
+
+**APPROVED** (spec compliance). M-1 is resolved and has regression tests. All five minor findings of round 1 are resolved. There are three new minor findings. All are documentation or comments, and none blocks the release (see below). Gate on the T042 side: the security review's round-2 blocker **S-11** (the `synth:all` domain mode broken by the S-2 guard) is not a spec item, but `npm run synth:all` must be green in CI before the merge. Its fix was uncommitted in the working tree when I reviewed.
+
+### Resolution of round-1 findings
+
+| # | Status | Evidence |
+|---|---|---|
+| M-1 (CL-04, R-1) | **Resolved** | data-model v1.2 §10.1 option (a): `RSER.materialisedSeqs` (NS) holds the exact set of stored overrides after `currentSeq`. Writers: `materialise` → `Update RSER ADD #ms :seq` with the version, state and `size(#ms) < 50` condition, and no version bump (`occurrences.ts:591-597`). The failure mapping 404 / 400 `too_many_overrides` / 409 is at `:611-620`. `assertOverrideCapacity` is deleted. `closeCurrent` does `DELETE #ms :passed`, or `REMOVE … #ms` when the series ends (`:350-351`). The split uses a size condition plus `DELETE #ms :gone` (`:1075-1092`). Readers: `calendar.ts:191-194` takes the union of `storedSeqs` and `series.materialisedSeqs`. `digest.ts:129` fixes **DM-1**, the same ghost in the Monday digest. Tests: `calendar.test.ts` `[CR-01]` (seq 3 moved from December to April: absent in December, exactly once in April with `projected: false`; rescheduled and then skipped: not projected again), `digest.test.ts` `[DM-1]`, `occurrences.test.ts:465,473,489,569,602,624`, `occurrence-actions.test.ts:516,530,542,554`. `materialisedSeqs` does not leak into the API: `toSeriesView` maps a whitelist. It is stripped from the export (`export-archive.ts`), and **DM-2** (DynamoDB sets exported as `{}`) is fixed in `stripInternal` with tests `export-worker.test.ts:434,548` |
+| m-1 (NFR-010) | **Resolved** | `tests/acceptance/cross-account/registry.ts:172` adds the foreign-id entry `GET /v1/reminders?petId={petId}` → 404. `GET /v1/reminders` stays self-only without `petId`. The contract test (`cross-account-registry.test.ts:241-251`) asserts 12 foreign-id entries + 7 self-only routes. Without the query string, they equal exactly the 18 authenticated contract routes |
+| m-2 (NFR-013, R-13) | **Resolved** | `infra/lib/constructs/reminders.ts:160-170`: the trust has `StringEquals` `aws:SourceAccount` + `aws:SourceArn` = `formatArn({service:'scheduler', resource:'schedule-group', resourceName: <prefix>-jobs})`. This is the **schedule-group** ARN, as security review S-1 requires. `JOBS_SCHEDULE_GROUP_NAME` is the same constant that Foundation uses to name the group (`foundation-stack.ts:20,106`). Test `[S-1]` (`infra/test/constructs/reminders.test.ts:97`) runs in all 3 synth modes, asserts `schedule-group/<prefix>-jobs`, and rejects a `schedule/<prefix>` ARN. The security review's round 2 confirms it in a fresh synth and finds 0 Access Analyzer findings. The role is created by CDK, so no `iam/` JSON change is needed |
+| m-3 (FR-107, R-11) | **Resolved** | `takeLease` writes `lastSlot = if_not_exists(lastSlot, :seed)` with `:seed = slotFloor(now − 5 min)` and `ReturnValues: ALL_NEW` (`sweep.ts:151-178, 381-384`). A first run that fails still leaves the seed, so the next run processes the slot in between. The test `sweep.test.ts:281` `[CR-03]` (halted first run, then the second run advances 2 slots from the persisted seed) proves it. This now matches CL-18 `(max(lastSlot, now − 24 h), …]` |
+| m-4 (NFR-010) | **Resolved** | `checklists/requirements.md:58` CHK043 now says "the 18 authenticated routes" |
+| m-5 (FR-083) | **Resolved** | `services/api/src/reminders/handler.ts:2-3` now says "occurrences (7)" (3 + 5 + 7 + 3 + 1 = 19) |
+| i18n `bell.unreadWord` (round 1, check failing) | **Resolved** | FR `{count, plural, one {non lue} other {non lues}}` and EN `{count, plural, one {unread} other {unread}}`: the same `count` placeholder and plural form in both catalogues. `packages/shared` `src/i18n` passes (3 files, 44 tests). `NotificationBell.tsx` now builds the accessible name from visible text ("Notifications", badge, visually hidden unread word), and there is no `aria-label`, so the label-in-name rule holds. The `NotificationBell`, `DayCell` and calendar web tests pass (13 files, 77 tests) |
+
+### v1.2 data-model consistency with spec.md and the contract
+
+- **`materialisedSeqs`**: this is CL-04's "skips materialised seqs" made exact, and CL-09's 50-override cap ("too_many_overrides (50 stored…)", contract line 1125) becomes an exact size condition. The error codes and statuses do not change (400 `too_many_overrides`, 409 `VERSION_CONFLICT`, 404). The materialisation no longer bumps the series version, so CL-09's `If-Match` (the series version for a projected occurrence) stays valid across sibling materialisations. This is consistent, and no contract change is needed.
+- **Skip reasons `SENDER_ERROR` and `SES_UNKNOWN`**: these are values of the internal `NotificationEntry.reason` / `outcomes`. They are **not exposed** by any route. The contract's only `skipReason` (`openapi.yaml:841`) is the user's free-text occurrence skip reason (FR-095), which is a different field. No notification-centre schema carries entry reasons, and entries and markers are excluded from the export (CHK058). The spec gives no closed list of entry reasons: CL-18 says "a failed check marks the entry `skipped` with a reason", and it cites `NO_SENDER`, `NOT_ALLOW_LISTED` and `SUPPRESSED` only as examples. So the new reasons conflict with nothing. **No contract line is needed.**
+- **CL-18 behaviour versus v1.2 §10.2/§10.3**: the "never resent" `sending` marker rule (NFR-006) is kept: `SES_UNKNOWN` is the terminal state, and the marker stays `sending`. The circuit breaker keeps CL-18's "never past a slot that is not fully processed" for systemic failures. But v1.2 adds three behaviours that CL-18 does not describe:
+  - a failing user group is moved aside to a later slot, up to 3 tries, then `SENDER_ERROR`;
+  - an unknown outcome is moved aside, then finalised `SES_UNKNOWN`;
+  - unlisted entries of a consumed marker are deferred to the next slot.
+
+  The spec should state these, so that the watermark rule and NFR-006 debugging read the same in spec.md and data-model.md. This is n-1 below.
+
+### New findings
+
+| # | Finding |
+|---|---|
+| n-1 | `[SEV: minor] [FR-101] [FR-107] [NFR-006] (CL-18)` The spec has no line for the v1.2 sender and sweep semantics. **Expected**: one sentence in CL-18 after "never past a slot that is not fully processed": "A slot counts as processed when every group is delivered, skipped or moved aside: a user group that throws is re-queued 10 minutes later up to 3 times and then skipped `SENDER_ERROR`. A group whose email outcome is unknown is re-queued until its marker is 15 minutes old and is then finalised `SES_UNKNOWN`, never resent. Entries that an already consumed marker does not list are deferred to the next slot (or `TOO_LATE` after 24 h). Three consecutive failing groups halt the run without advancing (data-model §10.2-§10.3)." → `specs/004-reminders-calendar-email/spec.md:574` → **owner: se-architect** |
+| n-2 | `[SEV: minor] [NFR-032]` The global data model v1.6 is not synced with v1.2: `materialisedSeqs`, `groupFailures`, the widened `retrySlot`, and the reasons `SENDER_ERROR` and `SES_UNKNOWN` are absent from `docs/architecture/data-model.md`. The modeller flagged this in §10.6, and it is still open. → `docs/architecture/data-model.md` (around line 304 and the ReminderSeries attributes) → **owner: se-architect** |
+| n-3 | `[SEV: minor] [NFR-010]` A comment in the registry says "The 11 series/occurrence routes, `POST /v1/reminders` and `GET /v1/reminders?petId`". There are 10 id routes (3 series + 7 occurrence), and the test asserts 12 entries in total. This is the comment only. → `tests/acceptance/cross-account/registry.ts:320` → **owner: test-writer** |
+
+All three can be deferred: log them as follow-ups (T045 final traceability or T046 checklist marking).
+
+### Checks (round 2)
+
+| Check | Result |
+|---|---|
+| Orchestrator full run (brief) | lint, typecheck, dev synth, bundle check (23 bundles), every workspace test suite: **pass**. Playwright T035 passes on the 4 projects, with the render budget measured on Chromium only |
+| `npm run typecheck` (this review, working tree) | **pass** (exit 0) |
+| Targeted tests (this review, working tree) | shared `i18n` 44/44. api `calendar`, `digest`, `occurrences`, `occurrence-actions`, `sweep`, `sender`, `sender-idempotency`, `scenarios/idempotency`, `export-worker`: 244/244. tests `contract/{cross-account-registry,openapi-004}`: 52/52. web bell, DayCell, `src/calendar`: 77/77. infra `constructs/reminders`: 39/39 |
+| `npx cdk synth -c env=dev` (this review) | **pass** (8 stacks, exit 0, output to the scratchpad). The Workflows template holds `aws:SourceArn` `…:schedule-group/truffe-pet-health-dev-jobs` |
+| `npm run synth:all` (domain mode) | not run by me. Security round 2 **S-11** says it fails at `774e17f`. The fix (context `-c emailAllowList`, `infra/package.json` `synth:domain`, config tests) was uncommitted in the working tree during this review, and so was a sender change (CR-16, `MarkerMissingError`). Both must be committed and the full suite re-run before T042 |
+
+### Updated coverage
+
+**68 of 70** checklist items are IMPLEMENTED+TESTED or IMPLEMENTED with their evidence still to come from CI, the deploy, or documentation:
+- 64 are IMPLEMENTED+TESTED. The M-1 caveat is lifted from CHK001, 006, 014, 026 and 027, and the minor caveats from CHK025 and 043. Some still have a dev run pending (T043).
+- 4 are IMPLEMENTED, with the evidence to come or documentation only (CHK062, 064, 069, 070).
+
+The other 2 are **PARTIAL** until T043 (CHK039 NFR-001 and CHK054 NFR-031 are measured on dev). Separately, CHK053 NFR-030 is **ENV-BLOCKED** (OQ-1). No item is MISSING or DEVIATES. CHK049 (NFR-022): the label-in-name fix has landed, and T035 passes on the 4 projects.
+
+`docs/quality/traceability-matrix.md` is updated: FR-083, FR-088 (PARTIAL → IMPLEMENTED+TESTED), FR-096, FR-107 and NFR-010.

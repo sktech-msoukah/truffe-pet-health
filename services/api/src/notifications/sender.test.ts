@@ -1,6 +1,6 @@
 // Tests of the sender (CL-18, data-model 2.4 and 5.5, T002 F-05 to F-09) [FR-098] [FR-101] [FR-102] [FR-104]
 // [FR-107] [NFR-006] [FR-024] [US-011].
-import { DynamoDBDocumentClient, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { slotToDate } from '@truffe-pet-health/shared/model/keys';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -758,6 +758,60 @@ describe('sender: a marker that does not list the entry, 10.3 rule 2 (T038, CR-0
       status: 'sent',
       outcomes: { inapp: 'sent', email: 'skipped:TOO_LATE' },
     });
+  });
+
+  it('[FR-102] [NFR-006] [CR-15] a `sending` marker that lists only A: A is moved aside, B is deferred (never SES_UNKNOWN), no SES call, and no resend later', async () => {
+    const [a] = seedReminder(table);
+    const [b] = seedReminder(table, { seriesId: second });
+    table.put({
+      PK: USER_PK,
+      SK: `SENT#${SLOT}#email`,
+      state: 'sending',
+      entrySks: [a!.SK],
+      attempts: 1,
+      at: '2026-11-24T08:01:00.000Z',
+      updatedAt: '2026-11-24T08:01:00.000Z',
+    });
+    const res = await processUserGroup(SUB, [a!.SK, b!.SK], makeDeps());
+    expect(deliver).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ parked: 1, deferred: 1, stuck: false });
+    expect(entry(table, a!.SK)).toMatchObject({ status: 'pending', retrySlot: '2026-11-24T08:20' });
+    const deferred = entry(table, b!.SK);
+    expect(deferred).toMatchObject({
+      status: 'pending',
+      slot: '2026-11-24T08:05',
+      outcomes: { inapp: 'sent' },
+    });
+    expect(deferred.retrySlot).toBeUndefined();
+    expect(JSON.stringify(deferred.outcomes)).not.toContain('SES_UNKNOWN');
+
+    // sender idempotency: A becomes stuck at the retry slot, still no SES call, and B is untouched by it
+    now = new Date('2026-11-24T08:21:00.000Z');
+    const stuck = await processUserGroup(SUB, [a!.SK], makeDeps());
+    expect(stuck).toMatchObject({ stuck: true });
+    expect(entry(table, a!.SK)).toMatchObject({ outcomes: { email: 'skipped:SES_UNKNOWN' } });
+    expect(entry(table, b!.SK)).toMatchObject({ status: 'pending', slot: '2026-11-24T08:05' });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('[NFR-006] [CR-16] a failed marker put followed by an empty read fails the group (parked, then SENDER_ERROR), no SES call and no write', async () => {
+    const [e] = seedReminder(table);
+    table.put({
+      PK: USER_PK,
+      SK: `SENT#${SLOT}#email`,
+      state: 'sending',
+      entrySks: [e!.SK],
+      attempts: 1,
+      at: '2026-11-24T08:01:00.000Z',
+      updatedAt: '2026-11-24T08:01:00.000Z',
+    });
+    ddb.on(GetCommand, { Key: { PK: USER_PK, SK: `SENT#${SLOT}#email` } }).resolves({});
+    await expect(processUserGroup(SUB, [e!.SK], makeDeps())).rejects.toThrow(
+      'email marker missing',
+    );
+    expect(deliver).not.toHaveBeenCalled();
+    expect(entry(table, e!.SK)).toMatchObject({ status: 'pending' });
+    expect(entry(table, e!.SK).retrySlot).toBeUndefined();
   });
 
   it('[CR-09] a test-mode marker on a real slot consumes the entries it listed; the others are deferred, not lost', async () => {
