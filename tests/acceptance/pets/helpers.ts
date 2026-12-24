@@ -112,6 +112,13 @@ export interface ErrBody {
   };
 }
 
+/** Issues with `path` normalised to the contract form (see `issuePath`). */
+export function normIssues(
+  issues: { path: string | string[]; code: string }[] | undefined,
+): { path: string; code: string }[] {
+  return (issues ?? []).map((i) => ({ path: issuePath(i), code: i.code }));
+}
+
 /** Issue path as the contract names it (`name`): the API sends `['body','name']`, the first segment is the request part. */
 export function issuePath(i: { path: string | string[] }): string {
   if (typeof i.path === 'string') return i.path;

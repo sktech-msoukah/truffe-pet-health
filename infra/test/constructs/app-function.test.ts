@@ -184,6 +184,9 @@ describe('AppFunction (PFR-014)', () => {
     expect(existsSync(resolve(REPO_ROOT, 'infra', 'cdk.json'))).toBe(true);
     expect(ESM_REQUIRE_BANNER).toContain('createRequire');
     expect(ESM_REQUIRE_BANNER).toContain('import.meta.url');
+    // CommonJS globals some dependencies read at init (libheif-js: __dirname, T043 on dev).
+    expect(ESM_REQUIRE_BANNER).toContain('const __filename =');
+    expect(ESM_REQUIRE_BANNER).toContain('const __dirname =');
   });
 });
 

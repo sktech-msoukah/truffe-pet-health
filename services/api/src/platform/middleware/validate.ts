@@ -25,6 +25,13 @@ export interface RequestSchemas<TPath = unknown, TQuery = unknown, TBody = unkno
   body?: z.ZodType<TBody>;
 }
 
+/** Wire code of an issue: a refine's `params.code` (contract codes such as `one_decimal_max`) else the Zod code. */
+const wireCode = (issue: z.core.$ZodIssue): string => {
+  if (issue.code !== 'custom') return issue.code;
+  const code = (issue.params as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : issue.code;
+};
+
 /** Maps Zod issues to `{ path, code }` (prefixed with the request location). Values are dropped. */
 export const toValidationIssues = (
   location: RequestLocation,
@@ -32,7 +39,7 @@ export const toValidationIssues = (
 ): ValidationIssue[] =>
   issues.map((issue) => ({
     path: [location, ...issue.path.map((key) => (typeof key === 'number' ? key : String(key)))],
-    code: issue.code,
+    code: wireCode(issue),
   }));
 
 /** `ValidationError` with the contract details shape. */

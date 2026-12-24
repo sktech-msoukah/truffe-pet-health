@@ -8,6 +8,7 @@ import {
   getPet,
   ifMatch,
   LATENCY_BUDGET_MS,
+  normIssues,
   p95,
   setPreferences,
   startSuite,
@@ -103,7 +104,7 @@ describe.skipIf(!enabled)('US-021 acceptance (dev)', { timeout: 120_000 }, () =>
   it('[FR-050] a passport issued in the future is refused; delete removes it', async () => {
     const future = await putPassport(catId, { number: 'X', issueDate: '2999-01-01' }, 1);
     expect(future.status).toBe(400);
-    expect(future.body.details?.issues).toContainEqual({
+    expect(normIssues(future.body.details?.issues)).toContainEqual({
       path: 'issueDate',
       code: 'date_in_future',
     });
@@ -142,7 +143,7 @@ describe.skipIf(!enabled)('US-021 acceptance (dev)', { timeout: 120_000 }, () =>
       headers: ifMatch(got.body.pet.version),
     });
     expect(res.status).toBe(400);
-    expect(res.body.details?.issues).toContainEqual({
+    expect(normIssues(res.body.details?.issues)).toContainEqual({
       path: 'frenchCategory',
       code: 'not_applicable',
     });
@@ -159,7 +160,7 @@ describe.skipIf(!enabled)('US-021 acceptance (dev)', { timeout: 120_000 }, () =>
       headers: ifMatch(got.body.pet.version),
     });
     expect(res.status).toBe(400);
-    expect(res.body.details?.issues).toContainEqual({
+    expect(normIssues(res.body.details?.issues)).toContainEqual({
       path: 'frenchCategory',
       code: 'not_applicable',
     });

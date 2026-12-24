@@ -17,6 +17,7 @@ import {
   idemKey,
   issuePath,
   LATENCY_BUDGET_MS,
+  normIssues,
   p95,
   s3KeysUnder,
   setStatus,
@@ -168,7 +169,7 @@ describe.skipIf(!enabled)('US-020 acceptance (dev)', { timeout: 120_000 }, () =>
   it('[FR-058] [FR-051] a cat cannot carry a French category', async () => {
     const res = await createPet(s, { name: 'Chat', species: 'cat', frenchCategory: 'cat1' });
     expect(res.status).toBe(400);
-    expect((res.body as unknown as ErrBody).details?.issues).toContainEqual({
+    expect(normIssues((res.body as unknown as ErrBody).details?.issues)).toContainEqual({
       path: 'frenchCategory',
       code: 'not_applicable',
     });

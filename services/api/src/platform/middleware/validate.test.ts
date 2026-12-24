@@ -117,6 +117,27 @@ describe('request validation', () => {
   });
 });
 
+describe('[PFR-015] refine contract codes', () => {
+  it('[FR-059] a custom issue carries its params.code on the wire (one_decimal_max, T043 on dev)', () => {
+    const issues = toValidationIssues('body', [
+      {
+        code: 'custom',
+        path: ['kg'],
+        message: 'one_decimal_max',
+        params: { code: 'one_decimal_max' },
+        input: 23.45,
+      },
+      { code: 'custom', path: ['x'], message: 'x', params: { code: 'Not A Code!' }, input: 1 },
+      { code: 'custom', path: ['y'], message: 'y', input: 1 },
+    ]);
+    expect(issues).toEqual([
+      { path: ['body', 'kg'], code: 'one_decimal_max' },
+      { path: ['body', 'x'], code: 'custom' },
+      { path: ['body', 'y'], code: 'custom' },
+    ]);
+  });
+});
+
 describe('validate middleware', () => {
   it('[PFR-015] stores the validated input on the context before the handler', async () => {
     let seen: PlatformContext | undefined;
