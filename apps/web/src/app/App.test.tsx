@@ -1,5 +1,5 @@
 import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router';
 import { Layout } from './Layout.tsx';
@@ -39,17 +39,20 @@ type Messages = (typeof resources)['fr']['common'];
 
 interface RenderOptions {
   signedIn?: boolean;
+  staff?: boolean;
 }
 
 let accountLang: SupportedLang = 'fr';
+let staffRoles: string[] = [];
 
 async function renderAt(
   path: string,
   lng: SupportedLang = 'fr',
-  { signedIn = false }: RenderOptions = {},
+  { signedIn = false, staff = false }: RenderOptions = {},
 ): Promise<ReturnType<typeof render> & { router: ReturnType<typeof createMemoryRouter> }> {
   await initI18n({ lng });
   accountLang = lng;
+  staffRoles = staff ? ['support'] : [];
   auth.hasSession.mockResolvedValue(signedIn);
   const router = createMemoryRouter(createRoutes(), { initialEntries: [path] });
   const utils = render(<App router={router} />);
@@ -85,6 +88,7 @@ beforeEach(() => {
         language: accountLang,
         timeZone: 'Europe/Brussels',
         mfaEnabled: false,
+        staffRoles,
         createdAt: '2026-01-01T00:00:00.000Z',
       });
     },
@@ -205,7 +209,7 @@ describe('landmarks, skip link and focus', () => {
 
   it('[PLT-03] [PFR-020] [NFR-022] focus moves to the main heading after a route change, not on first load', async () => {
     const user = userEvent.setup();
-    await renderAt('/', 'fr', { signedIn: true });
+    await renderAt('/', 'fr', { signedIn: true, staff: true });
     const home = await screen.findByRole('heading', { level: 1 });
     expect(home).not.toHaveFocus();
 
@@ -230,6 +234,29 @@ describe('landmarks, skip link and focus', () => {
       'aria-current',
       'page',
     );
+  });
+});
+
+describe('Administration link is staff-only', () => {
+  it('[NFR-022] [FR-190] anonymous and signed-in non-staff users have no Administration link', async () => {
+    await renderAt('/', 'en');
+    await screen.findByRole('heading', { level: 1 });
+    const anonNav = screen.getByRole('navigation', { name: 'Main navigation' });
+    await within(anonNav).findByRole('link', { name: 'Sign in' });
+    expect(within(anonNav).queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
+    cleanup();
+
+    await renderAt('/app', 'en', { signedIn: true });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    await within(nav).findByRole('link', { name: 'Settings' });
+    expect(within(nav).queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
+  });
+
+  it('[NFR-022] [FR-190] staff have exactly one Administration link', async () => {
+    await renderAt('/app', 'en', { signedIn: true, staff: true });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    await within(nav).findByRole('link', { name: 'Administration' });
+    expect(within(nav).getAllByRole('link', { name: 'Administration' })).toHaveLength(1);
   });
 });
 
