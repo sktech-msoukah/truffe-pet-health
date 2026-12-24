@@ -24,7 +24,7 @@ Owners plan care with recurring reminders. They see every active pet's reminders
 
 Reminder emails and the Monday digest are planned per occurrence and lead time in the user's zone (DST-safe, month-end clamped). A 5-minute EventBridge Scheduler sweep (ADR-0006) groups them per user and slot, sends them through SES with one-click unsubscribe, and records idempotent markers. On dev there is no SES sender (OQ-1), so the email step degrades like the 002 mailer: `skipped`, no retry, and the in-app notification is still created. SES bounces and complaints suppress reminder emails and raise an in-app banner. FR-099 (cancel the reminders of a deceased or rehomed pet) plugs into 003's status hook.
 
-New runtime pieces: `api-reminders` (18 routes, one of them public), `notification-sweep` (scheduled, with the in-process sender of CD-1 A), `ses-events` (EventBridge), one schedule, one SES event destination, one EventBridge rule, one SQS failure queue without a consumer, and the CD-2 alarm.
+New runtime pieces: `api-reminders` (19 routes, one of them public), `notification-sweep` (scheduled, with the in-process sender of CD-1 A), `ses-events` (EventBridge), one schedule, one SES event destination, one EventBridge rule, one SQS failure queue without a consumer, and the CD-2 alarm.
 
 ## Technical Context
 
@@ -48,14 +48,14 @@ Executors check every API in Context7 first, and pin versions (constitution III)
 - Every wait has a timeout.
 - No SES enablement.
 
-**Scale/scope**: 3 new Lambda functions per env, 1 schedule, 1 SES event destination, 1 EventBridge rule, 1 SQS queue, 1 alarm (CD-2), 18 routes, 6 web pages or dialogs and about 12 components.
+**Scale/scope**: 3 new Lambda functions per env, 1 schedule, 1 SES event destination, 1 EventBridge rule, 1 SQS queue, 1 alarm (CD-2), 19 routes, 6 web pages or dialogs and about 12 components.
 
 ### AWS Architecture Impact (factory default stack, see the `aws-stack-standards` skill)
 
 **Requirements covered**: FR-083 to FR-107; US-031 to US-039 (+ re-runs of US-008, US-011, US-022); NFR-001, 002, 006, 009, 010, 011, 013, 014, 020, 021, 022, 023, 024, 029, 030 (partly, OQ-1), 031, 032, 034.
 
-**API Gateway (HTTP API)** `truffe-pet-health-<env>-api`, JWT authorizer unchanged. New Lambda integration `api-reminders` with the 18 routes of [contracts/openapi.yaml](./contracts/openapi.yaml):
-- 17 routes on the JWT authorizer:
+**API Gateway (HTTP API)** `truffe-pet-health-<env>-api`, JWT authorizer unchanged. New Lambda integration `api-reminders` with the 19 routes of [contracts/openapi.yaml](./contracts/openapi.yaml):
+- 18 routes on the JWT authorizer:
   - calendar: `GET /v1/calendar`, `GET|PUT /v1/calendar/filter`
   - reminders: `GET|POST /v1/reminders`, `GET|DELETE /v1/reminders/{seriesId}`, `POST /v1/reminders/{seriesId}/cancel`
   - occurrences: `GET|PATCH /v1/occurrences/{occurrenceId}`, `POST /v1/occurrences/{occurrenceId}/{done|skip|reschedule}`, `POST|DELETE /v1/occurrences/{occurrenceId}/snooze`
@@ -178,7 +178,7 @@ _GATE: must pass before Phase 0 research. Re-checked after Phase 1 design._
 - [x] Every FR/US/NFR in spec.md is mapped to tasks and tests (Principle IX): tasks.md "Traceability" maps 25 FRs, 9 USs, 4 re-run scenarios and 19 NFRs.
 - [x] Default AWS serverless stack (Principle X): HTTP API, Lambda, DynamoDB, EventBridge Scheduler, EventBridge, SES, SQS, CDK. No deviation. CD-1 A refines ADR-0006 and ADR-0003 within the default stack (amendment notes, T009).
 - [x] OIDC-only delivery; `iam/` JSON updated for every new permission (Principle XI): T007 (pre-check, deploy-role smoke invoke, maintainer policies) and T032 (post-synth reconciliation, size table, changelog).
-- [x] Authorizer + in-handler authorization on every route; Zod at boundaries: 17 routes on the JWT authorizer with the session guard and `loadOwnedPet` (404); the one public route is listed in `PUBLIC_ROUTES`, verifies an HMAC token, is rate-limited and throttled, and is POST only. Schemas live in `packages/shared/src/api/{reminders,notifications}.ts`. `ses-events` validates the event with a Zod schema and trusts only its env's configuration-set tag.
+- [x] Authorizer + in-handler authorization on every route; Zod at boundaries: 18 routes on the JWT authorizer with the session guard and `loadOwnedPet` (404); the one public route is listed in `PUBLIC_ROUTES`, verifies an HMAC token, is rate-limited and throttled, and is POST only. Schemas live in `packages/shared/src/api/{reminders,notifications}.ts`. `ses-events` validates the event with a Zod schema and trusts only its env's configuration-set tag.
 - [x] No `Scan`; keys match data-model.md: GetItem, BatchGetItem, Query, TransactWrite and BatchWrite only; the sweep uses the GSI2 `SLOT#` bucket and the bounce lookup uses GSI2 `EMAIL#`.
 - [x] Types/schemas in `packages/shared` (Principle II); strict TypeScript (Principle V).
 - [x] Pay-per-use, no idle fixed cost, Budgets per env (Principle X): ≈ USD 0.12-0.20 per env per month with the recommended options; no event source mapping, no idle poller; the only fixed item is the CD-2 alarm (owner decision).
@@ -235,7 +235,7 @@ services/api/src/
 ├── notifications/centre.ts                + list, unread count, mark read
 ├── notifications/ses-events.ts            + EventBridge handler (bounce, complaint)
 ├── notifications/sweep-handler.ts         + Lambda entry of notification-sweep
-├── reminders/handler.ts                   + router (18 routes)
+├── reminders/handler.ts                   + router (19 routes)
 ├── reminders/series.ts                    + createSeries (also the internal API for 005/007/010), list, get, cancel, delete
 ├── reminders/occurrences.ts               + get, done, snooze, unsnooze, skip, reschedule, patch (this|following, split)
 ├── reminders/calendar.ts                  + calendar read (AP-17 + expansion), filter get/put

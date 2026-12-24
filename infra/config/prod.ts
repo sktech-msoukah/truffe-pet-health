@@ -39,4 +39,5 @@ export const prodConfig: EnvConfig = {
   extraCorsOrigins: [],
   hstsPreload: true,
   allowClockOverride: false,
+  notifications: { sesSendRatePerSecond: 10, sweepGroupsPerSecond: 20 },
 };

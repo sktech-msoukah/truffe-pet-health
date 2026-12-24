@@ -143,6 +143,13 @@ export const envConfigSchema = z
      * clock. Never true for prod: the schema refuses it, so a prod synth fails.
      */
     allowClockOverride: z.boolean(),
+    /** Reminder sweep pacing (004, plan "Configuration"): SES send rate and groups per second. */
+    notifications: z
+      .object({
+        sesSendRatePerSecond: z.number().int().positive(),
+        sweepGroupsPerSecond: z.number().int().positive(),
+      })
+      .readonly(),
   })
   .superRefine((value, ctx) => {
     if (value.envName === 'prod' && value.allowClockOverride) {

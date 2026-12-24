@@ -606,7 +606,7 @@ FR-083 to FR-107 as copied above, with CL-01 to CL-28. No other FR is implemente
 ### Measurable Outcomes
 
 - **SC-004-001**: every scenario of US-031 to US-039 and the four re-runs passes as an automated test. The dev-verifiable parts run on dev, in FR and EN where text is asserted (NFR-032). The ENV-BLOCKED parts are listed in the QA report with their unit-level evidence.
-- **SC-004-002**: the cross-account suite covers the 17 authenticated reminder routes, and user B gets 404 on each (NFR-010).
+- **SC-004-002**: the cross-account suite covers the 18 authenticated reminder routes, and user B gets 404 on each (NFR-010).
 - **SC-004-003**: the DST matrix (Europe/Paris 2027-03-28 and 2027-10-31, America/New_York 2027-03-14, Pacific/Auckland 2027-04-04, send times 00:00, 02:30, 09:00 and 23:55), the month-end matrix (every 29th, 30th and 31st across 24 months) and the leap-year cases all pass (NFR-023).
 - **SC-004-004**: in the idempotency suite, two concurrent sweep runs, a sender retried after a simulated timeout, a duplicate done, and an SES failure followed by a retry each produce at most one email attempt and one in-app notification per entry (NFR-006, NFR-034).
 - **SC-004-005**: on dev, the sweep runs every 5 minutes. The post-deploy smoke reads `lagSeconds` ≤ 900, and the probe and the test mode answer without error.

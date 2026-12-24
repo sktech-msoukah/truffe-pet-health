@@ -134,6 +134,8 @@ export interface AppFunctionProps extends AppFunctionBaseProps {
   /** Default 10 s (PFR-014); API routes must stay at or below 29 s. */
   readonly timeout?: Duration;
   readonly ephemeralStorageSize?: Size;
+  /** Default `Tracing.ACTIVE`; the notification sweep passes through (CD-4). */
+  readonly tracing?: Tracing;
   /**
    * Explicit physical role name `truffe-pet-health-<env>-<roleName>` (e.g. `doc-processor-role`),
    * for resource policies that name the role (000 D11). The role keeps the managed
@@ -196,10 +198,13 @@ export class AppFunction extends Construct {
   public readonly logGroup: LogGroup;
   /** `truffe-pet-health-<env>-<name>`. */
   public readonly functionName: string;
+  /** Absolute path of the handler entry (read by the D17 import scan of the SSM grant test). */
+  public readonly entryPath: string;
 
   public constructor(scope: Construct, id: string, props: AppFunctionProps) {
     super(scope, id);
     this.functionName = resourceName(props.config, props.name);
+    this.entryPath = isAbsolute(props.entry) ? props.entry : resolve(REPO_ROOT, props.entry);
     const environment = appFunctionEnvironment(props);
     this.logGroup = createAppLogGroup(this, 'LogGroup', props.config, props.name);
 
@@ -230,7 +235,7 @@ export class AppFunction extends Construct {
       logGroup: this.logGroup,
       loggingFormat: LoggingFormat.JSON,
       applicationLogLevelV2: ApplicationLogLevel.INFO,
-      tracing: Tracing.ACTIVE,
+      tracing: props.tracing ?? Tracing.ACTIVE,
       environment,
       projectRoot: REPO_ROOT,
       depsLockFilePath: ROOT_LOCKFILE,

@@ -9,11 +9,14 @@
 // The configuration set is the default set of the identity; its event destinations (EventBridge,
 // through `EnvScopedRule` with an `envField` on the `ses:configuration-set` tag) are added by 004.
 import { CfnOutput } from 'aws-cdk-lib';
+import { EventBus } from 'aws-cdk-lib/aws-events';
 import { PublicHostedZone, TxtRecord, type IPublicHostedZone } from 'aws-cdk-lib/aws-route53';
 import {
   ConfigurationSet,
   ConfigurationSetTlsPolicy,
   DkimIdentity,
+  EmailSendingEvent,
+  EventDestination,
   EasyDkimSigningKeyLength,
   EmailIdentity,
   Identity,
@@ -121,6 +124,16 @@ export class MessagingStack extends AppStack {
       suppressionReasons: SuppressionReasons.BOUNCES_AND_COMPLAINTS,
       tlsPolicy: ConfigurationSetTlsPolicy.REQUIRE,
       sendingEnabled: true,
+    });
+
+    // Bounce and complaint events go to the default event bus (free, no SNS). The `ses-events` rule of
+    // the Workflows stack filters on this configuration-set tag (004 plan D13). Nothing is enabled.
+    this.configurationSet.addEventDestination('BounceComplaintToEventBus', {
+      configurationSetEventDestinationName: 'bounce-complaint-eventbridge',
+      destination: EventDestination.eventBus(
+        EventBus.fromEventBusName(this, 'DefaultBus', 'default'),
+      ),
+      events: [EmailSendingEvent.BOUNCE, EmailSendingEvent.COMPLAINT],
     });
 
     // --- Identity ----------------------------------------------------------------------------

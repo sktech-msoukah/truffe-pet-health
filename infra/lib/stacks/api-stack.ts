@@ -155,6 +155,47 @@ export const PETS_TABLE_ACTIONS = [
   'dynamodb:DeleteItem',
   'dynamodb:Query',
   'dynamodb:ConditionCheckItem',
+  // FR-099 listener (004, plan D15): cancels the NE# entries of a pet that became deceased or rehomed.
+  'dynamodb:BatchWriteItem',
+] as const;
+
+/** Public one-click unsubscribe (004, FR-103): route throttle rate 1 / burst 5 (NFR-011). */
+export const UNSUBSCRIBE_ROUTE_KEY = 'POST /v1/email/unsubscribe';
+export const UNSUBSCRIBE_THROTTLE = { rateLimit: 1, burstLimit: 5 } as const;
+
+/** The routes of `api-reminders` (contracts/openapi.yaml of 004): 18 on the JWT authorizer + 1 public. */
+export const REMINDERS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/calendar' },
+  { method: HttpMethod.GET, path: '/v1/calendar/filter' },
+  { method: HttpMethod.PUT, path: '/v1/calendar/filter' },
+  { method: HttpMethod.GET, path: '/v1/reminders' },
+  { method: HttpMethod.POST, path: '/v1/reminders' },
+  { method: HttpMethod.GET, path: '/v1/reminders/{seriesId}' },
+  { method: HttpMethod.DELETE, path: '/v1/reminders/{seriesId}' },
+  { method: HttpMethod.POST, path: '/v1/reminders/{seriesId}/cancel' },
+  { method: HttpMethod.GET, path: '/v1/occurrences/{occurrenceId}' },
+  { method: HttpMethod.PATCH, path: '/v1/occurrences/{occurrenceId}' },
+  { method: HttpMethod.POST, path: '/v1/occurrences/{occurrenceId}/done' },
+  { method: HttpMethod.POST, path: '/v1/occurrences/{occurrenceId}/snooze' },
+  { method: HttpMethod.DELETE, path: '/v1/occurrences/{occurrenceId}/snooze' },
+  { method: HttpMethod.POST, path: '/v1/occurrences/{occurrenceId}/skip' },
+  { method: HttpMethod.POST, path: '/v1/occurrences/{occurrenceId}/reschedule' },
+  { method: HttpMethod.GET, path: '/v1/notifications' },
+  { method: HttpMethod.GET, path: '/v1/notifications/unread-count' },
+  { method: HttpMethod.POST, path: '/v1/notifications/read' },
+  { method: HttpMethod.POST, path: '/v1/email/unsubscribe' },
+];
+
+/** Main table actions of `api-reminders` (plan 004, D17); no Scan, no PartiQL. `TransactWriteItems` has no IAM action of its own. */
+export const REMINDERS_TABLE_ACTIONS = [
+  'dynamodb:GetItem',
+  'dynamodb:BatchGetItem',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+  'dynamodb:BatchWriteItem',
+  'dynamodb:Query',
+  'dynamodb:ConditionCheckItem',
 ] as const;
 
 /** Cognito admin actions of `api-account` (pool ARN only). No `AdminDeleteUser` (001 D19). */
@@ -232,6 +273,8 @@ export class ApiStack extends AppStack {
   public readonly adminFunction: AppFunction;
   /** Pets, identification, passport, photo and weights (003, plan D1). */
   public readonly petsFunction: AppFunction;
+  /** Calendar, reminders, occurrences, notification centre, public unsubscribe (004). */
+  public readonly remindersFunction: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -333,6 +376,10 @@ export class ApiStack extends AppStack {
           },
         ]),
       ),
+      [UNSUBSCRIBE_ROUTE_KEY]: {
+        ThrottlingRateLimit: UNSUBSCRIBE_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: UNSUBSCRIBE_THROTTLE.burstLimit,
+      },
       [PET_PHOTO_UPLOAD_ROUTE_KEY]: {
         ThrottlingRateLimit: PET_PHOTO_UPLOAD_THROTTLE.rateLimit,
         ThrottlingBurstLimit: PET_PHOTO_UPLOAD_THROTTLE.burstLimit,
@@ -580,6 +627,8 @@ export class ApiStack extends AppStack {
       'dynamodb:UpdateItem',
       'dynamodb:DeleteItem',
       'dynamodb:Query',
+      // 004 preferences listener: replanUser (NE# Query + batch put/delete) and the digest entry.
+      'dynamodb:BatchWriteItem',
     );
     auditTable.grant(accFn, 'dynamodb:PutItem');
     accFn.addToRolePolicy(
@@ -826,6 +875,54 @@ export class ApiStack extends AppStack {
     for (const { method, path } of PETS_ROUTES) {
       const route = this.routes.addRoute({ method, path, integration: petsIntegration });
       // RouteSettings name the throttled photo route by key only: order the stage after it.
+      this.httpApi.defaultStage?.node.addDependency(route);
+    }
+
+    // --- api-reminders (004): 18 JWT routes + the public unsubscribe, one function ---------------
+    this.remindersFunction = new AppFunction(this, 'RemindersFunction', {
+      config,
+      name: 'api-reminders',
+      metricsContext: 'Reminders',
+      entry: 'services/api/src/reminders/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(10),
+      description:
+        'Calendar, reminder series, occurrences, notification centre, email unsubscribe (004).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        AUDIT_TABLE_NAME: auditTable.tableName,
+      },
+    });
+    const remindersFn = this.remindersFunction.fn;
+    // Table and GSI1 (calendar and series reads): literal ARNs, never index/*. No GSI2, no LSI1.
+    remindersFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...REMINDERS_TABLE_ACTIONS],
+        resources: [mainTable.tableArn, `${mainTable.tableArn}/index/${MAIN_INDEX.GSI1}`],
+      }),
+    );
+    // Audit table: append only (unsubscribe), the table ARN itself.
+    remindersFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:PutItem'],
+        resources: [auditTable.tableArn],
+      }),
+    );
+    remindersFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        // cursor-hmac-key: list cursors. email-hmac-key: root of the rate-limit subject hash and of the
+        // `unsubscribe` subkey (platform/secrets.ts unsubscribeHmac reads no other parameter) (D17).
+        resources: hmacKeyArns,
+      }),
+    );
+    const remindersIntegration = new HttpLambdaIntegration('RemindersIntegration', remindersFn);
+    for (const { method, path } of REMINDERS_ROUTES) {
+      const route = this.routes.addRoute({ method, path, integration: remindersIntegration });
+      // RouteSettings name the throttled and public routes by key only: order the stage after them.
       this.httpApi.defaultStage?.node.addDependency(route);
     }
 

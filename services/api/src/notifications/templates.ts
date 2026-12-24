@@ -112,7 +112,8 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
   const api = trimSlash(input.apiBase);
   const token = encodeURIComponent(input.token);
   const manageUrl = `${web}/app/settings/notifications`;
-  const unsubscribeUrl = `${web}/email/unsubscribe#t=${token}`;
+  // No-domain mode (R-12): no API base -> no List-Unsubscribe headers (never a relative URL); no web base -> no in-body link.
+  const unsubscribeUrl = web === '' ? undefined : `${web}/email/unsubscribe#t=${token}`;
   const kind = items.length > 0 ? 'reminder' : 'digest';
 
   const line = (item: ReminderEmailItem): Line => {
@@ -196,7 +197,7 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     ]),
     ...(digestCount > 0 ? [`${messages.digest.openCalendar}: ${calendarUrl}`, ''] : []),
     `${messages.reminder.manage}: ${manageUrl}`,
-    `${messages.unsubscribe.link}: ${unsubscribeUrl}`,
+    ...(unsubscribeUrl === undefined ? [] : [`${messages.unsubscribe.link}: ${unsubscribeUrl}`]),
     '',
     ...footerLines,
     '',
@@ -232,7 +233,7 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     ...htmlSections,
     ...(digestCount > 0 ? [`<p>${link(calendarUrl, messages.digest.openCalendar)}</p>`] : []),
     `<p>${link(manageUrl, messages.reminder.manage)}</p>`,
-    `<p style="color:#444;font-size:13px">${footerLines.map(escapeHtml).join(' ')}<br>${link(unsubscribeUrl, messages.unsubscribe.link)}</p>`,
+    `<p style="color:#444;font-size:13px">${footerLines.map(escapeHtml).join(' ')}${unsubscribeUrl === undefined ? '' : `<br>${link(unsubscribeUrl, messages.unsubscribe.link)}`}</p>`,
     `<p>${escapeHtml(messages.common.signature)}</p>`,
     `<p style="color:#444;font-size:12px">${escapeHtml(messages.common.automatic)}</p>`,
     '</body></html>',
@@ -243,10 +244,13 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     text,
     html,
     kind,
-    headers: {
-      'List-Unsubscribe': `<${api}/v1/email/unsubscribe?t=${token}>`,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-    },
+    headers:
+      api === ''
+        ? {}
+        : {
+            'List-Unsubscribe': `<${api}/v1/email/unsubscribe?t=${token}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          },
     tags: { kind, env: input.env },
   };
 }

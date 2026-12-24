@@ -4,6 +4,7 @@
 // a second run sees what the first one wrote.
 import {
   BatchGetCommand,
+  BatchWriteCommand,
   GetCommand,
   PutCommand,
   QueryCommand,
@@ -186,6 +187,22 @@ export class FakeTable {
     return row;
   }
 
+  /** A `ConditionCheck` of a transaction: the condition only, no write. */
+  doCheck(input: WriteInput): void {
+    const { PK, SK } = input.Key!;
+    const existing = this.get(PK, SK);
+    if (
+      !this.condition(
+        existing,
+        input.ConditionExpression,
+        input.ExpressionAttributeNames,
+        input.ExpressionAttributeValues,
+      )
+    ) {
+      throw this.conditionError(existing);
+    }
+  }
+
   /** Installs the command handlers on the mock. */
   install(ddb: AwsClientStub<DynamoDBDocumentClient>): void {
     const guard = (kind: string, input: WriteInput): void => {
@@ -220,34 +237,59 @@ export class FakeTable {
     });
     ddb
       .on(TransactWriteCommand)
-      .callsFake((input: { TransactItems: { Put?: WriteInput; Update?: WriteInput }[] }) => {
-        const snapshot = new Map([...this.rows].map(([k, v]) => [k, structuredClone(v)]));
-        const reasons: Row[] = [];
-        let failed = false;
-        for (const t of input.TransactItems) {
-          try {
-            if (t.Put !== undefined) this.doPut(t.Put);
-            else if (t.Update !== undefined) this.doUpdate(t.Update);
-            reasons.push({ Code: 'None' });
-          } catch (error) {
-            failed = true;
-            const item = (error as { Item?: Row }).Item;
-            reasons.push({
-              Code: 'ConditionalCheckFailed',
-              ...(item === undefined ? {} : { Item: item }),
+      .callsFake(
+        (input: {
+          TransactItems: { Put?: WriteInput; Update?: WriteInput; ConditionCheck?: WriteInput }[];
+        }) => {
+          const snapshot = new Map([...this.rows].map(([k, v]) => [k, structuredClone(v)]));
+          const reasons: Row[] = [];
+          let failed = false;
+          for (const t of input.TransactItems) {
+            try {
+              if (t.Put !== undefined) this.doPut(t.Put);
+              else if (t.Update !== undefined) this.doUpdate(t.Update);
+              else if (t.ConditionCheck !== undefined) this.doCheck(t.ConditionCheck);
+              reasons.push({ Code: 'None' });
+            } catch (error) {
+              failed = true;
+              const item = (error as { Item?: Row }).Item;
+              reasons.push({
+                Code: 'ConditionalCheckFailed',
+                ...(item === undefined ? {} : { Item: item }),
+              });
+            }
+          }
+          if (failed) {
+            this.rows.clear();
+            for (const [k, v] of snapshot) this.rows.set(k, v);
+            throw Object.assign(new Error('cancelled'), {
+              name: 'TransactionCanceledException',
+              CancellationReasons: reasons,
             });
           }
-        }
-        if (failed) {
-          this.rows.clear();
-          for (const [k, v] of snapshot) this.rows.set(k, v);
-          throw Object.assign(new Error('cancelled'), {
-            name: 'TransactionCanceledException',
-            CancellationReasons: reasons,
-          });
-        }
-        return {};
-      });
+          return {};
+        },
+      );
+    ddb
+      .on(BatchWriteCommand)
+      .callsFake(
+        (input: {
+          RequestItems: Record<
+            string,
+            { PutRequest?: { Item: Row }; DeleteRequest?: { Key: { PK: string; SK: string } } }[]
+          >;
+        }) => {
+          for (const requests of Object.values(input.RequestItems)) {
+            for (const r of requests) {
+              if (r.PutRequest !== undefined) this.put(r.PutRequest.Item);
+              else if (r.DeleteRequest !== undefined) {
+                this.rows.delete(FakeTable.key(r.DeleteRequest.Key.PK, r.DeleteRequest.Key.SK));
+              }
+            }
+          }
+          return {};
+        },
+      );
     ddb
       .on(QueryCommand)
       .callsFake(
@@ -255,6 +297,10 @@ export class FakeTable {
           IndexName?: string;
           Limit?: number;
           ExclusiveStartKey?: { PK: string; SK: string };
+          FilterExpression?: string;
+          ExpressionAttributeNames?: Record<string, string>;
+          ScanIndexForward?: boolean;
+          Select?: string;
           ExpressionAttributeValues: Record<string, string>;
         }) => {
           const v = input.ExpressionAttributeValues;
@@ -276,6 +322,26 @@ export class FakeTable {
               return sk.startsWith(v[':p']!);
             });
             rows.sort((a, b) => String(a.GSI1SK).localeCompare(String(b.GSI1SK)));
+          } else if (index === undefined) {
+            // Main table: `PK = :pk AND begins_with(SK, :prefix)` or `SK BETWEEN :lo AND :hi`, optional filter.
+            rows = rows
+              .filter((r) => {
+                if (r.PK !== v[':pk']) return false;
+                const sk = String(r.SK);
+                if (v[':lo'] !== undefined) return sk >= v[':lo'] && sk <= v[':hi']!;
+                return sk.startsWith(v[':prefix']!);
+              })
+              .filter((r) =>
+                this.condition(
+                  r,
+                  input.FilterExpression,
+                  input.ExpressionAttributeNames,
+                  input.ExpressionAttributeValues,
+                ),
+              )
+              .sort((a, b) => String(a.SK).localeCompare(String(b.SK)));
+            if (input.ScanIndexForward === false) rows.reverse();
+            if (input.Select === 'COUNT') return { Count: rows.length };
           } else throw new Error('FakeTable: unsupported query');
           let start = 0;
           if (input.ExclusiveStartKey !== undefined) {

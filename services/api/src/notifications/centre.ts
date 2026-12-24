@@ -22,6 +22,7 @@ import { cancellationReasons } from '../platform/ddb-errors.ts';
 import { InvalidCursorError } from '../platform/errors.ts';
 import { json, parseResponseBody } from '../platform/http.ts';
 import { route } from '../platform/middleware/index.ts';
+import { REMINDER_WRITE_RATE_LIMIT } from '../reminders/rate-limits.ts';
 import { isConditionFailed, isTransactionCanceled, transact } from '../pets/common.ts';
 
 type Item = Record<string, unknown>;
@@ -327,7 +328,7 @@ const markAll = async (sub: string): Promise<void> => {
 
 /** POST /v1/notifications/read. */
 export const markNotificationsRead = route<undefined, undefined, MarkReadInput>(
-  { schemas: { body: MarkReadInputSchema } },
+  { schemas: { body: MarkReadInputSchema }, rateLimit: [REMINDER_WRITE_RATE_LIMIT] },
   async ({ auth, body, correlationId }) => {
     const sub = auth.sub;
     if ('all' in body) await markAll(sub);

@@ -21,6 +21,10 @@ import {
   ACCOUNT_SENSITIVE_THROTTLE,
   PETS_ROUTES,
   PETS_TABLE_ACTIONS,
+  REMINDERS_ROUTES,
+  REMINDERS_TABLE_ACTIONS,
+  UNSUBSCRIBE_ROUTE_KEY,
+  UNSUBSCRIBE_THROTTLE,
   PET_PHOTO_UPLOAD_ROUTE_KEY,
   PET_PHOTO_UPLOAD_THROTTLE,
 } from '../../lib/stacks/api-stack.ts';
@@ -102,10 +106,16 @@ function commonSuite(template: Template, env: Env): void {
         ...ACCOUNT_ROUTES.map((r) => r.method + ' ' + r.path),
         ...ADMIN_ROUTES.map((r) => r.method + ' ' + r.path),
         ...PETS_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...REMINDERS_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
-    const publicKeys = [HEALTH_ROUTE_KEY, SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY];
-    expect(entries.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(3);
+    const publicKeys = [
+      HEALTH_ROUTE_KEY,
+      SIGN_UP_ROUTE_KEY,
+      RESEND_CODE_ROUTE_KEY,
+      UNSUBSCRIBE_ROUTE_KEY,
+    ];
+    expect(entries.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(4);
     for (const route of entries) {
       if (publicKeys.includes(route.RouteKey as string)) {
         expect(route.AuthorizationType).toBe('NONE');
@@ -460,11 +470,11 @@ function commonSuite(template: Template, env: Env): void {
     expect(resourcesOf('ssm:GetParameter')).toContain('email-hmac-key');
   });
 
-  it('[NFR-013] [NFR-009] every route of the app is on the JWT authorizer except the 3 public ones (003 adds none)', () => {
+  it('[NFR-013] [NFR-009] every route of the app is on the JWT authorizer except the 4 public ones (004 adds the unsubscribe)', () => {
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as Json,
     );
-    expect(routes.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(3);
+    expect(routes.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(4);
   });
 
   it('[NFR-013] api-account and api-admin: arm64, Node 22, env, Cognito actions, never AdminDeleteUser', () => {
@@ -629,7 +639,12 @@ function commonSuite(template: Template, env: Env): void {
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as Json,
     );
-    const publicKeys = [HEALTH_ROUTE_KEY, SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY];
+    const publicKeys = [
+      HEALTH_ROUTE_KEY,
+      SIGN_UP_ROUTE_KEY,
+      RESEND_CODE_ROUTE_KEY,
+      UNSUBSCRIBE_ROUTE_KEY,
+    ];
     const secured = routes.filter((r) => !publicKeys.includes(r.RouteKey as string));
     expect(secured.length).toBeGreaterThan(0);
     for (const route of secured) {
@@ -653,6 +668,120 @@ function commonSuite(template: Template, env: Env): void {
     const value = outputValue(template, 'ApiUrl');
     const last = typeof value === 'string' ? value : lastPart(value);
     expect(last.endsWith('/')).toBe(true);
+  });
+
+  it('[FR-083] [FR-103] [NFR-010] api-reminders routes equal the 004 contract (paths under the /v1 server), 18 JWT + the public unsubscribe', () => {
+    const contract = readFileSync(
+      new URL(
+        '../../../specs/004-reminders-calendar-email/contracts/openapi.yaml',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    // 004 paths are relative to the `/v1` server; /me/* belong to 001/002 (api-identity, api-account).
+    const expected: string[] = [];
+    let path = '';
+    for (const line of contract.split(/\r?\n/)) {
+      const p = /^ {2}(\/[^:]+):\s*$/.exec(line);
+      if (p) path = p[1]!;
+      const m = /^ {4}(get|post|put|patch|delete):\s*$/.exec(line);
+      if (m && path !== '' && !path.startsWith('/me/')) {
+        expected.push(m[1]!.toUpperCase() + ' /v1' + path);
+      }
+    }
+    const actual = REMINDERS_ROUTES.map((r) => r.method + ' ' + r.path);
+    expect([...actual].sort()).toEqual([...expected].sort());
+    expect(actual).toHaveLength(19);
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as Json,
+    );
+    for (const key of actual) {
+      const found = routes.filter((r) => r.RouteKey === key);
+      expect(found).toHaveLength(1);
+      if (key === UNSUBSCRIBE_ROUTE_KEY) {
+        expect(found[0]!.AuthorizationType).toBe('NONE');
+        expect(found[0]!.AuthorizerId).toBeUndefined();
+      } else {
+        expect(found[0]!.AuthorizationType).toBe('JWT');
+        expect(found[0]!.AuthorizerId).toBeDefined();
+      }
+    }
+  });
+
+  it('[NFR-011] POST /v1/email/unsubscribe is throttled 1/5; no other 004 route has its own throttle', () => {
+    const settings = props(template, 'AWS::ApiGatewayV2::Stage').RouteSettings as Record<
+      string,
+      Json
+    >;
+    expect(settings[UNSUBSCRIBE_ROUTE_KEY]).toEqual({
+      ThrottlingRateLimit: UNSUBSCRIBE_THROTTLE.rateLimit,
+      ThrottlingBurstLimit: UNSUBSCRIBE_THROTTLE.burstLimit,
+    });
+    expect(
+      Object.keys(settings).filter((k) =>
+        /\/v1\/(calendar|reminders|occurrences|notifications)/.test(k),
+      ),
+    ).toEqual([]);
+  });
+
+  it('[NFR-001] api-reminders: 512 MB / 10 s, arm64, Node 22, X-Ray, env of the reminders code', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'truffe-pet-health-' + env + '-api-reminders',
+      Runtime: 'nodejs22.x',
+      Architectures: ['arm64'],
+      MemorySize: 512,
+      Timeout: 10,
+      TracingConfig: { Mode: 'Active' },
+      Environment: {
+        Variables: Match.objectLike({
+          MAIN_TABLE_NAME: Match.anyValue(),
+          AUDIT_TABLE_NAME: Match.anyValue(),
+          APP_ENV: env,
+          POWERTOOLS_SERVICE_NAME: 'api-reminders',
+        }),
+      },
+    });
+  });
+
+  it('[NFR-013] api-reminders grants exact: table + GSI1 only, audit PutItem, both HMAC keys; no Scan, no GSI2/LSI, no S3, no KMS', () => {
+    const statements = statementsOfFunction('RemindersFunction');
+    const json = JSON.stringify(statements);
+    const byAction = (action: string): typeof statements =>
+      statements.filter((st) => [st.Action].flat().includes(action));
+    expect(byAction('dynamodb:GetItem')).toHaveLength(1);
+    const main = byAction('dynamodb:GetItem')[0]!;
+    expect([main.Action].flat().sort()).toEqual([...REMINDERS_TABLE_ACTIONS].sort());
+    expect((main.Resource as unknown[]).length).toBe(2);
+    const mainJson = JSON.stringify(main.Resource);
+    expect(mainJson).toContain('/index/GSI1');
+    expect(mainJson).not.toContain('/index/*');
+    expect(mainJson).not.toContain('GSI2');
+    expect(mainJson).not.toContain('LSI');
+    expect(json).not.toMatch(/dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*/);
+    const auditOnly = byAction('dynamodb:PutItem').filter((st) => [st.Action].flat().length === 1);
+    expect(auditOnly).toHaveLength(1);
+    expect(byAction('dynamodb:PutItem')).toHaveLength(2);
+    const ssm = JSON.stringify(byAction('ssm:GetParameter').map((st) => st.Resource));
+    expect(ssm).toContain('api/cursor-hmac-key');
+    expect(ssm).toContain('api/email-hmac-key');
+    expect(json).not.toMatch(/s3:|kms:|ses:|cognito-idp:|lambda:InvokeFunction|states:/);
+  });
+
+  it('[FR-099] [FR-098] [FR-100] changed 001-003 grants: BatchWriteItem on api-pets and api-account; api-identity unchanged (Put/Update cover writeNotification)', () => {
+    const batch = (fn: string): number =>
+      statementsOfFunction(fn).filter((st) =>
+        [st.Action].flat().includes('dynamodb:BatchWriteItem'),
+      ).length;
+    expect(batch('PetsFunction')).toBe(1);
+    expect(batch('AccountFunction')).toBe(1);
+    expect(batch('IdentityFunction')).toBe(0);
+    expect(batch('AdminFunction')).toBe(0);
+    expect(PETS_TABLE_ACTIONS).toContain('dynamodb:BatchWriteItem');
+    for (const action of ['dynamodb:PutItem', 'dynamodb:UpdateItem']) {
+      expect(
+        statementsOfFunction('IdentityFunction').some((st) => [st.Action].flat().includes(action)),
+      ).toBe(true);
+    }
   });
 }
 

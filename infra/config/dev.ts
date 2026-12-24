@@ -43,4 +43,5 @@ export const devConfig: EnvConfig = {
   extraCorsOrigins: ['http://localhost:5173'],
   hstsPreload: false,
   allowClockOverride: true,
+  notifications: { sesSendRatePerSecond: 1, sweepGroupsPerSecond: 1 },
 };

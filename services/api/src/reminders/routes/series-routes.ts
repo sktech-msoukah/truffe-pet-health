@@ -17,11 +17,10 @@ import {
   type ListRemindersQuery,
   type ReminderCreate,
 } from '@truffe-pet-health/shared/api/reminders';
-import { REMINDER_LIMITS, REMINDER_RATE_SCOPES } from '@truffe-pet-health/shared/reminders/limits';
+import { REMINDER_WRITE_RATE_LIMIT } from '../rate-limits.ts';
 import { etagHeaders, expectedVersion } from '../../pets/common.ts';
 import { json, noContent, parseResponseBody } from '../../platform/http.ts';
 import { route } from '../../platform/middleware/index.ts';
-import type { RateLimitOptions } from '../../platform/middleware/rate-limit.ts';
 import { validationFailed } from '../../platform/middleware/validate.ts';
 import type { HttpRoute } from '../../platform/router.ts';
 import {
@@ -33,11 +32,7 @@ import {
   type SeriesDetailResult,
 } from '../series.ts';
 
-export const REMINDER_WRITE_RATE_LIMIT: RateLimitOptions = {
-  scope: REMINDER_RATE_SCOPES.writePerAccount,
-  key: 'sub',
-  ...REMINDER_LIMITS.writePerAccount,
-};
+export { REMINDER_WRITE_RATE_LIMIT };
 
 const idempotencyKeyOf = (headers: Record<string, string | undefined>): string => {
   const raw = headers['idempotency-key'] ?? headers['Idempotency-Key'];

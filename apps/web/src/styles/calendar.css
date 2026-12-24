@@ -100,11 +100,17 @@
   min-width: 0;
 }
 
-/* Grid: 7 equal columns, fixed row heights. */
+/* Grid: 7 equal columns, fixed row heights.
+   Narrow: the month grid bleeds over the page padding (--space-4 each side) so a column is
+   320 / 7 = 45.7 px wide, i.e. the day cell and its count badge are >= 44 px [NFR-022]. */
 .calendar-grid {
   display: grid;
   gap: 0;
   min-width: 0;
+}
+
+.calendar-grid--month {
+  margin-inline: calc(-1 * var(--space-4));
 }
 
 .calendar-grid__row {
@@ -261,6 +267,10 @@
 }
 
 @media (min-width: 48rem) {
+  .calendar-grid--month {
+    margin-inline: 0;
+  }
+
   .calendar-grid--month .ui-day-cell {
     height: 8rem;
     align-items: stretch;
@@ -328,4 +338,17 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+/* Detail panel (native dialog, base rules in settings.css): wider than the confirm dialog, scrolls inside. */
+.ui-dialog.detail-panel {
+  width: min(36rem, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.detail-panel .detail-actions > * {
+  flex: 1 1 8rem;
+  min-height: var(--target-min);
 }

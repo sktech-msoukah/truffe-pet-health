@@ -447,6 +447,20 @@ describe('sender: test mode and pacing', () => {
     expect(marker(table)).toMatchObject({ state: 'skipped', reason: 'TEST_CAPTURE' });
   });
 
+  it('[FR-103] no API base (no-domain mode): no List-Unsubscribe headers, in-body link kept from WEB_BASE_URL', async () => {
+    const [e] = seedReminder(table);
+    const base = makeDeps({ capture: true });
+    const res = await processUserGroup(
+      SUB,
+      [e!.SK],
+      { ...base, config: { ...base.config, apiBase: '' } },
+    );
+    const r = res.rendered[0]!;
+    expect(r.headers).not.toHaveProperty('List-Unsubscribe');
+    expect(r.headers).not.toHaveProperty('List-Unsubscribe-Post');
+    expect(r.text).toContain(`${base.config.webBase}/email/unsubscribe#t=`);
+  });
+
   it('[F-09] the group pacer runs once per group and the send pacer once per email', async () => {
     const [e] = seedReminder(table);
     const groupPace = vi.fn(() => Promise.resolve());

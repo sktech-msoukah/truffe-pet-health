@@ -18,18 +18,14 @@ import {
 } from '@truffe-pet-health/shared/api/reminders';
 import { GSI1_PREFIX, MAIN_INDEX, keys } from '@truffe-pet-health/shared/model/keys';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
-import {
-  REMINDER_FIELD_LIMITS,
-  REMINDER_LIMITS,
-  REMINDER_RATE_SCOPES,
-} from '@truffe-pet-health/shared/reminders/limits';
+import { REMINDER_FIELD_LIMITS } from '@truffe-pet-health/shared/reminders/limits';
 import { expandSeries } from '@truffe-pet-health/shared/time/index';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import type { PlainItem } from '../platform/ddb-errors.ts';
 import { ok } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
-import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
+import { REMINDER_WRITE_RATE_LIMIT } from './rate-limits.ts';
 import { readOwnerContext } from '../platform/owner-context.ts';
 import {
   asArray,
@@ -42,12 +38,6 @@ import {
 
 /** AP-17: at most this many pages per query. */
 export const CALENDAR_MAX_PAGES = 5;
-
-export const CALENDAR_FILTER_RATE_LIMIT: RateLimitOptions = {
-  scope: REMINDER_RATE_SCOPES.writePerAccount,
-  key: 'sub',
-  ...REMINDER_LIMITS.writePerAccount,
-};
 
 interface Paged {
   items: PlainItem[];
@@ -303,7 +293,7 @@ export const getCalendarFilterRoute = route({}, async ({ auth, correlationId }) 
 );
 
 export const putCalendarFilterRoute = route(
-  { schemas: { body: CalendarFilterInputSchema }, rateLimit: [CALENDAR_FILTER_RATE_LIMIT] },
+  { schemas: { body: CalendarFilterInputSchema }, rateLimit: [REMINDER_WRITE_RATE_LIMIT] },
   async ({ auth, body, correlationId }) =>
     ok(await putCalendarFilter(auth.sub, body), { correlationId }),
 );

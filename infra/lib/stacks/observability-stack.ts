@@ -66,6 +66,7 @@ export const OBSERVABILITY_NAMES = {
   resetSignOutFailedAlarm: 'reset-signout-failed',
   accountErrorsAlarm: 'account-errors',
   petsFailedAlarm: 'pets-failed',
+  notificationSweepAlarm: 'notification-sweep',
   envBudget: 'monthly',
   accountBudget: 'account',
 } as const;
@@ -101,6 +102,8 @@ export class ObservabilityStack extends AppStack {
   public readonly accountErrorsAlarm: Alarm;
   /** pets-failed queue holds a message (003, owner decision C-1 option A, NFR-029). */
   public readonly petsFailedAlarm: Alarm;
+  /** notification-sweep Errors Sum >= 1 over 3 x 5 min, missing data breaching (004, CD-2 option A). */
+  public readonly notificationSweepAlarm: Alarm;
   public readonly envBudget: CfnBudget;
   /** Prod only. */
   public readonly accountBudget: CfnBudget | undefined;
@@ -246,6 +249,24 @@ export class ObservabilityStack extends AppStack {
     });
     this.petsFailedAlarm.addAlarmAction(new SnsAction(topic));
 
+    // --- notification-sweep alarm (004 T030, owner decision CD-2 = option A, NFR-029/NFR-031) -----
+    // The schedule invokes the sweep every 5 minutes, so a healthy sweep always publishes `Errors`
+    // (0). Missing data therefore means the schedule stopped or the function is not invoked: breaching.
+    // One metric, about USD 0.10 per month per env. CD-3: no SES reputation alarm until SES enablement.
+    const reminders = props.workflows.reminderFlows;
+    this.notificationSweepAlarm = new Alarm(this, 'NotificationSweepAlarm', {
+      alarmName: resourceName(config, OBSERVABILITY_NAMES.notificationSweepAlarm),
+      alarmDescription:
+        'notification-sweep failed, or did not run, in each of the last 3 five-minute periods (NFR-029, CD-2 A).',
+      metric: reminders.sweep.fn.metricErrors({ period: Duration.minutes(5), statistic: 'Sum' }),
+      threshold: 1,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 3,
+      datapointsToAlarm: 3,
+      treatMissingData: TreatMissingData.BREACHING,
+    });
+    this.notificationSweepAlarm.addAlarmAction(new SnsAction(topic));
+
     // --- Dashboard ---------------------------------------------------------------------------
     const avMetricsNamespace = avNamespace(config.envName);
     const avService = { service: AV_METRICS_SERVICE };
@@ -292,6 +313,8 @@ export class ObservabilityStack extends AppStack {
           this.api5xxAlarm,
           this.identityErrorsAlarm,
           this.accountErrorsAlarm,
+          this.petsFailedAlarm,
+          this.notificationSweepAlarm,
           ...this.data.malwareScan.alarms.alarms,
         ],
         width: 8,
@@ -442,6 +465,49 @@ export class ObservabilityStack extends AppStack {
           statistic: 'Maximum',
           label: 'visible',
         }),
+      ]),
+    );
+
+    // Reminders (004): sweep duration, errors and invocations, ses-events errors, notifications-failed
+    // depth (widgets are free; structured log outcomes instead of custom metrics).
+    const sweepFn = reminders.sweep.fn;
+    const sesEventsFn = reminders.sesEvents.fn;
+    this.dashboard.addWidgets(
+      widget('notification-sweep duration (ms)', [
+        sweepFn.metricDuration({ period, statistic: 'Average', label: 'average' }),
+        sweepFn.metricDuration({ period, statistic: 'Maximum', label: 'max' }),
+      ]),
+      widget('notification-sweep invocations and errors', [
+        sweepFn.metricInvocations({ period, statistic: 'Sum', label: 'invocations' }),
+        sweepFn.metricErrors({ period, statistic: 'Sum', label: 'errors' }),
+      ]),
+      widget('ses-events errors', [
+        sesEventsFn.metricErrors({ period, statistic: 'Sum', label: 'errors' }),
+        sesEventsFn.metricInvocations({ period, statistic: 'Sum', label: 'invocations' }),
+      ]),
+    );
+    this.dashboard.addWidgets(
+      widget('notifications-failed depth', [
+        reminders.failedQueue.metricApproximateNumberOfMessagesVisible({
+          period,
+          statistic: 'Maximum',
+          label: 'visible',
+        }),
+      ]),
+    );
+
+    // api-reminders (004, R-12): errors, invocations and duration of the reminders API function.
+    const remindersApiFn = this.api.remindersFunction.fn;
+    this.dashboard.addWidgets(
+      widget('api-reminders errors', [
+        remindersApiFn.metricErrors({ period, statistic: 'Sum', label: 'errors' }),
+      ]),
+      widget('api-reminders invocations', [
+        remindersApiFn.metricInvocations({ period, statistic: 'Sum', label: 'invocations' }),
+      ]),
+      widget('api-reminders duration (ms)', [
+        remindersApiFn.metricDuration({ period, statistic: 'Average', label: 'average' }),
+        remindersApiFn.metricDuration({ period, statistic: 'p95', label: 'p95' }),
       ]),
     );
 
