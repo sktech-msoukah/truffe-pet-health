@@ -102,7 +102,7 @@ test.describe('[US-023] [FR-059] [FR-060] weight log', () => {
     await expect(rows(page)).toHaveCount(2);
 
     await page
-      .getByRole('button', { name: /^Edit the entry of/ })
+      .getByRole('button', { name: /^Edit a weight \S/ })
       .first()
       .click();
     const edit = page.getByRole('dialog', { name: 'Edit a weight' });
@@ -117,7 +117,7 @@ test.describe('[US-023] [FR-059] [FR-060] weight log', () => {
     expect(put[0]?.body).toMatchObject({ kg: 24.1, note: 'Vet' });
 
     await page
-      .getByRole('button', { name: /^Delete the entry of/ })
+      .getByRole('button', { name: /^Delete \S/ })
       .first()
       .click();
     const confirm = page.getByRole('dialog', { name: 'Delete this weight?' });
@@ -206,7 +206,7 @@ test.describe('[US-023] [FR-059] [FR-060] weight log', () => {
     await page.goto(`/app/pets/${rex.petId}/weight`);
     await expect(page.getByRole('table')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add a weight' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /^Edit the entry of/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Edit a weight \S/ })).toHaveCount(0);
     await expect(page.getByRole('columnheader', { name: 'Actions' })).toHaveCount(0);
     await checkPage(page);
   });
@@ -285,7 +285,10 @@ test.describe('[US-023] [NFR-023] French', () => {
     ).toBeVisible();
     await checkPage(page);
 
-    await page.getByRole('button', { name: /^Supprimer la pesée du/ }).click();
+    await page
+      .getByRole('button', { name: /^Supprimer \S/ })
+      .first()
+      .click();
     const confirm = page.getByRole('dialog', { name: 'Supprimer ce poids ?' });
     await expect(confirm).toContainText('23,4 kg');
     await confirm.getByRole('button', { name: 'Supprimer', exact: true }).click();
@@ -308,7 +311,7 @@ test.describe('[FR-039] offline', () => {
     await context.setOffline(true);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
     await dialog.getByLabel('Weight (kg)').press('Enter');
-    await expect(page.getByText('You are offline, try again when connected')).toBeVisible();
+    await expect(dialog.getByText('You are offline, try again when connected')).toBeVisible();
     await expect(dialog.getByLabel('Weight (kg)')).toHaveValue('23.4');
     expect(pets.callsTo('POST', /\/weights$/)).toHaveLength(0);
 
