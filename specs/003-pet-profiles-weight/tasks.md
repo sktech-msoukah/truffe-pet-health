@@ -130,7 +130,7 @@ description: "Tasks for 003-pet-profiles-weight"
 - [X] T043 [US-020] [US-021] [US-022] [US-023] [NFR-010] Run the dev acceptance (T037 suites, cross-account suite, smoke) with the acceptance users; write `docs/quality/003-pet-profiles-weight/dev-verification.md` (deps: T042) → executor: integration-tester · test: T035, T037 suites on dev
 - [X] T044 [US-020] [US-021] [US-022] [US-023] [FR-040] [NFR-022] QA on dev with `checklists/requirements.md`: every scenario of the spec, manual checks (camera upload from an iPhone and an Android phone, VoiceOver/TalkBack on the form, crop and weight table, 320 px), report `docs/quality/003-pet-profiles-weight/qa-acceptance.md` (deps: T043) → executor: qa-acceptance-tester · test: manual + T043 evidence
 - [X] T045 [P] [NFR-032] Traceability matrix: 003 section F-011/F-012 → FR-048..FR-061 → US-020..US-023 → tests, with the later-slice re-runs (004, 005, 006, 009, 010) (files: `docs/quality/traceability-matrix.md`) (deps: T043) → executor: technical-writer · model: haiku · test: n/a (document)
-- [ ] T046 [P] [NFR-032] Verify-and-mark: tick the tasks and checklist items that have evidence, list the rest (files: `specs/003-pet-profiles-weight/tasks.md`, `specs/003-pet-profiles-weight/checklists/requirements.md`) (deps: T044, T045) → executor: test-writer · model: haiku · test: n/a
+- [x] T046 [P] [NFR-032] Verify-and-mark: tick the tasks and checklist items that have evidence, list the rest (files: `specs/003-pet-profiles-weight/tasks.md`, `specs/003-pet-profiles-weight/checklists/requirements.md`) (deps: T044, T045) → executor: test-writer · model: haiku · test: n/a
 
 ---
 
