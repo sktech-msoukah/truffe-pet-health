@@ -455,7 +455,9 @@ function commonSuite(template: Template, env: Env): void {
     expect(resourcesOf('states:StartExecution')).toContain('pet-purge');
     expect(byAction('states:DescribeExecution')).toHaveLength(0);
     expect(resourcesOf('ssm:GetParameter')).toContain('cursor-hmac-key');
-    expect(resourcesOf('ssm:GetParameter')).not.toContain('email-hmac-key');
+    // The rate-limit subject hash derives its subkey from email-hmac-key: without it the limiter
+    // fails open (T043 finding on dev) [NFR-011].
+    expect(resourcesOf('ssm:GetParameter')).toContain('email-hmac-key');
   });
 
   it('[NFR-013] [NFR-009] every route of the app is on the JWT authorizer except the 3 public ones (003 adds none)', () => {

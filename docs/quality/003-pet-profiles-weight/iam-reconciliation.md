@@ -40,6 +40,7 @@ Table, bucket and key ARNs resolve through `Fn::GetStackOutput` to `table/truffe
 | api-pets | `lambda:InvokeFunction` on `function:truffe-pet-health-<env>-doc-processor` | `SfnLambda` | yes | in |
 | api-pets | `states:StartExecution` on `stateMachine:truffe-pet-health-<env>-pet-purge` | `SfnLambda` | yes | in |
 | api-pets | `ssm:GetParameter` on `parameter/truffe-pet-health/<env>/api/cursor-hmac-key` | `SsmConfig` (+ `KmsViaService` ssm for the SecureString) | yes | in |
+| api-pets | `ssm:GetParameter` on `parameter/truffe-pet-health/<env>/api/email-hmac-key` (rate-limit subject subkey; added after T043 found the limiter failing open) | `SsmConfig` (+ `KmsViaService` ssm for the SecureString) | yes | in |
 | doc-processor | main `GetItem`, `UpdateItem` (table only, no `Query`, no index) | `DdbItems` | narrower than plan (handler uses no transaction: `GetCommand`/`UpdateCommand` only) | in |
 | doc-processor | `s3:GetObject`, `s3:GetObjectVersion` (added, CR2-01: the read pins `VersionId`), `DeleteObject`, `DeleteObjectVersion` on `uploads/*/photos/*` | `S3Env` (`s3:GetObject*`, already covers it) | yes (scan gate denies GetObject and GetObjectVersion identically until `scan-status=clean`; KMS decrypt already granted via S3) | in |
 | doc-processor | `s3:PutObject`, `s3:PutObjectTagging` on `photos/*` if `ForAllValues:StringEquals s3:RequestObjectTagKeys = [scan-status]` | `S3Env` (`s3:PutObject*`) | yes | in (note 1) |

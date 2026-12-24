@@ -21,7 +21,9 @@ describe('[FR-051] [FR-059] readOwnerContext', () => {
     });
     const input = ddb.commandCalls(GetCommand)[0]!.args[0].input;
     expect(input.ConsistentRead).toBe(true);
-    expect(input.ProjectionExpression).toBe('timeZone, homeCountry');
+    // Regression (T043 on dev): a bare `timeZone` is a reserved word and DynamoDB rejects it.
+    expect(input.ProjectionExpression).toBe('#tz, homeCountry');
+    expect(input.ExpressionAttributeNames).toEqual({ '#tz': 'timeZone' });
     expect(input.Key).toEqual({ PK: 'USER#sub-1', SK: 'PROFILE' });
   });
 

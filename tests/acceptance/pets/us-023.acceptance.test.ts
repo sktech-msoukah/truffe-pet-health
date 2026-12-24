@@ -7,6 +7,7 @@ import {
   createPet,
   idemKey,
   ifMatch,
+  issuePath,
   LATENCY_BUDGET_MS,
   p95,
   setPreferences,
@@ -92,7 +93,7 @@ describe.skipIf(!enabled)('US-023 acceptance (dev)', { timeout: 120_000 }, () =>
       expect(res.status, JSON.stringify(body)).toBe(400);
       expect(res.body.code).toBe('VALIDATION_FAILED');
       const issues = res.body.details?.issues ?? [];
-      if (code === '') expect(issues.map((i) => i.path)).toContain(path);
+      if (code === '') expect(issues.map(issuePath)).toContain(path);
       else expect(issues).toContainEqual({ path, code });
     }
   });

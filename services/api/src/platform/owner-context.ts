@@ -31,7 +31,9 @@ export async function readOwnerContext(
     new GetCommand({
       TableName: mainTableName(),
       Key: keys.userProfile(sub),
-      ProjectionExpression: 'timeZone, homeCountry',
+      // timeZone is a DynamoDB reserved word: it must go through an expression attribute name.
+      ProjectionExpression: '#tz, homeCountry',
+      ExpressionAttributeNames: { '#tz': 'timeZone' },
       ConsistentRead: options.consistent,
     }),
   );
