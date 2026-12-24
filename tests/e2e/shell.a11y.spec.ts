@@ -184,7 +184,7 @@ test.describe('[NFR-024] PFR-020 keyboard-only flow', () => {
   }) => {
     test.skip((viewport?.width ?? 1280) < 768, 'the navigation is collapsed behind a menu button');
     await open(page, backend, '/', 'en');
-    const expected = ['Skip to main content', 'Truffe', 'Home', 'My space', 'My pets'];
+    const expected = ['Skip to main content', 'Truffe', 'Home', 'My space', 'My pets', 'Calendar'];
     for (const name of expected) {
       await page.keyboard.press('Tab');
       await expect(page.locator(':focus')).toHaveText(name);
