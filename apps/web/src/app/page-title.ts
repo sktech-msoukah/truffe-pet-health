@@ -6,6 +6,7 @@ import { type UIMatch } from 'react-router';
 export type PageTitleKey =
   | 'nav.home'
   | 'nav.app'
+  | 'nav.pets'
   | 'nav.admin'
   | 'nav.security'
   | 'nav.settings'

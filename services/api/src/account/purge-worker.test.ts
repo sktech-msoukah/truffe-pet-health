@@ -338,6 +338,32 @@ describe('pets and imports units', () => {
     expect(store.has(idOf(`USER#${SUB}`, 'PROFILE'))).toBe(true);
   });
 
+  it('[FR-055] [NFR-020] 003 data: 2 pets (one deleting) with identification, passport, weights and PHOTOUP# are purged, META last', async () => {
+    put({ PK: `USER#${SUB}`, SK: 'PROFILE', GSI1PK: undefined });
+    for (const [id, status] of [
+      ['pet0', 'active'],
+      ['pet1', 'deleting'],
+    ] as const) {
+      const PK = `PET#${id}`;
+      put({ PK, SK: 'META', GSI1PK: `USER#${SUB}`, GSI1SK: `PET#${status}#${id}`, status });
+      put({ PK, SK: 'IDENT' });
+      put({ PK, SK: 'PASSPORT#01JFA0' });
+      put({ PK, SK: 'COUNTERS' });
+      for (let w = 0; w < 3; w += 1) put({ PK, SK: `WEIGHT#2026-01-0${w + 1}#w${w}` });
+      put({ PK, SK: 'PHOTOUP#01JFA1', entityType: 'PetPhotoUpload' });
+    }
+    put({ PK: 'PET#foreign', SK: 'META', GSI1PK: 'USER#other', GSI1SK: 'PET#active#foreign' });
+    await run('pets');
+    expect([...store.values()].some((i) => i.PK.startsWith('PET#pet'))).toBe(false);
+    for (const id of ['pet0', 'pet1']) {
+      const deletions = log.filter((l) => l.startsWith(`del:PET#${id}|`));
+      expect(deletions).toHaveLength(8);
+      expect(deletions.at(-1)).toBe(`del:PET#${id}|META`);
+      expect(deletions).toContain(`del:PET#${id}|PHOTOUP#01JFA1`);
+    }
+    expect(store.has(idOf('PET#foreign', 'META'))).toBe(true);
+  });
+
   it('[FR-024] deletes import partitions with META last', async () => {
     seed(1, 2, 2, 40, 0);
     await run('imports');

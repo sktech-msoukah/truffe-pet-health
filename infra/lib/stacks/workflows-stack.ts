@@ -21,6 +21,7 @@ import type { ResolvedConfig } from '../../config/index.ts';
 import { Account } from '../constructs/account.ts';
 import { BUCKET_NAMES } from '../constructs/buckets.ts';
 import { EnvScopedRule } from '../constructs/env-scoped-rule.ts';
+import { Pets } from '../constructs/pets.ts';
 import { bucketName, logGroupName, resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
@@ -99,6 +100,8 @@ export class WorkflowsStack extends AppStack {
   public readonly eventsToLogsPolicy: ResourcePolicy;
   /** Export / purge workers, account-purge state machine, daily jobs (002 T041). */
   public readonly accountFlows: Account;
+  /** doc-processor, pet-purge, pets-failed (003 T030). */
+  public readonly petFlows: Pets;
 
   public constructor(scope: Construct, id: string, props: WorkflowsStackProps) {
     super(scope, id, props);
@@ -176,6 +179,26 @@ export class WorkflowsStack extends AppStack {
     new CfnOutput(this, 'AccountPurgeStateMachineArn', {
       value: this.accountFlows.stateMachine.stateMachineArn,
       description: 'ARN of the account-purge state machine (api-account, account-jobs).',
+    });
+    this.petFlows = new Pets(this, 'Pets', {
+      config,
+      mainTable: tables.main,
+      auditTable: tables.audit,
+      documents: buckets.documents,
+      userContentKey: foundation.userContentKey,
+      accountJobs: this.accountFlows.jobs,
+    });
+    new CfnOutput(this, 'PetPurgeStateMachineArn', {
+      value: this.petFlows.stateMachine.stateMachineArn,
+      description: 'ARN of the pet-purge state machine (api-pets, account-jobs, runbook).',
+    });
+    new CfnOutput(this, 'DocProcessorFunctionName', {
+      value: this.petFlows.docProcessor.functionName,
+      description: 'Name of the doc-processor function (crop invoke from api-pets, runbook).',
+    });
+    new CfnOutput(this, 'PetsFailedQueueUrl', {
+      value: this.petFlows.failedQueue.queueUrl,
+      description: 'URL of the pets-failed queue (no consumer; triage by the operator).',
     });
     new CfnOutput(this, 'ExportWorkerFunctionName', {
       value: this.accountFlows.exportWorker.functionName,

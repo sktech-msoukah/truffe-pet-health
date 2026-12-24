@@ -11,6 +11,9 @@ export function AppPlaceholder(): ReactElement {
       <PageHeading>{t('placeholders.app.title')}</PageHeading>
       <p>{t('placeholders.app.body')}</p>
       <p>
+        <Link to="/app/pets">{t('nav.pets')}</Link>
+      </p>
+      <p>
         <Link to="/app/settings/security">{t('placeholders.app.securityLink')}</Link>
       </p>
     </section>

@@ -1,0 +1,340 @@
+{
+  "nav": {
+    "title": "Mes animaux"
+  },
+  "list": {
+    "title": "Mes animaux",
+    "add": "Ajouter un animal",
+    "count": "{count, plural, one {# animal actif} other {# animaux actifs}}",
+    "limitUsage": "{count} animaux actifs sur {max}",
+    "loading": "Chargement de vos animaux…",
+    "error": "Vos animaux n’ont pas pu être chargés. Vérifiez votre connexion et réessayez.",
+    "retry": "Réessayer",
+    "archivedLink": "Animaux archivés",
+    "loadMore": "Afficher plus",
+    "archivedSince": "{status} le {date}",
+    "openProfile": "Ouvrir le profil de {name}",
+    "empty": {
+      "title": "Aucun animal pour le moment",
+      "body": "Créez un profil pour chacun de vos animaux afin de garder ses dossiers, rappels et documents au même endroit.",
+      "action": "Ajouter votre premier animal"
+    }
+  },
+  "archived": {
+    "title": "Animaux archivés",
+    "intro": "Les animaux décédés ou placés sont masqués de votre tableau de bord et de votre calendrier. Leur historique reste consultable ici, en lecture seule.",
+    "back": "Retour à mes animaux",
+    "loading": "Chargement des animaux archivés…",
+    "error": "Les animaux archivés n’ont pas pu être chargés. Vérifiez votre connexion et réessayez.",
+    "empty": {
+      "title": "Aucun animal archivé",
+      "body": "Les animaux que vous marquez comme décédés ou placés apparaissent ici."
+    }
+  },
+  "status": {
+    "label": "Statut",
+    "active": "Actif",
+    "deceased": "Décédé",
+    "rehomed": "Placé"
+  },
+  "species": {
+    "label": "Espèce",
+    "dog": "Chien",
+    "cat": "Chat",
+    "ferret": "Furet"
+  },
+  "sex": {
+    "label": "Sexe",
+    "male": "Mâle",
+    "female": "Femelle",
+    "unknown": "Inconnu"
+  },
+  "neutered": {
+    "label": "Stérilisé",
+    "yes": "Oui",
+    "no": "Non",
+    "unknown": "Non précisé"
+  },
+  "form": {
+    "createTitle": "Ajouter un animal",
+    "editTitle": "Modifier le profil de {name}",
+    "requiredNote": "Les champs marqués d’un * sont obligatoires.",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "cancel": "Annuler",
+    "saved": "Profil enregistré.",
+    "created": "{name} a été ajouté.",
+    "saveFailed": "Le profil n’a pas pu être enregistré. Réessayez.",
+    "loading": "Chargement du profil…",
+    "sections": {
+      "identity": "Identité",
+      "photo": "Photo",
+      "identification": "Identification",
+      "passport": "Passeport",
+      "frenchCategory": "Catégorie française",
+      "notes": "Notes"
+    },
+    "fields": {
+      "name": "Nom",
+      "nameHint": "De 1 à 60 caractères.",
+      "species": "Espèce",
+      "sex": "Sexe",
+      "neutered": "Stérilisé",
+      "birthDate": "Date de naissance",
+      "birthDateMode": "Précision de la date",
+      "birthDateExact": "Date exacte",
+      "birthDateApproximate": "Mois et année seulement (approximatif)",
+      "birthDateApproximateHint": "Choisissez le mois et l’année. Le profil l’affichera comme approximatif.",
+      "birthMonth": "Mois de naissance",
+      "breed": "Race",
+      "colour": "Couleur et marques du pelage",
+      "notes": "Notes",
+      "notesHint": "Jusqu’à 2 000 caractères."
+    },
+    "options": {
+      "choose": "Choisir…"
+    },
+    "draftRestored": "Nous avons restauré ce que vous aviez saisi.",
+    "conflict": {
+      "title": "Ce profil a été modifié ailleurs",
+      "body": "Un autre appareil a enregistré une modification de ce profil. Rechargez-le pour voir la dernière version avant de modifier.",
+      "reload": "Recharger le profil"
+    },
+    "readOnly": {
+      "title": "Ce profil est en lecture seule",
+      "body": "{name} est archivé : le profil et ses dossiers ne peuvent plus être modifiés. Réactivez l’animal pour le modifier.",
+      "reactivate": "Réactiver {name}"
+    }
+  },
+  "profile": {
+    "title": "{name}",
+    "loading": "Chargement du profil…",
+    "error": "Le profil n’a pas pu être chargé. Vérifiez votre connexion et réessayez.",
+    "notFound": "Cet animal n’existe pas ou n’est plus disponible.",
+    "backToList": "Retour à mes animaux",
+    "edit": "Modifier le profil",
+    "weightLink": "Suivi du poids",
+    "lastModified": "Dernière modification le {date}",
+    "birthDate": "Né le {date}",
+    "birthDateApproximate": "Né vers {date} (approximatif)",
+    "birthDateUnknown": "Date de naissance non renseignée",
+    "notRecorded": "Non renseigné",
+    "photoAlt": "Photo de {name}",
+    "photoPlaceholder": "Pas de photo pour {name}",
+    "sections": {
+      "about": "À propos",
+      "identification": "Identification",
+      "passport": "Passeport",
+      "frenchCategory": "Catégorie française",
+      "notes": "Notes"
+    },
+    "fields": {
+      "species": "Espèce",
+      "sex": "Sexe",
+      "neutered": "Stérilisé",
+      "breed": "Race",
+      "colour": "Couleur et marques du pelage",
+      "status": "Statut"
+    }
+  },
+  "identification": {
+    "type": "Type d’identification",
+    "microchip": "Puce électronique",
+    "tattoo": "Tatouage",
+    "none": "Aucune identification",
+    "number": "Numéro",
+    "numberHint": "Les espaces, points et tirets sont ignorés.",
+    "date": "Date de pose ou d’application",
+    "location": "Emplacement sur le corps",
+    "legible": "Le tatouage est parfaitement lisible",
+    "summary": "{type}, {number}",
+    "remove": "Supprimer l’identification",
+    "warnings": {
+      "notIso": "Ce n’est pas un numéro ISO 11784/11785 (15 chiffres). Vérifiez le passeport. Vous pouvez quand même enregistrer.",
+      "duplicate": "Ce numéro est déjà utilisé par {names}. Vous pouvez le corriger ou continuer.",
+      "checking": "Vérification du numéro…",
+      "checkFailed": "Le numéro n’a pas pu être vérifié (doublons)."
+    },
+    "tattooStatus": {
+      "accepted": "Appliqué avant le 3 juillet 2011 et parfaitement lisible : accepté pour voyager dans l’UE.",
+      "acceptedIfLegible": "Appliqué avant le 3 juillet 2011 : accepté pour voyager dans l’UE uniquement si le tatouage est parfaitement lisible.",
+      "notAccepted": "Appliqué à partir du 3 juillet 2011 : non accepté pour voyager dans l’UE.",
+      "dateNeeded": "Saisissez la date d’application pour savoir si ce tatouage est accepté pour voyager dans l’UE."
+    }
+  },
+  "passport": {
+    "number": "Numéro du passeport",
+    "issueDate": "Date de délivrance",
+    "issuingVet": "Vétérinaire émetteur",
+    "country": "Pays de délivrance",
+    "countryHint": "Code pays à deux lettres, par exemple FR.",
+    "model": "Modèle",
+    "modelDerived": "Modèle déduit de la date de délivrance",
+    "modelOverride": "Modèle",
+    "modelOverrideHint": "Choisissez le modèle plus ancien ou inconnu si le modèle déduit est erroné.",
+    "modelAuto": "Déduit de la date de délivrance",
+    "models": {
+      "legacy-577-2013": "Ancien modèle (règlement 577/2013)",
+      "reg-2026-705": "Modèle du règlement 2026/705",
+      "older-unknown": "Modèle plus ancien ou inconnu",
+      "unknown": "Modèle inconnu"
+    },
+    "status": {
+      "label": "Acceptation",
+      "accepted": "Accepté",
+      "acceptedTransitional": "Accepté jusqu’au {date} (règle transitoire)",
+      "transitionEnded": "L’acceptation transitoire est terminée.",
+      "undetermined": "Impossible à déterminer, demandez à votre vétérinaire."
+    },
+    "ruleNote": "Règle en cours de vérification : ce statut d’acceptation est provisoire tant que les règles ne sont pas confirmées.",
+    "none": "Aucun passeport renseigné",
+    "add": "Ajouter un passeport"
+  },
+  "frenchCategory": {
+    "label": "Catégorie française",
+    "none": "Aucune",
+    "category1": "Catégorie 1",
+    "category2": "Catégorie 2",
+    "hint": "Uniquement pour les chiens, lorsque votre pays de résidence est la France.",
+    "linkText": "Page officielle Service-Public sur les chiens dangereux",
+    "linkNewTab": "(s’ouvre dans un nouvel onglet)"
+  },
+  "statusActions": {
+    "title": "Statut",
+    "markDeceased": "Marquer comme décédé",
+    "markRehomed": "Marquer comme placé",
+    "reactivate": "Réactiver",
+    "confirmDeceased": "Marquer {name} comme décédé ?",
+    "confirmRehomed": "Marquer {name} comme placé ?",
+    "confirm": "Confirmer",
+    "cancel": "Annuler",
+    "archiveExplanation": "Un animal archivé est masqué de votre tableau de bord et de votre calendrier, ses rappels à venir sont annulés et ses dossiers passent en lecture seule. Vous pouvez toujours ouvrir son historique depuis les animaux archivés et le réactiver à tout moment.",
+    "changed": "{name} est maintenant {status}.",
+    "failed": "Le statut n’a pas pu être modifié. Réessayez."
+  },
+  "readOnly": {
+    "notice": "{name} est archivé. Cette page est en lecture seule.",
+    "reactivateHint": "Réactivez l’animal pour faire des modifications."
+  },
+  "limit": {
+    "title": "Limite d’animaux actifs atteinte",
+    "body": "Un compte peut avoir jusqu’à {max} animaux actifs. Archivez ou supprimez un animal pour faire de la place, puis réessayez.",
+    "archivedDoNotCount": "Les animaux archivés ne comptent pas dans la limite.",
+    "reactivateBody": "{name} reste archivé car vous avez déjà {max} animaux actifs. Archivez ou supprimez un animal pour faire de la place.",
+    "goToList": "Gérer mes animaux"
+  },
+  "delete": {
+    "open": "Supprimer {name} définitivement",
+    "title": "Supprimer {name} définitivement",
+    "warning": "Cette action supprime définitivement le profil de {name}, ses pesées, rappels, dossiers, étapes de voyage, sa photo et les documents liés uniquement à cet animal. Elle est irréversible.",
+    "confirmLabel": "Saisissez {name} pour confirmer",
+    "confirmHint": "Le nom doit correspondre exactement, majuscules comprises.",
+    "confirm": "Supprimer définitivement",
+    "cancel": "Annuler",
+    "mismatch": "Le nom ne correspond pas. Rien n’a été supprimé.",
+    "inProgress": "Suppression…",
+    "accepted": "{name} est en cours de suppression. Il n’apparaît plus dans vos listes.",
+    "failed": "La suppression n’a pas pu être lancée. Réessayez."
+  },
+  "photo": {
+    "label": "Photo",
+    "choose": "Choisir un fichier",
+    "take": "Prendre une photo",
+    "change": "Changer la photo",
+    "remove": "Supprimer la photo",
+    "removed": "Photo supprimée.",
+    "hint": "JPEG, PNG, HEIC ou WebP, 10 Mo maximum. Vos données de localisation sont supprimées avant l’enregistrement de la photo.",
+    "uploading": "Envoi de la photo… {percent} %",
+    "processing": "Vérification et préparation de la photo…",
+    "done": "Photo enregistrée.",
+    "tooLarge": "Ce fichier est trop volumineux : 10 Mo maximum.",
+    "unsupported": "Ce fichier n’est pas une image prise en charge. Utilisez une photo JPEG, PNG, HEIC ou WebP.",
+    "infected": "Ce fichier a échoué au contrôle de sécurité. Il a été supprimé.",
+    "scanError": "Le fichier n’a pas pu être vérifié. Réessayez.",
+    "superseded": "Une photo plus récente a remplacé celle-ci.",
+    "petNotActive": "La photo a été écartée car l’animal n’est plus actif.",
+    "stillProcessing": "La photo est encore en cours de traitement. Elle apparaîtra sur le profil.",
+    "failed": "La photo n’a pas pu être envoyée. Réessayez.",
+    "crop": {
+      "title": "Recadrer la photo",
+      "intro": "Déplacez et redimensionnez le carré pour choisir la partie de la photo à conserver.",
+      "previewUnavailable": "Votre navigateur ne peut pas afficher ce format. La photo sera centrée dans un carré et vous pourrez l’ajuster ensuite.",
+      "area": "Zone de recadrage",
+      "zoom": "Zoom",
+      "horizontal": "Position horizontale",
+      "vertical": "Position verticale",
+      "apply": "Appliquer",
+      "cancel": "Annuler",
+      "adjust": "Ajuster le recadrage"
+    }
+  },
+  "weight": {
+    "title": "Poids de {name}",
+    "backToProfile": "Retour au profil",
+    "add": "Ajouter un poids",
+    "loading": "Chargement du suivi du poids…",
+    "error": "Le suivi du poids n’a pas pu être chargé. Vérifiez votre connexion et réessayez.",
+    "empty": {
+      "title": "Aucun poids enregistré",
+      "body": "Ajoutez un premier poids pour voir son évolution dans le temps.",
+      "action": "Ajouter un poids"
+    },
+    "ranges": {
+      "label": "Période",
+      "3m": "3 mois",
+      "1y": "1 an",
+      "all": "Tout"
+    },
+    "chart": {
+      "label": "Poids au fil du temps",
+      "summary": "{count, plural, one {# pesée} other {# pesées}} du {first} au {last}. Le plus bas : {min}, le plus haut : {max}.",
+      "summarySingle": "Une pesée le {first} : {value}.",
+      "xAxis": "Date",
+      "yAxis": "Poids (kg)"
+    },
+    "table": {
+      "caption": "Pesées de {name}, de la plus récente à la plus ancienne",
+      "date": "Date",
+      "weight": "Poids",
+      "note": "Note",
+      "actions": "Actions"
+    },
+    "value": "{value} kg",
+    "form": {
+      "addTitle": "Ajouter un poids",
+      "editTitle": "Modifier un poids",
+      "date": "Date",
+      "dateHint": "Aujourd’hui ou avant.",
+      "kg": "Poids (kg)",
+      "kgHint": "Entre 0,1 et 150 kg, une décimale au maximum. Utilisez {separator} comme séparateur décimal.",
+      "note": "Note",
+      "noteHint": "Facultatif, 500 caractères au maximum.",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…",
+      "cancel": "Annuler",
+      "saved": "Poids enregistré.",
+      "failed": "Le poids n’a pas pu être enregistré. Réessayez."
+    },
+    "deleteConfirm": {
+      "title": "Supprimer ce poids ?",
+      "body": "La pesée du {date} ({value}) sera supprimée.",
+      "confirm": "Supprimer",
+      "cancel": "Annuler",
+      "done": "Poids supprimé."
+    },
+    "limit": "Cet animal a atteint le maximum de {max} pesées. Supprimez une pesée pour en ajouter une autre."
+  },
+  "validation": {
+    "required": "Ce champ est obligatoire.",
+    "nameRequired": "Saisissez le nom de l’animal.",
+    "speciesRequired": "Choisissez l’espèce de l’animal.",
+    "tooLong": "Ce champ est trop long (maximum {max} caractères).",
+    "dateInFuture": "La date ne peut pas être dans le futur.",
+    "dateInvalid": "Saisissez une date valide.",
+    "kgRange": "Saisissez un poids entre 0,1 et 150 kg.",
+    "kgOneDecimal": "Une décimale au maximum.",
+    "kgInvalid": "Saisissez un nombre, par exemple 23,4.",
+    "notApplicable": "Ce champ ne s’applique pas à cet animal.",
+    "confirmNameMismatch": "Le nom ne correspond pas."
+  }
+}

@@ -103,6 +103,11 @@ export function Layout({ banners, navExtra, persistLanguage }: LayoutProps = {})
                 </NavLink>
               </li>
               <li>
+                <NavLink to="/app/pets" className="shell-nav__link">
+                  {t('nav.pets')}
+                </NavLink>
+              </li>
+              <li>
                 <NavLink to="/admin" className="shell-nav__link">
                   {t('nav.admin')}
                 </NavLink>

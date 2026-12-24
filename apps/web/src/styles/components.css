@@ -280,3 +280,169 @@ main > button {
 .ui-switch__control[aria-checked='true'] .ui-switch__thumb::after {
   content: '✓';
 }
+
+/* Pet design-system additions [T007] [FR-055] [FR-056] [FR-060] [NFR-002] [NFR-022]. */
+.ui-pet-avatar {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+}
+
+.ui-pet-avatar--sm {
+  width: 48px;
+  height: 48px;
+}
+
+.ui-pet-avatar--md {
+  width: 96px;
+  height: 96px;
+}
+
+.ui-pet-avatar--lg {
+  width: 160px;
+  height: 160px;
+}
+
+.ui-pet-avatar__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ui-pet-avatar__placeholder {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ui-pet-avatar__bg {
+  fill: var(--color-accent-soft);
+}
+
+.ui-pet-avatar__fg {
+  fill: var(--color-accent);
+}
+
+.ui-segmented {
+  min-width: 0;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.ui-segmented__options {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.ui-segmented__option {
+  position: relative;
+  display: flex;
+}
+
+.ui-segmented__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ui-segmented__text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.ui-segmented__input:checked + .ui-segmented__text {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  font-weight: 600;
+}
+
+.ui-segmented__input:checked + .ui-segmented__text::before {
+  content: '✓';
+}
+
+.ui-segmented__input:focus-visible + .ui-segmented__text {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+.ui-segmented__input:disabled + .ui-segmented__text {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ui-confirm-typing__status {
+  min-height: 1.5em; /* reserved: no layout shift when the status appears */
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.ui-cropper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 24rem;
+}
+
+.ui-cropper__frame {
+  --crop-iw: 100;
+  --crop-ih: 100;
+  --crop-x: 0;
+  --crop-y: 0;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-header-bg);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.ui-cropper__image {
+  position: absolute;
+  top: calc(var(--crop-y) * 1%);
+  left: calc(var(--crop-x) * 1%);
+  width: calc(var(--crop-iw) * 1%);
+  height: calc(var(--crop-ih) * 1%);
+  max-width: none;
+  pointer-events: none;
+}
+
+.ui-cropper__controls {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ui-cropper__range {
+  width: 100%;
+  min-height: var(--target-min);
+  accent-color: var(--color-accent);
+}
+
+/* No motion in these components; hover feedback only when the user allows motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-segmented__text {
+    transition: background-color var(--transition-fast);
+  }
+}

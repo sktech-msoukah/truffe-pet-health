@@ -7,6 +7,16 @@
   "methodNotAllowed": "Cette action n’est pas autorisée.",
   "versionConflict": "Cet élément a été modifié ailleurs. Rechargez la page puis réessayez.",
   "petVersionConflict": "Ce profil animal a été modifié ailleurs. Rechargez la page puis réessayez.",
+  "resourceReadOnly": "Cet animal est archivé : son profil et ses dossiers sont en lecture seule. Réactivez-le pour les modifier.",
+  "limitReached": "Limite atteinte. Archivez ou supprimez un élément pour faire de la place, puis réessayez.",
+  "issue": {
+    "required": "Ce champ est obligatoire.",
+    "confirm_name_mismatch": "Le nom ne correspond pas.",
+    "not_applicable": "Ce champ ne s’applique pas à cet animal.",
+    "date_in_future": "La date ne peut pas être dans le futur.",
+    "one_decimal_max": "Une décimale au maximum.",
+    "identification_not_iso": "Ce n’est pas un numéro ISO 11784/11785 (15 chiffres). Vérifiez le passeport."
+  },
   "termsAcceptanceRequired": "Avant de continuer, vous devez accepter les conditions d’utilisation et la politique de confidentialité.",
   "rateLimited": "Trop de demandes. Réessayez dans quelques instants.",
   "rateLimitedMinutes": "Trop de demandes. Réessayez dans {minutes, plural, one {# minute} other {# minutes}}.",

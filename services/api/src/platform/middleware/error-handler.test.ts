@@ -57,6 +57,26 @@ describe('errorHandler middleware', () => {
     expect(line?.error).toMatchObject({ name: 'Error', message: 'boom' });
   });
 
+  it('[CL-20] [NFR-014] a 5xx caused by a condition failure logs neither the item name nor notes', async () => {
+    const item = { name: 'Rex-secret-name', notes: 'secret-notes allergic' };
+    const failed = Object.assign(new Error('The conditional request failed'), {
+      name: 'ConditionalCheckFailedException',
+      Item: item,
+    });
+    const cancelled = Object.assign(new Error('Transaction cancelled'), {
+      name: 'TransactionCanceledException',
+      CancellationReasons: [{ Code: 'ConditionalCheckFailed', Item: item }, { Code: 'None' }],
+      cause: failed,
+    });
+    const wrapped = new Error('unavailable', { cause: cancelled });
+    const result = asStructured(await failingWith(wrapped));
+    expect(result.statusCode).toBe(500);
+    const text = JSON.stringify(logs.lines());
+    expect(text).not.toContain('Rex-secret-name');
+    expect(text).not.toContain('secret-notes');
+    expect(text).toContain('ConditionalCheckFailed');
+  });
+
   it('[PFR-015] maps typed errors to their code, status and details', async () => {
     const validation = asStructured(
       await failingWith(

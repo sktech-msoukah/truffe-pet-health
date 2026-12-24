@@ -33,6 +33,8 @@ export interface CrossAccountRequest {
   /** Path relative to the API base URL, starting with `/`. */
   readonly path: string;
   readonly body?: unknown;
+  /** Extra headers (003: `If-Match`, `Idempotency-Key`), so that header validation never answers before ownership. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface CrossAccountEntry {
@@ -47,6 +49,95 @@ export interface CrossAccountEntry {
  * Slices append their entries here. Empty in 000: the suite is skipped with a note.
  * From 002: the export-by-id routes (user B must get 404 on user A's export, FR-190/NFR-010).
  */
+/**
+ * 003 [NFR-010] [US-020..US-023]: user B on user A's `petId`, `weightId` and `photoId` (16 id-bearing routes; the 3
+ * collection routes act on the token `sub` only and are in `selfOnlyRoutes`). Bodies and headers are valid, so the
+ * 404 can only come from the ownership check, never from validation.
+ */
+function petEntries(): CrossAccountEntry[] {
+  const pet = (o: OwnerIds): string => `/v1/pets/${o.resourceIds.petId}`;
+  const ifMatch = { 'if-match': '"v1"' };
+  const e = (routeKey: string, build: (o: OwnerIds) => CrossAccountRequest): CrossAccountEntry => ({
+    routeKey,
+    buildRequest: build,
+    expectedStatus: 404,
+  });
+  const weight = { date: '2020-01-01', kg: 10 };
+  return [
+    e('GET /v1/pets/{petId}', (o) => ({ method: 'GET', path: pet(o) })),
+    e('PATCH /v1/pets/{petId}', (o) => ({
+      method: 'PATCH',
+      path: pet(o),
+      body: { name: 'Rex' },
+      headers: ifMatch,
+    })),
+    e('PUT /v1/pets/{petId}/identification', (o) => ({
+      method: 'PUT',
+      path: `${pet(o)}/identification`,
+      body: { type: 'microchip', number: '250268500123456' },
+    })),
+    e('DELETE /v1/pets/{petId}/identification', (o) => ({
+      method: 'DELETE',
+      path: `${pet(o)}/identification`,
+      headers: ifMatch,
+    })),
+    e('PUT /v1/pets/{petId}/passport', (o) => ({
+      method: 'PUT',
+      path: `${pet(o)}/passport`,
+      body: { number: 'FR123456' },
+    })),
+    e('DELETE /v1/pets/{petId}/passport', (o) => ({
+      method: 'DELETE',
+      path: `${pet(o)}/passport`,
+      headers: ifMatch,
+    })),
+    e('POST /v1/pets/{petId}/status', (o) => ({
+      method: 'POST',
+      path: `${pet(o)}/status`,
+      body: { status: 'deceased' },
+      headers: ifMatch,
+    })),
+    e('POST /v1/pets/{petId}/deletion', (o) => ({
+      method: 'POST',
+      path: `${pet(o)}/deletion`,
+      body: { confirmName: 'Rex' },
+    })),
+    e('POST /v1/pets/{petId}/photo/uploads', (o) => ({
+      method: 'POST',
+      path: `${pet(o)}/photo/uploads`,
+      body: { contentType: 'image/jpeg', sizeBytes: 1000 },
+    })),
+    e('GET /v1/pets/{petId}/photo/uploads/{photoId}', (o) => ({
+      method: 'GET',
+      path: `${pet(o)}/photo/uploads/${o.resourceIds.photoId}`,
+    })),
+    e('PUT /v1/pets/{petId}/photo/crop', (o) => ({
+      method: 'PUT',
+      path: `${pet(o)}/photo/crop`,
+      body: { photoId: o.resourceIds.photoId, crop: { left: 0, top: 0, size: 1 } },
+    })),
+    e('DELETE /v1/pets/{petId}/photo', (o) => ({ method: 'DELETE', path: `${pet(o)}/photo` })),
+    e('GET /v1/pets/{petId}/weights', (o) => ({ method: 'GET', path: `${pet(o)}/weights` })),
+    e('POST /v1/pets/{petId}/weights', (o) => ({
+      method: 'POST',
+      path: `${pet(o)}/weights`,
+      body: weight,
+      headers: { 'idempotency-key': 'cross-account-key-0001' },
+    })),
+    e('PUT /v1/pets/{petId}/weights/{weightId}', (o) => ({
+      method: 'PUT',
+      path: `${pet(o)}/weights/${o.resourceIds.weightId}`,
+      body: weight,
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/pets/{petId}/weights/{weightId}', (o) => ({
+      method: 'DELETE',
+      path: `${pet(o)}/weights/${o.resourceIds.weightId}`,
+      headers: ifMatch,
+    })),
+  ];
+}
+
 export const crossAccountRegistry: CrossAccountEntry[] = [
   {
     routeKey: 'GET /v1/me/exports/{exportId}',
@@ -64,6 +155,7 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
     }),
     expectedStatus: 404,
   },
+  ...petEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -133,6 +225,11 @@ export const selfOnlyRoutes: readonly string[] = [
   'GET /v1/me/exports',
   'POST /v1/me/deletion',
   'POST /v1/me/acceptances',
+  // 003: pet collection routes act on the token `sub` only (no foreign id to build). The 16 id-bearing pet routes are
+  // entries above.
+  'GET /v1/pets',
+  'POST /v1/pets',
+  'POST /v1/pets/identification-check',
 ];
 
 /**

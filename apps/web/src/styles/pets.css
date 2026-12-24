@@ -1,0 +1,193 @@
+/*
+ * Pet pages [US-020] [US-022] [NFR-002] [NFR-022]: list rows, profile sections, photo block.
+ * Every image box and skeleton has a fixed size so nothing shifts when the content arrives.
+ */
+.pets-page__switch {
+  margin: 0 0 var(--space-4);
+}
+
+.pets-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.pets-toolbar__usage {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.pets-list,
+.pets-list-skeleton {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.pets-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 72px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.pets-row--skeleton {
+  background: var(--color-accent-soft);
+}
+
+.pets-row__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pets-row__name {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pets-row__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.pets-empty {
+  min-height: 160px;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+}
+
+.pets-section {
+  margin-block: var(--space-6);
+}
+
+.pets-section__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.pets-section__live {
+  min-height: 1.5em;
+}
+
+.pets-photo {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.pets-photo__image {
+  width: 160px;
+  height: 160px;
+}
+
+.pets-photo__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.pets-photo__status {
+  min-height: 3.5rem;
+}
+
+.pets-profile-skeleton__block {
+  min-height: 480px;
+  border-radius: var(--radius);
+  background: var(--color-accent-soft);
+}
+
+/* Weight chart (T026): reserved height from the 640 x 260 viewBox, so no layout shift while data loads. */
+.weight-chart {
+  width: 100%;
+  aspect-ratio: 640 / 260;
+}
+
+.weight-chart > svg {
+  display: block;
+  color: inherit;
+}
+
+/* Save confirmation: pinned over the content (fixed), so showing it never shifts the layout. */
+.pets-toast {
+  position: fixed;
+  inset-inline: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.pets-toast__text {
+  max-width: 28rem;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-success);
+  border-radius: var(--radius);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+  animation: pets-toast-in var(--transition-fast);
+}
+
+@keyframes pets-toast-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 320 px: wrapping names and stacked actions, nothing overflows horizontally. */
+.pets-row > * {
+  min-width: 0;
+}
+
+.pets-photo__actions > *,
+.pets-form__actions > * {
+  max-width: 100%;
+}
+
+@media (max-width: 30rem) {
+  .pets-row {
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .pets-form {
+    padding: var(--space-2);
+  }
+
+  .pets-form__section {
+    padding: var(--space-3);
+  }
+
+  .pets-photo__image {
+    width: min(160px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .weight-chart {
+    overflow-x: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pets-toast__text {
+    animation: none;
+  }
+}

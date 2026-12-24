@@ -1,6 +1,7 @@
 // Api stack assertions (T050): HTTP API, JWT authorizer, routes, throttling, access logs, CORS,
 // platform function, domain mode resources, outputs. [PLT-04] [PLT-09] [PFR-013] [PFR-014]
 // [NFR-005] [NFR-009]
+import { readFileSync } from 'node:fs';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import {
@@ -18,6 +19,10 @@ import {
   ADMIN_LEADING_KEYS,
   ADMIN_THROTTLE,
   ACCOUNT_SENSITIVE_THROTTLE,
+  PETS_ROUTES,
+  PETS_TABLE_ACTIONS,
+  PET_PHOTO_UPLOAD_ROUTE_KEY,
+  PET_PHOTO_UPLOAD_THROTTLE,
 } from '../../lib/stacks/api-stack.ts';
 import { synth, TEST_DOMAIN } from '../helpers/synth.ts';
 
@@ -96,6 +101,7 @@ function commonSuite(template: Template, env: Env): void {
         'POST /v1/me/consents',
         ...ACCOUNT_ROUTES.map((r) => r.method + ' ' + r.path),
         ...ADMIN_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...PETS_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [HEALTH_ROUTE_KEY, SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY];
@@ -265,12 +271,13 @@ function commonSuite(template: Template, env: Env): void {
       }[];
     const withAction = (a: string) =>
       policies.filter((p) => statementsOf(p).some((s) => [s.Action].flat().includes(a)));
-    // api-identity (replay) and api-account (export worker, 002) are the only invokers.
+    // api-identity (replay), api-account (export worker, 002) and api-pets (doc-processor, 003).
     const invoke = withAction('lambda:InvokeFunction').filter((p) =>
       JSON.stringify(p).includes('IdentityFunction'),
     );
     expect(invoke).toHaveLength(1);
-    expect(withAction('lambda:InvokeFunction')).toHaveLength(2);
+    // + api-pets (doc-processor crop, 003).
+    expect(withAction('lambda:InvokeFunction')).toHaveLength(3);
     expect(JSON.stringify(invoke[0])).toContain('IdentityFunction');
     const stmt = statementsOf(invoke[0]!).find((s) =>
       [s.Action].flat().includes('lambda:InvokeFunction'),
@@ -332,6 +339,130 @@ function commonSuite(template: Template, env: Env): void {
         ThrottlingBurstLimit: ACCOUNT_SENSITIVE_THROTTLE.burstLimit,
       });
     }
+  });
+
+  it('[US-020] [US-021] [US-022] [US-023] [NFR-010] api-pets routes equal the 003 contract, every one on the JWT authorizer', () => {
+    const contract = readFileSync(
+      new URL('../../../specs/003-pet-profiles-weight/contracts/openapi.yaml', import.meta.url),
+      'utf8',
+    );
+    const expected: string[] = [];
+    let path = '';
+    for (const line of contract.split(/\r?\n/)) {
+      const p = /^ {2}(\/v1\/[^:]+):\s*$/.exec(line);
+      if (p) path = p[1]!;
+      const m = /^ {4}(get|post|put|patch|delete):\s*$/.exec(line);
+      if (m && path !== '') expected.push(m[1]!.toUpperCase() + ' ' + path);
+    }
+    const actual = PETS_ROUTES.map((r) => r.method + ' ' + r.path);
+    expect(actual).toHaveLength(19);
+    expect([...actual].sort()).toEqual([...expected].sort());
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as Json,
+    );
+    for (const key of actual) {
+      const found = routes.filter((r) => r.RouteKey === key);
+      expect(found).toHaveLength(1);
+      expect(found[0]!.AuthorizationType).toBe('JWT');
+      expect(found[0]!.AuthorizerId).toBeDefined();
+    }
+  });
+
+  it('[NFR-011] photo upload route throttled 2/5, no other pets route has its own throttle', () => {
+    const settings = props(template, 'AWS::ApiGatewayV2::Stage').RouteSettings as Record<
+      string,
+      Json
+    >;
+    expect(settings[PET_PHOTO_UPLOAD_ROUTE_KEY]).toEqual({
+      ThrottlingRateLimit: PET_PHOTO_UPLOAD_THROTTLE.rateLimit,
+      ThrottlingBurstLimit: PET_PHOTO_UPLOAD_THROTTLE.burstLimit,
+    });
+    expect(Object.keys(settings).filter((k) => k.includes('/v1/pets'))).toEqual([
+      PET_PHOTO_UPLOAD_ROUTE_KEY,
+    ]);
+  });
+
+  it('[NFR-001] [NFR-009] [NFR-013] api-pets: 512 MB / 10 s, arm64, env of the pets code', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'truffe-pet-health-' + env + '-api-pets',
+      Runtime: 'nodejs22.x',
+      Architectures: ['arm64'],
+      MemorySize: 512,
+      Timeout: 10,
+      TracingConfig: { Mode: 'Active' },
+      Environment: {
+        Variables: Match.objectLike({
+          MAIN_TABLE_NAME: Match.anyValue(),
+          AUDIT_TABLE_NAME: Match.anyValue(),
+          DOCUMENTS_BUCKET: Match.anyValue(),
+          DOC_PROCESSOR_FUNCTION_NAME: 'truffe-pet-health-' + env + '-doc-processor',
+          PET_PURGE_STATE_MACHINE_ARN: Match.anyValue(),
+          APP_ENV: env,
+          POWERTOOLS_SERVICE_NAME: 'api-pets',
+        }),
+      },
+    });
+  });
+
+  it('[NFR-013] api-pets grants exact: table + GSI1/LSI1, S3 prefixes, KMS via S3, invoke doc-processor, StartExecution pet-purge, cursor key; no Scan, no audit update/delete', () => {
+    const statements = statementsOfFunction('PetsFunction');
+    const json = JSON.stringify(statements);
+    const byAction = (action: string): typeof statements =>
+      statements.filter((st) => [st.Action].flat().includes(action));
+    const resourcesOf = (action: string): string =>
+      JSON.stringify(byAction(action).map((st) => st.Resource));
+
+    expect(byAction('dynamodb:GetItem')).toHaveLength(1);
+    const main = byAction('dynamodb:GetItem')[0]!;
+    expect([main.Action].flat().sort()).toEqual([...PETS_TABLE_ACTIONS].sort());
+    expect((main.Resource as unknown[]).length).toBe(3);
+    const mainJson = JSON.stringify(main.Resource);
+    expect(mainJson).toContain('/index/GSI1');
+    expect(mainJson).toContain('/index/LSI1');
+    expect(mainJson).not.toContain('/index/*');
+    expect(mainJson).not.toContain('GSI2');
+
+    // Audit table: PutItem only.
+    const putStatements = byAction('dynamodb:PutItem');
+    expect(putStatements).toHaveLength(2);
+    const auditOnly = putStatements.filter((st) => [st.Action].flat().length === 1);
+    expect(auditOnly).toHaveLength(1);
+    expect([auditOnly[0]!.Action].flat()).toEqual(['dynamodb:PutItem']);
+    expect(byAction('dynamodb:UpdateItem')).toHaveLength(1);
+    expect(byAction('dynamodb:DeleteItem')).toHaveLength(1);
+
+    expect(json).not.toMatch(/dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*/);
+    expect(resourcesOf('s3:PutObject')).toContain('uploads/*/photos/*');
+    expect(resourcesOf('s3:PutObject')).not.toContain('/vault/');
+    expect(byAction('s3:PutObject')).toHaveLength(1);
+    expect(resourcesOf('s3:GetObject')).toContain('/photos/*');
+    expect(resourcesOf('s3:DeleteObject')).toContain('/photos/*');
+    expect(json).not.toContain('s3:ListBucket');
+    // The only wildcard resource is the X-Ray statement (the service accepts no resource).
+    expect(
+      statements
+        .filter((st) => st.Resource === '*')
+        .flatMap((st) => [st.Action].flat())
+        .every((a) => a.startsWith('xray:')),
+    ).toBe(true);
+    for (const st of byAction('kms:Decrypt')) {
+      expect(st.Condition).toEqual({
+        StringEquals: { 'kms:ViaService': 's3.eu-west-1.amazonaws.com' },
+      });
+    }
+    expect(byAction('kms:GenerateDataKey')).toHaveLength(1);
+    expect(resourcesOf('lambda:InvokeFunction')).toContain('doc-processor');
+    expect(resourcesOf('states:StartExecution')).toContain('pet-purge');
+    expect(byAction('states:DescribeExecution')).toHaveLength(0);
+    expect(resourcesOf('ssm:GetParameter')).toContain('cursor-hmac-key');
+    expect(resourcesOf('ssm:GetParameter')).not.toContain('email-hmac-key');
+  });
+
+  it('[NFR-013] [NFR-009] every route of the app is on the JWT authorizer except the 3 public ones (003 adds none)', () => {
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as Json,
+    );
+    expect(routes.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(3);
   });
 
   it('[NFR-013] api-account and api-admin: arm64, Node 22, env, Cognito actions, never AdminDeleteUser', () => {

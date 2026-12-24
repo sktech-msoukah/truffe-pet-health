@@ -56,6 +56,26 @@ describe('registry purge plan', () => {
   });
 });
 
+describe('registry 003 entries (CL-21)', () => {
+  it('[FR-055] [NFR-020] PetPhotoUpload is purged with the pet partition and never exported; Pet exports its photo', () => {
+    expect(exportPlan().map((e) => e.entityType)).not.toContain('PetPhotoUpload');
+    const plan = purgePlan();
+    expect(plan.pets).toEqual(
+      expect.arrayContaining([
+        'Pet',
+        'PetIdentification',
+        'Passport',
+        'WeightEntry',
+        'PetPhotoUpload',
+      ]),
+    );
+    const pet = exportPlan().find((e) => e.entityType === 'Pet');
+    expect(pet?.files).toMatchObject({ bucket: 'documents', keyAttribute: 'photoKey' });
+    expect(pet?.files?.archivePath({ PK: 'PET#ABC' })).toBe('files/Pet/ABC/photo.webp');
+    expect(plan.s3).toEqual(expect.arrayContaining([]));
+  });
+});
+
 describe('registry hooks', () => {
   it('[FR-017] onNotifyPreferencesChanged calls registered listeners and is a no-op without any', async () => {
     await expect(

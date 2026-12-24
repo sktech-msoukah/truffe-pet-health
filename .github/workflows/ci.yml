@@ -55,6 +55,16 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      # FR-056: the HEIC tests require services/api/test-fixtures/photos/gps.heic when CI is set.
+      # Encoder and exiftool come from the runner's Ubuntu packages (no secrets, no third-party action).
+      - name: Generate the synthetic gps.heic fixture
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libheif-examples libheif-plugin-x265 libimage-exiftool-perl
+          bash services/api/test-fixtures/photos/generate-heic.sh
+          test -s services/api/test-fixtures/photos/gps.heic || { echo "gps.heic was not produced" >&2; exit 1; }
+          exiftool -GPSLatitude -GPSLongitude services/api/test-fixtures/photos/gps.heic | grep -q GPS || { echo "gps.heic has no GPS" >&2; exit 1; }
+
       - run: npm test -- --coverage
       - run: npm run i18n:check -w packages/shared
 
@@ -197,7 +207,7 @@ jobs:
 
   # NFR-002 / SC-007 (plan D17): Lighthouse CI on the production build served by vite preview with
   # the e2e fixture config.json. Mobile, simulated throttling, 3 runs per URL, median asserted
-  # (see lighthouserc.json). Signed-out /app redirects to /sign-in without any network call, so the
+  # (see lighthouserc.json). Signed-out /app, /app/pets and /app/pets/new redirect to /sign-in without any network call, so the
   # fixture API and Cognito hosts (*.e2e.invalid) are never contacted. No AWS credentials.
   # Lighthouse 13 (bundled in @lhci/cli 0.18) has no installable-manifest audit: installability is
   # covered by manifest.test.ts and the Playwright specs.
@@ -225,7 +235,7 @@ jobs:
         run: node tests/e2e/support/install-test-config.mjs
 
       # Pinned version, run through npx: no dependency added. Chrome comes from the runner image.
-      - name: Lighthouse CI (/, /sign-in, /app)
+      - name: Lighthouse CI (/, /sign-in, /app, /app/pets, /app/pets/new)
         run: npx --yes @lhci/cli@0.18.0 autorun --config=lighthouserc.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

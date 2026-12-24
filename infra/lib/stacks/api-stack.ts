@@ -12,7 +12,7 @@
 // - Domain mode (ADR-0014): regional ACM certificate in the stack region, `DomainName` TLS 1.2,
 //   mapping to `$default`, Route 53 alias. The `execute-api` URL stays enabled (smoke test).
 import { ArnFormat, CfnOutput, Duration, Stack } from 'aws-cdk-lib';
-import { AUDIT_INDEX } from '@truffe-pet-health/shared/model/keys';
+import { AUDIT_INDEX, MAIN_INDEX } from '@truffe-pet-health/shared/model/keys';
 import {
   type CfnStage,
   CorsHttpMethod,
@@ -32,6 +32,7 @@ import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import type { Construct } from 'constructs';
 import { ApiRoutes } from '../constructs/api-routes.ts';
 import { AppFunction } from '../constructs/app-function.ts';
+import { DOCUMENT_PREFIXES } from '../constructs/buckets.ts';
 import { logGroupName, resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
@@ -118,6 +119,44 @@ export const ADMIN_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.GET, path: '/v1/admin/audit' },
 ];
 
+/** The 19 routes of `api-pets` (contracts/openapi.yaml of 003). */
+export const PETS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/pets' },
+  { method: HttpMethod.POST, path: '/v1/pets' },
+  { method: HttpMethod.POST, path: '/v1/pets/identification-check' },
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}' },
+  { method: HttpMethod.PATCH, path: '/v1/pets/{petId}' },
+  { method: HttpMethod.PUT, path: '/v1/pets/{petId}/identification' },
+  { method: HttpMethod.DELETE, path: '/v1/pets/{petId}/identification' },
+  { method: HttpMethod.PUT, path: '/v1/pets/{petId}/passport' },
+  { method: HttpMethod.DELETE, path: '/v1/pets/{petId}/passport' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/status' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/deletion' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/photo/uploads' },
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}/photo/uploads/{photoId}' },
+  { method: HttpMethod.PUT, path: '/v1/pets/{petId}/photo/crop' },
+  { method: HttpMethod.DELETE, path: '/v1/pets/{petId}/photo' },
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}/weights' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/weights' },
+  { method: HttpMethod.PUT, path: '/v1/pets/{petId}/weights/{weightId}' },
+  { method: HttpMethod.DELETE, path: '/v1/pets/{petId}/weights/{weightId}' },
+];
+
+/** Photo upload route: rate 2 / burst 5 (plan 003, NFR-011); the stage default stays 10/20. */
+export const PET_PHOTO_UPLOAD_ROUTE_KEY = 'POST /v1/pets/{petId}/photo/uploads';
+export const PET_PHOTO_UPLOAD_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
+
+/** Main table actions of `api-pets` (plan 003 Lambda table); no Scan, no PartiQL. */
+export const PETS_TABLE_ACTIONS = [
+  'dynamodb:GetItem',
+  'dynamodb:BatchGetItem',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+  'dynamodb:Query',
+  'dynamodb:ConditionCheckItem',
+] as const;
+
 /** Cognito admin actions of `api-account` (pool ARN only). No `AdminDeleteUser` (001 D19). */
 export const ACCOUNT_COGNITO_ACTIONS = [
   'cognito-idp:AdminGetUser',
@@ -191,6 +230,8 @@ export class ApiStack extends AppStack {
   public readonly accountFunction: AppFunction;
   /** Back office (002), staff only. */
   public readonly adminFunction: AppFunction;
+  /** Pets, identification, passport, photo and weights (003, plan D1). */
+  public readonly petsFunction: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -292,6 +333,10 @@ export class ApiStack extends AppStack {
           },
         ]),
       ),
+      [PET_PHOTO_UPLOAD_ROUTE_KEY]: {
+        ThrottlingRateLimit: PET_PHOTO_UPLOAD_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: PET_PHOTO_UPLOAD_THROTTLE.burstLimit,
+      },
       ...Object.fromEntries(
         ADMIN_ROUTES.map(({ method, path }) => [
           `${method} ${path}`,
@@ -674,6 +719,110 @@ export class ApiStack extends AppStack {
         // RouteSettings name throttled routes by key only: order the stage after them.
         this.httpApi.defaultStage?.node.addDependency(route);
       }
+    }
+
+    // --- api-pets (003): 19 routes, one function (plan D1) -----------------------------------
+    // Workflows resources by deterministic name (no cross-stack dependency): doc-processor, pet-purge.
+    const docProcessorName = resourceName(config, 'doc-processor');
+    const docProcessorArn = Stack.of(this).formatArn({
+      service: 'lambda',
+      resource: 'function',
+      resourceName: docProcessorName,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    const petPurgeArn = Stack.of(this).formatArn({
+      service: 'states',
+      resource: 'stateMachine',
+      resourceName: resourceName(config, 'pet-purge'),
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+    });
+    const documentsBucket = props.data.buckets.documents;
+    this.petsFunction = new AppFunction(this, 'PetsFunction', {
+      config,
+      name: 'api-pets',
+      metricsContext: 'Pets',
+      entry: 'services/api/src/pets/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(10),
+      description: 'Pet routes: profiles, identification, passport, photo, weights (003).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        AUDIT_TABLE_NAME: auditTable.tableName,
+        DOCUMENTS_BUCKET: documentsBucket.bucketName,
+        DOC_PROCESSOR_FUNCTION_NAME: docProcessorName,
+        PET_PURGE_STATE_MACHINE_ARN: petPurgeArn,
+      },
+    });
+    const petsFn = this.petsFunction.fn;
+    // Table and the two indexes it reads (GSI1 owner collection, LSI1 sort): literal ARNs, not index/*.
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...PETS_TABLE_ACTIONS],
+        resources: [
+          mainTable.tableArn,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.GSI1}`,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.LSI1}`,
+        ],
+      }),
+    );
+    // Audit table: append only, the table ARN itself (no index).
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:PutItem'],
+        resources: [auditTable.tableArn],
+      }),
+    );
+    // Presigned POST signer (uploads/*/photos/*), presigned GET and removal of renditions (photos/*).
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:PutObject'],
+        resources: [documentsBucket.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/photos/*`)],
+      }),
+    );
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:GetObject', 's3:DeleteObject'],
+        resources: [documentsBucket.arnForObjects(`${DOCUMENT_PREFIXES.photos}*`)],
+      }),
+    );
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['kms:GenerateDataKey', 'kms:Decrypt'],
+        resources: [props.data.foundation.userContentKey.keyArn],
+        conditions: { StringEquals: { 'kms:ViaService': `s3.${config.region}.amazonaws.com` } },
+      }),
+    );
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['lambda:InvokeFunction'],
+        resources: [docProcessorArn],
+      }),
+    );
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['states:StartExecution'],
+        resources: [petPurgeArn],
+      }),
+    );
+    petsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        resources: [ssmArn(ssmPath(config, 'api', 'cursor-hmac-key'))],
+      }),
+    );
+    const petsIntegration = new HttpLambdaIntegration('PetsIntegration', petsFn);
+    for (const { method, path } of PETS_ROUTES) {
+      const route = this.routes.addRoute({ method, path, integration: petsIntegration });
+      // RouteSettings name the throttled photo route by key only: order the stage after it.
+      this.httpApi.defaultStage?.node.addDependency(route);
     }
 
     // --- Alias record (domain mode) ----------------------------------------------------------

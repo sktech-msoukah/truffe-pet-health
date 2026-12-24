@@ -59,7 +59,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
   });
 
   it('[PFR-019] [NFR-029] the 5xx alarm uses metric math with a 20 request guard, period 300, threshold 1', () => {
-    template.resourceCountIs('AWS::CloudWatch::Alarm', 4);
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 5);
     template.hasResourceProperties('AWS::CloudWatch::Alarm', {
       AlarmName: `${prefix}-api-5xx-rate`,
       Threshold: 1,
@@ -90,7 +90,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
 
   it('[PFR-019] the 5xx alarm notifies the Foundation alarm topic', () => {
     const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
-    expect(alarms).toHaveLength(4);
+    expect(alarms).toHaveLength(5);
     for (const alarm of alarms) {
       const actions = (alarm.Properties as { AlarmActions?: unknown[] }).AlarmActions ?? [];
       expect(actions).toHaveLength(1);
@@ -110,6 +110,41 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
       EvaluationPeriods: 1,
       TreatMissingData: 'notBreaching',
     });
+  });
+
+  it('[NFR-029] [NFR-031] pets-failed alarm (C-1 option A): queue depth > 0 over 15 min, missing data not breaching, alarm topic', () => {
+    const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm')).filter(
+      (r) => (r.Properties as { AlarmName?: string }).AlarmName === `${prefix}-pets-failed`,
+    );
+    expect(alarms).toHaveLength(1);
+    const props = alarms[0]!.Properties as Record<string, unknown>;
+    expect(props).toMatchObject({
+      Namespace: 'AWS/SQS',
+      MetricName: 'ApproximateNumberOfMessagesVisible',
+      Statistic: 'Maximum',
+      Period: 900,
+      EvaluationPeriods: 1,
+      Threshold: 0,
+      ComparisonOperator: 'GreaterThanThreshold',
+      TreatMissingData: 'notBreaching',
+    });
+    expect(JSON.stringify(props.Dimensions)).toContain('PetsFailedQueue');
+    expect(JSON.stringify(props.AlarmActions)).toContain('AlarmTopic');
+  });
+
+  it('[NFR-029] dashboard widgets of 003: api-pets, doc-processor, pet-purge, pets-failed', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'api-pets latency p95',
+      'api-pets errors and throttles',
+      'doc-processor duration',
+      'doc-processor errors',
+      'pet-purge executions',
+      'pets-failed depth',
+      'AWS/States',
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
   });
 
   // Cost choice (T043): a metric-math alarm is billed per metric it uses (about USD 0.10 per metric per
@@ -317,7 +352,7 @@ describe('ObservabilityStack prod [PLT-07] [PFR-019]', () => {
 
 describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
   for (const env of ['dev', 'prod'] as const) {
-    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 4 alarms in Observability (API 5xx, identity-errors, reset-signout-failed, account-errors), total reported`, () => {
+    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 5 alarms in Observability (API 5xx, identity-errors, reset-signout-failed, account-errors, pets-failed), total reported`, () => {
       const result = synth({ env, allowNoDomain: env === 'prod' });
       const alarmCount = (template: Template): number =>
         Object.keys(template.findResources('AWS::CloudWatch::Alarm')).length;
@@ -332,8 +367,8 @@ describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
       console.log(`[T068] ${env} CloudWatch alarms total=${total} (${breakdown})`);
 
       expect(alarmCount(result.template('Data'))).toBe(6);
-      expect(alarmCount(result.template('Observability'))).toBe(4);
-      expect(total).toBe(10);
+      expect(alarmCount(result.template('Observability'))).toBe(5);
+      expect(total).toBe(11);
     });
   }
 });

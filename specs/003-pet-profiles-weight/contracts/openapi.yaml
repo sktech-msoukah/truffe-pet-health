@@ -1,0 +1,981 @@
+openapi: 3.1.0
+info:
+  title: Truffe API (pet profiles and weight log)
+  version: 0.5.0
+  description: |
+    Slice 003-pet-profiles-weight. Only the routes and schemas that 003 adds. Base components (security scheme,
+    headers, Unauthorized, ValidationFailed, RateLimited, Throttled, TermsAcceptanceRequired, InternalError,
+    GatewayError) are those of specs/002-account-privacy-backoffice/contracts/openapi.yaml, repeated here where referenced.
+    New lambda: api-pets (19 routes, all on the JWT authorizer and the session guard, no public route).
+    PUBLIC_ROUTES after 003: unchanged.
+    Ownership (CL-01, NFR-010): every /v1/pets/{petId}* route answers 404 NOT_FOUND when the pet does not exist, belongs
+    to another user or is being deleted. Writes on a pet whose status is not active answer 409 RESOURCE_READ_ONLY
+    (details.reason = pet_not_active), except status changes and deletion (CL-11).
+    Concurrency (CL-10, NFR-034): updates and deletes of versioned resources need If-Match "v<version>" (missing → 400,
+    stale → 409 VERSION_CONFLICT with details.current = the current resource). Creates need Idempotency-Key (CL-02);
+    a replay answers 200 with the header Idempotent-Replay: true.
+    Dates are local calendar dates (YYYY-MM-DD) checked against "today" in the owner's PROFILE time zone.
+    Never logged: names, notes, breeds, identification and passport numbers, crop data (CL-20).
+    Zod mirrors (packages/shared): api/pets.ts, pets/photo.ts, errors.ts (ErrorCode).
+    Requirements: FR-048 to FR-061, NFR-009, NFR-010, NFR-011, NFR-012, NFR-014, NFR-021, NFR-034.
+servers:
+  - url: https://api.dev.{domain}
+    variables: { domain: { default: example.org } }
+  - url: https://api.{domain}
+    variables: { domain: { default: example.org } }
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com
+    description: fallback without a domain (current dev)
+    variables: { apiId: { default: abc123 } }
+security:
+  - cognitoJwt: []
+tags:
+  - name: pets
+    description: Pet profiles, identification, passport, status, deletion (F-011)
+  - name: photos
+    description: Pet photo upload, processing status, crop and removal (FR-056)
+  - name: weights
+    description: Weight log (F-012)
+paths:
+  /v1/pets:
+    get:
+      tags: [pets]
+      operationId: listPets
+      summary: List my pets (active by default, or archived) [FR-053, FR-054, FR-057]
+      parameters:
+        - name: view
+          in: query
+          required: false
+          schema: { type: string, enum: [active, archived], default: active }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+          description: Used by view=archived only; view=active always returns every active pet (≤ maxActivePets).
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 2048 }
+          description: Signed cursor of the previous page (view=archived). Foreign or tampered → 400 INVALID_CURSOR.
+      responses:
+        '200':
+          description: Pets of the caller
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [pets]
+      operationId: createPet
+      summary: Create a pet with optional identification and passport [FR-048, FR-049, FR-050, FR-051, FR-052, FR-057, FR-058]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PetCreate' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetDetail' }
+        '200':
+          description: Idempotent replay (same Idempotency-Key), the existing pet
+          headers:
+            Idempotent-Replay: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: LIMIT_REACHED (details.limit = active_pets, details.max) or TERMS_ACCEPTANCE_REQUIRED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: LIMIT_REACHED, message: errors.limitReached, details: { limit: active_pets, max: 20 } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/identification-check:
+    post:
+      tags: [pets]
+      operationId: checkIdentification
+      summary: Non-blocking checks of an identification number (ISO format, duplicates among my pets) [FR-049, FR-052]
+      description: The number travels in the body so that it never appears in a URL or an access log.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdentificationCheckRequest' }
+      responses:
+        '200':
+          description: Check result (warnings only, never a refusal)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdentificationCheckResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    get:
+      tags: [pets]
+      operationId: getPet
+      summary: Pet profile with identification, passport, derived statuses and photo URLs [FR-049, FR-050, FR-051, FR-053]
+      responses:
+        '200':
+          description: The pet
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [pets]
+      operationId: updatePet
+      summary: Edit profile fields [FR-048, FR-051, FR-053, FR-058]
+      description: Absent fields are unchanged; null clears an optional field. A species change away from dog removes frenchCategory.
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PetUpdate' }
+      responses:
+        '200':
+          description: Updated
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/identification:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    put:
+      tags: [pets]
+      operationId: putIdentification
+      summary: Create or replace the identification [FR-049, FR-052]
+      description: Without If-Match the identification must not exist yet (create); with If-Match it is updated.
+      parameters:
+        - { $ref: '#/components/parameters/IfMatchOptional' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdentificationInput' }
+      responses:
+        '200':
+          description: Saved, with non-blocking warnings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdentificationSaved' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [pets]
+      operationId: deleteIdentification
+      summary: Remove the identification [FR-049]
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '204': { description: Removed }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/passport:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    put:
+      tags: [pets]
+      operationId: putPassport
+      summary: Create or replace the passport (one per pet) [FR-050]
+      parameters:
+        - { $ref: '#/components/parameters/IfMatchOptional' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PassportInput' }
+      responses:
+        '200':
+          description: Saved, with the derived model and acceptance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PassportView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [pets]
+      operationId: deletePassport
+      summary: Remove the passport [FR-050]
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '204': { description: Removed }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/status:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    post:
+      tags: [pets]
+      operationId: changePetStatus
+      summary: Set active, deceased or rehomed (archive / reactivate) [FR-054, FR-057, FR-099 hook]
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StatusChangeRequest' }
+      responses:
+        '200':
+          description: Status changed (unchanged status is a 200 no-op)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: VERSION_CONFLICT, or LIMIT_REACHED on reactivation (details.limit = active_pets), or TERMS_ACCEPTANCE_REQUIRED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/deletion:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    post:
+      tags: [pets]
+      operationId: deletePet
+      summary: Delete the pet permanently after typing its name [FR-055]
+      description: |
+        The pet is hidden at once (status deleting, then 404 everywhere) and purged asynchronously by the pet-purge
+        workflow (pet partition, photos, staging uploads, notification entries; documents in 006, trips in 010).
+        A wrong name changes nothing (400, issue code confirm_name_mismatch). Allowed whatever the pet status.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PetDeletionRequest' }
+      responses:
+        '202':
+          description: Deletion accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetDeletionAccepted' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/photo/uploads:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    post:
+      tags: [photos]
+      operationId: requestPhotoUpload
+      summary: Get a presigned POST for a new pet photo [FR-056, NFR-011, NFR-012]
+      description: |
+        Allowed declared types image/jpeg, image/png, image/heic, image/heif, image/webp; sizeBytes ≤ 10,485,760.
+        The POST policy pins the key, the Content-Type and content-length-range 1..10485760, expires after 10 minutes and
+        has no tagging field. After the upload, the malware scan and the processor run (poll the upload status).
+        Rate limits: 20/hour per account, 60/hour per source IP; route throttle rate 2, burst 5.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PhotoUploadRequest' }
+      responses:
+        '201':
+          description: Upload slot created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PhotoUploadSlot' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413':
+          description: Declared size above 10 MB (details.maxBytes = 10485760), shown as "maximum 10 MB"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { code: PAYLOAD_TOO_LARGE, message: errors.payloadTooLarge, details: { maxBytes: 10485760 } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/photo/uploads/{photoId}:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+      - { $ref: '#/components/parameters/PhotoId' }
+    get:
+      tags: [photos]
+      operationId: getPhotoUpload
+      summary: Processing status of a photo upload [FR-056, NFR-012]
+      description: Clients poll every 2 s for at most 120 s, then stop (no unbounded wait). Unknown or expired (1 day) → 404.
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PhotoUploadStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/photo/crop:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    put:
+      tags: [photos]
+      operationId: cropPhoto
+      summary: Change the square crop of the current photo (re-rendered from the sanitised source) [FR-056]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CropRequest' }
+      responses:
+        '200':
+          description: New renditions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PetPhoto' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503':
+          description: The image processor did not answer in time; retry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+  /v1/pets/{petId}/photo:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    delete:
+      tags: [photos]
+      operationId: deletePhoto
+      summary: Remove the pet photo [FR-056]
+      responses:
+        '204': { description: Removed (also when the pet had no photo) }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/weights:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+    get:
+      tags: [weights]
+      operationId: listWeights
+      summary: Weight entries in a date range, oldest first [FR-060]
+      parameters:
+        - { name: from, in: query, required: false, schema: { $ref: '#/components/schemas/LocalDate' } }
+        - { name: to, in: query, required: false, schema: { $ref: '#/components/schemas/LocalDate' } }
+      responses:
+        '200':
+          description: Entries (complete list for the range; at most maxWeightEntriesPerPet exist)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeightList' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [weights]
+      operationId: addWeight
+      summary: Add a weight entry [FR-059]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WeightInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeightEntry' }
+        '200':
+          description: Idempotent replay
+          headers:
+            Idempotent-Replay: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeightEntry' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: RESOURCE_READ_ONLY (pet not active), LIMIT_REACHED (details.limit = weight_entries) or TERMS_ACCEPTANCE_REQUIRED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /v1/pets/{petId}/weights/{weightId}:
+    parameters:
+      - { $ref: '#/components/parameters/PetId' }
+      - { $ref: '#/components/parameters/WeightId' }
+    put:
+      tags: [weights]
+      operationId: updateWeight
+      summary: Edit a weight entry [FR-059]
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WeightInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeightEntry' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [weights]
+      operationId: deleteWeight
+      summary: Delete a weight entry [FR-059]
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito access token of the web client (see 001).
+  headers:
+    CorrelationId:
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{8,64}$' }
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '"v<version>" of the returned resource'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    PhotoId:
+      name: photoId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    WeightId:
+      name: weightId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key (CL-02); the resource id is derived from it, so a retry never duplicates.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{8,64}$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"?v?[0-9]+"?$' }
+    IfMatchOptional:
+      name: If-Match
+      in: header
+      required: false
+      description: Absent → create (409 VERSION_CONFLICT if it already exists); present → update of that version.
+      schema: { type: string, pattern: '^"?v?[0-9]+"?$' }
+  responses:
+    Unauthorized:
+      description: Missing/invalid token (gateway) or revoked session / account not active (application)
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: '#/components/schemas/GatewayError' }
+              - { $ref: '#/components/schemas/ApiError' }
+    ValidationFailed:
+      description: Body, header or parameters do not match the schema (issues as { path, code }, never the values)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          examples:
+            missingFields: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: name, code: required }, { path: species, code: required }] } } }
+            nameMismatch: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: confirmName, code: confirm_name_mismatch }] } } }
+            categoryNotApplicable: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: frenchCategory, code: not_applicable }] } } }
+            futureDate: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: date, code: date_in_future }] } } }
+            weightPrecision: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: kg, code: one_decimal_max }] } } }
+    NotFound:
+      description: Unknown pet, a pet of another user (NFR-010), a pet being deleted, or an unknown child resource
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example: { code: NOT_FOUND, message: errors.notFound }
+    Conflict:
+      description: |
+        VERSION_CONFLICT (stale If-Match; details.current = current resource), RESOURCE_READ_ONLY (details.reason =
+        pet_not_active) or TERMS_ACCEPTANCE_REQUIRED
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          examples:
+            readOnly: { value: { code: RESOURCE_READ_ONLY, message: errors.resourceReadOnly, details: { reason: pet_not_active } } }
+            version: { value: { code: VERSION_CONFLICT, message: errors.versionConflict, details: { current: { version: 4 } } } }
+    RateLimited:
+      description: Application rate limit exceeded (ADR-0012)
+      headers:
+        retry-after: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsAcceptanceRequired:
+      description: A material legal version or DISC-1 is pending acceptance (002 CL-02)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Throttled:
+      description: Stage or route throttle (API Gateway)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    InternalError:
+      description: Unexpected error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$', description: 'ULID or deterministic Crockford base32 id (CL-02)' }
+    LocalDate: { type: string, pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', format: date }
+    YearMonth: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+    Instant: { type: string, format: date-time }
+    CountryCode: { type: string, pattern: '^[A-Z]{2}$', description: ISO 3166-1 alpha-2 (packages/shared/src/reference/countries.ts) }
+    Species: { type: string, enum: [dog, cat, ferret] }
+    Sex: { type: string, enum: [male, female, unknown] }
+    PetStatus: { type: string, enum: [active, deceased, rehomed] }
+    FrenchCategory: { type: string, enum: [none, cat1, cat2], description: 'Dogs of owners whose home country is FR only (CL-08)' }
+    BirthDate:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [date]
+          properties:
+            date: { $ref: '#/components/schemas/LocalDate' }
+        - type: object
+          additionalProperties: false
+          required: [month, approximate]
+          properties:
+            month: { $ref: '#/components/schemas/YearMonth' }
+            approximate: { const: true }
+    PetProfileFields:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        species: { $ref: '#/components/schemas/Species' }
+        sex: { oneOf: [{ $ref: '#/components/schemas/Sex' }, { type: 'null' }] }
+        neutered: { type: [boolean, 'null'] }
+        birthDate: { oneOf: [{ $ref: '#/components/schemas/BirthDate' }, { type: 'null' }] }
+        breed: { type: [string, 'null'], maxLength: 80 }
+        colour: { type: [string, 'null'], maxLength: 120 }
+        notes: { type: [string, 'null'], maxLength: 2000 }
+        frenchCategory: { oneOf: [{ $ref: '#/components/schemas/FrenchCategory' }, { type: 'null' }] }
+    PetCreate:
+      allOf:
+        - { $ref: '#/components/schemas/PetProfileFields' }
+        - type: object
+          required: [name, species]
+          properties:
+            identification: { $ref: '#/components/schemas/IdentificationInput' }
+            passport: { $ref: '#/components/schemas/PassportInput' }
+    PetUpdate:
+      allOf:
+        - { $ref: '#/components/schemas/PetProfileFields' }
+        - { type: object, minProperties: 1 }
+    IdentificationType: { type: string, enum: [microchip, tattoo] }
+    IdentificationInput:
+      type: object
+      additionalProperties: false
+      required: [type, number]
+      properties:
+        type: { $ref: '#/components/schemas/IdentificationType' }
+        number: { type: string, minLength: 1, maxLength: 32 }
+        date: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+        location: { type: [string, 'null'], maxLength: 80 }
+        legible: { type: [boolean, 'null'], description: tattoo only }
+    Identification:
+      allOf:
+        - { $ref: '#/components/schemas/IdentificationInput' }
+        - type: object
+          required: [normalisedNumber, version, updatedAt]
+          properties:
+            normalisedNumber: { type: string }
+            version: { type: integer, minimum: 1 }
+            updatedAt: { $ref: '#/components/schemas/Instant' }
+    IdentificationStatus:
+      type: object
+      additionalProperties: false
+      required: [isoCompliant]
+      properties:
+        isoCompliant: { type: boolean, description: 'microchip: normalised number is exactly 15 digits' }
+        tattooEu:
+          type: string
+          enum: [accepted, accepted_if_legible, not_accepted, date_needed]
+          description: tattoo only; cut-off 2011-07-03 from rule-params (provisional until 009, CL-05)
+        provisional: { type: boolean }
+    PetWarning:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, enum: [identification_not_iso, identification_duplicate, tattoo_not_eu_accepted] }
+        pets:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/PetRef' }
+    PetRef:
+      type: object
+      additionalProperties: false
+      required: [petId, name]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        name: { type: string }
+    IdentificationSaved:
+      type: object
+      additionalProperties: false
+      required: [identification, status, warnings]
+      properties:
+        identification: { $ref: '#/components/schemas/Identification' }
+        status: { $ref: '#/components/schemas/IdentificationStatus' }
+        warnings: { type: array, items: { $ref: '#/components/schemas/PetWarning' } }
+    IdentificationCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [type, number]
+      properties:
+        type: { $ref: '#/components/schemas/IdentificationType' }
+        number: { type: string, minLength: 1, maxLength: 32 }
+        excludePetId: { $ref: '#/components/schemas/Id26' }
+    IdentificationCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [normalised, isoCompliant, duplicates]
+      properties:
+        normalised: { type: string }
+        isoCompliant: { type: boolean }
+        duplicates: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PetRef' } }
+    PassportModel: { type: string, enum: [legacy-577-2013, reg-2026-705, older-unknown, unknown] }
+    PassportInput:
+      type: object
+      additionalProperties: false
+      required: [number]
+      properties:
+        number: { type: string, minLength: 1, maxLength: 40 }
+        issueDate: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+        issuingVet: { type: [string, 'null'], maxLength: 120 }
+        country: { oneOf: [{ $ref: '#/components/schemas/CountryCode' }, { type: 'null' }] }
+        modelOverride: { type: [string, 'null'], enum: [older-unknown, null] }
+    PassportStatus:
+      type: object
+      additionalProperties: false
+      required: [model, modelDerived, acceptance, provisional]
+      properties:
+        model: { $ref: '#/components/schemas/PassportModel' }
+        modelDerived: { type: boolean, description: false when the user override applies }
+        acceptance: { type: string, enum: [accepted, accepted_transitional, transition_ended, undetermined] }
+        until: { $ref: '#/components/schemas/LocalDate' }
+        provisional: { type: boolean, description: 'true until the rules catalogue (009) is the source (D13)' }
+    PassportView:
+      type: object
+      additionalProperties: false
+      required: [passport, status]
+      properties:
+        passport:
+          allOf:
+            - { $ref: '#/components/schemas/PassportInput' }
+            - type: object
+              required: [passportId, version, updatedAt]
+              properties:
+                passportId: { $ref: '#/components/schemas/Id26' }
+                version: { type: integer, minimum: 1 }
+                updatedAt: { $ref: '#/components/schemas/Instant' }
+        status: { $ref: '#/components/schemas/PassportStatus' }
+    PetPhoto:
+      type: object
+      additionalProperties: false
+      required: [photoId, rev, thumbUrl, displayUrl, urlsExpireAt]
+      properties:
+        photoId: { $ref: '#/components/schemas/Id26' }
+        rev: { type: integer, minimum: 1 }
+        crop: { $ref: '#/components/schemas/Crop' }
+        thumbUrl: { type: string, format: uri, description: 'presigned GET, 192×192 WebP' }
+        displayUrl: { type: string, format: uri, description: 'presigned GET, 640×640 WebP' }
+        sourceUrl: { type: string, format: uri, description: 'presigned GET of the uncropped sanitised image (crop editor), detail only' }
+        sourceWidth: { type: integer }
+        sourceHeight: { type: integer }
+        urlsExpireAt: { $ref: '#/components/schemas/Instant' }
+    PetSummary:
+      type: object
+      additionalProperties: false
+      required: [petId, name, species, status, updatedAt]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        name: { type: string }
+        species: { $ref: '#/components/schemas/Species' }
+        status: { $ref: '#/components/schemas/PetStatus' }
+        statusChangedAt: { $ref: '#/components/schemas/Instant' }
+        thumbUrl: { type: string, format: uri }
+        updatedAt: { $ref: '#/components/schemas/Instant' }
+    PetPage:
+      type: object
+      additionalProperties: false
+      required: [items, limits]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PetSummary' } }
+        nextCursor: { type: string }
+        limits:
+          type: object
+          additionalProperties: false
+          required: [activePets, maxActivePets]
+          properties:
+            activePets: { type: integer, minimum: 0 }
+            maxActivePets: { type: integer, minimum: 1 }
+    PetDetail:
+      type: object
+      additionalProperties: false
+      required: [pet, derived, warnings]
+      properties:
+        pet:
+          allOf:
+            - { $ref: '#/components/schemas/PetProfileFields' }
+            - type: object
+              required: [petId, name, species, status, createdAt, updatedAt, version]
+              properties:
+                petId: { $ref: '#/components/schemas/Id26' }
+                status: { $ref: '#/components/schemas/PetStatus' }
+                statusChangedAt: { $ref: '#/components/schemas/Instant' }
+                createdAt: { $ref: '#/components/schemas/Instant' }
+                updatedAt: { $ref: '#/components/schemas/Instant', description: 'shown as the last modification date (FR-053)' }
+                version: { type: integer, minimum: 1 }
+        identification: { $ref: '#/components/schemas/Identification' }
+        passport:
+          allOf:
+            - { $ref: '#/components/schemas/PassportInput' }
+            - type: object
+              required: [passportId, version, updatedAt]
+              properties:
+                passportId: { $ref: '#/components/schemas/Id26' }
+                version: { type: integer, minimum: 1 }
+                updatedAt: { $ref: '#/components/schemas/Instant' }
+        photo: { $ref: '#/components/schemas/PetPhoto' }
+        derived:
+          type: object
+          additionalProperties: false
+          required: [frenchCategoryApplicable, readOnly]
+          properties:
+            frenchCategoryApplicable: { type: boolean, description: 'species dog and owner home country FR (CL-08)' }
+            readOnly: { type: boolean, description: 'status is not active (CL-11)' }
+            identification: { $ref: '#/components/schemas/IdentificationStatus' }
+            passport: { $ref: '#/components/schemas/PassportStatus' }
+        warnings: { type: array, items: { $ref: '#/components/schemas/PetWarning' } }
+    StatusChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/PetStatus' }
+    PetDeletionRequest:
+      type: object
+      additionalProperties: false
+      required: [confirmName]
+      properties:
+        confirmName: { type: string, minLength: 1, maxLength: 60, description: 'must equal the pet name after trim and NFC, case-sensitive' }
+    PetDeletionAccepted:
+      type: object
+      additionalProperties: false
+      required: [petId, status]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        status: { const: deleting }
+    Crop:
+      type: object
+      additionalProperties: false
+      required: [left, top, size]
+      description: Square crop as fractions of the auto-oriented image (left/top of width/height, size of the shorter edge); clamped by the server.
+      properties:
+        left: { type: number, minimum: 0, maximum: 1 }
+        top: { type: number, minimum: 0, maximum: 1 }
+        size: { type: number, exclusiveMinimum: 0, maximum: 1 }
+    PhotoContentType: { type: string, enum: [image/jpeg, image/png, image/heic, image/heif, image/webp] }
+    PhotoUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [contentType, sizeBytes]
+      properties:
+        contentType: { $ref: '#/components/schemas/PhotoContentType' }
+        sizeBytes: { type: integer, minimum: 1, description: '> 10485760 → 413' }
+        crop: { $ref: '#/components/schemas/Crop' }
+    PhotoUploadSlot:
+      type: object
+      additionalProperties: false
+      required: [photoId, upload, expiresAt]
+      properties:
+        photoId: { $ref: '#/components/schemas/Id26' }
+        upload:
+          type: object
+          additionalProperties: false
+          required: [url, fields]
+          properties:
+            url: { type: string, format: uri, description: documents bucket endpoint (CSP connect-src already allows it) }
+            fields: { type: object, additionalProperties: { type: string }, description: 'form fields to send before the file; never a tagging field' }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+    PhotoUploadStatus:
+      type: object
+      additionalProperties: false
+      required: [photoId, status]
+      properties:
+        photoId: { $ref: '#/components/schemas/Id26' }
+        status: { type: string, enum: [pending, processing, ready, rejected] }
+        reason: { type: string, enum: [infected, scan_error, unsupported, pet_not_active, superseded] }
+        photo: { $ref: '#/components/schemas/PetPhoto' }
+    CropRequest:
+      type: object
+      additionalProperties: false
+      required: [photoId, crop]
+      properties:
+        photoId: { $ref: '#/components/schemas/Id26', description: must be the current photo, else 409 VERSION_CONFLICT }
+        crop: { $ref: '#/components/schemas/Crop' }
+    WeightInput:
+      type: object
+      additionalProperties: false
+      required: [date, kg]
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate', description: 'not after today in the owner time zone (issue date_in_future)' }
+        kg: { type: number, minimum: 0.1, maximum: 150, description: 'at most one decimal (issue one_decimal_max)' }
+        note: { type: [string, 'null'], maxLength: 500 }
+    WeightEntry:
+      allOf:
+        - { $ref: '#/components/schemas/WeightInput' }
+        - type: object
+          required: [weightId, version, createdAt, updatedAt]
+          properties:
+            weightId: { $ref: '#/components/schemas/Id26' }
+            version: { type: integer, minimum: 1 }
+            createdAt: { $ref: '#/components/schemas/Instant' }
+            updatedAt: { $ref: '#/components/schemas/Instant' }
+    WeightList:
+      type: object
+      additionalProperties: false
+      required: [items, count, max, readOnly]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/WeightEntry' } }
+        count: { type: integer, minimum: 0, description: total entries of the pet (all dates) }
+        max: { type: integer, minimum: 1 }
+        readOnly: { type: boolean }
+    ErrorCode:
+      type: string
+      description: Full enum after 003 (002 codes + LIMIT_REACHED, RESOURCE_READ_ONLY)
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string, maxLength: 200, description: i18n key resolved by the client }
+        details: { type: object, additionalProperties: true }
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

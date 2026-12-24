@@ -21,13 +21,14 @@ import {
   type LegalDocType,
   type LegalManifestEntry,
 } from '@truffe-pet-health/shared/legal/manifest';
-import { ATTR, MAIN_INDEX, keys, type Lang } from '@truffe-pet-health/shared/model/keys';
+import { ATTR, GSI2_PK, MAIN_INDEX, keys, type Lang } from '@truffe-pet-health/shared/model/keys';
 import { cognitoClient } from '../identity/cognito.ts';
 import { BASELINE_SEQ } from '../identity/legal-versions.ts';
 import { getMailer, type Mailer } from '../identity/mail/mailer.ts';
 import { writeAudit, type AuditInput } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
+import { describePetPurgeExecution, startPetPurgeExecution } from '../pets/deletion-sfn.ts';
 import { emailDateTime } from './email-date.ts';
 import { startAccountDeletion, type StartDeletionResult } from './deletion.ts';
 import {
@@ -74,6 +75,9 @@ export interface JobDeps {
   startDeletion?: typeof startAccountDeletion;
   describePurge?: DescribePurge;
   startPurge?: StartPurge;
+  /** `pet-purge` state machine (003, AP 003-M). */
+  describePetPurge?: DescribePurge;
+  startPetPurge?: StartPurge;
   manifest?: () => readonly LegalManifestEntry[];
   audit?: (input: AuditInput) => Promise<void>;
   env?: Readonly<Record<string, string | undefined>>;
@@ -149,6 +153,8 @@ interface Ctx {
   startDeletion: typeof startAccountDeletion;
   describePurge: DescribePurge;
   startPurge: StartPurge;
+  describePetPurge: DescribePurge;
+  startPetPurge: StartPurge;
   manifest: () => readonly LegalManifestEntry[];
   audit: (input: AuditInput) => Promise<void>;
 }
@@ -466,6 +472,60 @@ async function restartPurge(ctx: Ctx, evidence: Item): Promise<'restarted' | 'ok
   return 'restarted';
 }
 
+/** Pages of the `PETPURGE` bucket read per run (it only holds pets being deleted: a handful). */
+const MAX_PET_PURGE_PAGES = 20;
+
+/** Restarts the `pet-purge` of a pet with no running execution: `<petId>`, then `<petId>-r<n>` (at most 20 restarts). */
+async function restartPetPurge(ctx: Ctx, sub: string, petId: string): Promise<'restarted' | 'ok'> {
+  let n = 0;
+  let status = await ctx.describePetPurge(petId);
+  while (n < MAX_RESTARTS) {
+    const next = await ctx.describePetPurge(`${petId}-r${n + 1}`);
+    if (next === 'ABSENT') break;
+    n += 1;
+    status = next;
+  }
+  if (status === 'RUNNING' || status === 'SUCCEEDED') return 'ok';
+  const name = status === 'ABSENT' && n === 0 ? petId : `${petId}-r${n + 1}`;
+  await ctx.startPetPurge({ name, input: { sub, petId } });
+  return 'restarted';
+}
+
+/** AP 003-M: pets in `deleting` for more than 1 h (GSI2 `PETPURGE`, KEYS_ONLY) without a running purge are restarted. */
+async function reconcilePetPurges(ctx: Ctx): Promise<{ restarted: number; failed: number }> {
+  const cutoff = new Date(ctx.today.getTime() - RECONCILE_AFTER_MS).toISOString();
+  const result = { restarted: 0, failed: 0 };
+  let startKey: Item | undefined;
+  for (let page = 0; page < MAX_PET_PURGE_PAGES; page += 1) {
+    const out = await getDocClient().send(
+      new QueryCommand({
+        TableName: ctx.table,
+        IndexName: MAIN_INDEX.GSI2,
+        KeyConditionExpression: '#pk = :pk AND #sk < :cutoff',
+        ExpressionAttributeNames: { '#pk': ATTR.GSI2PK, '#sk': ATTR.GSI2SK },
+        ExpressionAttributeValues: { ':pk': GSI2_PK.petPurge, ':cutoff': cutoff },
+        ExclusiveStartKey: startKey,
+      }),
+    );
+    for (const item of out.Items ?? []) {
+      try {
+        const metaPk = String(item[ATTR.PK]);
+        if (!metaPk.startsWith('PET#')) continue;
+        const meta = await getItem(ctx, { PK: metaPk, SK: 'META' });
+        if (meta?.status !== 'deleting' || typeof meta.ownerId !== 'string') continue;
+        const outcome = await restartPetPurge(ctx, meta.ownerId, metaPk.slice('PET#'.length));
+        if (outcome === 'restarted') result.restarted += 1;
+      } catch (error) {
+        result.failed += 1;
+        logger.error('pet purge reconcile failed', { errorName: errorName(error) });
+      }
+    }
+    startKey = out.LastEvaluatedKey;
+    if (startKey === undefined || ctx.timeUp()) break;
+  }
+  return result;
+}
+
 async function failStuckExports(ctx: Ctx): Promise<number> {
   const cutoff = new Date(ctx.today.getTime() - EXPORT_STUCK_AFTER_MS).toISOString();
   const client = getDocClient();
@@ -571,6 +631,13 @@ export async function reconcilePhase(ctx: Ctx): Promise<PhaseOutcome> {
     }
     startKey = out2.LastEvaluatedKey;
   } while (startKey !== undefined);
+  try {
+    const pets = await reconcilePetPurges(ctx);
+    out.petsRestarted = pets.restarted;
+    out.failed = (out.failed as number) + pets.failed;
+  } catch (error) {
+    logger.error('pet purge reconcile query failed', { errorName: errorName(error) });
+  }
   try {
     out.exportsFailed = await failStuckExports(ctx);
   } catch (error) {
@@ -801,6 +868,8 @@ export async function runAccountJobs(
     startDeletion: deps.startDeletion ?? startAccountDeletion,
     describePurge: deps.describePurge ?? describePurgeExecution,
     startPurge: deps.startPurge ?? startPurgeExecution,
+    describePetPurge: deps.describePetPurge ?? describePetPurgeExecution,
+    startPetPurge: deps.startPetPurge ?? startPetPurgeExecution,
     manifest: deps.manifest ?? getManifest,
     audit: deps.audit ?? ((input) => writeAudit(input, { bestEffort: true })),
   };

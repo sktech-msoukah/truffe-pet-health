@@ -1,9 +1,12 @@
 // T013 AppFunction construct tests [PLT-04] [PFR-014] [NFR-020] [NFR-029]. Built through the real
 // app (`synth` helper, bundling disabled, plan D6) so the app-wide permissions boundary applies.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Duration } from 'aws-cdk-lib';
+import { App, Duration, Stack } from 'aws-cdk-lib';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { Repository } from 'aws-cdk-lib/aws-ecr';
 import { DockerImageCode, DockerImageFunction } from 'aws-cdk-lib/aws-lambda';
@@ -14,6 +17,9 @@ import {
   appFunctionEnvironment,
   appImageFunctionDefaults,
   ESM_REQUIRE_BANNER,
+  lockedVersion,
+  nativeModulesCommands,
+  NATIVE_MODULES_SCRIPT,
   REPO_ROOT,
   ROOT_LOCKFILE,
 } from '../../lib/constructs/app-function.ts';
@@ -179,6 +185,75 @@ describe('AppFunction (PFR-014)', () => {
     expect(ESM_REQUIRE_BANNER).toContain('createRequire');
     expect(ESM_REQUIRE_BANNER).toContain('import.meta.url');
   });
+});
+
+describe('AppFunction roleName and nodeModules (T028, plan D5, R-1)', () => {
+  it('[FR-056] [NFR-013] roleName gives the explicit role name, the managed basic policy and the boundary', () => {
+    const { template } = probe({ env: 'dev' }, { roleName: 'probe-fn-role' });
+    template.hasResourceProperties('AWS::IAM::Role', {
+      RoleName: 'truffe-pet-health-dev-probe-fn-role',
+      PermissionsBoundary: Match.anyValue(),
+      ManagedPolicyArns: Match.arrayWith([
+        Match.objectLike({
+          'Fn::Join': Match.arrayWith([
+            Match.arrayWith([Match.stringLikeRegexp('service-role/AWSLambdaBasicExecutionRole')]),
+          ]),
+        }),
+      ]),
+    });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: DEV_NAME,
+      Role: { 'Fn::GetAtt': [Match.stringLikeRegexp('ProbeFnServiceRole'), 'Arn'] },
+    });
+  });
+
+  it('[FR-056] no roleName: the CDK default role has no RoleName', () => {
+    const roles = probe().template.findResources('AWS::IAM::Role');
+    const probeRole = Object.entries(roles).find(([id]) => id.startsWith('ProbeFn'));
+    expect(probeRole?.[1]).toBeDefined();
+    expect(JSON.stringify(probeRole?.[1])).not.toContain('RoleName');
+  });
+
+  it('[FR-056] nativeModulesCommands pins the locked version, one portable node call', () => {
+    expect(existsSync(NATIVE_MODULES_SCRIPT)).toBe(true);
+    expect(lockedVersion('sharp')).toMatch(/^[0-9]+[.][0-9]+[.][0-9]+/);
+    const [command, ...rest] = nativeModulesCommands('/out', ['sharp']);
+    expect(rest).toHaveLength(0);
+    expect(command).toContain(`sharp@${lockedVersion('sharp')}`);
+    expect(command?.startsWith('node ')).toBe(true);
+    expect(nativeModulesCommands('/out', [])).toEqual([]);
+    expect(() => lockedVersion('no-such-package-xyz')).toThrow(NamingError);
+  });
+
+  it('[FR-056] [NFR-031] bundled asset holds the linux-arm64 sharp binary, no foreign binary, sharp external', () => {
+    const outdir = mkdtempSync(join(tmpdir(), 'app-function-sharp-'));
+    try {
+      const config = synth({ env: 'dev' }).config;
+      const app = new App({ outdir, context: { 'aws:cdk:bundling-stacks': ['**'] } });
+      const stack = new Stack(app, 'Probe');
+      new AppFunction(stack, 'Sharp', {
+        config,
+        name: 'probe-sharp',
+        metricsContext: 'Platform',
+        entry: ENTRY,
+        nodeModules: ['sharp'],
+      });
+      app.synth();
+      const asset = readdirSync(outdir).find((d) => d.startsWith('asset.'));
+      expect(asset).toBeDefined();
+      const img = join(outdir, asset ?? '', 'node_modules', '@img');
+      const names = readdirSync(img);
+      expect(names).toContain('sharp-linux-arm64');
+      expect(names).toContain('sharp-libvips-linux-arm64');
+      expect(names.filter((n) => /win32|darwin|linux-x64|linuxmusl/.test(n))).toEqual([]);
+      expect(
+        readdirSync(join(img, 'sharp-linux-arm64', 'lib')).some((f) => f.endsWith('.node')),
+      ).toBe(true);
+      expect(existsSync(join(outdir, asset ?? '', 'node_modules', 'sharp'))).toBe(true);
+    } finally {
+      rmSync(outdir, { recursive: true, force: true });
+    }
+  }, 180_000);
 });
 
 describe('appImageFunctionDefaults (PFR-014, image functions)', () => {

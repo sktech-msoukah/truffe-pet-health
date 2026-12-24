@@ -45,6 +45,7 @@ describe('i18n catalogues', () => {
       'account',
       'legal',
       'admin',
+      'pets',
     ]);
     expect(resources.fr.common.skipLink).toBe('Aller au contenu principal');
     expect(resources.en.common.skipLink).toBe('Skip to main content');
@@ -246,6 +247,8 @@ const ERROR_KEYS: Record<(typeof ERROR_CODES)[number], string> = {
   EXPORT_EXPIRED: 'exportExpired',
   ACCOUNT_STATE_CONFLICT: 'accountStateConflict',
   STAFF_MFA_REQUIRED: 'staffMfaRequired',
+  LIMIT_REACHED: 'limitReached',
+  RESOURCE_READ_ONLY: 'resourceReadOnly',
 };
 
 describe('001 catalogues', () => {

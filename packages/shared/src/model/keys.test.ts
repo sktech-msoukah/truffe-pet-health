@@ -672,3 +672,33 @@ describe('[FR-003] [FR-008] [NFR-011] [NFR-014] identity slice key deltas', () =
     expect(auditIndexKeys.byTarget('email', H, at, 'a1').GSI2PK).toBe(`TARGET#email#${H}`);
   });
 });
+
+describe('[FR-055] [FR-056] [NFR-020] keys of 003 (pet photo upload, pet purge bucket)', () => {
+  const PHOTO = '01JFA0P6M3Q8R2S4T6V8W0X2Y4';
+  it('[FR-056] PetPhotoUpload key, prefix, TTL and registry entry', () => {
+    expect(ENTITY_TYPES).toContain('PetPhotoUpload');
+    expect(SK_PREFIX.photoUpload).toBe('PHOTOUP#');
+    expect(keys.petPhotoUpload(PET, PHOTO)).toEqual({ PK: `PET#${PET}`, SK: `PHOTOUP#${PHOTO}` });
+    expect(TTL_SECONDS.petPhotoUpload).toBe(86_400);
+    expect(DATA_REGISTRY.PetPhotoUpload).toMatchObject({
+      location: 'pet-partition',
+      exported: false,
+    });
+    expect(DATA_REGISTRY.PetPhotoUpload.purge).toContain('Query PET#<id>');
+    expect(() => keys.petPhotoUpload(PET, 'a#b')).toThrow(KeyFormatError);
+  });
+  it('[FR-055] GSI2 PETPURGE bucket key', () => {
+    expect(gsi2.petPurgePending('2026-12-23T11:00:00Z', PET)).toEqual({
+      GSI2PK: 'PETPURGE',
+      GSI2SK: `2026-12-23T11:00:00Z#${PET}`,
+    });
+    expect(() => gsi2.petPurgePending('', PET)).toThrow(KeyFormatError);
+  });
+  it('[FR-056] Pet registry exports its photo as files/Pet/<petId>/photo.webp', () => {
+    const files = DATA_REGISTRY.Pet.files;
+    expect(files).toMatchObject({ bucket: 'documents', keyAttribute: 'photoKey' });
+    expect(files?.archivePath({ PK: `PET#${PET}`, photoKey: 'photos/x' })).toBe(
+      `files/Pet/${PET}/photo.webp`,
+    );
+  });
+});

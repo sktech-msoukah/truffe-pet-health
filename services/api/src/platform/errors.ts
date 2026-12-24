@@ -29,6 +29,8 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   EXPORT_EXPIRED: 410,
   ACCOUNT_STATE_CONFLICT: 409,
   STAFF_MFA_REQUIRED: 409,
+  LIMIT_REACHED: 409,
+  RESOURCE_READ_ONLY: 409,
 };
 
 /** Default i18n message key of every error code (resolved by the client, `errors.*`). */
@@ -54,6 +56,8 @@ export const ERROR_MESSAGE_KEY: Readonly<Record<ErrorCode, string>> = {
   EXPORT_EXPIRED: 'errors.exportExpired',
   ACCOUNT_STATE_CONFLICT: 'errors.accountStateConflict',
   STAFF_MFA_REQUIRED: 'errors.staffMfaRequired',
+  LIMIT_REACHED: 'errors.limitReached',
+  RESOURCE_READ_ONLY: 'errors.resourceReadOnly',
 };
 
 export interface AppErrorOptions {
@@ -215,6 +219,20 @@ export class AccountStateConflictError extends AppError {
 export class StaffMfaRequiredError extends AppError {
   constructor(options: AppErrorOptions = {}) {
     super(ErrorCode.STAFF_MFA_REQUIRED, options);
+  }
+}
+
+/** A configured limit is reached (409 `LIMIT_REACHED`, details `{ limit, max }`, 003 CL-03). */
+export class LimitReachedError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.LIMIT_REACHED, options);
+  }
+}
+
+/** Write on a read-only resource (409 `RESOURCE_READ_ONLY`, details `{ reason: 'pet_not_active' }`, 003 CL-11). */
+export class ResourceReadOnlyError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.RESOURCE_READ_ONLY, options);
   }
 }
 

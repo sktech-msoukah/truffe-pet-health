@@ -12,6 +12,7 @@ import { Home } from '../pages/Home.tsx';
 import type { LegalSlug } from '../pages/legal/LegalPage.tsx';
 import { ShellLoading } from './Layout.tsx';
 import { NotFound } from './NotFound.tsx';
+import { createPetRoutes } from '../pets/routes.ts';
 import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
 import { ShellRoute } from './ShellRoute.tsx';
@@ -133,6 +134,7 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               Component: ProtectedArea,
               children: [
                 { index: true, Component: AppPlaceholder, handle: handle('nav.app') },
+                ...createPetRoutes(),
                 {
                   id: 'settings-hub',
                   path: 'settings',

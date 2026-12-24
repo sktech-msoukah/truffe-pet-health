@@ -7,6 +7,16 @@
   "methodNotAllowed": "This action is not allowed.",
   "versionConflict": "This item was changed elsewhere. Reload the page and try again.",
   "petVersionConflict": "This pet profile was changed elsewhere. Reload the page and try again.",
+  "resourceReadOnly": "This pet is archived: its profile and records are read-only. Reactivate it to change them.",
+  "limitReached": "Limit reached. Archive or delete an item to make room, then try again.",
+  "issue": {
+    "required": "This field is required.",
+    "confirm_name_mismatch": "The name does not match.",
+    "not_applicable": "This field does not apply to this pet.",
+    "date_in_future": "The date cannot be in the future.",
+    "one_decimal_max": "One decimal at most.",
+    "identification_not_iso": "This is not an ISO 11784/11785 number (15 digits). Check the passport."
+  },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
   "rateLimitedMinutes": "Too many requests. Try again in {minutes, plural, one {# minute} other {# minutes}}.",

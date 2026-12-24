@@ -102,6 +102,7 @@ export const ENTITY_TYPES = [
   'PetIdentification',
   'Passport',
   'WeightEntry',
+  'PetPhotoUpload', // 003: transient photo processing state, TTL 1 day
   'HealthRecord',
   'ReminderSeries',
   'ReminderOccurrence',
@@ -435,6 +436,7 @@ export const SK_PREFIX = {
   calendarFeed: 'ICS#',
   pushDevice: 'DEVICE#',
   weight: 'WEIGHT#',
+  photoUpload: 'PHOTOUP#',
   record: 'REC#',
   series: 'RSER#',
   occurrence: 'OCC#',
@@ -550,6 +552,10 @@ export const keys = {
   weightEntry: (petId: string, weightId: string): PrimaryKey => ({
     PK: pk.pet(petId),
     SK: `WEIGHT#${seg(weightId, 'weightId')}`,
+  }),
+  petPhotoUpload: (petId: string, photoId: string): PrimaryKey => ({
+    PK: pk.pet(petId),
+    SK: `PHOTOUP#${seg(photoId, 'photoId')}`,
   }),
   healthRecord: (petId: string, recordId: string): PrimaryKey => ({
     PK: pk.pet(petId),
@@ -740,6 +746,11 @@ export const GSI1_PREFIX = {
 // GSI2: sparse lookup and work-queue index (KEYS_ONLY)
 // ---------------------------------------------------------------------------
 
+/** GSI2 partition keys that are constants. */
+export const GSI2_PK = {
+  petPurge: 'PETPURGE',
+} as const;
+
 export const gsi2 = {
   /** Pending notification entry in its UTC send slot (AP-20, AP-22). */
   slot: (slot: string, ownerSub: string, entrySk: string): Gsi2Key => ({
@@ -771,6 +782,11 @@ export const gsi2 = {
   exportPending: (requestedAt: string, exportId: string): Gsi2Key => ({
     GSI2PK: 'EXPORTPENDING',
     GSI2SK: `${seg(requestedAt, 'requestedAt')}#${seg(exportId, 'exportId')}`,
+  }),
+  /** Pet being deleted (003, reconciler AP 003-M): sparse, on the Pet META while `status = deleting`. */
+  petPurgePending: (requestedAtIso: string, petId: string): Gsi2Key => ({
+    GSI2PK: GSI2_PK.petPurge,
+    GSI2SK: `${seg(requestedAtIso, 'requestedAt')}#${seg(petId, 'petId')}`,
   }),
   /** Travel plan month bucket on its last day (AP-35). */
   tripMonth: (lastDay: string, entryAtIso: string, ownerSub: string, tripId: string): Gsi2Key => ({
@@ -885,6 +901,7 @@ export const TTL_SECONDS = {
   pendingEmailChange: 24 * 3_600, // Cognito attribute-verification code validity
   grantAfterEnd: 30 * 86_400, // v1.1
   pushDeviceIdle: 90 * 86_400, // v1.1
+  petPhotoUpload: 86_400, // 003
 } as const;
 
 export function ttlFrom(from: Date, seconds: number): number {
@@ -985,10 +1002,20 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     location: 'pet-partition',
     exported: true,
     purge: 'GSI1 PET# -> Query PET#<id>, delete META last',
+    files: {
+      bucket: 'documents',
+      keyAttribute: 'photoKey',
+      archivePath: (item) => `files/Pet/${String(item.PK).replace(/^PET#/, '')}/photo.webp`,
+    },
   },
   PetIdentification: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   Passport: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   WeightEntry: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
+  PetPhotoUpload: {
+    location: 'pet-partition',
+    exported: false,
+    purge: 'Query PET#<id> (TTL 1 day)',
+  },
   HealthRecord: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   ReminderSeries: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },
   ReminderOccurrence: { location: 'pet-partition', exported: true, purge: 'Query PET#<id>' },

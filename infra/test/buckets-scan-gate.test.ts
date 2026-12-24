@@ -7,6 +7,7 @@ import type { Template } from 'aws-cdk-lib/assertions';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   SCAN_GATE_READ_ACTIONS,
+  DOC_PROCESSOR_GATE_SIDS,
   SCAN_GATE_SIDS,
   SCAN_GATE_TAG_ACTIONS,
 } from '../lib/constructs/malware-scan.ts';
@@ -103,6 +104,30 @@ describe.each(ENVS)('[PFR-011] [NFR-012] scan gate (%s)', (env) => {
     }
     expect(stmt(SCAN_GATE_SIDS.taggedPut).Condition?.Null).toEqual({
       's3:RequestObjectTagKeys': 'false',
+    });
+  });
+
+  it('[NFR-012] L-2: doc-processor tag writes are denied outside photos/* and for any value but clean', () => {
+    const statements: Statement[] = [];
+    for (const policy of Object.values(
+      template.findResources('AWS::S3::BucketPolicy') as Record<string, BucketPolicy>,
+    ))
+      statements.push(...policy.Properties.PolicyDocument.Statement);
+    const bySid = (sid: string): Statement & { NotResource?: unknown } => {
+      const found = statements.filter((s) => s.Sid === sid);
+      expect(found, sid).toHaveLength(1);
+      return found[0]!;
+    };
+    const outside = bySid(DOC_PROCESSOR_GATE_SIDS.outsidePhotos);
+    const clean = bySid(DOC_PROCESSOR_GATE_SIDS.notClean);
+    const docProcessor = roleArn(env, 'doc-processor-role');
+    expect(outside.Effect).toBe('Deny');
+    expect(JSON.stringify(outside.NotResource)).toContain('/photos/*');
+    expect(outside.Condition?.ArnEquals).toEqual({ 'aws:PrincipalArn': docProcessor });
+    expect(clean.Condition?.ArnEquals).toEqual({ 'aws:PrincipalArn': docProcessor });
+    expect(JSON.stringify(clean.Resource)).toContain('/photos/*');
+    expect(clean.Condition?.StringNotEquals).toEqual({
+      's3:RequestObjectTag/scan-status': 'clean',
     });
   });
 

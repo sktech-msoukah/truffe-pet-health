@@ -27,6 +27,8 @@ export const ErrorCode = {
   EXPORT_EXPIRED: 'EXPORT_EXPIRED',
   ACCOUNT_STATE_CONFLICT: 'ACCOUNT_STATE_CONFLICT',
   STAFF_MFA_REQUIRED: 'STAFF_MFA_REQUIRED',
+  LIMIT_REACHED: 'LIMIT_REACHED',
+  RESOURCE_READ_ONLY: 'RESOURCE_READ_ONLY',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

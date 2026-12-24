@@ -49,6 +49,7 @@ describe.skipIf(!hasRoutes || !hasTokens)(
           method: req.method,
           headers: {
             authorization: `Bearer ${userBToken ?? ''}`,
+            ...(req.headers ?? {}),
             ...(req.body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),

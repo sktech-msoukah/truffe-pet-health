@@ -11,7 +11,7 @@ describe('[FR-194] [NFR-014] audit actions of 002', () => {
     expect(new Set(values).size).toBe(26);
     for (const v of values) expect(isAuditAction(v)).toBe(true);
     expect(AUDIT_ACTIONS).toContain(AuditAction.SIGNIN_SUCCESS);
-    expect(AUDIT_ACTIONS).toHaveLength(26 + 14);
+    expect(AUDIT_ACTIONS).toHaveLength(26 + 14 + 2);
   });
 });
 

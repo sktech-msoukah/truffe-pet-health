@@ -57,7 +57,10 @@
         "sqs:ListMessageMoveTasks",
         "sqs:CancelMessageMoveTask"
       ],
-      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-dlq"
+      "Resource": [
+        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-dlq",
+        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-pets-failed"
+      ]
     },
     {
       "Sid": "RedriveDestinationQueues",
@@ -78,7 +81,10 @@
       "Sid": "RedriveFailedProdPurges",
       "Effect": "Allow",
       "Action": "states:RedriveExecution",
-      "Resource": "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:execution:truffe-pet-health-prod-account-purge:*"
+      "Resource": [
+        "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:execution:truffe-pet-health-prod-account-purge:*",
+        "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:execution:truffe-pet-health-prod-pet-purge:*"
+      ]
     },
     {
       "Sid": "InvokeMaintenanceFunctions",
@@ -105,6 +111,13 @@
       "Effect": "Allow",
       "Action": ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"],
       "Resource": "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-dev-main"
+    },
+    {
+      "Sid": "ProdAppConfigLimits",
+      "Effect": "Allow",
+      "Action": "dynamodb:UpdateItem",
+      "Resource": "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-main",
+      "Condition": { "ForAllValues:StringEquals": { "dynamodb:LeadingKeys": ["CONFIG#app"] }, "Null": { "dynamodb:LeadingKeys": "false" } }
     },
     {
       "Sid": "OnDemandBackupsBothEnvs",
@@ -139,11 +152,18 @@
     {
       "Sid": "NoProdStartsOrProdItemWrites",
       "Effect": "Deny",
-      "Action": ["states:StartExecution", "states:StartSyncExecution", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem"],
+      "Action": ["states:StartExecution", "states:StartSyncExecution", "dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem"],
       "Resource": [
         "arn:aws:states:eu-west-1:<AWS_ACCOUNT_ID>:stateMachine:truffe-pet-health-prod-*",
         "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-*"
       ]
+    },
+    {
+      "Sid": "NoProdItemUpdatesButAppConfig",
+      "Effect": "Deny",
+      "Action": "dynamodb:UpdateItem",
+      "Resource": "arn:aws:dynamodb:eu-west-1:<AWS_ACCOUNT_ID>:table/truffe-pet-health-prod-*",
+      "Condition": { "ForAnyValue:StringNotEquals": { "dynamodb:LeadingKeys": ["CONFIG#app"] } }
     }
   ]
 }

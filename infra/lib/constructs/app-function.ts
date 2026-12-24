@@ -6,6 +6,7 @@
 // and the platform environment (`APP_ENV`, `APP_VERSION`, `POWERTOOLS_*`, `NODE_OPTIONS`).
 // `appImageFunctionDefaults()` gives container-image functions the same name, log group, tracing
 // and arm64 rules. [PLT-04] [PFR-014] [NFR-020] [NFR-029]
+import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Duration, type Size } from 'aws-cdk-lib';
@@ -18,6 +19,7 @@ import {
   type DockerImageFunctionProps,
 } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction, OutputFormat } from 'aws-cdk-lib/aws-lambda-nodejs';
+import { ManagedPolicy, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { Construct } from 'constructs';
 import type { ResolvedConfig } from '../../config/index.ts';
@@ -28,6 +30,35 @@ export const REPO_ROOT: string = fileURLToPath(new URL('../../../', import.meta.
 
 /** The root lockfile (`depsLockFilePath`): one lockfile for the whole monorepo (plan D1). */
 export const ROOT_LOCKFILE: string = resolve(REPO_ROOT, 'package-lock.json');
+
+/** Installs prebuilt linux-arm64 native modules into the bundle without Docker (T028, plan D5/R-1). */
+export const NATIVE_MODULES_SCRIPT: string = fileURLToPath(
+  new URL('../../scripts/install-native-modules.mjs', import.meta.url),
+);
+
+/** Exact version of `name` in the root lockfile (the version the unit tests ran against). */
+export function lockedVersion(name: string, lockFile: string = ROOT_LOCKFILE): string {
+  const lock = JSON.parse(readFileSync(lockFile, 'utf8')) as {
+    packages?: Record<string, { version?: string }>;
+  };
+  const version = lock.packages?.[`node_modules/${name}`]?.version;
+  if (version === undefined) {
+    throw new NamingError(`nodeModules: "${name}" is not in ${lockFile}; run npm install.`);
+  }
+  return version;
+}
+
+/**
+ * `afterBundling` hook commands for `nodeModules`: one portable `node` call (cmd on Windows, bash on
+ * Linux) that installs `name@<locked version>` for linux/arm64/glibc into the asset and fails the
+ * synth when the arm64 binary is missing. The CDK `nodeModules` mechanism (`npm ci` with a one-package
+ * package.json and the root lockfile) cannot take `--os/--cpu` and is therefore not used.
+ */
+export function nativeModulesCommands(outputDir: string, modules: readonly string[]): string[] {
+  if (modules.length === 0) return [];
+  const specs = modules.map((name) => `${name}@${lockedVersion(name)}`);
+  return [`node "${NATIVE_MODULES_SCRIPT}" "${outputDir}" ${specs.join(' ')}`];
+}
 
 /** PFR-014 defaults for zip functions. */
 export const APP_FUNCTION_DEFAULTS = {
@@ -96,6 +127,17 @@ export interface AppFunctionProps extends AppFunctionBaseProps {
   /** Default 10 s (PFR-014); API routes must stay at or below 29 s. */
   readonly timeout?: Duration;
   readonly ephemeralStorageSize?: Size;
+  /**
+   * Explicit physical role name `truffe-pet-health-<env>-<roleName>` (e.g. `doc-processor-role`),
+   * for resource policies that name the role (000 D11). The role keeps the managed
+   * AWSLambdaBasicExecutionRole and receives the env permissions boundary like every other role.
+   */
+  readonly roleName?: string;
+  /**
+   * Native modules kept out of the esbuild bundle and installed as linux-arm64 prebuilts into the asset
+   * (e.g. `['sharp']`), at the version of the root lockfile. No Docker needed (plan D5, R-1).
+   */
+  readonly nodeModules?: readonly string[];
 }
 
 function checkMetricsContext(value: string): void {
@@ -154,8 +196,22 @@ export class AppFunction extends Construct {
     const environment = appFunctionEnvironment(props);
     this.logGroup = createAppLogGroup(this, 'LogGroup', props.config, props.name);
 
+    // Same shape as the CDK default service role (id `ServiceRole`, so the nag registry paths match).
+    const role =
+      props.roleName === undefined
+        ? undefined
+        : new Role(this, 'ServiceRole', {
+            roleName: resourceName(props.config, props.roleName),
+            assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
+            managedPolicies: [
+              ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole'),
+            ],
+          });
+    const nodeModules = props.nodeModules ?? [];
+
     this.fn = new NodejsFunction(this, 'Function', {
       functionName: this.functionName,
+      ...(role !== undefined && { role }),
       ...(props.description !== undefined && { description: props.description }),
       entry: isAbsolute(props.entry) ? props.entry : resolve(REPO_ROOT, props.entry),
       handler: props.handler ?? 'handler',
@@ -178,8 +234,16 @@ export class AppFunction extends Construct {
         minify: true,
         sourceMap: true,
         sourcesContent: false,
-        externalModules: ['@aws-sdk/*'],
+        externalModules: ['@aws-sdk/*', ...nodeModules],
         banner: ESM_REQUIRE_BANNER,
+        ...(nodeModules.length > 0 && {
+          commandHooks: {
+            beforeBundling: () => [],
+            beforeInstall: () => [],
+            afterBundling: (_inputDir: string, outputDir: string) =>
+              nativeModulesCommands(outputDir, nodeModules),
+          },
+        }),
       },
     });
   }

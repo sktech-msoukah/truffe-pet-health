@@ -40,6 +40,11 @@ const CONTRACT_002 = new URL(
   import.meta.url,
 );
 
+const CONTRACT_003 = new URL(
+  '../../specs/003-pet-profiles-weight/contracts/openapi.yaml',
+  import.meta.url,
+);
+
 const entry = (routeKey: string): CrossAccountEntry => ({
   routeKey,
   buildRequest: () => ({ method: 'GET', path: '/x' }),
@@ -84,11 +89,17 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
   it('[NFR-010] every self-only route is a valid unique "METHOD /path"', () => {
     expect(selfOnlyRoutes.every((r) => isValidRouteKey(r))).toBe(true);
     expect(new Set(selfOnlyRoutes).size).toBe(selfOnlyRoutes.length);
-    expect(selfOnlyRoutes.every((r) => r.includes(' /v1/me/'))).toBe(true);
+    expect(selfOnlyRoutes.every((r) => r.includes(' /v1/me/') || r.includes(' /v1/pets'))).toBe(
+      true,
+    );
   });
 
-  it('[NFR-010] every self-only route exists in the 001 or 002 contract (same method)', () => {
-    const known = new Set([...contractRoutes(CONTRACT_001), ...contractRoutes(CONTRACT_002)]);
+  it('[NFR-010] every self-only route exists in the 001, 002 or 003 contract (same method)', () => {
+    const known = new Set([
+      ...contractRoutes(CONTRACT_001),
+      ...contractRoutes(CONTRACT_002),
+      ...contractRoutes(CONTRACT_003),
+    ]);
     for (const route of selfOnlyRoutes) {
       expect(known.has(route), route).toBe(true);
     }
@@ -117,5 +128,65 @@ describe('non-staff routes of slice 002 [FR-190][NFR-010]', () => {
       .filter((r) => r.includes(' /v1/admin/'))
       .sort();
     expect([...nonStaffRoutes].sort()).toEqual(contractAdmin);
+  });
+});
+
+const IF_MATCH_ROUTES = [
+  'PATCH /v1/pets/{petId}',
+  'DELETE /v1/pets/{petId}/identification',
+  'DELETE /v1/pets/{petId}/passport',
+  'POST /v1/pets/{petId}/status',
+  'PUT /v1/pets/{petId}/weights/{weightId}',
+  'DELETE /v1/pets/{petId}/weights/{weightId}',
+];
+
+describe('pet routes of slice 003 [NFR-010] [US-020] [US-021] [US-022] [US-023]', () => {
+  const contract003 = [...contractRoutes(CONTRACT_003)].sort();
+  const registryKeys = crossAccountRegistry.map((e) => e.routeKey);
+  const petEntries = registryKeys.filter((k) => k.includes(' /v1/pets'));
+  const petSelfOnly = selfOnlyRoutes.filter((k) => k.includes(' /v1/pets'));
+
+  it('[NFR-010] the 003 contract has 19 routes, all under /v1/pets', () => {
+    expect(contract003).toHaveLength(19);
+    expect(contract003.every((r) => r.includes(' /v1/pets'))).toBe(true);
+  });
+
+  it('[NFR-010] every 003 route is covered once: 16 foreign-id entries + 3 self-only collection routes', () => {
+    expect(petEntries).toHaveLength(16);
+    expect(petSelfOnly.sort()).toEqual([
+      'GET /v1/pets',
+      'POST /v1/pets',
+      'POST /v1/pets/identification-check',
+    ]);
+    expect([...petEntries, ...petSelfOnly].sort()).toEqual(contract003);
+  });
+
+  it('[NFR-010] entries answer 404 and send valid input (the 404 must come from the ownership check)', () => {
+    const owner = {
+      ownerId: 'a',
+      resourceIds: {
+        petId: '01HZZZZZZZZZZZZZZZZZZZZZZZ',
+        weightId: '01HYYYYYYYYYYYYYYYYYYYYYYY',
+        photoId: '01HXXXXXXXXXXXXXXXXXXXXXXX',
+      },
+    };
+    for (const e of crossAccountRegistry.filter((x) => x.routeKey.includes(' /v1/pets'))) {
+      expect(e.expectedStatus, e.routeKey).toBe(404);
+      const req = e.buildRequest(owner);
+      expect(req.path, e.routeKey).not.toContain('undefined');
+      expect(
+        `${req.method} ${req.path
+          .replace(owner.resourceIds.petId, '{petId}')
+          .replace(owner.resourceIds.weightId, '{weightId}')
+          .replace(owner.resourceIds.photoId, '{photoId}')}`,
+        e.routeKey,
+      ).toBe(e.routeKey);
+      if (IF_MATCH_ROUTES.includes(e.routeKey)) {
+        expect(req.headers?.['if-match'], e.routeKey).toBeDefined();
+      }
+      if (e.routeKey === 'POST /v1/pets/{petId}/weights') {
+        expect(req.headers?.['idempotency-key']).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+      }
+    }
   });
 });

@@ -9,7 +9,7 @@ import {
 import * as shared from './index.ts';
 
 describe('error model', () => {
-  it('[PFR-015] [PFR-021] [CL-25] lists the error codes of the contract in order (001 + 5 codes of 002)', () => {
+  it('[PFR-015] [PFR-021] [CL-25] lists the error codes of the contract in order (001 + 5 codes of 002 + 2 of 003)', () => {
     expect(ERROR_CODES).toEqual([
       'VALIDATION_FAILED',
       'UNAUTHORIZED',
@@ -32,6 +32,8 @@ describe('error model', () => {
       'EXPORT_EXPIRED',
       'ACCOUNT_STATE_CONFLICT',
       'STAFF_MFA_REQUIRED',
+      'LIMIT_REACHED',
+      'RESOURCE_READ_ONLY',
     ]);
     for (const [key, value] of Object.entries(ErrorCode)) expect(key).toBe(value);
   });
