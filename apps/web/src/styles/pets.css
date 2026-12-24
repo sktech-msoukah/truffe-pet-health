@@ -97,6 +97,8 @@
 .pets-photo__actions {
   display: flex;
   flex-wrap: wrap;
+  /* The file picker group (buttons + hint) is the tallest item: do not stretch the pills to it. */
+  align-items: flex-start;
   gap: var(--space-3);
 }
 

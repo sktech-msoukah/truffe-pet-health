@@ -93,7 +93,7 @@
     {
       "id": "003-pet-profiles-weight",
       "release": "MVP",
-      "status": "deployed-dev",
+      "status": "done-dev",
       "reviewIteration": 3,
       "pr": 35,
       "reports": [
@@ -103,26 +103,35 @@
         "spec-compliance-1.md",
         "spec-compliance-2.md",
         "asvs-l2.md",
-        "iam-reconciliation.md"
+        "iam-reconciliation.md",
+        "dev-verification.md",
+        "qa-acceptance.md",
+        "../traceability-matrix.md"
       ],
       "fixPrs": [
         36,
-        37
+        37,
+        38,
+        39,
+        40,
+        41
       ],
       "deployedDevAt": "2026-12-24",
       "next": [
-        "T043 dev acceptance (owner: SSO login + gps.heic on Mac/Linux)",
-        "T044 QA on dev (owner: iPhone/Android camera, VoiceOver/TalkBack)",
-        "T045 traceability",
-        "T046 verify-and-mark"
+        "Owner manual: iPhone/Android camera upload, VoiceOver/TalkBack (checklist CHK009, CHK015, CHK029)",
+        "Optional: HEIC on dev (generate gps.heic on Mac/Linux)"
       ],
       "followUps": [
         "FU3-01 native-module cache key ignores lockfile",
         "FU3-02 stale comment pets.ts:62 + runbook note",
         "FU3-03 limit read consistency",
         "flaky e2e auth.spec.ts:293 expired-session redirect on chromium (failed 2x on PR 37, passed on rerun)",
-        "Lighthouse TBT budget flaky on CI runners"
-      ]
+        "Lighthouse TBT budget flaky on CI runners",
+        "CHK038 rule-params.ts extension point untested (009/010)",
+        "No test loads the built Lambda bundles (the doc-processor __dirname init crash escaped unit tests); add a CI bundle-import check",
+        "Post-deploy smoke does not exercise photo processing"
+      ],
+      "acceptedDevAt": "2026-12-24"
     },
     {
       "id": "004-reminders-calendar-email",
@@ -237,7 +246,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-16T11:31:56.786434+00:00",
+  "updatedAt": "2026-12-24",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",

@@ -241,6 +241,15 @@ test.describe('[US-020] [US-021] [FR-048] [FR-049] [FR-050] [FR-052] [FR-056] cr
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('The date cannot be in the future.').first()).toBeVisible();
     expect(pets.callsTo('POST', /^\/v1\/pets$/)).toHaveLength(0);
+
+    // [NFR-022] WCAG 2.4.7: the date input shows the focus ring (T044 on dev found none).
+    await page.locator('input[type="radio"][value="exact"]').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#pet-birth')).toBeFocused();
+    const outline = await page
+      .locator('#pet-birth')
+      .evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(outline).not.toBe('none');
   });
 
   test('[US-020] [FR-056] a file that is not an image is refused before any upload', async ({
@@ -438,6 +447,12 @@ test.describe('[US-021] [US-022] [FR-050] [FR-053] edit, status and deletion', (
     await expect(page.getByText('Photo saved.')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('img', { name: 'Photo of Rex' })).toBeVisible();
     await checkPage(page);
+
+    // The pill is not stretched to the file picker group's height (T044 on dev: a 94 px oval).
+    if ((page.viewportSize()?.width ?? 0) >= 600) {
+      const box = await page.getByRole('button', { name: 'Adjust the crop' }).boundingBox();
+      expect(box?.height ?? 0).toBeLessThan(60);
+    }
 
     await page.getByRole('button', { name: 'Adjust the crop' }).click();
     const dialog = page.getByRole('dialog', { name: 'Crop the photo' });
