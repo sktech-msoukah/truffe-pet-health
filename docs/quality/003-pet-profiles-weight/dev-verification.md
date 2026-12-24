@@ -73,3 +73,28 @@ tests/acceptance/pets/helpers.ts (new `normIssues`), us-020, us-021, us-022, us-
 
 ### Cleanup
 All QA users deleted; the pool holds 1 user, the owner's account, untouched. Temporary setup test and files removed. No background processes left.
+
+## Run 3 (main d169459, deploy 51543316622), 2026-12-24
+- Smoke: 35/35 passed.
+- Cross-account (run first, 2 users, real pet, weight, photo upload slot and export of user A): 19/19 passed (registry, 2 export routes, 16 id-bearing 003 routes all 404 for user B). User A's pet was then deleted through the API.
+- Pets acceptance (all 4 suites, 170 s, 4 users): 42 passed, 0 failed, 1 skipped (HEIC: gps.heic not generable on Windows, covered in CI). Includes: JPEG with GPS stripped and staging object gone, PDF renamed .jpg rejected, EICAR rejected and deleted, archived-pet photo discarded, delete permanently then purge with photo (no item, no object within the bound), weights validation with `one_decimal_max`, pet limit, idempotent create, latency budgets.
+- Sign-up budget: 6 users in this run (limit 10 per hour per IP), no 429.
+
+### Failures
+None.
+
+### AWS (read-only)
+- doc-processor: no init or runtime errors since the deploy (last `__dirname` error was at 07:51 UTC, before it).
+- api-pets: 0 "Rate limit check failed".
+- pets-failed: depth 0, alarm OK.
+- api-5xx-rate: OK.
+- pet-purge: latest 8 executions SUCCEEDED.
+
+### Test files changed in run 3
+None.
+
+### Cleanup
+QA users deleted; the pool holds 1 user, the owner's account, untouched. Temporary setup test and files removed. No background processes left.
+
+### T043 verdict
+PASS on dev (smoke 35/35, pets 42/42 with the HEIC case skipped as covered by CI, cross-account 19/19 with real ids). Open: HEIC fixture only in CI. (The contract examples already use array issue paths since PR #38.)

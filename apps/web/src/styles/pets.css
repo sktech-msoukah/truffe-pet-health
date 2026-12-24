@@ -100,6 +100,18 @@
   gap: var(--space-3);
 }
 
+/* Pill buttons keep one line and their natural width; the row wraps whole items instead of
+   squeezing one into a tall oval (below 30 rem the text may wrap so nothing overflows 320 px). */
+.pets-photo__actions > .ui-button {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 30.0625rem) {
+  .pets-photo__actions .ui-button {
+    white-space: nowrap;
+  }
+}
+
 .pets-photo__status {
   min-height: 3.5rem;
 }
