@@ -815,7 +815,11 @@ export class ApiStack extends AppStack {
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ['ssm:GetParameter'],
-        resources: [ssmArn(ssmPath(config, 'api', 'cursor-hmac-key'))],
+        // email-hmac-key keys the rate-limit subject hash (NFR-011); without it the limiter fails open.
+        resources: [
+          ssmArn(ssmPath(config, 'api', 'cursor-hmac-key')),
+          ssmArn(ssmPath(config, 'api', 'email-hmac-key')),
+        ],
       }),
     );
     const petsIntegration = new HttpLambdaIntegration('PetsIntegration', petsFn);

@@ -15,6 +15,7 @@ import {
   getPet,
   hasMetadata,
   idemKey,
+  issuePath,
   LATENCY_BUDGET_MS,
   p95,
   s3KeysUnder,
@@ -93,7 +94,7 @@ describe.skipIf(!enabled)('US-020 acceptance (dev)', { timeout: 120_000 }, () =>
     });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('VALIDATION_FAILED');
-    const paths = (res.body.details?.issues ?? []).map((i) => i.path);
+    const paths = (res.body.details?.issues ?? []).map(issuePath);
     expect(paths).toEqual(expect.arrayContaining(['name', 'species']));
   });
 

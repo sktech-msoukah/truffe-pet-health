@@ -568,11 +568,11 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
           examples:
-            missingFields: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: name, code: required }, { path: species, code: required }] } } }
-            nameMismatch: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: confirmName, code: confirm_name_mismatch }] } } }
-            categoryNotApplicable: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: frenchCategory, code: not_applicable }] } } }
-            futureDate: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: date, code: date_in_future }] } } }
-            weightPrecision: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: kg, code: one_decimal_max }] } } }
+            missingFields: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: [body, name], code: required }, { path: [body, species], code: required }] } } }
+            nameMismatch: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: [body, confirmName], code: confirm_name_mismatch }] } } }
+            categoryNotApplicable: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: [body, frenchCategory], code: not_applicable }] } } }
+            futureDate: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: [body, date], code: date_in_future }] } } }
+            weightPrecision: { value: { code: VALIDATION_FAILED, message: errors.validation, details: { issues: [{ path: [body, kg], code: one_decimal_max }] } } }
     NotFound:
       description: Unknown pet, a pet of another user (NFR-010), a pet being deleted, or an unknown child resource
       content:

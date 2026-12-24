@@ -107,7 +107,18 @@ export interface PhotoBody {
 
 export interface ErrBody {
   readonly code?: string;
-  readonly details?: Record<string, unknown> & { issues?: { path: string; code: string }[] };
+  readonly details?: Record<string, unknown> & {
+    issues?: { path: string | string[]; code: string }[];
+  };
+}
+
+/** Issue path as the contract names it (`name`): the API sends `['body','name']`, the first segment is the request part. */
+export function issuePath(i: { path: string | string[] }): string {
+  if (typeof i.path === 'string') return i.path;
+  const [head, ...rest] = i.path;
+  return head !== undefined && ['body', 'query', 'path', 'header'].includes(head)
+    ? rest.join('.')
+    : i.path.join('.');
 }
 
 export const ifMatch = (version: number): Record<string, string> => ({
