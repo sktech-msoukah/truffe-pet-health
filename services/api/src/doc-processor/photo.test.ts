@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 
 describe('[FR-056] processScanned', () => {
-  it('[NFR-021] reads and deletes the staging object by the scanned versionId', async () => {
+  it('[NFR-021] [NFR-035] reads and deletes the staging object by the scanned versionId', async () => {
     s3.on(GetObjectCommand).resolves({ Body: body('plain.png') });
     expect(await processScanned(ref, 'clean', 'v-123')).toBe('ready');
     const del = s3
@@ -129,7 +129,7 @@ describe('[FR-056] processScanned', () => {
     expect(v?.[':stale']).toBe('2026-12-23T09:58:50.000Z');
   });
 
-  it('missing upload item: staging deleted, nothing written', async () => {
+  it('[NFR-035] missing upload item: staging deleted, nothing written', async () => {
     ddb.on(GetCommand).resolves({});
     expect(await processScanned(ref, 'clean')).toBe('gone');
     expect(deleted()).toEqual([STAGING]);

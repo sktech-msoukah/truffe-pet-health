@@ -162,7 +162,7 @@ describe('Data stack buckets', () => {
     }
   });
 
-  it('[PFR-007] [NFR-020] documents lifecycle: uploads/ 31 d + noncurrent 1 d, vault/ Standard-IA 30 d, noncurrent 30 d, delete-marker cleanup, multipart 1 d', () => {
+  it('[PFR-007] [NFR-020] [NFR-035] documents lifecycle: uploads/ 31 d + noncurrent 1 d, vault/ Standard-IA 30 d, noncurrent 30 d, delete-marker cleanup, multipart 1 d', () => {
     for (const [env, template] of envs()) {
       const rules = (
         bucket(template, names(env).documents).Properties.LifecycleConfiguration as {
