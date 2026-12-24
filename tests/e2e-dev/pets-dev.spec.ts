@@ -118,7 +118,7 @@ async function newQaUser(tag: string): Promise<SessionUser> {
     version,
     pendingEmailChange: _p,
     ...rest
-  } = prefs.body as Record<string, unknown> & { version: number };
+  } = prefs.body;
   const put = await api(rt, 'PUT', '/v1/me/preferences', {
     token: tokens.accessToken,
     body: { ...rest, language: 'en' },
@@ -260,32 +260,6 @@ test.describe.serial('desktop journey (chromium 1280): pets and weights', () => 
       await page.waitForTimeout(8_000);
     }
     console.log('photo visible after ms', Date.now() - started, ok);
-    if (!ok) {
-      const t = expectTokens(await srpSignIn(rt, U.user.email, U.user.password)).accessToken;
-      const g = await api(rt, 'GET', `/v1/pets/${petUrl.split('/').pop()}`, { token: t });
-      console.log(
-        'PET JSON',
-        g.status,
-        JSON.stringify(g.body)
-          .replace(/"name":"[^"]*"/g, '"name":"x"')
-          .slice(0, 900),
-      );
-      console.log(
-        'IMGS',
-        JSON.stringify(
-          await page.evaluate(() =>
-            [...document.querySelectorAll('img')].map((i) => ({
-              alt: i.alt,
-              role: i.getAttribute('role'),
-              src: i.src.slice(0, 90),
-              complete: i.complete,
-              nw: i.naturalWidth,
-            })),
-          ),
-        ),
-      );
-      console.log('PAGE', (await page.locator('main').innerText()).slice(0, 600));
-    }
     expect(ok, 'photo rendition visible on the profile').toBe(true);
     const img = page.getByRole('img', { name: 'Photo of Biscuit' });
     await expect(img).toBeVisible();
