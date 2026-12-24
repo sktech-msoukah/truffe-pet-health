@@ -224,7 +224,7 @@ describe('openapi 002 ErrorCode (full enum after 002) [CL-25]', () => {
 describe('openapi 002 samples round-trip and routes [FR-190] [NFR-010]', () => {
   it('[NFR-032] sample payloads parse with the Zod mirrors', () => {
     expect(
-      SessionResponseSchema.safeParse({
+      SessionResponseSchema.omit({ emailDeliveryIssue: true }).safeParse({
         sub: SUB,
         status: 'active',
         language: 'en',

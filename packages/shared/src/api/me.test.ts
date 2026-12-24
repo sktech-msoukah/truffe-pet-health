@@ -24,6 +24,7 @@ const session = {
   staffRoles: [],
   pendingAcceptances: [],
   mfaResetPending: false,
+  emailDeliveryIssue: false,
 };
 
 describe('SessionResponseSchema', () => {

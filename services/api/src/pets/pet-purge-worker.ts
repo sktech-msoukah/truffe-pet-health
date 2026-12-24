@@ -8,7 +8,7 @@
 // finds META gone and writes nothing, so the counter is never decremented twice. `complete` only writes the audit.
 // Ids, units and counts are logged, nothing else.
 import { S3Client } from '@aws-sdk/client-s3';
-import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { Id26Schema } from '@truffe-pet-health/shared/api/pets';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { photoKeys } from '@truffe-pet-health/shared/pets/photo';
@@ -19,7 +19,7 @@ import { writeAudit } from '../platform/audit.ts';
 import { cancellationReasons, hasRetryableCancellation } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
-import { retryBackoff } from './common.ts';
+import { retryBackoff, transact } from './common.ts';
 import {
   BATCH,
   deleteKeys,
@@ -87,11 +87,135 @@ const requireEnv = (name: string): string => {
 
 const MORE: PetPurgeResult = { done: false, cursor: Buffer.from('more').toString('base64url') };
 
-/** `notifications`: every `NE#<petId>#...` entry of the owner's user partition (prefix purge, nothing else touched). */
+/** Cursor of the reminder-notification phase of `notifications`: `notif:` + base64url(LastEvaluatedKey) (or empty). */
+const NOTIF_PHASE = 'notif:';
+
+const encodeNotifCursor = (key: Record<string, unknown> | undefined): string =>
+  NOTIF_PHASE + (key === undefined ? '' : Buffer.from(JSON.stringify(key)).toString('base64url'));
+
+const decodeNotifCursor = (cursor: string): Record<string, unknown> | undefined => {
+  const raw = cursor.slice(NOTIF_PHASE.length);
+  if (raw === '') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Deletes per transaction: 25 `NOTIF` deletes + the counter update (data-model.md 7, F-14). */
+const NOTIF_DELETE_BATCH = 25;
+
+/**
+ * Phase 2 of `notifications` (T002, F-14): the reminder `Notification` items of the pet (top-level `petId`, no pet id in
+ * the key) are deleted with the unread counter adjusted in the same transaction. `k` counts the hits shown as unread
+ * (`read = false` and `createdAt > notificationsReadBefore`); readers clamp the counter at 0. A retried page finds
+ * nothing left to delete, so the counter is never decremented twice.
+ */
+async function purgeReminderNotifications(
+  ctx: PurgeCtx,
+  event: PetPurgeEvent,
+  start: Record<string, unknown> | undefined,
+): Promise<PetPurgeResult> {
+  let startKey = start;
+  let readBefore: string | undefined;
+  let readBeforeLoaded = false;
+  for (;;) {
+    if (expired(ctx)) return { done: false, cursor: encodeNotifCursor(startKey) };
+    const page = await getDocClient().send(
+      new QueryCommand({
+        TableName: mainTableName(),
+        KeyConditionExpression: '#pk = :pk AND begins_with(#sk, :p)',
+        FilterExpression: '#petId = :petId',
+        ProjectionExpression: '#pk, #sk, #read, #createdAt',
+        ExpressionAttributeNames: {
+          '#pk': ATTR.PK,
+          '#sk': ATTR.SK,
+          '#petId': 'petId',
+          '#read': 'read',
+          '#createdAt': ATTR.CREATED_AT,
+        },
+        ExpressionAttributeValues: {
+          ':pk': pk.user(event.sub),
+          ':p': SK_PREFIX.notification,
+          ':petId': event.petId,
+        },
+        ConsistentRead: true,
+        ...(startKey === undefined ? {} : { ExclusiveStartKey: startKey }),
+      }),
+    );
+    const hits = page.Items ?? [];
+    for (let i = 0; i < hits.length; i += NOTIF_DELETE_BATCH) {
+      const chunk = hits.slice(i, i + NOTIF_DELETE_BATCH);
+      const unreadCandidates = chunk.filter((item) => item.read === false);
+      if (unreadCandidates.length > 0 && !readBeforeLoaded) {
+        const counters = await getDocClient().send(
+          new GetCommand({
+            TableName: mainTableName(),
+            Key: keys.userCounters(event.sub),
+            ProjectionExpression: '#rb',
+            ExpressionAttributeNames: { '#rb': 'notificationsReadBefore' },
+            ConsistentRead: true,
+          }),
+        );
+        const value: unknown = counters?.Item?.notificationsReadBefore;
+        readBefore = typeof value === 'string' ? value : undefined;
+        readBeforeLoaded = true;
+      }
+      const unread = unreadCandidates.filter(
+        (item) =>
+          readBefore === undefined ||
+          (typeof item[ATTR.CREATED_AT] === 'string' && item[ATTR.CREATED_AT] > readBefore),
+      ).length;
+      await transact([
+        ...chunk.map((item) => ({
+          Delete: {
+            TableName: mainTableName(),
+            Key: { PK: item[ATTR.PK] as string, SK: item[ATTR.SK] as string },
+          },
+        })),
+        ...(unread === 0
+          ? []
+          : [
+              {
+                Update: {
+                  TableName: mainTableName(),
+                  Key: keys.userCounters(event.sub),
+                  UpdateExpression: 'SET #et = if_not_exists(#et, :et) ADD #un :minus',
+                  ExpressionAttributeNames: {
+                    '#et': ATTR.ENTITY_TYPE,
+                    '#un': 'unreadNotifications',
+                  },
+                  ExpressionAttributeValues: { ':et': 'UserCounters', ':minus': -unread },
+                },
+              },
+            ]),
+      ]);
+      ctx.deleted += chunk.length;
+    }
+    startKey = page.LastEvaluatedKey;
+    if (startKey === undefined) return { done: true };
+  }
+}
+
+/**
+ * `notifications`: first every `NE#<petId>#...` entry of the owner's user partition (prefix purge, nothing else
+ * touched), then the reminder `NOTIF#` items of the pet with the unread counter adjusted (F-14).
+ */
 async function purgeNotifications(ctx: PurgeCtx, event: PetPurgeEvent): Promise<PetPurgeResult> {
-  const prefix = `${SK_PREFIX.notificationEntry}${event.petId}#`;
-  const done = await purgePartition(ctx, pk.user(event.sub), prefix, { skPrefix: prefix });
-  return done ? { done: true } : MORE;
+  if (event.cursor?.startsWith(NOTIF_PHASE) !== true) {
+    const prefix = `${SK_PREFIX.notificationEntry}${event.petId}#`;
+    const done = await purgePartition(ctx, pk.user(event.sub), prefix, { skPrefix: prefix });
+    if (!done) return MORE;
+  }
+  return purgeReminderNotifications(
+    ctx,
+    event,
+    event.cursor?.startsWith(NOTIF_PHASE) === true ? decodeNotifCursor(event.cursor) : undefined,
+  );
 }
 
 /** `s3`: every version and delete marker under the photo and staging prefixes of the pet. */

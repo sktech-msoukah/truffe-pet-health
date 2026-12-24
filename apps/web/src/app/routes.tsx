@@ -12,6 +12,7 @@ import { Home } from '../pages/Home.tsx';
 import type { LegalSlug } from '../pages/legal/LegalPage.tsx';
 import { ShellLoading } from './Layout.tsx';
 import { NotFound } from './NotFound.tsx';
+import { createCalendarRoutes, createUnsubscribeRoute } from '../calendar/routes.ts';
 import { createPetRoutes } from '../pets/routes.ts';
 import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
@@ -135,6 +136,7 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               children: [
                 { index: true, Component: AppPlaceholder, handle: handle('nav.app') },
                 ...createPetRoutes(),
+                ...createCalendarRoutes(),
                 {
                   id: 'settings-hub',
                   path: 'settings',
@@ -166,6 +168,7 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
                 { path: '*', Component: NotFound, handle: handle('notFound.title') },
               ],
             },
+            createUnsubscribeRoute(),
             {
               path: 'account-deleted',
               handle: handle('account:deletion.deletedTitle'),

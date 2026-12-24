@@ -4,6 +4,7 @@
 // invalidation (other Lambda instances see it within the 30-s TTL), audit `auth.signout.all`.
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { IDENTITY_LIMITS } from '@truffe-pet-health/shared/identity/limits';
+import { notifySecurityEvent } from '../notifications/security.ts';
 import { writeAudit } from '../platform/audit.ts';
 import { noContent } from '../platform/http.ts';
 import { route } from '../platform/middleware/index.ts';
@@ -39,6 +40,7 @@ export const postSignOutAll = route(
       targetId: sub,
       correlationId: correlationId ?? '',
     });
+    await notifySecurityEvent(sub, 'signedOutAll', { eventId: correlationId });
     return noContent({ correlationId });
   },
 );

@@ -1122,7 +1122,8 @@ components:
             Refine `params.code` or Zod code. 004 codes: required, too_long, invalid_characters,
             out_of_range, duplicate_lead, lead_exceeds_interval, ends_before_start, inapp_required,
             date_in_future, range_too_large, range_inverted, no_changes, field_not_allowed_for_scope,
-            invalid_token.
+            invalid_token, invalid_date, duplicate_channel, duplicate_id, too_many_overrides (50 stored
+            occurrences after the current one, data-model F-11).
     ApiError:
       type: object
       additionalProperties: false

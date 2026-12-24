@@ -1,6 +1,11 @@
 // Tests of the pet purge worker [US-022] [FR-055] [FR-099] [NFR-014] [NFR-020] [NFR-029] (CL-12, plan D9, F-04).
 import { DeleteObjectsCommand, ListObjectVersionsCommand, S3Client } from '@aws-sdk/client-s3';
-import { BatchWriteCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  BatchWriteCommand,
+  GetCommand,
+  QueryCommand,
+  TransactWriteCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
@@ -77,6 +82,128 @@ describe('[FR-055] pet purge units', () => {
     });
     expect(ddb.commandCalls(BatchWriteCommand)[0]!.args[0].input.RequestItems).toEqual({
       'main-table': [{ DeleteRequest: { Key: k } }],
+    });
+  });
+
+  describe('[FR-055] [FR-099] reminder notifications of the pet (T002, F-14)', () => {
+    const notif = (id: string, read: boolean, createdAt: string) => ({
+      PK: `USER#${SUB}`,
+      SK: `NOTIF#${id}`,
+      read,
+      createdAt,
+    });
+    const notifQueries = () =>
+      ddb
+        .commandCalls(QueryCommand)
+        .map((c) => c.args[0].input)
+        .filter((i) => i.FilterExpression === '#petId = :petId');
+    const txs = () => ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input);
+
+    it('queries the owner NOTIF# items by the top-level petId, never Scan, and deletes them with the counter in one transaction', async () => {
+      ddb.on(GetCommand).resolves({ Item: { notificationsReadBefore: '2026-11-24T08:00:00Z' } });
+      ddb.on(QueryCommand).callsFake((input: { FilterExpression?: string }) =>
+        input.FilterExpression === '#petId = :petId'
+          ? {
+              Items: [
+                notif('N1', false, '2026-11-24T09:00:00Z'), // unread, after "mark all": counted
+                notif('N2', false, '2026-11-23T09:00:00Z'), // shown as read through notificationsReadBefore
+                notif('N3', true, '2026-11-25T09:00:00Z'), // read
+              ],
+            }
+          : { Items: [] },
+      );
+      await expect(purgePetUnit(ev('notifications'), deps())).resolves.toEqual({ done: true });
+      const q = notifQueries()[0]!;
+      expect(q.KeyConditionExpression).toBe('#pk = :pk AND begins_with(#sk, :p)');
+      expect(q.ExpressionAttributeValues).toEqual({
+        ':pk': `USER#${SUB}`,
+        ':p': 'NOTIF#',
+        ':petId': PET,
+      });
+      expect(q.ExpressionAttributeNames).toMatchObject({ '#petId': 'petId', '#read': 'read' });
+      const [tx] = txs();
+      expect(tx!.TransactItems).toHaveLength(4);
+      expect(tx!.TransactItems!.slice(0, 3).map((i) => String(i.Delete!.Key?.SK))).toEqual([
+        'NOTIF#N1',
+        'NOTIF#N2',
+        'NOTIF#N3',
+      ]);
+      expect(tx!.TransactItems![3]!.Update).toMatchObject({
+        Key: { PK: `USER#${SUB}`, SK: 'COUNTERS' },
+        ExpressionAttributeValues: { ':minus': -1 },
+      });
+      expect(tx!.TransactItems![3]!.Update!.UpdateExpression).toContain('ADD #un :minus');
+    });
+
+    it('counts every unread hit when "mark all read" was never used (no notificationsReadBefore)', async () => {
+      ddb.on(GetCommand).resolves({ Item: {} });
+      ddb
+        .on(QueryCommand)
+        .callsFake((input: { FilterExpression?: string }) =>
+          input.FilterExpression === '#petId = :petId'
+            ? { Items: [notif('N1', false, 'a'), notif('N2', false, 'b')] }
+            : { Items: [] },
+        );
+      await purgePetUnit(ev('notifications'), deps());
+      expect(txs()[0]!.TransactItems!.at(-1)!.Update!.ExpressionAttributeValues).toMatchObject({
+        ':minus': -2,
+      });
+    });
+
+    it('leaves the counter alone when nothing deleted was unread (and does not read COUNTERS)', async () => {
+      ddb
+        .on(QueryCommand)
+        .callsFake((input: { FilterExpression?: string }) =>
+          input.FilterExpression === '#petId = :petId'
+            ? { Items: [notif('N1', true, 'a')] }
+            : { Items: [] },
+        );
+      await purgePetUnit(ev('notifications'), deps());
+      const items = txs()[0]!.TransactItems!;
+      expect(items).toHaveLength(1);
+      expect(items[0]!.Delete).toBeDefined();
+      expect(ddb.commandCalls(GetCommand)).toHaveLength(0);
+    });
+
+    it('does nothing for a pet without reminder notifications (no transaction)', async () => {
+      await expect(purgePetUnit(ev('notifications'), deps())).resolves.toEqual({ done: true });
+      expect(txs()).toHaveLength(0);
+    });
+
+    it('chunks 25 deletes per transaction and follows LastEvaluatedKey', async () => {
+      const many = Array.from({ length: 30 }, (_, i) => notif(`N${i}`, true, 'a'));
+      ddb
+        .on(QueryCommand)
+        .callsFake((input: { FilterExpression?: string; ExclusiveStartKey?: unknown }) => {
+          if (input.FilterExpression !== '#petId = :petId') return { Items: [] };
+          return input.ExclusiveStartKey === undefined
+            ? { Items: many.slice(0, 20), LastEvaluatedKey: { PK: 'p', SK: 'k' } }
+            : { Items: many.slice(20) };
+        });
+      await expect(purgePetUnit(ev('notifications'), deps())).resolves.toEqual({ done: true });
+      expect(notifQueries()[1]!.ExclusiveStartKey).toEqual({ PK: 'p', SK: 'k' });
+      expect(txs().map((t) => t.TransactItems!.length)).toEqual([20, 10]);
+    });
+
+    it('returns a continuation cursor when the budget is spent, and resumes from it without redoing the NE# phase', async () => {
+      const spent = await purgePetUnit(ev('notifications', 'notif:'), deps({ budgetMs: 0 }));
+      expect(spent).toEqual({ done: false, cursor: 'notif:' });
+      expect(notifQueries()).toHaveLength(0);
+      ddb.resetHistory();
+      ddb.on(QueryCommand).resolves({ Items: [notif('N1', true, 'a')] });
+      const cursor = `notif:${Buffer.from(JSON.stringify({ PK: 'p', SK: 'k' })).toString('base64url')}`;
+      await expect(purgePetUnit(ev('notifications', cursor), deps())).resolves.toEqual({
+        done: true,
+      });
+      const queries = ddb.commandCalls(QueryCommand).map((c) => c.args[0].input);
+      expect(queries).toHaveLength(1);
+      expect(queries[0]!.ExclusiveStartKey).toEqual({ PK: 'p', SK: 'k' });
+    });
+
+    it('a retried unit is idempotent: nothing left means no write and no counter change', async () => {
+      await purgePetUnit(ev('notifications'), deps());
+      await purgePetUnit(ev('notifications'), deps());
+      expect(txs()).toHaveLength(0);
     });
   });
 

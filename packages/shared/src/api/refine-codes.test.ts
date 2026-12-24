@@ -31,7 +31,7 @@ const CONTRACT_CODES = [
   'field_not_allowed_for_scope',
   'invalid_token',
 ];
-const EXTENSIONS = ['invalid_date', 'duplicate_channel', 'duplicate_id'];
+const EXTENSIONS = ['invalid_date', 'duplicate_channel', 'duplicate_id', 'too_many_overrides'];
 
 const wire = (issue: z.core.$ZodIssue): string => {
   if (issue.code !== 'custom') return issue.code;

@@ -2,7 +2,8 @@
 import { SessionResponseSchema } from '@truffe-pet-health/shared/api/me';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   SUB,
   accessClaims,
@@ -39,6 +40,8 @@ const profile = {
   GSI2PK: 'EMAIL#abc',
 };
 
+afterEach(() => expectAllCommandsSafe(ddb));
+
 beforeEach(() => {
   ddb.reset();
   clearSessionCache();
@@ -62,6 +65,7 @@ describe('getSession', () => {
       staffRoles: ['admin', 'support'],
       pendingAcceptances: [],
       mfaResetPending: false,
+      emailDeliveryIssue: false,
     });
     const key = ddb.commandCalls(GetCommand)[0]?.args[0].input;
     expect(key?.Key).toEqual({ PK: `USER#${SUB}`, SK: 'PROFILE' });
@@ -164,5 +168,18 @@ describe('getSession', () => {
     const res = asStructured(await handler(jwtEvent({ path: PATH }), lambdaContext()));
     expect(res.statusCode).toBe(500);
     expect(JSON.stringify(bodyOf(res))).not.toContain('Europe');
+  });
+
+  it('[FR-105] emailDeliveryIssue is true only when the profile email is suppressed (data-model 2.9)', async () => {
+    for (const [emailDeliveryStatus, expected] of [
+      ['suppressed', true],
+      ['delivering', false],
+      [undefined, false],
+    ] as const) {
+      clearSessionCache();
+      ddb.on(GetCommand).resolves({ Item: { ...profile, emailDeliveryStatus } });
+      const res = asStructured(await handler(jwtEvent({ path: PATH }), lambdaContext()));
+      expect(SessionResponseSchema.parse(bodyOf(res)).emailDeliveryIssue).toBe(expected);
+    }
   });
 });

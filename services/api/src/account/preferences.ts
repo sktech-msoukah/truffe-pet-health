@@ -48,6 +48,8 @@ const notifyOf = (profile: UserProfileItem): NotifyPreferences => {
   return {
     ...DEFAULT_NOTIFY_PREFERENCES,
     ...stored,
+    // FR-098 (data-model 2.9): absent = true.
+    overdueFollowUps: stored.overdueFollowUps ?? true,
     defaultLeadDays: sortDescending(
       stored.defaultLeadDays ?? DEFAULT_NOTIFY_PREFERENCES.defaultLeadDays,
     ),
@@ -111,7 +113,13 @@ export const changedFields = (current: Preferences, next: PreferencesUpdate): st
   return changed;
 };
 
-const NOTIFY_HOOK_FIELDS = new Set(['timeZone', 'notify.sendTime', 'notify.emailReminders']);
+/** Fields whose change calls the registry hook (004 re-plans on `timeZone` and `sendTime`, FR-098 / FR-102). */
+export const NOTIFY_HOOK_FIELDS: ReadonlySet<string> = new Set([
+  'timeZone',
+  'notify.sendTime',
+  'notify.emailReminders',
+  'notify.weeklyDigest',
+]);
 
 export const updatePreferences = async (
   sub: string,

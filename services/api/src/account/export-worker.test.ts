@@ -8,13 +8,15 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { ExportArchiveSchema } from '@truffe-pet-health/shared/account/export-archive';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { logger } from '../platform/logger.ts';
 import { resetDocClient } from '../platform/ddb.ts';
 import {
@@ -133,8 +135,11 @@ const wire = (
     );
   ddb.on(UpdateCommand).resolves({});
   ddb.on(PutCommand).resolves({});
+  ddb.on(TransactWriteCommand).resolves({});
   cognito.on(AdminGetUserCommand).resolves({ UserAttributes: [{ Name: 'email', Value: EMAIL }] });
 };
+
+afterEach(() => expectAllCommandsSafe(ddb));
 
 beforeEach(() => {
   ddb.reset();
@@ -224,15 +229,19 @@ describe('export worker', () => {
       availableUntil: '2026-12-29T10:00:00.000Z',
     });
     const puts = ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item);
-    expect(puts).toContainEqual(
-      expect.objectContaining({
-        SK: `NOTIF#${EXPORT_ID}`,
-        type: 'export-ready',
-        channel: 'inapp',
-        titleKey: 'notif.export.ready',
-        link: `/app/settings/privacy?export=${EXPORT_ID}`,
-      }),
-    );
+    const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    expect(tx[0]!.Put!.Item).toMatchObject({
+      type: 'export_ready',
+      channel: 'inapp',
+      read: false,
+      titleKey: 'notifications.export.ready',
+      params: { exportId: EXPORT_ID },
+      link: `/app/settings/privacy?export=${EXPORT_ID}`,
+      createdAt: expect.any(String) as string,
+    });
+    expect(tx[0]!.Put!.ConditionExpression).toBe('attribute_not_exists(PK)');
+    expect(String(tx[0]!.Put!.Item!.SK)).toMatch(/^NOTIF#[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(tx[1]!.Update!.UpdateExpression).toContain('ADD #un :one');
     expect(puts).toContainEqual(
       expect.objectContaining({
         action: 'account.export.ready',

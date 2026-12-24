@@ -9,7 +9,8 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import { setDefaultRateLimitDeps } from '../platform/middleware/rate-limit.ts';
 import { clearSessionCache } from '../platform/middleware/session-guard.ts';
@@ -78,6 +79,8 @@ const auditItems = () =>
     .map((c) => c.args[0].input.Item!)
     .filter((i) => typeof i.action === 'string');
 
+afterEach(() => expectAllCommandsSafe(ddb));
+
 beforeEach(() => {
   ddb.reset();
   cognito.reset();
@@ -111,6 +114,7 @@ describe('GET /v1/me/preferences', () => {
         defaultLeadDays: [7, 0],
         weeklyDigest: false,
         importReadyEmails: true,
+        overdueFollowUps: true,
       },
       version: 3,
     });
@@ -166,7 +170,7 @@ describe('PUT /v1/me/preferences', () => {
     expect(cognito.calls()).toHaveLength(0);
   });
 
-  it('[FR-017] sorts lead days descending and calls the hook for send time, zone and reminders', async () => {
+  it('[FR-017] sorts lead days descending and calls the hook for send time, zone and digest', async () => {
     const seen = vi.fn();
     const off = registerNotifyPreferencesListener(seen);
     try {
@@ -192,10 +196,13 @@ describe('PUT /v1/me/preferences', () => {
     expect(input.ExpressionAttributeValues?.[':notify']).toMatchObject({
       defaultLeadDays: [14, 3, 0],
     });
-    expect(seen).toHaveBeenCalledWith({ sub: SUB, changed: ['timeZone', 'notify.sendTime'] });
+    expect(seen).toHaveBeenCalledWith({
+      sub: SUB,
+      changed: ['timeZone', 'notify.sendTime', 'notify.weeklyDigest'],
+    });
   });
 
-  it('[FR-017] does not call the hook when only the weekly digest changes', async () => {
+  it('[FR-101] calls the hook when the weekly digest is turned on or off (digest entry)', async () => {
     const seen = vi.fn();
     const off = registerNotifyPreferencesListener(seen);
     try {
@@ -203,7 +210,31 @@ describe('PUT /v1/me/preferences', () => {
     } finally {
       off();
     }
+    expect(seen).toHaveBeenCalledWith({ sub: SUB, changed: ['notify.weeklyDigest'] });
+  });
+
+  it('[FR-098] overdueFollowUps is true when absent, and changing it does not call the hook', async () => {
+    const seen = vi.fn();
+    const off = registerNotifyPreferencesListener(seen);
+    try {
+      const r = res(
+        await put({ ...update, notify: { ...update.notify, overdueFollowUps: false } }),
+      );
+      expect(r.status).toBe(200);
+    } finally {
+      off();
+    }
     expect(seen).not.toHaveBeenCalled();
+    expect(auditItems()[0]).toMatchObject({ reason: 'changed=notify.overdueFollowUps' });
+    const input = ddb
+      .commandCalls(UpdateCommand)
+      .find((c) => c.args[0].input.Key?.SK === 'PROFILE')!.args[0].input;
+    expect(input.ExpressionAttributeValues?.[':notify']).toMatchObject({ overdueFollowUps: false });
+  });
+
+  it('[FR-098] a stored overdueFollowUps = false is returned as is', async () => {
+    mockProfile({ notify: { ...update.notify, overdueFollowUps: false } });
+    expect(res(await get()).body.notify.overdueFollowUps).toBe(false);
   });
 
   it('[FR-019] changes the language in one PROFILE update (single version bump) + Cognito locale', async () => {

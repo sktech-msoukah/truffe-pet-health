@@ -57,6 +57,7 @@ import { logger } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
 import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
 import { invalidateSession } from '../platform/middleware/session-guard.ts';
+import { notifySecurityEvent } from '../notifications/security.ts';
 import { emailHmac, normaliseEmail } from '../platform/secrets.ts';
 
 export const EMAIL_CHANGE_RATE_LIMIT: RateLimitOptions = {
@@ -299,15 +300,20 @@ export const verifyEmailChange = async (
             Update: {
               TableName: table,
               Key: keys.userProfile(sub),
-              UpdateExpression: 'SET #g1 = :g1, #g2 = :g2, #u = :now ADD #v :one',
+              UpdateExpression:
+                'SET #g1 = :g1, #g2 = :g2, #u = :now, #eds = :delivering REMOVE #esa, #esr ADD #v :one',
               ConditionExpression: 'attribute_exists(PK)',
               ExpressionAttributeNames: {
                 '#g1': ATTR.GSI2PK,
                 '#g2': ATTR.GSI2SK,
                 '#u': ATTR.UPDATED_AT,
                 '#v': ATTR.VERSION,
+                '#eds': 'emailDeliveryStatus',
+                '#esa': 'emailSuppressedAt',
+                '#esr': 'emailSuppressedReason',
               },
               ExpressionAttributeValues: {
+                ':delivering': 'delivering',
                 ':g1': gsi2.email(pending.newEmailHmac).GSI2PK,
                 ':g2': gsi2.email(pending.newEmailHmac).GSI2SK,
                 ':now': now,
@@ -328,6 +334,7 @@ export const verifyEmailChange = async (
   invalidateSession(sub);
   await audit(AuditAction.EMAIL_CHANGED, sub, correlationId);
   await notifyOldAddress(sub, account.email, 'emailChanged');
+  await notifySecurityEvent(sub, 'emailChanged', { eventId: correlationId });
   return { status: EMAIL_CHANGED_STATUS };
 };
 

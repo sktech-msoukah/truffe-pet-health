@@ -28,6 +28,7 @@ export const REMINDER_ISSUE_CODES = [
   'invalid_token',
   'invalid_date',
   'duplicate_id',
+  'too_many_overrides',
 ] as const;
 export type ReminderIssueCode = (typeof REMINDER_ISSUE_CODES)[number];
 

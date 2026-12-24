@@ -29,13 +29,20 @@ function focusMainHeading(main: HTMLElement | null): void {
 export interface LayoutProps {
   /** Banner slots above the header (offline, update prompt), supplied by the integration (T044). */
   banners?: ReactNode;
+  /** Signed-in only: notification bell, next to the language switcher (T013, FR-100). */
+  bell?: ReactNode;
   /** Extra nav items (`<li>`), for example Sign in / Sign out (T044). */
   navExtra?: ReactNode;
   /** Signed-in only: persists the language choice on the account (T044, FR-033). */
   persistLanguage?: (lang: SupportedLang) => Promise<void>;
 }
 
-export function Layout({ banners, navExtra, persistLanguage }: LayoutProps = {}): ReactElement {
+export function Layout({
+  banners,
+  bell,
+  navExtra,
+  persistLanguage,
+}: LayoutProps = {}): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
   const { t, i18n } = useTranslation();
@@ -107,9 +114,15 @@ export function Layout({ banners, navExtra, persistLanguage }: LayoutProps = {})
                   {t('nav.pets')}
                 </NavLink>
               </li>
+              <li>
+                <NavLink to="/app/calendar" className="shell-nav__link">
+                  {t('nav.calendar')}
+                </NavLink>
+              </li>
               {navExtra}
             </ul>
           </nav>
+          {bell}
           <LanguageSwitcher {...(persistLanguage ? { persist: persistLanguage } : {})} />
         </div>
       </header>

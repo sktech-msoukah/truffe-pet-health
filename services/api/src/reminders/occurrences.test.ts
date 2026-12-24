@@ -1,0 +1,588 @@
+// Tests of the occurrence reads, done and skip [US-032] [US-034] [US-035] [FR-086] [FR-091] [FR-093] [FR-095]
+// [NFR-023] [NFR-034] (CL-04, CL-06, CL-08; data-model AP-19, section 4).
+import {
+  BatchWriteCommand,
+  DynamoDBDocumentClient,
+  QueryCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { mockClient } from 'aws-sdk-client-mock';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ConflictError, NotFoundError, ResourceReadOnlyError } from '../platform/errors.ts';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
+import {
+  doneKeyHash,
+  doneOccurrence,
+  getOccurrence,
+  skipOccurrence,
+  type DoneOutcome,
+} from './occurrences.ts';
+import {
+  FAILED,
+  NOW,
+  OK,
+  OTHER_SUB,
+  PET,
+  SERIES,
+  SUB,
+  cancelled,
+  conditionFailed,
+  installDb,
+  makeOcc,
+  makeSeries,
+  newDb,
+  occId,
+  ref,
+  seed,
+  wire,
+  type Db,
+} from './test-helpers.ts';
+
+const ddb = mockClient(DynamoDBDocumentClient);
+afterEach(() => expectAllCommandsSafe(ddb));
+
+const KEY = 'done-key-0123456789ab';
+let db: Db;
+
+const tx = () => ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems!);
+const done = (seq = 1, extra: { key?: string; completedOn?: string } = {}) =>
+  doneOccurrence({
+    sub: SUB,
+    ref: ref(seq),
+    idempotencyKey: extra.key ?? KEY,
+    completedOn: extra.completedOn ?? '2026-12-03',
+    now: NOW,
+  });
+const batchPuts = () =>
+  ddb
+    .commandCalls(BatchWriteCommand)
+    .flatMap((c) => c.args[0].input.RequestItems!.main!)
+    .filter((r) => r.PutRequest !== undefined)
+    .map((r) => (r.PutRequest!.Item as { SK: string }).SK);
+const batchDeletes = () =>
+  ddb
+    .commandCalls(BatchWriteCommand)
+    .flatMap((c) => c.args[0].input.RequestItems!.main!)
+    .filter((r) => r.DeleteRequest !== undefined)
+    .map((r) => (r.DeleteRequest!.Key as { SK: string }).SK);
+
+const occWire = (seq: number, over: Record<string, unknown> = {}) =>
+  wire({
+    ownerId: SUB,
+    petId: PET,
+    seriesId: SERIES,
+    seq,
+    title: 'Vermifuge',
+    category: 'antiparasitic',
+    dueDate: '2026-12-01',
+    state: 'pending',
+    version: 1,
+    ...over,
+  });
+
+beforeEach(() => {
+  ddb.reset();
+  process.env.MAIN_TABLE_NAME = 'main';
+  db = newDb();
+  installDb(ddb, db);
+  seed(db, makeSeries(), makeOcc(1));
+});
+
+describe('getOccurrence (004-B)', () => {
+  it('[FR-086] a stored current occurrence offers done and snooze, and its ETag is its version', async () => {
+    const detail = await getOccurrence(SUB, ref(1), NOW);
+    expect(detail).toMatchObject({
+      current: true,
+      etagVersion: 1,
+      occurrence: { occurrenceId: occId(1), state: 'overdue', projected: false },
+      series: { seriesId: SERIES },
+    });
+    expect(detail.actions).toContain('done');
+  });
+
+  it('[FR-083] [CL-04] a projected occurrence is derived from the schedule and uses the series version as ETag', async () => {
+    const detail = await getOccurrence(SUB, ref(3), NOW);
+    expect(detail).toMatchObject({
+      current: false,
+      etagVersion: 1,
+      occurrence: { projected: true, seq: 3, dueDate: '2027-06-01', version: 0 },
+    });
+    expect(detail.actions).not.toContain('done');
+  });
+
+  it('[FR-091] a seq beyond the end rule or on an ended series is 404', async () => {
+    db.series[SERIES] = makeSeries({
+      recurrence: { type: 'every', every: 3, unit: 'month', ends: { type: 'after', count: 2 } },
+    });
+    await expect(getOccurrence(SUB, ref(3), NOW)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(getOccurrence(SUB, ref(2), NOW)).resolves.toBeDefined();
+    db.series[SERIES] = makeSeries({ state: 'ended' });
+    await expect(getOccurrence(SUB, ref(2), NOW)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('[NFR-010] a foreign pet, a foreign series or a missing series is 404', async () => {
+    db.pet = { ...db.pet!, ownerId: OTHER_SUB };
+    await expect(getOccurrence(SUB, ref(1), NOW)).rejects.toBeInstanceOf(NotFoundError);
+    db.pet = { ...db.pet, ownerId: SUB };
+    db.series[SERIES] = makeSeries({ ownerId: OTHER_SUB });
+    await expect(getOccurrence(SUB, ref(1), NOW)).rejects.toBeInstanceOf(NotFoundError);
+    delete db.series[SERIES];
+    await expect(getOccurrence(SUB, ref(1), NOW)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('[FR-054] an archived pet stays readable but offers no write action', async () => {
+    db.pet = { ...db.pet!, status: 'deceased' };
+    const detail = await getOccurrence(SUB, ref(1), NOW);
+    expect(detail.actions).toEqual([]);
+  });
+
+  it('[FR-086] "Open record" only with a source record', async () => {
+    db.series[SERIES] = makeSeries({ sourceRecordId: PET });
+    expect((await getOccurrence(SUB, ref(1), NOW)).actions).toContain('open_record');
+  });
+});
+
+describe('doneOccurrence (AP-19, CL-06)', () => {
+  it('[FR-093] [US-034] closes the occurrence, puts the next one and re-anchors the series on the completion date', async () => {
+    const out = await done();
+    const [items] = tx();
+    expect(items).toHaveLength(4);
+    const [occ, series, meta, next] = items!;
+    expect(occ!.Update).toMatchObject({
+      Key: { PK: `PET#${PET}`, SK: `OCC#${SERIES}#000001` },
+      ConditionExpression: '#state = :pending AND #version = :v',
+    });
+    expect(occ!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':to': 'done',
+      ':co': '2026-12-03',
+      ':agenda': `AGD#H#2026-12-01#--:--#${PET}#${SERIES}#000001`,
+      ':nv': 2,
+      ':v': 1,
+    });
+    expect(series!.Update).toMatchObject({
+      ConditionExpression: '#version = :v AND ownerId = :sub',
+    });
+    expect(series!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':cs': 2,
+      ':ad': '2026-12-03',
+      ':as': 1,
+      ':nv': 2,
+      ':v': 1,
+    });
+    expect(meta!.ConditionCheck).toMatchObject({ Key: { PK: `PET#${PET}`, SK: 'META' } });
+    expect(next!.Put!.Item).toMatchObject({
+      SK: `OCC#${SERIES}#000002`,
+      dueDate: '2027-03-03',
+      state: 'pending',
+      GSI1SK: `AGD#P#2027-03-03#--:--#${PET}#${SERIES}#000002`,
+    });
+    expect(next!.Put!.ConditionExpression).toBe('attribute_not_exists(PK)');
+    expect(out.replay).toBe(false);
+    expect(out.etagVersion).toBe(2);
+    expect(out.result).toMatchObject({
+      occurrence: { state: 'done', completedOn: '2026-12-03' },
+      next: { seq: 2, dueDate: '2027-03-03' },
+      series: { version: 2 },
+      recordPrefill: { category: 'antiparasitic', date: '2026-12-03', reminderSeriesId: SERIES },
+    });
+  });
+
+  it('[NFR-034] stores a hash of the Idempotency-Key, never the key itself', async () => {
+    await done();
+    const values = tx()[0]![0]!.Update!.ExpressionAttributeValues!;
+    expect(values[':dk']).toBe(doneKeyHash(SUB, KEY));
+    expect(String(values[':dk'])).toHaveLength(22);
+    expect(JSON.stringify(ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input)).not.toContain(
+      KEY,
+    );
+  });
+
+  it('[FR-101] rewrites the entries: the closed occurrence loses its pending ones, the next gets its plan', async () => {
+    db.entries = [{ PK: `USER#${SUB}`, SK: `NE#${PET}#${SERIES}#000001#F001` }];
+    await done();
+    expect(batchDeletes()).toEqual([`NE#${PET}#${SERIES}#000001#F001`]);
+    // Leads 7 and 1, F001 and F007 of 2027-03-03 (Paris 09:00).
+    expect(batchPuts().map((sk) => sk.split('#').slice(-2).join('#'))).toEqual([
+      '000002#L007',
+      '000002#L001',
+      '000002#F001',
+      '000002#F007',
+    ]);
+  });
+
+  it('[FR-093] "repeat from the due date" keeps the schedule anchor (CL-06)', async () => {
+    db.series[SERIES] = makeSeries({ repeatFrom: 'due' });
+    const out = await done();
+    expect(tx()[0]![1]!.Update!.ExpressionAttributeValues).not.toHaveProperty(':ad');
+    expect(out.result.next).toMatchObject({ seq: 2, dueDate: '2027-03-01' });
+  });
+
+  it('[FR-091] [NFR-023] the 31st: due-date repeat gives 02-28 then 03-31, completion repeat restarts from the day done', async () => {
+    const monthly = { type: 'every', every: 1, unit: 'month', ends: { type: 'never' } };
+    db.series[SERIES] = makeSeries({
+      anchorDate: '2027-01-31',
+      recurrence: monthly,
+      repeatFrom: 'due',
+      currentSeq: 2,
+    });
+    db.occurrences[`${SERIES}#2`] = makeOcc(2, { dueDate: '2027-02-28' });
+    const out = await done(2, { completedOn: '2026-12-03' });
+    expect(out.result.next).toMatchObject({ seq: 3, dueDate: '2027-03-31' });
+
+    ddb.reset();
+    installDb(ddb, db);
+    db.series[SERIES] = makeSeries({
+      anchorDate: '2027-01-31',
+      recurrence: monthly,
+      repeatFrom: 'completion',
+      currentSeq: 2,
+    });
+    const out2 = await done(2, { completedOn: '2026-12-24' });
+    expect(out2.result.next).toMatchObject({ seq: 3, dueDate: '2027-01-24' });
+  });
+
+  it('[FR-091] [US-033] the last occurrence ends the series: no next item, GSI1 key removed', async () => {
+    db.series[SERIES] = makeSeries({ recurrence: { type: 'none' } });
+    const out = await done();
+    const [items] = tx();
+    expect(items).toHaveLength(3);
+    expect(items![1]!.Update!.UpdateExpression).toContain('REMOVE currentSeq, GSI1PK, GSI1SK');
+    expect(items![1]!.Update!.ExpressionAttributeValues).toMatchObject({ ':ended': 'ended' });
+    expect(out.result.next).toBeNull();
+    expect(out.result.series.state).toBe('ended');
+  });
+
+  it('[FR-091] "ends after 3": the third completion ends the series', async () => {
+    db.series[SERIES] = makeSeries({
+      recurrence: { type: 'every', every: 1, unit: 'month', ends: { type: 'after', count: 3 } },
+      currentSeq: 3,
+    });
+    db.occurrences[`${SERIES}#3`] = makeOcc(3);
+    await expect(done(3)).resolves.toMatchObject({ result: { next: null } });
+  });
+
+  it('[FR-093] a recipe without a record category has no prefill', async () => {
+    db.occurrences[`${SERIES}#1`] = makeOcc(1, { category: 'weight' });
+    expect((await done()).result.recordPrefill).toBeNull();
+  });
+
+  it('[NFR-034] the same key again is a replay: no transaction, same next occurrence', async () => {
+    const closed = makeOcc(1, {
+      state: 'done',
+      completedOn: '2026-12-03',
+      doneKey: doneKeyHash(SUB, KEY),
+      version: 2,
+    });
+    db.series[SERIES] = makeSeries({ currentSeq: 2, anchorDate: '2026-12-03', version: 2 });
+    db.occurrences[`${SERIES}#1`] = closed;
+    db.occurrences[`${SERIES}#2`] = makeOcc(2, { dueDate: '2027-03-03' });
+    const out = await done();
+    expect(out.replay).toBe(true);
+    expect(out.result.next).toMatchObject({ seq: 2, dueDate: '2027-03-03' });
+    expect(out.result.occurrence.state).toBe('done');
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(batchPuts().length).toBeGreaterThan(0); // the entries of the next occurrence are rewritten
+  });
+
+  it('[NFR-034] another key on a done occurrence is 409 VERSION_CONFLICT with the occurrence', async () => {
+    db.occurrences[`${SERIES}#1`] = makeOcc(1, {
+      state: 'done',
+      doneKey: doneKeyHash(SUB, 'other-key-0123456789'),
+      version: 2,
+    });
+    await expect(done()).rejects.toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { state: 'done', seq: 1 } },
+    });
+  });
+
+  it('[NFR-034] two devices with two keys: the loser of the transaction gets 409 with the closed occurrence', async () => {
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([
+          { ...FAILED, Item: occWire(1, { state: 'done', doneKey: 'someoneelse', version: 2 }) },
+          OK,
+          OK,
+          OK,
+        ]),
+      );
+    await expect(done()).rejects.toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { state: 'done' } },
+    });
+  });
+
+  it('[NFR-034] a double tap that loses the race with the same key is a replay', async () => {
+    ddb.on(TransactWriteCommand).rejects(
+      cancelled([
+        {
+          ...FAILED,
+          Item: occWire(1, { state: 'done', doneKey: doneKeyHash(SUB, KEY), version: 2 }),
+        },
+        OK,
+        OK,
+        OK,
+      ]),
+    );
+    const out = await done();
+    expect(out.replay).toBe(true);
+    expect(out.etagVersion).toBe(2);
+  });
+
+  it('[NFR-034] a series version conflict is 409 with the current series', async () => {
+    ddb.on(TransactWriteCommand).rejects(
+      cancelled([
+        OK,
+        {
+          ...FAILED,
+          Item: wire({
+            ownerId: SUB,
+            petId: PET,
+            SK: `RSER#${SERIES}`,
+            title: 'x',
+            category: 'other',
+            anchorDate: '2026-12-01',
+            repeatFrom: 'due',
+            state: 'active',
+            version: 5,
+            createdAt: 'a',
+            updatedAt: 'b',
+          }),
+        },
+        OK,
+        OK,
+      ]),
+    );
+    await expect(done()).rejects.toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { version: 5 } },
+    });
+  });
+
+  it('[FR-054] an archived pet refuses done, through the pre-check and through the META condition', async () => {
+    db.pet = { ...db.pet!, status: 'rehomed' };
+    await expect(done()).rejects.toBeInstanceOf(ResourceReadOnlyError);
+    db.pet = { ...db.pet, status: 'active' };
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([OK, OK, { ...FAILED, Item: wire({ ownerId: SUB, status: 'deceased' }) }, OK]),
+      );
+    await expect(done()).rejects.toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'pet_not_active' },
+    });
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([
+          OK,
+          OK,
+          { ...FAILED, Item: wire({ ownerId: OTHER_SUB, status: 'active' }) },
+          OK,
+        ]),
+      );
+    await expect(done()).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('[CL-06] only the current occurrence: a projected or later seq is 409 occurrence_not_current', async () => {
+    await expect(done(2)).rejects.toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'occurrence_not_current' },
+    });
+    db.occurrences[`${SERIES}#4`] = makeOcc(4);
+    await expect(done(4)).rejects.toMatchObject({ details: { reason: 'occurrence_not_current' } });
+  });
+
+  it('[CL-06] a skipped occurrence is 409 occurrence_closed', async () => {
+    db.occurrences[`${SERIES}#1`] = makeOcc(1, { state: 'skipped' });
+    await expect(done()).rejects.toMatchObject({ details: { reason: 'occurrence_closed' } });
+  });
+
+  it('[CL-06] completedOn after today is date_in_future and before 2000 is out_of_range', async () => {
+    await expect(done(1, { completedOn: '2026-12-25' })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ path: ['body', 'completedOn'], code: 'date_in_future' }] },
+    });
+    await expect(done(1, { completedOn: '1999-12-31' })).rejects.toMatchObject({
+      details: { issues: [{ code: 'out_of_range' }] },
+    });
+  });
+
+  it('[CL-06] completedOn defaults to today in the owner zone', async () => {
+    await doneOccurrence({ sub: SUB, ref: ref(1), idempotencyKey: KEY, now: NOW });
+    expect(tx()[0]![0]!.Update!.ExpressionAttributeValues).toMatchObject({ ':co': '2026-12-24' });
+  });
+
+  it('[CL-04] an override already holding the next seq is kept: the Put becomes a ConditionCheck', async () => {
+    db.occurrences[`${SERIES}#2`] = makeOcc(2, { dueDate: '2027-04-10' });
+    ddb
+      .on(TransactWriteCommand)
+      .rejectsOnce(
+        cancelled([OK, OK, OK, { ...FAILED, Item: occWire(2, { dueDate: '2027-04-10' }) }]),
+      )
+      .resolves({});
+    const out = await done();
+    const [first, second] = tx();
+    expect(first![3]!.Put).toBeDefined();
+    expect(second![3]!.ConditionCheck).toMatchObject({
+      Key: { SK: `OCC#${SERIES}#000002` },
+      ConditionExpression: 'attribute_exists(PK) AND #state = :pending',
+    });
+    expect(out.result.next).toMatchObject({ seq: 2, dueDate: '2027-04-10' });
+    expect(second![1]!.Update!.ExpressionAttributeValues).toMatchObject({ ':cs': 2 });
+  });
+
+  it('[CL-04] a next seq that was skipped while projected is passed over', async () => {
+    db.occurrences[`${SERIES}#2`] = makeOcc(2, { state: 'skipped' });
+    ddb
+      .on(TransactWriteCommand)
+      .rejectsOnce(cancelled([OK, OK, OK, { ...FAILED, Item: occWire(2, { state: 'skipped' }) }]))
+      .resolves({});
+    const out = await done();
+    expect(tx()[1]![3]!.Put!.Item).toMatchObject({
+      SK: `OCC#${SERIES}#000003`,
+      dueDate: '2027-06-03',
+    });
+    expect(out.result.next).toMatchObject({ seq: 3 });
+  });
+
+  it('[NFR-010] a series of another owner is 404 and writes nothing', async () => {
+    db.series[SERIES] = makeSeries({ ownerId: OTHER_SUB });
+    await expect(done()).rejects.toBeInstanceOf(NotFoundError);
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[NFR-034] never returns the raw doneKey in the views', async () => {
+    const out: DoneOutcome = await done();
+    expect(JSON.stringify(out)).not.toContain('doneKey');
+  });
+});
+
+describe('skipOccurrence (CL-08)', () => {
+  const skip = (seq = 1, expectedVersion = 1, reason?: string) =>
+    skipOccurrence({
+      sub: SUB,
+      ref: ref(seq),
+      expectedVersion,
+      ...(reason === undefined ? {} : { body: { reason } }),
+      now: NOW,
+    });
+
+  it('[FR-095] [US-035] skips the current occurrence; the next comes from the due-date schedule even when repeating from completion', async () => {
+    const out = await skip(1, 1, 'on holiday');
+    const [items] = tx();
+    expect(items![0]!.Update!.UpdateExpression).toContain('skipReason = :sr');
+    expect(items![0]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':to': 'skipped',
+      ':sr': 'on holiday',
+    });
+    expect(items![1]!.Update!.ExpressionAttributeValues).not.toHaveProperty(':ad');
+    expect(items![3]!.Put!.Item).toMatchObject({
+      dueDate: '2027-03-01',
+      SK: `OCC#${SERIES}#000002`,
+    });
+    expect(out).toMatchObject({
+      occurrence: { state: 'skipped', skipReason: 'on holiday' },
+      next: { seq: 2 },
+      etagVersion: 2,
+    });
+  });
+
+  it('[FR-095] skipping a non-recurring reminder ends the series', async () => {
+    db.series[SERIES] = makeSeries({ recurrence: { type: 'none' } });
+    const out = await skip();
+    expect(out.next).toBeNull();
+    expect(tx()[0]![1]!.Update!.ExpressionAttributeValues).toMatchObject({ ':ended': 'ended' });
+  });
+
+  it('[NFR-034] If-Match mismatch is 409 with the current occurrence', async () => {
+    await expect(skip(1, 9)).rejects.toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { seq: 1, version: 1 } },
+    });
+  });
+
+  it('[FR-095] a closed occurrence is 409 occurrence_closed', async () => {
+    db.occurrences[`${SERIES}#1`] = makeOcc(1, { state: 'done' });
+    await expect(skip()).rejects.toMatchObject({ details: { reason: 'occurrence_closed' } });
+  });
+
+  it('[FR-095] a projected occurrence is materialised as skipped with its series version as If-Match', async () => {
+    const out = await skip(3, 1);
+    const [items] = tx();
+    expect(items).toHaveLength(3);
+    expect(items![0]!.Put).toMatchObject({
+      ConditionExpression: 'attribute_not_exists(PK)',
+      Item: {
+        SK: `OCC#${SERIES}#000003`,
+        state: 'skipped',
+        dueDate: '2027-06-01',
+        GSI1SK: expect.stringContaining('AGD#H#2027-06-01') as string,
+      },
+    });
+    expect(items![1]!.ConditionCheck).toMatchObject({ Key: { SK: `RSER#${SERIES}` } });
+    expect(out.occurrence).toMatchObject({ seq: 3, state: 'skipped', projected: false });
+    const count = ddb.commandCalls(QueryCommand).find((c) => c.args[0].input.Select === 'COUNT')!;
+    expect(count.args[0].input.ExpressionAttributeValues).toMatchObject({
+      ':lo': `OCC#${SERIES}#000002`,
+      ':hi': `OCC#${SERIES}#999999`,
+    });
+  });
+
+  it('[FR-096] the 51st override is refused with too_many_overrides, before any write', async () => {
+    for (let seq = 10; seq < 60; seq += 1) db.occurrences[`${SERIES}#${seq}`] = makeOcc(seq);
+    await expect(skip(3, 1)).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ code: 'too_many_overrides' }] },
+    });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-095] a lost race materialising the same projected occurrence is 409', async () => {
+    ddb.on(TransactWriteCommand).rejects(cancelled([{ ...FAILED, Item: occWire(3) }, OK, OK]));
+    await expect(skip(3, 1)).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it('[FR-095] a stale series version on a projected occurrence is 409', async () => {
+    await expect(skip(3, 4)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+  });
+
+  it('[FR-095] a pending override after the current occurrence is closed alone, without touching the series', async () => {
+    db.occurrences[`${SERIES}#4`] = makeOcc(4, { dueDate: '2027-09-01' });
+    const out = await skip(4, 1);
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    const u = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(u.ConditionExpression).toBe('#state = :pending AND #version = :v');
+    expect(u.ExpressionAttributeValues).toMatchObject({ ':skipped': 'skipped', ':nv': 2 });
+    expect(out.occurrence.state).toBe('skipped');
+  });
+
+  it('[NFR-034] a concurrent change of a pending override is 409', async () => {
+    db.occurrences[`${SERIES}#4`] = makeOcc(4);
+    ddb.on(UpdateCommand).rejects(
+      conditionFailed({
+        ownerId: SUB,
+        petId: PET,
+        seriesId: SERIES,
+        seq: 4,
+        title: 't',
+        category: 'other',
+        dueDate: '2027-09-01',
+        state: 'done',
+        version: 3,
+      }),
+    );
+    await expect(skip(4, 1)).rejects.toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { state: 'done' } },
+    });
+  });
+
+  it('[FR-054] an archived pet refuses skip', async () => {
+    db.pet = { ...db.pet!, status: 'deceased' };
+    await expect(skip()).rejects.toBeInstanceOf(ResourceReadOnlyError);
+  });
+});

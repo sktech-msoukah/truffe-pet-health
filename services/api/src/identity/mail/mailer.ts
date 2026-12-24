@@ -8,7 +8,12 @@ import { GetParametersCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { MetricUnit } from '@aws-lambda-powertools/metrics';
 import { logger as platformLogger, metrics as platformMetrics } from '../../platform/logger.ts';
-import { renderEmail, type EmailParams, type EmailTemplateName } from './templates.ts';
+import {
+  renderEmail,
+  type EmailParams,
+  type EmailTemplateName,
+  type RenderedEmail,
+} from './templates.ts';
 
 /** Empty strings count as missing (SSM parameters may hold ''). */
 const nonEmpty = (value: string | undefined): string | undefined =>
@@ -19,12 +24,28 @@ export const SENDER_DISPLAY_NAME = 'Truffe';
 
 export type MailOutcome = 'sent' | 'skipped' | 'failed';
 
-export interface SendEmailRequest {
+interface SendEmailBase {
   readonly to: string;
+  /** Extra message headers (SES v2 `Content.Simple.Headers`), e.g. `List-Unsubscribe` (RFC 8058). */
+  readonly headers?: Readonly<Record<string, string>>;
+  /** SES message tags (`EmailTags`), e.g. `kind` and `env`. */
+  readonly tags?: Readonly<Record<string, string>>;
+}
+
+/** A catalogue template of the `email` namespace (001/002 transactional emails). */
+export interface TemplateEmailRequest extends SendEmailBase {
   readonly template: EmailTemplateName;
   readonly lang: string;
   readonly params?: EmailParams;
 }
+
+/** Content rendered by the caller (004 `notifications/templates.ts`); `label` is logged instead of a template name. */
+export interface RenderedEmailRequest extends SendEmailBase {
+  readonly label: string;
+  readonly content: RenderedEmail;
+}
+
+export type SendEmailRequest = TemplateEmailRequest | RenderedEmailRequest;
 
 export interface Mailer {
   send(request: SendEmailRequest): Promise<MailOutcome>;
@@ -118,22 +139,33 @@ export function createMailer(options: MailerOptions = {}): Mailer {
   };
 
   return {
-    async send({ to, template, lang, params }) {
+    async send(request) {
+      const { to, headers, tags } = request;
+      const template = 'content' in request ? request.label : request.template;
       try {
         const cfg = await config();
         if (cfg.fromEmail === undefined) return skip(template, 'NO_SENDER');
         if (allowList.size > 0 && !allowList.has(to.trim().toLowerCase())) {
           return skip(template, 'NOT_ALLOW_LISTED');
         }
-        const mail = renderEmail(template, lang, params);
+        const mail =
+          'content' in request
+            ? request.content
+            : renderEmail(request.template, request.lang, request.params);
         ses ??= new SESv2Client({});
         await ses.send(
           new SendEmailCommand({
             FromEmailAddress: `${SENDER_DISPLAY_NAME} <${cfg.fromEmail}>`,
             Destination: { ToAddresses: [to] },
             ConfigurationSetName: cfg.configurationSet,
+            ...(tags === undefined || Object.keys(tags).length === 0
+              ? {}
+              : { EmailTags: Object.entries(tags).map(([Name, Value]) => ({ Name, Value })) }),
             Content: {
               Simple: {
+                ...(headers === undefined || Object.keys(headers).length === 0
+                  ? {}
+                  : { Headers: Object.entries(headers).map(([Name, Value]) => ({ Name, Value })) }),
                 Subject: { Data: mail.subject, Charset: 'UTF-8' },
                 Body: {
                   Text: { Data: mail.text, Charset: 'UTF-8' },

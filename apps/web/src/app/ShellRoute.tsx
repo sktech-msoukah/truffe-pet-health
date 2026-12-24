@@ -20,6 +20,13 @@ const MfaResetBanner = lazy(async () => ({
   default: (await import('../account/MfaResetBanner.tsx')).MfaResetBanner,
 }));
 
+const NotificationBell = lazy(async () => ({
+  default: (await import('../notifications/NotificationBell.tsx')).NotificationBell,
+}));
+const EmailDeliveryBanner = lazy(async () => ({
+  default: (await import('../notifications/EmailDeliveryBanner.tsx')).EmailDeliveryBanner,
+}));
+
 export function ShellRoute(): ReactElement {
   const { t } = useTranslation();
   const { status, signOut, account } = useAuth();
@@ -84,9 +91,17 @@ export function ShellRoute(): ReactElement {
             <Suspense fallback={null}>
               <ExportReadyBanner />
               <MfaResetBanner />
+              <EmailDeliveryBanner />
             </Suspense>
           ) : null}
         </>
+      }
+      bell={
+        status === 'signedIn' ? (
+          <Suspense fallback={null}>
+            <NotificationBell />
+          </Suspense>
+        ) : null
       }
       navExtra={navExtra}
       {...(status === 'signedIn' ? { persistLanguage } : {})}

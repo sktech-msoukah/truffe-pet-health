@@ -18,6 +18,7 @@ import { IDENTITY_LIMITS } from '@truffe-pet-health/shared/identity/limits';
 import { writeAudit } from '../platform/audit.ts';
 import { InvalidCredentialsError, ValidationError } from '../platform/errors.ts';
 import { noContent } from '../platform/http.ts';
+import { notifySecurityEvent } from '../notifications/security.ts';
 import { logger } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
 import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
@@ -125,7 +126,9 @@ export const postPassword = route<undefined, undefined, ChangePasswordRequest>(
   async ({ auth, body, correlationId }) => {
     const { sub } = auth;
     const email = await changePassword(sub, body);
-    await notifyPasswordChanged(sub, email, new Date());
+    const changedAt = new Date();
+    await notifyPasswordChanged(sub, email, changedAt);
+    await notifySecurityEvent(sub, 'passwordChanged', { at: changedAt, eventId: correlationId });
     await writeAudit({
       action: AuditAction.PASSWORD_CHANGED,
       actorId: sub,

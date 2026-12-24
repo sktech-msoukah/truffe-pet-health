@@ -97,8 +97,13 @@ describe('[FR-098] [FR-105] extended 002 schemas', () => {
       staffRoles: [],
       pendingAcceptances: [],
       mfaResetPending: false,
+      emailDeliveryIssue: false,
     };
     expect(SessionResponseSchema.safeParse(session).success).toBe(true);
+    // T014: the field is required (the server always sends it)
+    expect(
+      SessionResponseSchema.safeParse({ ...session, emailDeliveryIssue: undefined }).success,
+    ).toBe(false);
     expect(
       SessionResponseSchema.parse({ ...session, emailDeliveryIssue: true }).emailDeliveryIssue,
     ).toBe(true);

@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   asStructured,
@@ -13,6 +13,10 @@ import {
 } from '../platform/middleware/fixtures.test-helpers.ts';
 import { clearSessionCache } from '../platform/middleware/session-guard.ts';
 import { handler, routes } from './handler.ts';
+import { onPetStatusChanged } from './hooks.ts';
+
+const cancelForPet = vi.hoisted(() => vi.fn());
+vi.mock('../reminders/series.ts', () => ({ cancelSeriesForPet: cancelForPet }));
 
 const ddb = mockClient(DynamoDBDocumentClient);
 
@@ -42,6 +46,12 @@ beforeEach(() => {
 });
 
 describe('pets router', () => {
+  it('[FR-099] [US-022] importing the router registers the reminder cancellation listener', async () => {
+    cancelForPet.mockReset().mockResolvedValue({ cancelledSeries: 0 });
+    await onPetStatusChanged({ sub: 's', petId: 'p', from: 'active', to: 'deceased' });
+    expect(cancelForPet).toHaveBeenCalledWith('s', 'p');
+  });
+
   it('[NFR-009] routes exactly the 19 operations of the 003 contract (method + path)', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`).sort();
     expect(table).toHaveLength(19);

@@ -465,7 +465,8 @@ describe('001 auth routes and shell integration (T044)', () => {
       await screen.findByRole('heading', { level: 1, name: 'Account settings' }),
     ).toBeInTheDocument();
     for (const name of ['Profile', 'Notifications', 'Security', 'Privacy and data']) {
-      expect(screen.getByRole('link', { name })).toBeInTheDocument();
+      // The shell bell is also named Notifications: look inside the page only.
+      expect(within(screen.getByRole('main')).getByRole('link', { name })).toBeInTheDocument();
     }
     await waitFor(() => {
       expect(document.title).toBe(title('en', 'Account settings'));
