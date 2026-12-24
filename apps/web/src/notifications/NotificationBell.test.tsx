@@ -35,7 +35,7 @@ describe('NotificationBell', () => {
   it('[US-036] [FR-100] names the count in the accessible name and links to the centre', async () => {
     api.apiRequest.mockResolvedValue({ unread: 3 });
     await renderApp(<NotificationBell />);
-    const link = await screen.findByRole('link', { name: 'Notifications, 3 unread' });
+    const link = await screen.findByRole('link', { name: 'Notifications 3 unread' });
     expect(link).toHaveAttribute('href', '/app/notifications');
   });
 
@@ -49,7 +49,7 @@ describe('NotificationBell', () => {
   it('[US-036] [FR-100] announces a changed count politely', async () => {
     api.apiRequest.mockResolvedValue({ unread: 1 });
     const { client } = await renderApp(<NotificationBell />);
-    await screen.findByRole('link', { name: 'Notifications, 1 unread' });
+    await screen.findByRole('link', { name: 'Notifications 1 unread' });
     api.apiRequest.mockResolvedValue({ unread: 2 });
     await act(async () => {
       await client.invalidateQueries({ queryKey: notificationKeys.unread });
@@ -71,7 +71,7 @@ describe('NotificationBell', () => {
       </>,
       { client },
     );
-    await screen.findByRole('link', { name: 'Notifications, 1 unread' });
+    await screen.findByRole('link', { name: 'Notifications 1 unread' });
     expect(api.apiRequest).toHaveBeenCalledTimes(1);
     // Fresh (staleTime 60 s): a route change does not refetch.
     act(() => {

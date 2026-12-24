@@ -22,9 +22,20 @@ import {
   seedProfile,
   seedReminder,
 } from './scenario.ts';
-import { createPacer, processUserGroup, type AccountEmail, type SenderDeps } from './sender.ts';
+import {
+  createPacer,
+  parkFailedGroup,
+  processUserGroup,
+  type AccountEmail,
+  type SenderDeps,
+} from './sender.ts';
+import { signUnsubscribeToken } from './unsubscribe-token.ts';
+import { metrics } from '../platform/logger.ts';
 
-vi.mock('./unsubscribe-token.ts', () => ({ signUnsubscribeToken: () => Promise.resolve('tok') }));
+vi.mock('./unsubscribe-token.ts', () => ({
+  signUnsubscribeToken: vi.fn(() => Promise.resolve('tok')),
+}));
+const addMetric = vi.spyOn(metrics, 'addMetric');
 
 const ddb = mockClient(DynamoDBDocumentClient);
 let table: FakeTable;
@@ -52,6 +63,8 @@ beforeEach(() => {
   now = CLOCK;
   deliver.mockReset().mockResolvedValue({ outcome: 'sent', messageId: 'ses-1' });
   getEmail.mockReset().mockResolvedValue({ email: 'owner@example.com', verified: true });
+  vi.mocked(signUnsubscribeToken).mockReset().mockResolvedValue('tok');
+  addMetric.mockClear();
   seedProfile(table);
   seedPet(table);
 });
@@ -352,19 +365,13 @@ describe('sender: SES failures and retries (F-05, F-06)', () => {
     });
   });
 
-  it('[NFR-006] [F-06] a timeout leaves the marker `sending`, never resends, and raises StuckSending after 15 min', async () => {
+  it('[NFR-006] [F-06] [CR-02] a timeout leaves the marker `sending`, parks the entry (nothing held), never resends', async () => {
     const [e] = seedReminder(table);
     deliver.mockResolvedValue({ outcome: 'failed', answered: false, errorName: 'TimeoutError' });
     const first = await processUserGroup(SUB, [e!.SK], makeDeps());
-    expect(first.status).toBe('in_flight');
+    expect(first).toMatchObject({ status: 'done', stuck: false, parked: 1, emailsSent: 0 });
     expect(marker(table)).toMatchObject({ state: 'sending' });
     expect(entry(table, e!.SK)).toMatchObject({ status: 'pending' });
-    now = new Date('2026-11-24T08:07:00.000Z');
-    const second = await processUserGroup(SUB, [e!.SK], makeDeps());
-    expect(second).toMatchObject({ status: 'in_flight', stuck: false });
-    now = new Date('2026-11-24T08:20:00.000Z');
-    const third = await processUserGroup(SUB, [e!.SK], makeDeps());
-    expect(third).toMatchObject({ status: 'in_flight', stuck: true });
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
@@ -450,11 +457,10 @@ describe('sender: test mode and pacing', () => {
   it('[FR-103] no API base (no-domain mode): no List-Unsubscribe headers, in-body link kept from WEB_BASE_URL', async () => {
     const [e] = seedReminder(table);
     const base = makeDeps({ capture: true });
-    const res = await processUserGroup(
-      SUB,
-      [e!.SK],
-      { ...base, config: { ...base.config, apiBase: '' } },
-    );
+    const res = await processUserGroup(SUB, [e!.SK], {
+      ...base,
+      config: { ...base.config, apiBase: '' },
+    });
     const r = res.rendered[0]!;
     expect(r.headers).not.toHaveProperty('List-Unsubscribe');
     expect(r.headers).not.toHaveProperty('List-Unsubscribe-Post');
@@ -485,5 +491,322 @@ describe('sender: test mode and pacing', () => {
     await pace();
     await pace();
     expect(sleeps).toEqual([500, 500]);
+  });
+});
+
+describe('sender: unknown email outcome, 10.2 B (T038, CR-02, CR-04, CR-10)', () => {
+  const unknown = { outcome: 'failed', answered: false, errorName: 'TimeoutError' } as const;
+
+  it('[NFR-006] [CR-02] an unknown SES outcome: the marker stays `sending`, the entries are re-queued to nextSlotAfter(touched + 15 min) with the in-app outcome', async () => {
+    const [e] = seedReminder(table);
+    deliver.mockResolvedValue(unknown);
+    const res = await processUserGroup(SUB, [e!.SK], makeDeps()); // touched = now = 08:02
+    expect(res).toMatchObject({ parked: 1, stuck: false, requeued: 0 });
+    expect(marker(table)).toMatchObject({ state: 'sending', at: CLOCK.toISOString() });
+    const row = entry(table, e!.SK);
+    expect(row).toMatchObject({
+      status: 'pending',
+      slot: SLOT, // planned slot unchanged: the marker and the in-app key keep their name
+      retrySlot: '2026-11-24T08:20', // nextSlotAfter(08:02 + 15 min = 08:17)
+      outcomes: { inapp: 'sent' },
+    });
+    expect(String(row.GSI2PK)).toMatch(/^SLOT#2026-11-24T08:20#\d$/);
+    expect(row.attempts).toBe(0);
+    expect(row.groupFailures).toBeUndefined();
+    expect(addMetric).toHaveBeenCalledWith('SesOutcomeUnknown', 'Count', 1);
+  });
+
+  it('[NFR-006] [CR-10] at the retry slot, still `sending`: no SES call, entry sent / SES_UNKNOWN, StuckSending, marker unchanged', async () => {
+    const [e] = seedReminder(table);
+    deliver.mockResolvedValue(unknown);
+    await processUserGroup(SUB, [e!.SK], makeDeps());
+    const before = structuredClone(marker(table));
+    now = new Date('2026-11-24T08:21:00.000Z');
+    const res = await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect(res).toMatchObject({ stuck: true, parked: 0, emailsSent: 0 });
+    expect(deliver).toHaveBeenCalledTimes(1); // at most once per marker across unknown -> park -> stuck
+    expect(marker(table)).toEqual(before);
+    const row = entry(table, e!.SK);
+    expect(row).toMatchObject({
+      status: 'sent', // its in-app was delivered
+      outcomes: { inapp: 'sent', email: 'skipped:SES_UNKNOWN' },
+    });
+    expect(row.GSI2PK).toBeUndefined();
+    expect(row.retrySlot).toBeUndefined();
+    expect(addMetric).toHaveBeenCalledWith('StuckSending', 'Count', 1);
+    expect(notifications(table)).toHaveLength(1);
+  });
+
+  it('[NFR-006] [CR-10] an email-only entry (no in-app delivered) is skipped SES_UNKNOWN when stuck', async () => {
+    const [e] = seedReminder(table, { channels: ['email'] });
+    deliver.mockResolvedValue(unknown);
+    await processUserGroup(SUB, [e!.SK], makeDeps());
+    now = new Date('2026-11-24T08:21:00.000Z');
+    await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect(entry(table, e!.SK)).toMatchObject({
+      status: 'skipped',
+      reason: 'SES_UNKNOWN',
+      outcomes: { email: 'skipped:SES_UNKNOWN' },
+    });
+    expect(entry(table, e!.SK).GSI2PK).toBeUndefined();
+  });
+
+  it('[NFR-006] [F-06] a `sending` marker seen by another run (age < 15 min) moves the entries aside, with no SES call', async () => {
+    const [e] = seedReminder(table);
+    table.put({
+      PK: USER_PK,
+      SK: `SENT#${SLOT}#email`,
+      state: 'sending',
+      entrySks: [e!.SK],
+      attempts: 1,
+      at: '2026-11-24T08:01:00.000Z',
+      updatedAt: '2026-11-24T08:01:00.000Z',
+    });
+    const res = await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect(deliver).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ parked: 1, stuck: false });
+    // touched = 08:01 -> +15 = 08:16 -> next slot 08:20 (max with now 08:02)
+    expect(entry(table, e!.SK)).toMatchObject({ retrySlot: '2026-11-24T08:20', status: 'pending' });
+  });
+
+  it('[NFR-006] [F-06] the marker turned `sent` meanwhile: the entry is finalised from entrySks with no SES call', async () => {
+    const [e] = seedReminder(table);
+    deliver.mockResolvedValue(unknown);
+    await processUserGroup(SUB, [e!.SK], makeDeps());
+    table.put({ ...marker(table)!, state: 'sent', sesMessageId: 'late' });
+    now = new Date('2026-11-24T08:21:00.000Z');
+    const res = await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(res).toMatchObject({ stuck: false, emailsSent: 0 });
+    expect(entry(table, e!.SK)).toMatchObject({
+      status: 'sent',
+      outcomes: { inapp: 'sent', email: 'sent' },
+    });
+    expect(entry(table, e!.SK).GSI2PK).toBeUndefined();
+  });
+
+  it('[CR-04] a retryMarker 10 min after `at` is not stuck before updatedAt + 15 min', async () => {
+    const [e] = seedReminder(table);
+    deliver
+      .mockResolvedValueOnce({ outcome: 'failed', answered: true, errorName: 'Throttling' })
+      .mockResolvedValue(unknown);
+    await processUserGroup(SUB, [e!.SK], makeDeps()); // 08:02: failed, re-queued to 08:10
+    now = new Date('2026-11-24T08:11:00.000Z');
+    const retry = await processUserGroup(SUB, [e!.SK], makeDeps()); // failed -> sending, outcome unknown
+    expect(retry).toMatchObject({ parked: 1, stuck: false });
+    expect(marker(table)).toMatchObject({
+      state: 'sending',
+      at: CLOCK.toISOString(),
+      updatedAt: '2026-11-24T08:11:00.000Z',
+    });
+    // measured from `at` (08:02) the retry slot would be 08:20; from `updatedAt` (08:11) it is 08:30
+    expect(entry(table, e!.SK)).toMatchObject({ retrySlot: '2026-11-24T08:30', attempts: 1 });
+    now = new Date('2026-11-24T08:31:00.000Z');
+    expect(await processUserGroup(SUB, [e!.SK], makeDeps())).toMatchObject({ stuck: true });
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+
+  it('[CR-04] a `sending` marker of 20 min (at) but updated 5 min ago is not stuck', async () => {
+    const [e] = seedReminder(table);
+    table.put({
+      PK: USER_PK,
+      SK: `SENT#${SLOT}#email`,
+      state: 'sending',
+      entrySks: [e!.SK],
+      attempts: 2,
+      at: '2026-11-24T08:02:00.000Z',
+      updatedAt: '2026-11-24T08:17:00.000Z',
+    });
+    now = new Date('2026-11-24T08:22:00.000Z');
+    const res = await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect(res).toMatchObject({ stuck: false, parked: 1 });
+    expect(entry(table, e!.SK)).toMatchObject({ retrySlot: '2026-11-24T08:35', status: 'pending' });
+  });
+
+  it.each([
+    [
+      'the unsubscribe token (SSM)',
+      () => vi.mocked(signUnsubscribeToken).mockRejectedValueOnce(new Error('ssm')),
+    ],
+    ['the account (Cognito)', () => getEmail.mockRejectedValueOnce(new Error('cognito'))],
+  ])(
+    '[NFR-006] [F-06] a throw of %s before the marker leaves no marker, and the retry sends',
+    async (_n, arrange) => {
+      const [e] = seedReminder(table);
+      arrange();
+      await expect(processUserGroup(SUB, [e!.SK], makeDeps())).rejects.toThrow();
+      expect(marker(table)).toBeUndefined();
+      expect(deliver).not.toHaveBeenCalled();
+      const res = await processUserGroup(SUB, [e!.SK], makeDeps());
+      expect(res.emailsSent).toBe(1);
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(notifications(table)).toHaveLength(1);
+    },
+  );
+});
+
+describe('sender: no delivery before the queue slot, 10.3 rule 1 (T038, CR-05)', () => {
+  it.each([
+    [
+      'a planned slot after the current slot',
+      { slot: '2026-11-24T09:00', GSI2PK: 'SLOT#2026-11-24T09:00#1' },
+    ],
+    [
+      'a retrySlot after the current slot',
+      { retrySlot: '2026-11-24T08:10', GSI2PK: 'SLOT#2026-11-24T08:10#1' },
+    ],
+  ])('[CR-05] %s: no write, no marker, no notification, deferred', async (_n, over) => {
+    const [e] = seedReminder(table);
+    table.put({ ...entry(table, e!.SK), ...over });
+    const snapshot = structuredClone(entry(table, e!.SK));
+    const writes = ddb.commandCalls(TransactWriteCommand).length;
+    const res = await processUserGroup(SUB, [e!.SK], makeDeps()); // now = 08:02, slot 08:00
+    expect(res).toMatchObject({ deferred: 1, entries: 0, skipped: 0, emailsSent: 0 });
+    expect(entry(table, e!.SK)).toEqual(snapshot);
+    expect(marker(table)).toBeUndefined();
+    expect(marker(table, '2026-11-24T09:00')).toBeUndefined();
+    expect(notifications(table)).toHaveLength(0);
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(writes);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('[CR-05] the clock is deps.now(): with a later clock (test mode asOf) the same entry is delivered', async () => {
+    const [e] = seedReminder(table);
+    table.put({
+      ...entry(table, e!.SK),
+      retrySlot: '2026-11-24T08:10',
+      GSI2PK: 'SLOT#2026-11-24T08:10#1',
+    });
+    now = new Date('2026-11-24T08:11:00.000Z');
+    const res = await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect(res).toMatchObject({ deferred: 0, emailsSent: 1 });
+  });
+
+  it('[CR-05] a current entry of the group is still delivered when another one is queued in the future', async () => {
+    const [a] = seedReminder(table);
+    const [b] = seedReminder(table, { seriesId: 'Z7Q2M9C1K8T3N6V0B5X2R7W1HB' });
+    table.put({
+      ...entry(table, b!.SK),
+      slot: '2026-11-24T09:00',
+      GSI2PK: 'SLOT#2026-11-24T09:00#1',
+    });
+    const res = await processUserGroup(SUB, [a!.SK, b!.SK], makeDeps());
+    expect(res).toMatchObject({ deferred: 1, emailsSent: 1 });
+    expect(marker(table)!.entrySks).toEqual([a!.SK]);
+    expect(entry(table, b!.SK)).toMatchObject({ status: 'pending', slot: '2026-11-24T09:00' });
+  });
+});
+
+describe('sender: a marker that does not list the entry, 10.3 rule 2 (T038, CR-05, CR-09)', () => {
+  const second = 'Z7Q2M9C1K8T3N6V0B5X2R7W1HB';
+
+  it('[CR-05] a `sent` marker with an unlisted entry defers it to the next slot with #slot, computedWith and outcomes; the next run sends it in its own email and writes no second in-app notification', async () => {
+    const [a] = seedReminder(table);
+    const [b] = seedReminder(table, { seriesId: second });
+    await processUserGroup(SUB, [a!.SK], makeDeps()); // 08:02: marker sent, lists a only
+    now = new Date('2026-11-24T08:03:00.000Z');
+    const expiresBefore = entry(table, b!.SK).expiresAt;
+    const res = await processUserGroup(SUB, [b!.SK], makeDeps());
+    expect(res).toMatchObject({ deferred: 1, emailsSent: 0 });
+    expect(deliver).toHaveBeenCalledTimes(1);
+    const deferred = entry(table, b!.SK);
+    expect(deferred).toMatchObject({
+      status: 'pending',
+      slot: '2026-11-24T08:05',
+      sendAtUtc: '2026-11-24T08:05:00.000Z',
+      computedWith: { timeZone: 'Europe/Paris', sendTime: '09:00' },
+      outcomes: { inapp: 'sent' },
+    });
+    expect(String(deferred.GSI2PK)).toMatch(/^SLOT#2026-11-24T08:05#\d$/);
+    expect(deferred.retrySlot).toBeUndefined();
+    expect(deferred.expiresAt).toBe(expiresBefore); // unchanged
+    expect(notifications(table)).toHaveLength(2);
+
+    now = new Date('2026-11-24T08:06:00.000Z');
+    const next = await processUserGroup(SUB, [b!.SK], makeDeps());
+    expect(next).toMatchObject({ emailsSent: 1, inapp: 0 });
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(marker(table, '2026-11-24T08:05')).toMatchObject({ state: 'sent', entrySks: [b!.SK] });
+    expect(notifications(table)).toHaveLength(2); // no second in-app notification
+    expect(entry(table, b!.SK)).toMatchObject({
+      status: 'sent',
+      outcomes: { inapp: 'sent', email: 'sent' },
+    });
+  });
+
+  it('[CR-05] with an email-level skip reason the unlisted entry is skipped with that reason', async () => {
+    const [a] = seedReminder(table);
+    const [b] = seedReminder(table, { seriesId: second });
+    await processUserGroup(SUB, [a!.SK], makeDeps());
+    seedProfile(table, { notify: { sendTime: '09:00', emailReminders: false } });
+    const res = await processUserGroup(SUB, [b!.SK], makeDeps());
+    expect(res.deferred).toBe(0);
+    expect(entry(table, b!.SK)).toMatchObject({
+      status: 'sent',
+      outcomes: { inapp: 'sent', email: 'skipped:EMAIL_DISABLED' },
+    });
+  });
+
+  it('[CR-05] [FR-107] a planned slot older than 24 h is skipped TOO_LATE, not deferred', async () => {
+    const [a] = seedReminder(table);
+    const [b] = seedReminder(table, { seriesId: second });
+    await processUserGroup(SUB, [a!.SK], makeDeps());
+    now = new Date('2026-11-25T09:30:00.000Z');
+    const res = await processUserGroup(SUB, [b!.SK], makeDeps());
+    expect(res.deferred).toBe(0);
+    expect(entry(table, b!.SK)).toMatchObject({
+      status: 'sent',
+      outcomes: { inapp: 'sent', email: 'skipped:TOO_LATE' },
+    });
+  });
+
+  it('[CR-09] a test-mode marker on a real slot consumes the entries it listed; the others are deferred, not lost', async () => {
+    const [a] = seedReminder(table);
+    const [b] = seedReminder(table, { seriesId: second });
+    await processUserGroup(SUB, [a!.SK], makeDeps({ capture: true }));
+    expect(entry(table, a!.SK)).toMatchObject({ outcomes: { email: 'skipped:TEST_CAPTURE' } });
+    await processUserGroup(SUB, [b!.SK], makeDeps());
+    expect(entry(table, b!.SK)).toMatchObject({ status: 'pending', slot: '2026-11-24T08:05' });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe('parkFailedGroup (T038, 10.2 A)', () => {
+  it('[CR-02] re-queues a pending entry 10 minutes later, counts the failure, keeps the planned slot', async () => {
+    const [e] = seedReminder(table);
+    const pk = String(entry(table, e!.SK).GSI2PK);
+    const res = await parkFailedGroup(SUB, [e!.SK], pk, CLOCK);
+    expect(res).toEqual({ parked: 1, finalised: 0, left: 0 });
+    expect(entry(table, e!.SK)).toMatchObject({
+      status: 'pending',
+      slot: SLOT,
+      groupFailures: 1,
+      retrySlot: '2026-11-24T08:15',
+    });
+    expect(String(entry(table, e!.SK).GSI2PK)).toMatch(/^SLOT#2026-11-24T08:15#\d$/);
+  });
+
+  it('[CR-02] a malformed entry without a slot is finalised SENDER_ERROR on the first failure', async () => {
+    const [e] = seedReminder(table);
+    const pk = String(entry(table, e!.SK).GSI2PK);
+    const bad = { ...entry(table, e!.SK) };
+    delete bad.slot;
+    table.put(bad);
+    const res = await parkFailedGroup(SUB, [e!.SK], pk, CLOCK);
+    expect(res).toEqual({ parked: 0, finalised: 1, left: 0 });
+    expect(entry(table, e!.SK)).toMatchObject({
+      status: 'skipped',
+      reason: 'SENDER_ERROR',
+      outcomes: { inapp: 'skipped:SENDER_ERROR', email: 'skipped:SENDER_ERROR' },
+    });
+    expect(entry(table, e!.SK).GSI2PK).toBeUndefined();
+  });
+
+  it('[F-08] an entry no longer queued in the partition that was read is left alone', async () => {
+    const [e] = seedReminder(table);
+    const res = await parkFailedGroup(SUB, [e!.SK], 'SLOT#2026-11-24T07:00#0', CLOCK);
+    expect(res).toEqual({ parked: 0, finalised: 0, left: 1 });
+    expect(entry(table, e!.SK).groupFailures).toBeUndefined();
+    expect(entry(table, e!.SK).status).toBe('pending');
   });
 });

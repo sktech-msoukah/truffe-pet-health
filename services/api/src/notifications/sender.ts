@@ -2,16 +2,26 @@
 // [FR-107] [NFR-006] [FR-024] [US-011]. Called in-process by the sweep for the entries of ONE user read in a slot.
 //
 //   1. profile (SC); a user that is not `active` -> every entry `skipped: USER_NOT_ACTIVE`, nothing written;
-//   2. entries (SC), dropped when expired or no longer pending; a lazy re-plan for a stale `computedWith` (5.3, F-02);
+//   2. entries (SC), dropped when expired or no longer pending; (T038, CR-05) an entry whose queue slot
+//      `retrySlot ?? slot` is after the current slot is left alone, with no write (a stale GSI2 read: it is delivered in
+//      its own partition); a lazy re-plan for a stale `computedWith` (5.3, F-02);
 //   3. per-entry checks (CL-18): occurrence pending and current, not snoozed, local date still matching, series
 //      active, pet active and owned, follow-ups switch, digest switch;
 //   4. in-app: ONE grouped transaction per slot sub-group (`writeNotifications`, F-09), deterministic ids;
-//   5. email: one grouped email per user and PLANNED slot (FR-102), the marker protocol of 2.4 (F-06):
+//   5. email: one grouped email per user and PLANNED slot (FR-102), the marker protocol of 2.4 (F-06). The account is
+//      read and the email rendered BEFORE the marker is written (a Cognito, SSM or render error leaves no marker):
 //        PutItem `sending` (attribute_not_exists) -> SES -> `sent` | `skipped` | `failed` (SES answered an error);
-//        a timeout or unknown outcome leaves `sending` (never resent, StuckSending after 15 min);
+//        a timeout or unknown outcome leaves `sending` and is never resent (10.2 B, `settleUnknown`): the entries are
+//        moved aside to the slot after the marker is 15 minutes old, and there, still `sending`, they are finalised
+//        `skipped: SES_UNKNOWN` (StuckSending alarm). Nothing holds the sweep's slot;
 //        `failed` re-queues the entries through GSI2PK only (F-05), at most 3 attempts within 24 h;
+//        a `sent` or `skipped` marker that does not list an entry (lazy catch-up, test mode, race) never loses that
+//        entry (10.3 rule 2): an email-level skip reason, `TOO_LATE` after 24 h, else it is deferred to the next slot;
 //   6. every entry gets its terminal status (REMOVE GSI2*) in a write conditioned on
 //      `#status = :pending AND #slot = :slot` (F-08); the digest puts the next Monday's entry.
+//
+// `parkFailedGroup` (10.2 A) is the sweep's way to move a group that THREW aside (`groupFailures`, retry 10 minutes
+// later, `SENDER_ERROR` after 3 or after 24 h): the sender owns every entry write.
 //
 // Degraded paths: NO_SENDER and NOT_ALLOW_LISTED mark the marker and the entries `skipped` (no retry); the in-app
 // notifications are kept. The address comes from Cognito `AdminGetUser` at send time (OQ-9, D14): never stored,
@@ -39,6 +49,7 @@ import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import { computeSend, occurrenceState, shiftDate } from '@truffe-pet-health/shared/time/index';
 import { cognitoClient } from '../identity/cognito.ts';
 import { getDetailedMailer, type DetailedMailer } from '../identity/mail/mailer.ts';
+import { conditionFailedItem } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { DEFAULT_TIME_ZONE } from '../platform/owner-context.ts';
 import { logger, metrics } from '../platform/logger.ts';
@@ -56,6 +67,9 @@ import { writeNotifications, type NotificationInput } from './write.ts';
 /** Email attempts (CL-18) and the age after which a `sending` marker raises the alarm (2.4). */
 export const MAX_EMAIL_ATTEMPTS = 3;
 export const STUCK_SENDING_MS = 15 * 60_000;
+/** (T038, 10.2 A) A group that throws is moved aside at most this many times, then its entries are `SENDER_ERROR`. */
+export const MAX_GROUP_FAILURES = 3;
+export const GROUP_RETRY_DELAY_MS = 600_000;
 const CATCH_UP_MS = 24 * 3_600_000;
 const SLOT_MS = 5 * 60_000;
 const BATCH_GET_MAX = 100;
@@ -161,8 +175,8 @@ export interface RenderedCapture {
 }
 
 export interface GroupResult {
-  /** `in_flight`: an email of this user is `sending` (or its outcome is unknown): the sweep must not pass the slot. */
-  status: 'done' | 'in_flight';
+  /** Always `done`: a group never holds the slot (10.2). An unknown email outcome is moved aside (`parked`). */
+  status: 'done';
   /** A `sending` marker older than 15 minutes (StuckSending): never resent, the run ends with an error. */
   stuck: boolean;
   entries: number;
@@ -172,6 +186,10 @@ export interface GroupResult {
   requeued: number;
   /** Entries left alone because they were re-planned meanwhile (F-08). */
   replanned: number;
+  /** Entries moved aside to a later slot because their email outcome is unknown (10.2 B). */
+  parked: number;
+  /** Entries not delivered now: queued in a future slot (10.3 rule 1) or moved to the next slot (rule 2). */
+  deferred: number;
   rendered: RenderedCapture[];
 }
 
@@ -184,6 +202,8 @@ const emptyResult = (): GroupResult => ({
   skipped: 0,
   requeued: 0,
   replanned: 0,
+  parked: 0,
+  deferred: 0,
   rendered: [],
 });
 
@@ -192,6 +212,8 @@ interface Entry {
   kind: string;
   /** Stored planned slot: the guard of every write (F-08). */
   slot: string;
+  /** Queue slot while the entry is moved aside or retried (the slot of `GSI2PK`), else undefined. */
+  retrySlot: string | undefined;
   /** Slot used for the marker and the in-app dedupe key (differs from `slot` only after a lazy catch-up, 5.3). */
   eff: string;
   channels: Set<string>;
@@ -228,6 +250,7 @@ const toEntry = (item: Item): Entry => {
     sk: String(item.SK),
     kind: String(item.kind),
     slot,
+    retrySlot: str(item.retrySlot),
     eff: slot,
     channels: item.channels instanceof Set ? (item.channels as Set<string>) : new Set<string>(),
     localDate: String(item.localDate),
@@ -465,6 +488,8 @@ interface Marker {
   reason?: string;
   attempts: number;
   at: string;
+  /** Last transition (a retry `failed -> sending` restarts the 15-minute clock, CR-04). */
+  updatedAt?: string;
   entrySks: string[];
 }
 
@@ -476,7 +501,7 @@ const readMarker = async (sub: string, slot: string): Promise<Marker | undefined
       TableName: mainTableName(),
       Key: markerKey(sub, slot),
       ConsistentRead: true,
-      ProjectionExpression: '#state, #reason, attempts, #at, entrySks',
+      ProjectionExpression: '#state, #reason, attempts, #at, updatedAt, entrySks',
       ExpressionAttributeNames: { '#state': 'state', '#reason': 'reason', '#at': 'at' },
     }),
   );
@@ -487,6 +512,7 @@ const readMarker = async (sub: string, slot: string): Promise<Marker | undefined
     ...(str(m.reason) === undefined ? {} : { reason: str(m.reason)! }),
     attempts: typeof m.attempts === 'number' ? m.attempts : 1,
     at: String(m.at),
+    ...(str(m.updatedAt) === undefined ? {} : { updatedAt: str(m.updatedAt)! }),
     entrySks: Array.isArray(m.entrySks) ? (m.entrySks as string[]) : [],
   };
 };
@@ -632,7 +658,7 @@ export async function processUserGroup(
   const pk = keys.userProfile(sub).PK;
   const fetched = await batchGet(
     sks.map((SK) => ({ PK: pk, SK })),
-    'PK, SK, #kind, #slot, #channels, localDate, #localTime, occurrenceId, petId, #attempts, #outcomes, computedWith, #status, expiresAt',
+    'PK, SK, #kind, #slot, retrySlot, #channels, localDate, #localTime, occurrenceId, petId, #attempts, #outcomes, computedWith, #status, expiresAt',
     {
       '#kind': 'kind',
       '#slot': 'slot',
@@ -644,12 +670,24 @@ export async function processUserGroup(
     },
   );
   const nowSec = Math.floor(now.getTime() / 1000);
-  const entries = [...fetched.values()]
-    .filter(
-      (i) => i.status === 'pending' && !(typeof i.expiresAt === 'number' && i.expiresAt <= nowSec),
-    )
+  const pending = [...fetched.values()].filter(
+    (i) => i.status === 'pending' && !(typeof i.expiresAt === 'number' && i.expiresAt <= nowSec),
+  );
+  // 10.3 rule 1 (CR-05): an entry queued in a future slot (moved after the sweep's eventually consistent read) gets no
+  // write at all; it is delivered in its own partition. A stale entry in an old slot passes (its slot is in the past).
+  const currentSlot = slotFloor(now);
+  const entries = pending
+    .filter((i) => {
+      const queued = str(i.retrySlot) ?? str(i.slot);
+      if (queued === undefined || queued <= currentSlot) return true;
+      result.deferred += 1;
+      return false;
+    })
     .map(toEntry);
-  if (entries.length === 0) return result;
+  if (entries.length === 0) {
+    if (result.deferred > 0) logGroup(result);
+    return result;
+  }
 
   const fallback: Profile = {
     status: 'missing',
@@ -679,7 +717,6 @@ export async function processUserGroup(
 
   // 2. lazy re-plan (5.3, F-02)
   const live: Entry[] = [];
-  const currentSlot = slotFloor(now);
   for (const e of entries) {
     const stale =
       e.computedWith !== undefined &&
@@ -766,6 +803,11 @@ export async function processUserGroup(
     await processSlot(ctx, slot, bySlot.get(slot) ?? [], today);
   }
 
+  logGroup(result);
+  return result;
+}
+
+const logGroup = (result: GroupResult): void => {
   logger.info('sender group processed', {
     event: 'SenderGroup',
     entries: result.entries,
@@ -774,10 +816,11 @@ export async function processUserGroup(
     emailsSent: result.emailsSent,
     requeued: result.requeued,
     replanned: result.replanned,
-    status: result.status,
+    parked: result.parked,
+    deferred: result.deferred,
+    stuck: result.stuck,
   });
-  return result;
-}
+};
 
 const skipAll = (e: Entry, reason: string): Record<string, string> =>
   Object.fromEntries([...e.channels].map((c) => [c, `skipped:${reason}`]));
@@ -798,6 +841,24 @@ async function readAccount(ctx: Ctx): Promise<AccountEmail | undefined> {
     ctx.accountRead = true;
   }
   return ctx.account;
+}
+
+/** Terminal status of one deliverable entry; the digest also schedules next Monday's entry (5.5 step 6). */
+async function settleOne(ctx: Ctx, d: Deliverable, email?: string): Promise<void> {
+  const outcomes = { ...d.entry.outcomes, ...(email === undefined ? {} : { email }) };
+  const ok = await finalise(ctx, d.entry, outcomes);
+  if (ok && d.entry.kind === 'digest') {
+    await scheduleNextDigest(
+      ctx.sub,
+      { timeZone: ctx.profile.timeZone, sendTime: ctx.profile.sendTime },
+      d.entry.localDate,
+      ctx.now,
+    );
+  }
+}
+
+async function settleMany(ctx: Ctx, list: Deliverable[], email: string): Promise<void> {
+  for (const d of list) await settleOne(ctx, d, email);
 }
 
 async function processSlot(
@@ -845,26 +906,11 @@ async function processSlot(
   let emailList = list.filter(
     (d) => d.entry.channels.has('email') && d.entry.outcomes.email === undefined,
   );
-  const settle = async (d: Deliverable, email?: string): Promise<void> => {
-    const outcomes = { ...d.entry.outcomes, ...(email === undefined ? {} : { email }) };
-    const ok = await finalise(ctx, d.entry, outcomes);
-    if (ok && d.entry.kind === 'digest') {
-      await scheduleNextDigest(
-        sub,
-        { timeZone: profile.timeZone, sendTime: profile.sendTime },
-        d.entry.localDate,
-        ctx.now,
-      );
-    }
-  };
   // entries without an email to send are final now
-  for (const d of list) if (!emailList.includes(d)) await settle(d);
+  for (const d of list) if (!emailList.includes(d)) await settleOne(ctx, d);
   if (emailList.length === 0) return;
 
   const entrySkOf = (l: Deliverable[]): string[] => l.map((d) => d.entry.sk);
-  const settleAll = async (l: Deliverable[], email: string): Promise<void> => {
-    for (const d of l) await settle(d, email);
-  };
 
   // email-level conditions
   let skip: string | undefined;
@@ -876,8 +922,8 @@ async function processSlot(
   }
   if (skip !== undefined) {
     const created = await putMarker(ctx, slot, 'skipped', skip, entrySkOf(emailList), false);
-    if (created) return settleAll(emailList, `skipped:${skip}`);
-    return handleExisting(ctx, slot, emailList, settleAll, skip);
+    if (created) return settleMany(ctx, emailList, `skipped:${skip}`);
+    return handleExisting(ctx, slot, emailList, skip);
   }
 
   // digest content (AP-22); empty -> skipped: empty, no email for it
@@ -887,7 +933,7 @@ async function processSlot(
     const content = await computeDigest(sub, profile.timeZone, ctx.now);
     if (isDigestEmpty(content)) {
       emailList = emailList.filter((d) => d !== digestEntry);
-      await settle(digestEntry, 'skipped:empty');
+      await settleOne(ctx, digestEntry, 'skipped:empty');
       if (emailList.length === 0) return;
     } else {
       digest = content;
@@ -896,28 +942,8 @@ async function processSlot(
   const includesDigest = digest !== undefined;
   const sks = entrySkOf(emailList);
 
-  // marker protocol
-  const created = await putMarker(ctx, slot, 'sending', undefined, sks, includesDigest);
-  let attempts = 1;
-  if (!created) {
-    const existing = await readMarker(sub, slot);
-    if (existing === undefined) {
-      ctx.result.status = 'in_flight';
-      return;
-    }
-    if (existing.state !== 'failed') {
-      return handleExisting(ctx, slot, emailList, settleAll, undefined, existing);
-    }
-    if (existing.attempts >= MAX_EMAIL_ATTEMPTS) {
-      return settleAll(emailList, 'skipped:SES_ERROR');
-    }
-    if (!(await retryMarker(ctx, slot, sks, includesDigest))) {
-      ctx.result.status = 'in_flight';
-      return;
-    }
-    attempts = existing.attempts + 1;
-  }
-
+  // 10.2 B: read the account and render BEFORE the marker, so a Cognito, SSM or render error leaves no `sending`
+  // marker and the retry can still send. Only `sendPace()` runs between the marker write and `deliver()`.
   const account = await readAccount(ctx);
   const items: ReminderEmailItem[] = emailList
     .filter((d) => d.data !== undefined)
@@ -941,6 +967,25 @@ async function processSlot(
     digest,
   });
 
+  // marker protocol
+  const created = await putMarker(ctx, slot, 'sending', undefined, sks, includesDigest);
+  let attempts = 1;
+  if (!created) {
+    const existing = await readMarker(sub, slot);
+    if (existing === undefined) return settleUnknown(ctx, slot, emailList);
+    if (existing.state !== 'failed') {
+      return handleExisting(ctx, slot, emailList, undefined, existing);
+    }
+    if (existing.attempts >= MAX_EMAIL_ATTEMPTS) {
+      return settleMany(ctx, emailList, 'skipped:SES_ERROR');
+    }
+    // lost the race: another live run holds `sending` since just now
+    if (!(await retryMarker(ctx, slot, sks, includesDigest))) {
+      return settleUnknown(ctx, slot, emailList);
+    }
+    attempts = existing.attempts + 1;
+  }
+
   if (ctx.deps.capture === true) {
     ctx.result.rendered.push({
       subject: content.subject,
@@ -950,7 +995,7 @@ async function processSlot(
       slot,
     });
     await setMarker(ctx, slot, 'skipped', { reason: 'TEST_CAPTURE' });
-    return settleAll(emailList, 'skipped:TEST_CAPTURE');
+    return settleMany(ctx, emailList, 'skipped:TEST_CAPTURE');
   }
 
   await ctx.deps.sendPace();
@@ -965,68 +1010,284 @@ async function processSlot(
   if (delivery.outcome === 'sent') {
     await setMarker(ctx, slot, 'sent', { messageId: delivery.messageId });
     ctx.result.emailsSent += 1;
-    return settleAll(emailList, 'sent');
+    return settleMany(ctx, emailList, 'sent');
   }
   if (delivery.outcome === 'skipped') {
     await setMarker(ctx, slot, 'skipped', { reason: delivery.reason });
-    return settleAll(emailList, `skipped:${delivery.reason}`);
+    return settleMany(ctx, emailList, `skipped:${delivery.reason}`);
   }
   if (!delivery.answered) {
-    // F-06: the email may have been accepted. Leave `sending`, never resend; the 15-minute rule raises the alarm.
+    // F-06: the email may have been accepted. Leave `sending`, never resend; move the entries aside (10.2 B).
     logger.warn('SES outcome unknown', {
       event: 'SesOutcomeUnknown',
       errorName: delivery.errorName,
     });
     metrics.addMetric('SesOutcomeUnknown', MetricUnit.Count, 1);
-    ctx.result.status = 'in_flight';
-    return;
+    return settleUnknown(ctx, slot, emailList);
   }
   // SES answered with an error: `failed`, then a re-queue (<3 attempts, slot <= 24 h) or SES_ERROR
   await setMarker(ctx, slot, 'failed', { reason: `SES_ERROR:${delivery.errorName}` });
   const tooOld = slotToDate(emailList[0]!.entry.slot).getTime() < ctx.now.getTime() - CATCH_UP_MS;
-  if (attempts >= MAX_EMAIL_ATTEMPTS || tooOld) return settleAll(emailList, 'skipped:SES_ERROR');
+  if (attempts >= MAX_EMAIL_ATTEMPTS || tooOld) {
+    return settleMany(ctx, emailList, 'skipped:SES_ERROR');
+  }
   for (const d of emailList) await requeue(ctx, d.entry, attempts);
 }
 
-/** An existing marker: finalise from it, hold on `sending`, or (email-level skip) rewrite a `failed` one. */
+/**
+ * The email outcome of this group is unknown (10.2 B): SES timed out, or the marker is `sending`, or the marker cannot
+ * be read or taken. NEVER resends. `marker` is the existing `sending` marker; without it, this run has just called SES
+ * (or the marker is unknown) and the age starts now.
+ *  - marker older than 15 minutes: stuck. No SES call; each entry gets `email: skipped:SES_UNKNOWN` (status `sent`
+ *    when its in-app was delivered, else `skipped` / `SES_UNKNOWN`). The marker stays `sending` as evidence;
+ *  - otherwise the entries are moved aside to the first slot after the marker is 15 minutes old.
+ */
+async function settleUnknown(
+  ctx: Ctx,
+  slot: string,
+  emailList: Deliverable[],
+  marker?: Marker,
+): Promise<void> {
+  const nowMs = ctx.now.getTime();
+  const parsed = marker === undefined ? nowMs : Date.parse(marker.updatedAt ?? marker.at);
+  const touched = Number.isFinite(parsed) ? parsed : 0; // an unreadable timestamp counts as old
+  if (nowMs - touched > STUCK_SENDING_MS) {
+    ctx.result.stuck = true;
+    logger.error('StuckSending', { event: 'StuckSending', slot });
+    metrics.addMetric('StuckSending', MetricUnit.Count, 1);
+    await settleMany(ctx, emailList, 'skipped:SES_UNKNOWN');
+    return;
+  }
+  const retrySlot = nextSlotAfter(new Date(Math.max(nowMs, touched + STUCK_SENDING_MS)));
+  for (const d of emailList) await moveAside(ctx, d.entry, retrySlot);
+}
+
+/** Moves an entry to a later queue slot through GSI2 only; `slot`, `attempts`, `groupFailures` are unchanged. */
+async function moveAside(ctx: Ctx, e: Entry, retrySlot: string): Promise<void> {
+  const index = gsi2.slot(retrySlot, ctx.sub, e.sk);
+  try {
+    await getDocClient().send(
+      new UpdateCommand({
+        TableName: mainTableName(),
+        Key: { PK: keys.userProfile(ctx.sub).PK, SK: e.sk },
+        UpdateExpression: 'SET retrySlot = :r, GSI2PK = :g2pk, GSI2SK = :g2sk, #outcomes = :o',
+        ConditionExpression: GUARD,
+        ExpressionAttributeNames: {
+          '#status': 'status',
+          '#slot': 'slot',
+          '#outcomes': 'outcomes',
+        },
+        ExpressionAttributeValues: {
+          ':pending': 'pending',
+          ':slot': e.slot,
+          ':r': retrySlot,
+          ':g2pk': index.GSI2PK,
+          ':g2sk': index.GSI2SK,
+          ':o': e.outcomes,
+        },
+      }),
+    );
+    ctx.result.parked += 1;
+  } catch (error) {
+    if (!isConditionFailed(error)) throw error;
+    ctx.result.replanned += 1;
+  }
+}
+
+/**
+ * 10.3 rule 2: an entry that a `sent` or `skipped` marker does not list is re-planned to the next slot, where it gets
+ * that slot's marker and joins the user's other entries (FR-102). `outcomes` keeps the in-app `sent` (the in-app dedupe
+ * key changes with the slot); `computedWith` stops the lazy re-plan from pulling it back; `expiresAt` is unchanged.
+ */
+async function deferEntry(ctx: Ctx, e: Entry): Promise<void> {
+  const next = nextSlotAfter(ctx.now);
+  const index = gsi2.slot(next, ctx.sub, e.sk);
+  try {
+    await getDocClient().send(
+      new UpdateCommand({
+        TableName: mainTableName(),
+        Key: { PK: keys.userProfile(ctx.sub).PK, SK: e.sk },
+        UpdateExpression:
+          'SET #slot = :next, sendAtUtc = :nextIso, GSI2PK = :g2pk, GSI2SK = :g2sk, computedWith = :cw, #outcomes = :o REMOVE retrySlot',
+        ConditionExpression: GUARD,
+        ExpressionAttributeNames: {
+          '#status': 'status',
+          '#slot': 'slot',
+          '#outcomes': 'outcomes',
+        },
+        ExpressionAttributeValues: {
+          ':pending': 'pending',
+          ':slot': e.slot,
+          ':next': next,
+          ':nextIso': slotToDate(next).toISOString(),
+          ':g2pk': index.GSI2PK,
+          ':g2sk': index.GSI2SK,
+          ':cw': { timeZone: ctx.profile.timeZone, sendTime: ctx.profile.sendTime },
+          ':o': e.outcomes,
+        },
+      }),
+    );
+    ctx.result.deferred += 1;
+  } catch (error) {
+    if (!isConditionFailed(error)) throw error;
+    ctx.result.replanned += 1;
+  }
+}
+
+/** An existing marker: finalise from it, defer what it does not list, or settle an unknown outcome. */
 async function handleExisting(
   ctx: Ctx,
   slot: string,
   emailList: Deliverable[],
-  settleAll: (l: Deliverable[], email: string) => Promise<void>,
   skipReason: string | undefined,
   known?: Marker,
 ): Promise<void> {
   const marker = known ?? (await readMarker(ctx.sub, slot));
-  if (marker === undefined) {
-    ctx.result.status = 'in_flight';
-    return;
-  }
+  if (marker === undefined) return settleUnknown(ctx, slot, emailList);
   if (marker.state === 'sent' || marker.state === 'skipped') {
     // F-06: a run crashed after SES and before the entry updates: finalise from `entrySks`, no SES call.
     const listed = new Set(marker.entrySks);
     const own = emailList.filter((d) => listed.has(d.entry.sk));
     const other = emailList.filter((d) => !listed.has(d.entry.sk));
-    await settleAll(
+    await settleMany(
+      ctx,
       own,
       marker.state === 'sent' ? 'sent' : `skipped:${marker.reason ?? skipReason ?? 'NOT_PENDING'}`,
     );
-    await settleAll(other, 'skipped:NOT_PENDING');
-    return;
-  }
-  if (marker.state === 'sending') {
-    ctx.result.status = 'in_flight';
-    if (ctx.now.getTime() - Date.parse(marker.at) > STUCK_SENDING_MS) {
-      ctx.result.stuck = true;
-      logger.error('StuckSending', { event: 'StuckSending', slot });
-      metrics.addMetric('StuckSending', MetricUnit.Count, 1);
+    // 10.3 rule 2: entries the marker does not list are never lost.
+    for (const d of other) {
+      if (skipReason !== undefined) await settleOne(ctx, d, `skipped:${skipReason}`);
+      else if (slotToDate(d.entry.slot).getTime() < ctx.now.getTime() - CATCH_UP_MS) {
+        await settleOne(ctx, d, 'skipped:TOO_LATE');
+      } else await deferEntry(ctx, d.entry);
     }
     return;
   }
+  if (marker.state === 'sending') return settleUnknown(ctx, slot, emailList, marker);
   // failed
   if (skipReason !== undefined) {
     await setMarker(ctx, slot, 'skipped', { reason: skipReason });
-    return settleAll(emailList, `skipped:${skipReason}`);
+    return settleMany(ctx, emailList, `skipped:${skipReason}`);
   }
-  ctx.result.status = 'in_flight';
+  return settleUnknown(ctx, slot, emailList, marker);
+}
+
+// ---------------------------------------------------------------------------
+// A group that threw (10.2 A), called by the sweep
+// ---------------------------------------------------------------------------
+
+export interface ParkResult {
+  /** Entries re-queued for another try. */
+  parked: number;
+  /** Entries finalised (`SENDER_ERROR`: third failure, planned slot older than 24 h, or malformed). */
+  finalised: number;
+  /** Entries left alone (finalised, re-planned or moved meanwhile, F-08). */
+  left: number;
+}
+
+const toStringSet = (v: unknown): string[] =>
+  v instanceof Set ? [...(v as Set<string>)] : Array.isArray(v) ? (v as string[]) : [];
+
+/**
+ * Moves the entries of a failed group aside, one entry at a time. `readPk` is the GSI2 partition the sweep read
+ * (`SLOT#<slot>#<shard>`). The guard is the GSI2 key ("still queued where I read it") plus the 24 h window and the
+ * failure counter. On a failed condition the entry is finalised `SENDER_ERROR` unless it was finalised, re-planned or
+ * moved meanwhile. Any other error is thrown (the sweep then halts the run).
+ */
+export async function parkFailedGroup(
+  sub: string,
+  sks: readonly string[],
+  readPk: string,
+  now: Date,
+): Promise<ParkResult> {
+  const result: ParkResult = { parked: 0, finalised: 0, left: 0 };
+  const pk = keys.userProfile(sub).PK;
+  const retrySlot = nextSlotAfter(new Date(now.getTime() + GROUP_RETRY_DELAY_MS));
+  const oldest = slotFloor(new Date(now.getTime() - CATCH_UP_MS));
+  for (const sk of sks) {
+    const index = gsi2.slot(retrySlot, sub, sk);
+    try {
+      await getDocClient().send(
+        new UpdateCommand({
+          TableName: mainTableName(),
+          Key: { PK: pk, SK: sk },
+          UpdateExpression:
+            'SET GSI2PK = :g2pk, GSI2SK = :g2sk, retrySlot = :r ADD groupFailures :one',
+          ConditionExpression:
+            '#status = :pending AND GSI2PK = :readPk AND #slot >= :oldest AND (attribute_not_exists(groupFailures) OR groupFailures < :lastTry)',
+          ExpressionAttributeNames: { '#status': 'status', '#slot': 'slot' },
+          ExpressionAttributeValues: {
+            ':pending': 'pending',
+            ':readPk': readPk,
+            ':oldest': oldest,
+            ':lastTry': MAX_GROUP_FAILURES - 1,
+            ':r': retrySlot,
+            ':g2pk': index.GSI2PK,
+            ':g2sk': index.GSI2SK,
+            ':one': 1,
+          },
+          ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+        }),
+      );
+      result.parked += 1;
+      continue;
+    } catch (error) {
+      if (!isConditionFailed(error)) throw error;
+      const old = conditionFailedItem(error);
+      if (old?.status !== 'pending' || old.GSI2PK !== readPk) {
+        result.left += 1; // finalised, re-planned or moved meanwhile (F-08)
+        continue;
+      }
+      if (await finaliseSenderError(pk, sk, old, readPk, now)) result.finalised += 1;
+      else result.left += 1;
+    }
+  }
+  return result;
+}
+
+async function finaliseSenderError(
+  pk: string,
+  sk: string,
+  old: Record<string, unknown>,
+  readPk: string,
+  now: Date,
+): Promise<boolean> {
+  const outcomes: Record<string, string> = {
+    ...((old.outcomes as Record<string, string> | undefined) ?? {}),
+  };
+  for (const channel of toStringSet(old.channels)) {
+    outcomes[channel] ??= 'skipped:SENDER_ERROR';
+  }
+  const sent = Object.values(outcomes).includes('sent');
+  try {
+    await getDocClient().send(
+      new UpdateCommand({
+        TableName: mainTableName(),
+        Key: { PK: pk, SK: sk },
+        UpdateExpression: `SET #status = :st, #outcomes = :o, sentAt = :now, expiresAt = :ttl${
+          sent ? '' : ', #reason = :r'
+        } REMOVE GSI2PK, GSI2SK, retrySlot ADD groupFailures :one`,
+        ConditionExpression: '#status = :pending AND GSI2PK = :readPk',
+        ExpressionAttributeNames: {
+          '#status': 'status',
+          '#outcomes': 'outcomes',
+          ...(sent ? {} : { '#reason': 'reason' }),
+        },
+        ExpressionAttributeValues: {
+          ':pending': 'pending',
+          ':readPk': readPk,
+          ':st': sent ? 'sent' : 'skipped',
+          ':o': outcomes,
+          ':now': now.toISOString(),
+          ':ttl': ttlFrom(now, TTL_SECONDS.sentEntry),
+          ':one': 1,
+          ...(sent ? {} : { ':r': 'SENDER_ERROR' }),
+        },
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (!isConditionFailed(error)) throw error;
+    return false;
+  }
 }

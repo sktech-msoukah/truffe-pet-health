@@ -461,6 +461,41 @@ describe('doneOccurrence (AP-19, CL-06)', () => {
   });
 });
 
+describe('closeCurrent and materialisedSeqs (CR-01)', () => {
+  it('[FR-095] [CR-01] closing moves currentSeq and deletes every passed seq from the set', async () => {
+    await done(1);
+    const u = tx()[0]![1]!.Update!;
+    expect(u.UpdateExpression).toMatch(/ DELETE #ms :passed$/);
+    expect(u.ExpressionAttributeNames).toMatchObject({ '#ms': 'materialisedSeqs' });
+    expect(u.ExpressionAttributeValues).toMatchObject({ ':cs': 2, ':passed': new Set([1, 2]) });
+  });
+
+  it('[FR-095] [CR-01] the loop that moves past a closed override recomputes the passed seqs', async () => {
+    ddb
+      .on(TransactWriteCommand)
+      .rejectsOnce(cancelled([OK, OK, OK, { ...FAILED, Item: occWire(2, { state: 'skipped' }) }]))
+      .resolves({});
+    await done(1);
+    const calls = tx();
+    expect(calls[0]![1]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':passed': new Set([1, 2]),
+    });
+    expect(calls[1]![1]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':cs': 3,
+      ':passed': new Set([1, 2, 3]),
+    });
+  });
+
+  it('[FR-095] [CR-01] an ended series removes the whole set and has no DELETE clause', async () => {
+    db.series[SERIES] = makeSeries({ recurrence: { type: 'none' } });
+    await done(1);
+    const u = tx()[0]![1]!.Update!;
+    expect(u.UpdateExpression).toContain('REMOVE currentSeq, GSI1PK, GSI1SK, #ms');
+    expect(u.UpdateExpression).not.toContain('DELETE');
+    expect(u.ExpressionAttributeNames).toMatchObject({ '#ms': 'materialisedSeqs' });
+  });
+});
+
 describe('skipOccurrence (CL-08)', () => {
   const skip = (seq = 1, expectedVersion = 1, reason?: string) =>
     skipOccurrence({
@@ -523,22 +558,76 @@ describe('skipOccurrence (CL-08)', () => {
         GSI1SK: expect.stringContaining('AGD#H#2027-06-01') as string,
       },
     });
-    expect(items![1]!.ConditionCheck).toMatchObject({ Key: { SK: `RSER#${SERIES}` } });
+    expect(items![1]!.Update).toMatchObject({ Key: { SK: `RSER#${SERIES}` } });
     expect(out.occurrence).toMatchObject({ seq: 3, state: 'skipped', projected: false });
-    const count = ddb.commandCalls(QueryCommand).find((c) => c.args[0].input.Select === 'COUNT')!;
-    expect(count.args[0].input.ExpressionAttributeValues).toMatchObject({
-      ':lo': `OCC#${SERIES}#000002`,
-      ':hi': `OCC#${SERIES}#999999`,
-    });
+    // CR-08: the cap is a condition now, there is no COUNT query any more.
+    expect(
+      ddb.commandCalls(QueryCommand).filter((c) => c.args[0].input.Select === 'COUNT'),
+    ).toHaveLength(0);
   });
 
-  it('[FR-096] the 51st override is refused with too_many_overrides, before any write', async () => {
-    for (let seq = 10; seq < 60; seq += 1) db.occurrences[`${SERIES}#${seq}`] = makeOcc(seq);
+  it('[FR-096] a size failure of the series condition (version and state equal) is 400 too_many_overrides', async () => {
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([
+          OK,
+          { ...FAILED, Item: occWire(0, { PK: 'x', SK: 'y', version: 1, state: 'active' }) },
+          OK,
+        ]),
+      );
     await expect(skip(3, 1)).rejects.toMatchObject({
       code: 'VALIDATION_FAILED',
       details: { issues: [{ code: 'too_many_overrides' }] },
     });
-    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-096] a version failure of the series condition is 409, another owner is 404', async () => {
+    const failing = (over: Record<string, unknown>) =>
+      cancelled([
+        OK,
+        { ...FAILED, Item: wire({ ownerId: SUB, version: 1, state: 'active', ...over }) },
+        OK,
+      ]);
+    ddb
+      .on(TransactWriteCommand)
+      .rejectsOnce(failing({ version: 2 }))
+      .rejectsOnce(failing({ state: 'cancelled' }))
+      .rejectsOnce(failing({ ownerId: OTHER_SUB }));
+    await expect(skip(3, 1)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    await expect(skip(3, 1)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    await expect(skip(3, 1)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('[FR-096] [CR-01] materialise adds the seq to materialisedSeqs without a version bump', async () => {
+    await skip(3, 1);
+    const u = tx()[0]![1]!.Update!;
+    expect(u.UpdateExpression).toBe('ADD #ms :seq');
+    expect(u.UpdateExpression).not.toContain('#version');
+    expect(u.ConditionExpression).toBe(
+      '#version = :v AND #state = :active AND (attribute_not_exists(#ms) OR size(#ms) < :cap)',
+    );
+    expect(u.ExpressionAttributeNames).toEqual({
+      '#version': 'version',
+      '#state': 'state',
+      '#ms': 'materialisedSeqs',
+    });
+    expect(u.ExpressionAttributeValues).toEqual({
+      ':v': 1,
+      ':active': 'active',
+      ':seq': new Set([3]),
+      ':cap': 50,
+    });
+    expect(u.ReturnValuesOnConditionCheckFailure).toBe('ALL_OLD');
+  });
+
+  it('[FR-095] [CR-01] after one materialisation a second projected occurrence acts with the same If-Match', async () => {
+    await skip(3, 1);
+    await expect(skip(4, 1)).resolves.toMatchObject({ occurrence: { seq: 4, state: 'skipped' } });
+    expect(tx()[1]![1]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':v': 1,
+      ':seq': new Set([4]),
+    });
   });
 
   it('[FR-095] a lost race materialising the same projected occurrence is 409', async () => {

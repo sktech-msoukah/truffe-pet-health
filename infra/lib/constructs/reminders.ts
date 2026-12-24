@@ -157,7 +157,17 @@ export class Reminders extends Construct {
     this.scheduleRole = new Role(this, 'SweepScheduleRole', {
       roleName: resourceName(config, REMINDERS_NAMES.scheduleRole),
       assumedBy: new ServicePrincipal('scheduler.amazonaws.com', {
-        conditions: { StringEquals: { 'aws:SourceAccount': config.account } },
+        // Confused-deputy guard (S-1): the SCHEDULE GROUP ARN, not a schedule ARN (AWS Scheduler docs).
+        conditions: {
+          StringEquals: {
+            'aws:SourceAccount': config.account,
+            'aws:SourceArn': stack.formatArn({
+              service: 'scheduler',
+              resource: 'schedule-group',
+              resourceName: resourceName(config, JOBS_SCHEDULE_GROUP_NAME),
+            }),
+          },
+        },
       }),
       description: 'EventBridge Scheduler role: invokes notification-sweep only.',
     });
@@ -193,7 +203,18 @@ export class Reminders extends Construct {
     });
     const eventsFn = this.sesEvents;
     allow(eventsFn, ['dynamodb:Query'], [`${mainTable.tableArn}/index/GSI2`]);
-    allow(eventsFn, ['dynamodb:UpdateItem'], [mainTable.tableArn]);
+    // S-4: only the USER# partition (suppression flags), with a Null guard (same pattern as api-admin).
+    eventsFn.fn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:UpdateItem'],
+        resources: [mainTable.tableArn],
+        conditions: {
+          'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['USER#*'] },
+          Null: { 'dynamodb:LeadingKeys': 'false' },
+        },
+      }),
+    );
     allow(eventsFn, ['ssm:GetParameter'], [hmacKeyArn]);
     eventsFn.fn.configureAsyncInvoke({
       retryAttempts: 2,

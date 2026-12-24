@@ -478,7 +478,7 @@ export type CalendarQuery = z.infer<typeof CalendarQuerySchema>;
 export const CalendarItemSchema = z.strictObject({
   id: z.string(),
   /** Open enum: 004 emits `reminder`; 005 and 010 add kinds. */
-  kind: z.string().optional(),
+  kind: z.string(),
   occurrenceId: OccurrenceIdSchema.optional(),
   seriesId: Id26Schema.optional(),
   petId: Id26Schema,

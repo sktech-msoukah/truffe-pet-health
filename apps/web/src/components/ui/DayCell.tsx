@@ -1,11 +1,11 @@
-import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
+import { useId, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 
 export interface DayCellProps {
   /** ISO date `YYYY-MM-DD`, exposed as `data-date` for drag-and-drop hit testing. */
   date: string;
   /** Visible day number. */
   dayNumber: number;
-  /** Full translated date, the cell's accessible name (e.g. "lundi 1 mars 2027"). */
+  /** Full translated date (+ count), the cell's accessible description (WCAG 2.5.3: the name stays the visible text). */
   label: string;
   selected?: boolean;
   today?: boolean;
@@ -42,6 +42,7 @@ export function DayCell({
   children,
   className,
 }: DayCellProps): ReactElement {
+  const descriptionId = useId();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.target !== event.currentTarget) return; // keys belong to items inside the cell
     if (event.key === 'Enter' || event.key === ' ') {
@@ -62,7 +63,7 @@ export function DayCell({
     <div
       role="gridcell"
       aria-selected={selected}
-      aria-label={label}
+      aria-describedby={descriptionId}
       aria-current={today ? 'date' : undefined}
       tabIndex={tabIndex}
       data-date={date}
@@ -77,11 +78,12 @@ export function DayCell({
       }}
       onKeyDown={onKeyDown}
     >
-      <span className="ui-day-cell__number" aria-hidden="true">
-        {dayNumber}
+      <span className="ui-day-cell__number">{dayNumber}</span>
+      <span id={descriptionId} className="visually-hidden" aria-hidden="true">
+        {label}
       </span>
-      {today && todayLabel ? <span className="visually-hidden">{todayLabel}</span> : null}
       {children ? <div className="ui-day-cell__items">{children}</div> : null}
+      {today && todayLabel ? <span className="visually-hidden">{todayLabel}</span> : null}
     </div>
   );
 }

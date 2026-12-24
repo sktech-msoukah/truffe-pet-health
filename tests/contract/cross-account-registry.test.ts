@@ -45,6 +45,30 @@ const CONTRACT_003 = new URL(
   import.meta.url,
 );
 
+const CONTRACT_004 = new URL(
+  '../../specs/004-reminders-calendar-email/contracts/openapi.yaml',
+  import.meta.url,
+);
+
+/** 004 contract paths have no `/v1` prefix (the server URL carries it); `/me/*` there only extends 001/002 routes. */
+function contractRoutes004(): Set<string> {
+  const yaml = readFileSync(CONTRACT_004, 'utf8');
+  const routes = new Set<string>();
+  let currentPath = '';
+  for (const line of yaml.split('\n')) {
+    const pathMatch = /^ {2}(\/\S+):\s*$/.exec(line);
+    if (pathMatch) {
+      currentPath = pathMatch[1] ?? '';
+      continue;
+    }
+    const methodMatch = /^ {4}(get|post|put|patch|delete):\s*$/.exec(line);
+    if (methodMatch && currentPath && !currentPath.startsWith('/me/')) {
+      routes.add(`${(methodMatch[1] ?? '').toUpperCase()} /v1${currentPath}`);
+    }
+  }
+  return routes;
+}
+
 const entry = (routeKey: string): CrossAccountEntry => ({
   routeKey,
   buildRequest: () => ({ method: 'GET', path: '/x' }),
@@ -89,9 +113,16 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
   it('[NFR-010] every self-only route is a valid unique "METHOD /path"', () => {
     expect(selfOnlyRoutes.every((r) => isValidRouteKey(r))).toBe(true);
     expect(new Set(selfOnlyRoutes).size).toBe(selfOnlyRoutes.length);
-    expect(selfOnlyRoutes.every((r) => r.includes(' /v1/me/') || r.includes(' /v1/pets'))).toBe(
-      true,
-    );
+    expect(
+      selfOnlyRoutes.every(
+        (r) =>
+          r.includes(' /v1/me/') ||
+          r.includes(' /v1/pets') ||
+          r.includes(' /v1/calendar') ||
+          r.includes(' /v1/reminders') ||
+          r.includes(' /v1/notifications'),
+      ),
+    ).toBe(true);
   });
 
   it('[NFR-010] every self-only route exists in the 001, 002 or 003 contract (same method)', () => {
@@ -99,6 +130,7 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
       ...contractRoutes(CONTRACT_001),
       ...contractRoutes(CONTRACT_002),
       ...contractRoutes(CONTRACT_003),
+      ...contractRoutes004(),
     ]);
     for (const route of selfOnlyRoutes) {
       expect(known.has(route), route).toBe(true);
@@ -186,6 +218,65 @@ describe('pet routes of slice 003 [NFR-010] [US-020] [US-021] [US-022] [US-023]'
       }
       if (e.routeKey === 'POST /v1/pets/{petId}/weights') {
         expect(req.headers?.['idempotency-key']).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+      }
+    }
+  });
+});
+
+describe('reminder routes of slice 004 [NFR-010] [US-031] [US-032] [US-033] [US-034] [US-035]', () => {
+  const contract004 = [...contractRoutes004()].sort();
+  const PUBLIC_UNSUBSCRIBE = 'POST /v1/email/unsubscribe';
+  const registryKeys = crossAccountRegistry.map((e) => e.routeKey);
+  const reminderEntries = registryKeys.filter((k) => /^\w+ \/v1\/(reminders|occurrences)/.test(k));
+  const reminderSelfOnly = selfOnlyRoutes.filter((k) =>
+    /^\w+ \/v1\/(calendar|reminders|notifications)/.test(k),
+  );
+
+  it('[NFR-010] the 004 contract has 19 routes, 18 of them authenticated', () => {
+    expect(contract004).toHaveLength(19);
+    expect(contract004).toContain(PUBLIC_UNSUBSCRIBE);
+  });
+
+  it('[NFR-010] every authenticated 004 route is covered: 12 foreign-id entries + 7 self-only routes', () => {
+    expect(reminderEntries).toHaveLength(12);
+    expect(reminderSelfOnly).toHaveLength(7);
+    // `GET /v1/reminders?petId` is a foreign-id entry on the contract route `GET /v1/reminders`, which is also self-only
+    // (no petId). Compare the routes without the query string, as sets.
+    const registryRoutes = reminderEntries.map((k) => k.replace(/\?.*$/, ''));
+    expect(new Set([...registryRoutes, ...reminderSelfOnly])).toEqual(
+      new Set(contract004.filter((k) => k !== PUBLIC_UNSUBSCRIBE)),
+    );
+    expect(registryKeys).not.toContain(PUBLIC_UNSUBSCRIBE);
+    expect(selfOnlyRoutes).not.toContain(PUBLIC_UNSUBSCRIBE);
+  });
+
+  it('[NFR-010] entries answer 404 and send valid input (the 404 must come from the ownership check)', () => {
+    const owner = {
+      ownerId: 'a',
+      resourceIds: {
+        petId: '01HZZZZZZZZZZZZZZZZZZZZZZZ',
+        seriesId: '01HYYYYYYYYYYYYYYYYYYYYYYY',
+        occurrenceId: '01HZZZZZZZZZZZZZZZZZZZZZZZ.01HYYYYYYYYYYYYYYYYYYYYYYY.000001',
+      },
+    };
+    const needsIfMatch = (k: string): boolean =>
+      /^(DELETE \/v1\/reminders|POST \/v1\/reminders\/\{seriesId\}\/cancel|PATCH |POST \/v1\/occurrences\/\{occurrenceId\}\/(snooze|skip|reschedule)|DELETE \/v1\/occurrences)/.test(
+        k,
+      );
+    for (const e of crossAccountRegistry.filter((x) => reminderEntries.includes(x.routeKey))) {
+      expect(e.expectedStatus, e.routeKey).toBe(404);
+      const req = e.buildRequest(owner);
+      expect(req.path, e.routeKey).not.toContain('undefined');
+      expect(
+        `${req.method} ${req.path
+          .replace(owner.resourceIds.occurrenceId, '{occurrenceId}')
+          .replace(owner.resourceIds.seriesId, '{seriesId}')
+          .replace(owner.resourceIds.petId, '{petId}')}`,
+        e.routeKey,
+      ).toBe(e.routeKey);
+      if (needsIfMatch(e.routeKey)) expect(req.headers?.['if-match'], e.routeKey).toBe('"v1"');
+      if (e.routeKey === 'POST /v1/reminders' || e.routeKey.endsWith('/done')) {
+        expect(req.headers?.['idempotency-key'], e.routeKey).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
       }
     }
   });

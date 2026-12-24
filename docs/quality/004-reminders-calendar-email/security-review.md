@@ -1,0 +1,126 @@
+# Security review: 004-reminders-calendar-email (T040)
+
+Date: 2026-12-24 · Requirements: NFR-009, NFR-011, NFR-013, NFR-014 (and FR-103, FR-105, CL-19, CL-20, CL-24, D21) · Executor: aws-iam-security-engineer · Mode: read-only (no code, IAM or AWS change)
+
+**Verdict: CHANGES_REQUESTED.** Three small fixes are required in this slice: S-1 (R-13, with a **corrected** `aws:SourceArn` value), S-2 (R-14, a synth-time guard) and S-3 (R-15, a dead operator permission). Nothing else blocks. The public route, the clock override, the SES event trust and the PII handling all pass.
+
+## Method
+
+1. Read the code: `services/api/src/notifications/{unsubscribe,unsubscribe-token,ses-events,sender,sweep,sweep-handler,templates,materialise}.ts`, `platform/{secrets,rate-limit-deps}.ts`, `platform/middleware/{index,rate-limit}.ts`, `identity/mail/mailer.ts`, `reminders/handler.ts`, `apps/web/src/{pages/UnsubscribePage.tsx,api/notifications.ts}`.
+2. Read the infrastructure: `infra/lib/constructs/{reminders,api-routes,env-scoped-rule}.ts`, `infra/lib/stacks/api-stack.ts`, `infra/config/{schema,dev,prod}.ts`, `iam/maintainers/maintainer-operator-policy.json`, and `iam-precheck.md` (T007).
+3. Inspected the synthesized templates in `infra/cdk.out` (dev and prod, written 15:05 and 15:22, after the last edit of every source file involved): roles, inline policies, boundaries, Lambda permissions, the queue policy, the rule pattern, the schedule, the stage route settings and the route list.
+4. Ran **Access Analyzer `validate-policy`** (profile `AdministratorAccess-704031302855`, eu-west-1) on the 4 synthesized prod inline policies (api-reminders, notification-sweep, ses-events, schedule role) and the 4 trust policies, with tokens resolved to literal ARNs: **0 findings**. Also validated the S-1 trust policy below: **0 findings**.
+5. Checked the EventBridge Scheduler confused-deputy guidance (AWS Scheduler User Guide, "Confused deputy prevention"), which changes the R-13 value.
+
+## Findings
+
+| ID | Severity | Area | Finding | Owner | Blocking |
+|---|---|---|---|---|---|
+| S-1 | Low | Schedule role trust (R-13) | Trust has `aws:SourceAccount` only. Add `aws:SourceArn`, but **as the schedule-group ARN**, not the `schedule/...` pattern of the orchestrator notes (see below) | aws-infrastructure-engineer | yes (small) |
+| S-2 | Medium | Dev allow-list (R-14) | Empty `emailAllowList` = send to everyone. One shared account (ADR-0016): SES production access and sender reputation are per account and region, so once prod leaves the sandbox, dev would mail any address that signs up on dev | aws-infrastructure-engineer | yes (small) |
+| S-3 | Low | Operator policy (R-15) | `sqs:StartMessageMoveTask` on `*-notifications-failed` (and, pre-existing from 003, `*-pets-failed`) cannot work: both queues are Lambda/EventBridge failure destinations, not the redrive DLQ of an SQS source queue | aws-iam-security-engineer (+ technical-writer, runbook §6.5) | yes (IAM-only edit) |
+| S-4 | Low | ses-events least privilege | `dynamodb:UpdateItem` on the whole main table. The code only touches `USER#*`/`PROFILE` | aws-infrastructure-engineer | no |
+| S-5 | Low | Unsubscribe rate limit | `unsubscribe-ip` keys on the /24 (IPv4) or /64 (IPv6) prefix. RFC 8058 one-click POSTs come from the mailbox provider's servers, so many users share a few prefixes: 30/h per prefix may refuse real unsubscribes at volume | backend-developer | no (ENV-BLOCKED until SES, OQ-1) |
+| S-6 | Low | Route throttle | Throttle rate 1 / burst 5 is one bucket for the route across all callers, so one client can keep legitimate unsubscribes at 429. Users can still unsubscribe in settings | accepted | no |
+| S-7 | Info | Token lifetime | No expiry (OQ-7, by spec). In practice the token cannot be revoked either: rotating `api/email-hmac-key` also re-keys `email-lookup` (GSI2 `EMAIL#`, `SIGNUP#`) and `rate-subject` | accepted; future: per-user epoch or own key | no |
+| S-8 | Low | PII at rest | `notifications-failed` keeps failed SES events (recipient addresses, mail headers) for 14 days. SSE-SQS, TLS-only, and only maintainer operators can read | technical-writer (privacy register, runbook) | no |
+| S-9 | Low | Web unsubscribe page | The page POSTs on load, so link scanners that run JavaScript can unsubscribe the user (reversible, by spec CL-20). The `#t=` fragment stays in the address bar and history | frontend-developer | no |
+| S-10 | Info | Dev-only invoke paths | The dev deploy role and the operators can invoke `ses-events` (a forged bounce) and the sweep `test` mode (`capture` returns rendered emails with pet names and item titles) in dev. Prod has neither: no deploy-role invoke, and no `ALLOW_CLOCK_OVERRIDE` | accepted (already noted in T007) | no |
+
+### S-1 detail (R-13): use the schedule-group ARN
+
+AWS states that Scheduler sets `aws:SourceArn` to the **schedule group** ARN, and warns: "Do not scope the `aws:SourceArn` statement to a specific schedule or a schedule name prefix." The value proposed in the orchestrator notes, `arn:aws:scheduler:eu-west-1:<acct>:schedule/truffe-pet-health-<env>-jobs/*`, would never match. AssumeRole would then fail and the sweep would stop running, failing closed and silently until the CD-2 lag alarm fires.
+
+Required change in `infra/lib/constructs/reminders.ts` (`SweepScheduleRole`):
+
+```ts
+conditions: {
+  StringEquals: {
+    'aws:SourceAccount': config.account,
+    'aws:SourceArn': stack.formatArn({
+      service: 'scheduler', resource: 'schedule-group',
+      resourceName: resourceName(config, JOBS_SCHEDULE_GROUP_NAME), // truffe-pet-health-<env>-jobs
+    }),
+  },
+},
+```
+
+Rendered: `arn:aws:scheduler:eu-west-1:<acct>:schedule-group/truffe-pet-health-<env>-jobs`. Add an assertion to `infra/test/constructs/reminders.test.ts`. The trust validated with 0 Access Analyzer findings. No IAM JSON change is needed: CFN part 4 already allows `iam:UpdateAssumeRolePolicy` on `role/truffe-pet-health-<env>-*`. Separately (Info, not in scope): the 002 `account-jobs` schedule uses the CDK default target role; apply the same pattern when it is next touched.
+
+### S-2 detail (R-14): decision
+
+**Decision: keep the mailer semantics ("empty = everyone") and require a non-empty allow-list for any non-prod env that has an SES identity, checked at synth.** Do not switch dev to "empty = nobody" at runtime. The reasons:
+
+- The mailer is shared with the 001/002 security and account emails. An env-dependent meaning of the same variable would silently drop those emails in dev and is harder to reason about than one rule.
+- A synth-time failure is deterministic, cannot be forgotten, and costs nothing while dev has no identity (today: no domain, `fallbackFromEmail` unset, so no `ses:SendEmail` grant is synthesized and no mail can leave).
+- It converts the runbook checklist item "set the allow-list" (T041, SES enablement for OQ-1) into an enforced guard.
+
+Required change: a refinement where the domain mode is known (the resolved config or `app-builder.ts`). If `envName !== 'prod'` and an SES identity will be created (domain mode, or `fallbackFromEmail` set), then `emailAllowList` must be non-empty, otherwise throw with the message `[NFR-014] emailAllowList must be set for <env> when an SES identity exists (shared account, ADR-0016)`. Add a test for the domain-mode dev synth (`synth:domain` context) both with and without an allow-list. The runbook SES checklist then refers to the guard.
+
+### S-3 detail (R-15)
+
+`StartMessageMoveTask` only supports sources that are the DLQ of another SQS queue. Failure destinations of Lambda (on-failure) and EventBridge (target DLQ) are not supported. The permission is dead, and least privilege says remove it.
+
+Required change in `iam/maintainers/maintainer-operator-policy.json`: keep `DeadLetterQueueRedriveBothEnvs` (move-task actions) on `truffe-pet-health-*-dlq` only. Add `FailureQueueTriageBothEnvs` with `sqs:ReceiveMessage` and `sqs:DeleteMessage` on `*-pets-failed` and `*-notifications-failed`. The operator policy has 511 bytes left, and this split adds about 150 to 200 bytes. Re-run the size check (`apply-iam.sh --dry-run`) and Access Analyzer, and add a README changelog line.
+
+Replay of a failed `ses-events` record: the message body is the Lambda invocation record, and `requestPayload` is the original event. The runbook (§6.5) should say that replay means invoking `ses-events` with that payload. In prod nobody holds that invoke today. Two options:
+- (a) add `function:truffe-pet-health-*-ses-events` to `InvokeMaintenanceFunctions`. Operators are MFA-gated and the writes are idempotent, but this lets an operator forge a bounce.
+- (b) accept that a missed suppression is caught by the next bounce or complaint, and by SES's own handling.
+
+**Recommended: (b) for now**, documented in the runbook, and revisited at SES enablement.
+
+## Area results
+
+### 1. Public unsubscribe route: PASS
+
+| Check | Evidence | Result |
+|---|---|---|
+| Token construction | `base64url(JSON {v:1, sub, p:'reminders', iat}) . base64url(HMAC-SHA-256)`. The key is the HKDF-SHA-256 subkey `unsubscribe` of `api/email-hmac-key` (`secrets.ts derive`), separate from `email-lookup`, `rate-subject` and `deletion-evidence`. Verification: length ≤ 1024, exactly 2 parts, strict base64url alphabet, constant-time `timingSafeEqual` after a length check, then `v`, `p`, non-empty `sub` and finite `iat`. It never throws on input | pass |
+| Binding to sub | `sub` sits inside the signed payload, and the effect is keyed only by `keys.userProfile(claims.sub)`. A token cannot be re-pointed to another account | pass |
+| Expiry | None, by spec (OQ-7, CL-20). See S-7 | accepted |
+| Oracle | Unknown, deleted and already-unsubscribed accounts all return the same `200 {status:'unsubscribed'}`: both conditional updates fail on `attribute_exists(PK)` or the flag, and `false` is returned. Bad format or bad signature returns 400 `invalid_token`, by spec. It reveals only that the signature is wrong, which an attacker already knows. The audit write runs only on a real change, a small timing difference that only the token holder can observe | pass |
+| Rate limit | `unsubscribe-ip` 30/h (HMAC `rate-subject` hash of the IP prefix, nothing raw stored). It runs after `validate`, so malformed tokens are refused before any DynamoDB or SSM call, and well-formed tokens are counted before the HMAC check. It fails open on a DynamoDB error, backed by the route throttle `POST /v1/email/unsubscribe` rate 1 / burst 5, confirmed in the synthesized prod stage. `initRateLimitDeps()` is called at load in `reminders/handler.ts`. See S-5, S-6 | pass |
+| GET not routed | The synthesized prod API has 72 routes. Only `POST /v1/email/unsubscribe` (`AuthorizationType: NONE`) matches, with no `ANY` or `$default`. `PUBLIC_ROUTES` holds only the POST key (the test asserts `GET` is not public). The in-Lambda router returns 405 for GET (`handler.test.ts`) | pass |
+| Body | Only an empty body, `{}`, or `List-Unsubscribe=One-Click` (strict schemas). Anything else returns 400 | pass |
+| Token in logs | The access log format has `routeKey` and no path or query. No `rawQueryString`/`rawPath` logging in `platform/`. Powertools `logEvent` off. `EmailRemindersUnsubscribed` carries no sub or token. The web link uses the fragment (`#t=`), never sent to CloudFront. Referrer-Policy is `strict-origin-when-cross-origin` | pass |
+
+### 2. Dev clock override: PASS
+
+- Config: `prod.ts allowClockOverride: false`, and `schema.ts` `superRefine` rejects `true` for prod (synth fails).
+- Infrastructure: `reminders.ts` and `account.ts` add `ALLOW_CLOCK_OVERRIDE: 'true'` only when the flag is set (absent otherwise, never `"false"`).
+- Synthesized templates: **0** occurrences of `ALLOW_CLOCK_OVERRIDE` in all 8 prod templates. 2 in dev (`notification-sweep`, `account-jobs`). The prod sweep env was checked key by key.
+- Code: `testSweep` throws `Sweep test mode is disabled in this environment` unless `process.env.ALLOW_CLOCK_OVERRIDE === 'true'` (strict equality). `run` and `probe` never read `asOf`.
+- Tests: `infra/test/constructs/reminders.test.ts` asserts the variable is absent from the whole prod template, and `workflows-stack.test.ts` does the same for `account-jobs`.
+
+### 3. SES event trust: PASS
+
+- Rule `truffe-pet-health-<env>-ses-events` (built only through `EnvScopedRule`, which fails synth without an env matcher): `source: aws.ses`, the 2 detail-types, `detail.mail.tags.ses:configuration-set: [truffe-pet-health-<env>-default]`. The dev and prod patterns are disjoint on the shared default bus. Sources starting with `aws.` cannot be sent through `PutEvents`, so the rule only receives real SES events.
+- Handler: strict Zod parse, then `SES_CONFIGURATION_SET` (set by CDK to the env set) must be in the tags, otherwise the event is ignored. A missing env variable also means ignored (fail closed). Transient bounces are ignored. The GSI2 lookup takes only `USER#…/PROFILE` items, and the update is conditional on `attribute_exists(PK) AND GSI2PK = :g` (no stale-index write).
+- Invoke surface: the Lambda permission allows `events.amazonaws.com` with `SourceArn` = the rule ARN only. The queue policy allows `SendMessage` from `events.amazonaws.com` with `aws:SourceArn` = the rule ARN, plus a TLS deny. In dev the deploy role and the operators can also invoke (S-10).
+
+### 4. PII in logs and emails: PASS
+
+- Addresses: `ses-events` logs counts and reasons only, and hashes addresses with `email-lookup` before the query. The mailer never logs the recipient (`SecurityEmailSkipped`/`Failed` carry the template and reason). The sender, sweep and materialise logs carry counts, status, error names and opaque ids (`petId`, `seriesId`, `seq`), never the sub, an address, a title or a pet name. The rate-limit table holds HMAC subjects only, and the audit row stores `sourceIpHash` only.
+- Email body (CL-19): greeting, pet name, item title, due date, time and state, links to `/app/calendar?occurrence=<id>`, settings and unsubscribe. No notes, owner address, phone, vet contact or document content. The subject comes from the catalogue (no user text, no header injection). Every user value is HTML-escaped (`escapeHtml`) and URL parts are `encodeURIComponent`-ed. `List-Unsubscribe` is emitted only when the API base is set (R-12). Tags `kind` and `env` hold no personal data.
+- Residual: S-8 (DLQ retention) and S-10 (dev capture).
+
+### 5. Least privilege of the new roles: PASS (with S-1, S-4)
+
+Synthesized prod, with Access Analyzer 0 findings on each.
+
+| Role | Statements (beyond `AWSLambdaBasicExecutionRole`, X-Ray `Put*` on `*`) | Boundary | Assessment |
+|---|---|---|---|
+| api-reminders | main table + `index/GSI1` only (literal ARNs, no `index/*`, no GSI2 or LSI1): Get, BatchGet, Query, Put, Update, Delete, BatchWrite, ConditionCheck. Audit: `PutItem` on the table ARN. SSM `GetParameter` on `api/cursor-hmac-key` and `api/email-hmac-key` | env boundary | tight. No Scan or PartiQL (also denied by the boundary) |
+| notification-sweep | main + GSI1 + GSI2: Get, BatchGet, Query, Put, Update, Delete, BatchWrite (no ConditionCheck, and none is used). `cognito-idp:AdminGetUser` on the env pool ARN. SSM `GetParameter(s)` on `messaging/from-email`, `messaging/configuration-set-name`, `api/email-hmac-key`. `ses:SendEmail` on identity + configuration-set ARN **only when an identity exists** (absent from both synths today) | env boundary | tight for its job (the sender writes markers, entries and notifications) |
+| ses-events | `Query` on `index/GSI2` only. `UpdateItem` on the main table. SSM `GetParameter` on `api/email-hmac-key`. SQS Send, GetAttributes, GetUrl on `notifications-failed` (on-failure destination) | env boundary | tight. S-4: optional `ForAllValues:StringLike dynamodb:LeadingKeys ["USER#*"]` on the UpdateItem (same pattern as `api-admin`) |
+| sweep schedule role | `lambda:InvokeFunction` on the sweep function ARN and `:*`. Trust `scheduler.amazonaws.com` with `aws:SourceAccount` | env boundary | S-1 |
+
+All 4 roles carry the env permissions boundary. There is no `iam.User`, no access key and no `*` action. The boundary headroom (60/95) and the CFN execution policies are unchanged.
+
+## Hand-offs
+
+- **aws-infrastructure-engineer**: S-1 (trust `aws:SourceArn` = schedule-group ARN, plus a test), S-2 (synth guard plus tests). Optional: S-4.
+- **aws-iam-security-engineer**: S-3 (operator policy split, size check, Access Analyzer, README changelog).
+- **technical-writer**: runbook §6.5 (no move task; replay option (b)), SES checklist refers to the S-2 guard, S-8 in the privacy register.
+- **backend-developer** (follow-up, after OQ-1): S-5, e.g. watch 429s on the route, and consider keying the limit on the token `sub` after the signature check.
+- **frontend-developer** (follow-up): S-9, `history.replaceState` to strip the fragment after reading it.

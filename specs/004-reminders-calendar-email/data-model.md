@@ -1,6 +1,6 @@
 # Data model deltas: 004-reminders-calendar-email
 
-> Version 1.1 · 2026-12-24 · Author: se-architect; reviewed and amended by dynamodb-data-modeler in T002 (findings in §9; amendments marked **(T002)**). Global data model updated to **v1.6**.
+> Version 1.2 · 2026-12-24 · Author: se-architect; reviewed and amended by dynamodb-data-modeler in T002 (findings in §9; amendments marked **(T002)**) and in T038 after the code review (decisions in §10; amendments marked **(T038)**). Global data model updated to **v1.6** (v1.2 adds attributes only, see §10.6).
 > Base: global data model v1.5 (`docs/architecture/data-model.md`), `packages/shared/src/model/keys.ts`, 003 data model (`specs/003-pet-profiles-weight/data-model.md`).
 > Scope: F-019, F-020, F-021 (FR-083 to FR-107) and CL-01 to CL-28 of [spec.md](./spec.md). **No new table, no new index, no capacity, stream or TTL setting change.**
 
@@ -18,6 +18,7 @@
 | 8 | `UserProfile`: `notify.overdueFollowUps` (optional, default true), `emailDeliveryStatus = suppressed` + `emailSuppressedAt` + `emailSuppressedReason` (writer `ses-events`) | §2.9 |
 | 9 | Rate-limit scopes of 004 | §2.10 |
 | 10 | **(T002)** Review amendments: entry `outcomes`, `retrySlot` and the planned-`slot` guard; email retry by re-queue; marker `failed` only on an SES error answer; deterministic `at` for notification ids; counter consistency with `notificationsReadBefore`; reminder notifications carry `petId` and are deleted by the pet purge; `doneKey`; capacity columns recomputed. No key format change | §2-§7, §9 |
+| 11 | **(T038)** Code-review decisions: `ReminderSeries.materialisedSeqs` (NS, exact override set, replaces the COUNT cap); `NotificationEntry.groupFailures` and the generalised `retrySlot` (a failing or unknown group is moved aside, the watermark never waits for one user); new skip reasons `SENDER_ERROR`, `SES_UNKNOWN`; the sender never delivers an entry queued in a future slot; late entries of a consumed marker are deferred, not lost. No key format change, no index, no capacity change | §10 |
 
 `keys.ts` deltas (T003):
 - `keys.notificationEntry(sub, occ, lead)` (no channel) and `keys.digestEntry(sub, mondayDate)`;
@@ -52,6 +53,7 @@ Shared example ids (global model §5): owner `sub = 5f0c9a2e-6c1b-4d3e-9f7a-2b1c
 | `notes` | S | ≤ 2,000 (never logged) |
 | `sourceRecordId`, `sourceTripId` | S | optional `Id26` |
 | `currentSeq` | N | the seq of the current pending occurrence, absent when ended |
+| `materialisedSeqs` | NS | **(T038, §10.1)** the seqs of the stored `OCC` items of this series with `currentSeq < seq < endsBeforeSeq` (overrides, any state). Absent when empty. Maintained in the same transaction as every write that changes that set; the calendar and the digest exclude them from the projection; `size()` is the CL-09 cap. Internal: stripped from the export |
 | `state` | S | `active` \| `ended` \| `cancelled` |
 | `cancelReason` | S | `user` \| `pet_inactive` |
 | `splitFrom` | M | `{ seriesId, seq }` when created by a split |
@@ -143,12 +145,13 @@ After "done" on 2026-12-03 (`repeatFrom = completion`): `state = done`, `complet
 | `GSI2PK`, `GSI2SK` | S | while `status = pending` only: `SLOT#<utcSlot>#<shard>` / `<sub>#<SK>` (`gsi2.slot`; shard = `fnv1a32(sub) % 4`) |
 | `kind` | S | `reminder` \| `followup` \| `snooze` \| `digest` |
 | `status` | S | `pending` \| `sent` \| `skipped` \| `cancelled` (**reserved: `#status`**) |
-| `reason` | S | when skipped: `NO_SENDER`, `NOT_ALLOW_LISTED`, `SUPPRESSED`, `EMAIL_DISABLED`, `FOLLOWUPS_DISABLED`, `NOT_PENDING`, `SNOOZED`, `PET_NOT_ACTIVE`, `USER_NOT_ACTIVE`, `EMAIL_UNVERIFIED`, `TOO_LATE`, `empty` (digest) |
+| `reason` | S | when skipped: `NO_SENDER`, `NOT_ALLOW_LISTED`, `SUPPRESSED`, `EMAIL_DISABLED`, `FOLLOWUPS_DISABLED`, `NOT_PENDING`, `SNOOZED`, `PET_NOT_ACTIVE`, `USER_NOT_ACTIVE`, `EMAIL_UNVERIFIED`, `TOO_LATE`, `empty` (digest), `SES_ERROR`, `TEST_CAPTURE` (dev), **(T038)** `SENDER_ERROR` (the group kept failing, §10.2) and `SES_UNKNOWN` (the email outcome stayed unknown, never resent, §10.2) |
 | `channels` | SS | `inapp` and/or `email` (from the series at planning time). Digest: `email` |
 | `petId`, `occurrenceId` | S | `occurrenceId = <petId>.<seriesId>.<seq6>` |
 | `localDate`, `localTime` | S | the local send date. `localTime` is set only for lead 0 on a timed item (the due time, OQ-4); otherwise the profile `sendTime` applies. Re-planning needs only the entry (§5.3) |
 | `sendAtUtc`, `slot` | S | computed instant and its 5-min slot. **(T002, F-05)** `slot` is the **planned** slot: it names the email marker (`SENT#<slot>#email`) and the in-app dedupe key, and it is the guard of every sender write (§5.5). After an SES failure the entry is re-queued in a later slot through `GSI2PK` only; `slot` does not change |
-| `retrySlot` | S | **(T002, F-05)** only while an email retry is queued: the slot in `GSI2PK` (≠ `slot`) |
+| `retrySlot` | S | **(T002, F-05)** only while an email retry is queued: the slot in `GSI2PK` (≠ `slot`). **(T038)** also set while the entry is moved aside after a group failure or an unknown email outcome (§10.2). Invariant: the slot of `GSI2PK` is always `retrySlot ?? slot` |
+| `groupFailures` | N | **(T038, §10.2)** how many times the sweep moved this entry aside because its user group threw. ≤ 3, then `skipped: SENDER_ERROR` |
 | `outcomes` | M | **(T002, F-07)** per-channel result, for example `{ inapp: 'sent', email: 'skipped:NO_SENDER' }`. `status` is the entry's overall state (`sent` when at least one channel delivered). A retry run skips the channels already in `outcomes` |
 | `computedWith` | M | `{ timeZone, sendTime }` used for `sendAtUtc` (the sender skips and re-plans an entry whose `computedWith` no longer matches the profile, R-1) |
 | `attempts` | N | email send attempts (≤ 3, CL-18) |
@@ -220,7 +223,7 @@ Transitions:
 - `PutItem` `state = sending` with `attribute_not_exists(PK)`.
 - `sending → sent | skipped | failed`: unconditional update by the same run. **(T002, F-06)** `failed` only when SES **answered** with an error (throttling, 4xx, 5xx response). A timeout, a network error or any unknown outcome after the call leaves `sending`: the email may have been accepted, so it is never retried (the 15-minute rule below raises the alarm).
 - `failed → sending`: `#state = :failed AND attempts < :three` (a later run, slot ≤ 24 h old).
-- A `sending` marker older than 15 minutes is never taken over. The run logs `StuckSending` and ends with an error (CD-2 alarm).
+- A `sending` marker older than 15 minutes is never taken over. The run logs `StuckSending` and ends with an error (CD-2 alarm). **(T038, §10.2)** The age is measured from `updatedAt ?? at` (a retry `failed → sending` restarts the clock, CR-04). A `sending` marker no longer holds the slot: the entries are moved aside until the marker is 15 minutes old, then finalised `skipped: SES_UNKNOWN` (the marker stays `sending` as evidence until its TTL).
 - **(T002, F-06)** A marker in `sent` or `skipped` whose entries are still pending (a run crashed after SES and before the entry updates): the sender **finalises** the entries listed in `entrySks` (terminal status, `REMOVE GSI2*`) without calling SES.
 
 **(T002, F-05) How a failed email is retried.** The sweep never queries a slot again once `lastSlot` has passed it, so an entry left pending in its original slot would never be read. On `failed`, the sender therefore re-queues each entry of the group: `SET attempts = attempts + 1, retrySlot = :r, GSI2PK = SLOT#<r>#<shard>, GSI2SK = <sub>#<SK>` with `#status = :pending AND #slot = :slot`, where `r = nextSlotAfter(now + 5 min × 2^(attempts − 1))` (about 10, then 15 minutes later). The run that reads the retry slot groups the entries by `(user, entry.slot)`, so a retried entry uses the marker of its **planned** slot (`failed → sending`) and is never merged with entries of another slot. After the third failure, or when `slot` is more than 24 h old, the entries become `skipped: SES_ERROR`. This keeps CL-18 ("retried at most 3 times within 24 h") without re-reading old slots.
@@ -306,7 +309,7 @@ Transitions:
 - **Lease**: `UpdateItem SET leaseUntil = :until, leaseOwner = :me, runAt = :now`, condition `attribute_not_exists(leaseUntil) OR leaseUntil < :now`. `:until` = now + 270 s.
 - **Advance**: `SET lastSlot = :slot, runAt = :now ADD #v :one` with `lastSlot = :old AND leaseOwner = :me` (**(T002)** first advance after the seed: `attribute_not_exists(lastSlot) AND leaseOwner = :me`). One write per slot.
 - **Release**: `REMOVE leaseUntil` with `leaseOwner = :me`.
-- **First run** (item absent): `lastSlot = slotFloor(now) − 1 slot` (no back-fill; global model §15 seeds rule).
+- **First run** (item absent): `lastSlot = slotFloor(now) − 1 slot` (no back-fill; global model §15 seeds rule). **(T038, CR-03)** The seed is persisted by the lease update (`SET …, lastSlot = if_not_exists(lastSlot, :seed)`), so `advance` always uses `lastSlot = :old AND leaseOwner = :me` and the `attribute_not_exists(lastSlot)` branch goes.
 - **Test mode** (CL-28) never reads or writes this item.
 
 ### 2.9 UserProfile (`USER#<sub>` / `PROFILE`), changed attributes
@@ -364,7 +367,7 @@ No `Scan`, no new index, no capacity change. **Reserved words** (D16): every exp
 ## 4. Transactions and conflicts
 
 - **Sizes**: create 3, done/skip ≤ 4, split ≤ 55 (≤ 50 overrides + 4 + the `META` check, CL-09), mark-read 2, `writeNotification` 2, grouped sender notifications ≤ 100 (≤ 99 puts + `COUNTERS`). All within 100 items and 4 MB.
-- **(T002, F-11) Override cap**: the 50-override bound of CL-09 is enforced when an override is **created** (edit `this`, reschedule or skip of a projected occurrence): `Query PK=PET#<petId>, SK BETWEEN 'OCC#<seriesId>#<currentSeq + 1, 6 digits>' AND 'OCC#<seriesId>#999999'`, `Select: COUNT`; ≥ 50 → issue `too_many_overrides`. The split then always fits in one transaction.
+- **(T002, F-11) Override cap**: the 50-override bound of CL-09 is enforced when an override is **created** (edit `this`, reschedule or skip of a projected occurrence): `Query PK=PET#<petId>, SK BETWEEN 'OCC#<seriesId>#<currentSeq + 1, 6 digits>' AND 'OCC#<seriesId>#999999'`, `Select: COUNT`; ≥ 50 → issue `too_many_overrides`. The split then always fits in one transaction. **(T038, §10.1, CR-08)** Superseded: the cap is the condition `attribute_not_exists(materialisedSeqs) OR size(materialisedSeqs) < :cap` on the series `Update` inside the materialise transaction, so it is exact under concurrency and the COUNT query is removed.
 - **Condition failures** (003 D4) go only through `platform/ddb-errors.ts` (`cancellationReasons`, `conditionFailedItem`). The mapper reads every reason code first:
   - `TransactionConflict`, `ThrottlingError` and `ProvisionedThroughputExceeded`: bounded retry (3 attempts, jittered), then 503. **Never** 404 or 409.
   - `META` ConditionCheck failed: owner mismatch or missing → 404; status not active → 409 `RESOURCE_READ_ONLY` `{ reason: 'pet_not_active' }`.
@@ -415,10 +418,12 @@ An entry holds `localDate` and, for timed lead 0, `localTime`. A new time zone o
    - Stop when the 240 s budget is spent (the remaining slots are left for the next run). **(T002)** Stopping in the middle of a slot is safe: `lastSlot` stays on the previous slot, the processed entries have lost their `GSI2*` (a stale eventually consistent read of them is dropped by the sender's SC re-read), and their markers exist.
 3. Release the lease. Log `SweepRun`. If `lastSlot < slotFloor(now − 15 min)`, throw `NotificationBacklogError` after the release.
 
+**(T038, §10.2, CR-02)** A slot is no longer held by one user: a group that throws is moved aside (`groupFailures`, re-queue 10 minutes later, `SENDER_ERROR` after 3), and a group whose email outcome is unknown is moved aside by the sender until its marker is 15 minutes old. The slot is held only when the circuit breaker opens (3 consecutive failing groups: a systemic outage) or when moving a group aside fails.
+
 ### 5.5 Sender per user group (`sender.ts`)
 
 1. Read the profile. If the user is not `active`, skip every entry (`USER_NOT_ACTIVE`).
-2. Read the entries, occurrences, series and pets. Drop the entries that are expired or no longer pending. **(T002)** Sub-group the entries by their planned `slot` (a retried entry keeps its own, §2.4). Entries whose series is not `active` are skipped `NOT_PENDING` (a cancel that crashed before its occurrence step, 004-F).
+2. Read the entries, occurrences, series and pets. Drop the entries that are expired or no longer pending. **(T038, §10.3, CR-05)** Leave untouched (no write) the entries whose queue slot `retrySlot ?? slot` is after `slotFloor(now)`: they were moved to a future slot after the sweep's eventually consistent read and are delivered there. **(T002)** Sub-group the entries by their planned `slot` (a retried entry keeps its own, §2.4). Entries whose series is not `active` are skipped `NOT_PENDING` (a cancel that crashed before its occurrence step, 004-F).
 3. Apply the per-entry checks of CL-18. The digest content is computed at send time (AP-22).
 4. **In-app**: for each deliverable entry with `inapp` in its channels, call `writeNotification`.
 5. **Email**: when at least one deliverable entry needs email, check the email-level conditions (`emailReminders`, suppression, a verified email, the allow-list, a configured sender). If one fails, write the marker `skipped` with its reason (no SES call). Otherwise follow the §2.4 marker protocol: render (FR/EN, with the digest section if any), call SES `SendEmail` (headers and tags per CL-19), and mark the marker `sent` with `sesMessageId`. On an SES error, the marker is `failed` and the entries' `attempts` grows by 1. The entries stay pending only while `attempts < 3` and the slot is ≤ 24 h old; after that they are `skipped: SES_ERROR`.
@@ -527,3 +532,233 @@ Month 12 (2,000 MAU, ≈ 1,000 emails in the 09:00 Paris slot), prod on-demand:
 ### 9.5 Global model v1.6
 
 Written in `docs/architecture/data-model.md`: §4.1 entry SK (D5) and `CalendarFilter`, `Notification` id; §5 examples (entries, digest, marker, notification, counters, filter, series, watermark), 004 `PROFILE` writers and rate-limit scopes; §3 GSI2 `EMAIL#` reader; §6 AP-16 to AP-24 rows; §7 rewritten for one entry per occurrence × lead, the in-process sender (CD-1 A), retries and the peak numbers; §8 TTL; §9 transaction sizes; §11 pet-purge notification coverage; §12 item sizes; §17 open point #2 closed (D14).
+
+## 10. Review (T038, dynamodb-data-modeler)
+
+Input: `docs/quality/004-reminders-calendar-email/code-review.md` (CR-01, CR-02, CR-04, CR-05, CR-08, CR-09, CR-10) and the code of `reminders/{calendar,occurrences,series}.ts`, `notifications/{sweep,sender,materialise,digest}.ts`. **No key format change, no new index, no capacity, stream or TTL setting change, no `Scan`.** Two new attributes (`ReminderSeries.materialisedSeqs`, `NotificationEntry.groupFailures`), one widened attribute (`retrySlot`) and two new skip reasons (`SENDER_ERROR`, `SES_UNKNOWN`).
+
+### 10.1 CR-01 and CR-08: `materialisedSeqs` on the series (option a)
+
+**Decision: option (a).** The series carries the exact set of its stored overrides. Option (b), one `Query` per series, is rejected:
+- it costs one request per active series on **every** calendar read (VH frequency): about 6 queries and 3 RCU for a typical user, and 50 RCU or more per view at 100 series, against dev's 11 base RCU;
+- the digest (AP-22) would need the same queries;
+- the cap would stay a soft COUNT.
+
+With (a), both readers use the series items they already read, and the cap becomes exact.
+
+**Invariant.** `materialisedSeqs` = { `seq` | the item `OCC#<seriesId>#<seq6>` exists and `currentSeq < seq` and (`endsBeforeSeq` is absent or `seq < endsBeforeSeq`) }, whatever the item's `state`. The attribute is absent when the set is empty (DynamoDB has no empty sets, and a `DELETE` that empties a set removes the attribute).
+
+This corrects the review's wording ("removed when the occurrence closes"). A skipped override after `currentSeq` is still stored and must still hide its projected twin, so closing it changes nothing. A seq leaves the set only in two cases: `currentSeq` moves past it, or its item is deleted.
+
+**Writers.** All in existing transactions or updates. `#ms` = `materialisedSeqs`. The DocumentClient marshals a JS `Set<number>` to `NS` and returns `NS` as a `Set<number>` (read it with `asArray`).
+
+| Writer | Today | v1.2 |
+|---|---|---|
+| `materialise()` (skip, edit `this` and reschedule of a **projected** occurrence) | `ConditionCheck RSER` `#version = :v AND #state = :active` | `Update RSER` · `UpdateExpression: 'ADD #ms :seq'` · `ConditionExpression: '#version = :v AND #state = :active AND (attribute_not_exists(#ms) OR size(#ms) < :cap)'` · names `#version`, `#state`, `#ms` · values `:v` = `ctx.series.version`, `:active`, `:seq` = `new Set([ref.seq])`, `:cap` = `OVERRIDE_CAP` (50) · `ReturnValuesOnConditionCheckFailure: ALL_OLD`. **No `version` bump and no `updatedAt`**, so the `If-Match` (the series version) of the other projected occurrences still holds. The transaction order stays [Put `OCC`, Update `RSER`, `META` check] |
+| `materialise()` failure mapping | reason 1 → 404 / 409 | reason 1 (`RSER`): `item.ownerId ≠ sub` → 404. `item.version = :v AND item.state = 'active'` (so only the size failed) → 400 `VALIDATION_FAILED` `too_many_overrides`, as today. Otherwise → 409 `VERSION_CONFLICT` with the series view |
+| `assertOverrideCapacity()` | SC `COUNT` query before the transaction | **deleted** (replaced by the size condition) |
+| `closeCurrent()` series update, `candidate ≠ null` | `SET currentSeq = :cs, …` | append ` DELETE #ms :passed`, where `:passed` = `new Set([seq, seq + 1, …, candidate.seq])` (every integer from the closed seq to the new `currentSeq`, inclusive; ≤ 52 values). It is recomputed on every loop turn, because `candidate` moves when the next seq already holds a closed item. It needs no read: it removes every seq that `currentSeq` passes, including one that a concurrent `materialise` added between our read and our commit (that `materialise` does not bump the version) |
+| `closeCurrent()` series update, `candidate = null` (ended) | `REMOVE currentSeq, GSI1PK, GSI1SK` | `REMOVE currentSeq, GSI1PK, GSI1SK, #ms`. Do not also `DELETE #ms`: one path cannot appear in two clauses |
+| `splitSeries()` old series update | `#version = :v AND ownerId = :sub` | let `S = asArray<number>(ctx.series.materialisedSeqs)` and `n = S.length`. **Condition:** add `AND size(#ms) = :n` when `n > 0`, or `AND attribute_not_exists(#ms)` when `n = 0`. This closes a race that the version check cannot see: a concurrent `materialise` at a seq ≥ split would have left a pending override orphaned. A failure maps to the existing 409. **Update:** `oldEnds` → add `#ms` to `REMOVE`; otherwise `DELETE #ms :gone` with `:gone` = `new Set(S.filter(s => s >= seq))`, and the clause is omitted when that set is empty. The new series starts without the attribute |
+| No change | | `createSeries` (absent); cancel (a cancelled series is never projected, so the set is left as it is); delete (`RSER` is deleted last); pet purge; skip of a pending override (the item stays); edit of a stored override (the seq does not change) |
+
+**Readers.**
+- `calendar.ts`: `materialisedSeqs: new Set([...(storedSeqs.get(seriesId) ?? []), ...asArray<number>(series.materialisedSeqs)])`. Keep `storedSeqs`, which covers the GSI1 lag of the series copy.
+- `digest.ts` has **the same bug (new finding DM-1)**. `expandSeries` is called without `materialisedSeqs`, so the digest repeats a rescheduled override at its original date. It also lists as "upcoming" a projected occurrence that the user skipped from the calendar (`skipped`, which `seen` does not hold). Pass `materialisedSeqs: new Set(asArray<number>(s.materialisedSeqs))`.
+- Export: add `'materialisedSeqs'` to `EXPORT_STRIPPED_ATTRIBUTES` (`packages/shared/src/account/export-archive.ts`). It is internal state, like `version`.
+
+**Capacity.**
+
+| Operation | Effect |
+|---|---|
+| `materialise` | `ConditionCheck RSER` (2 WCU) becomes `Update RSER` (2 base WCU in the transaction, plus **1 GSI1 WCU**, because `RSER` carries GSI1 keys and the projection is ALL). The SC `COUNT` query is removed (≥ 1 RCU, up to ≈ 10 RCU for 50 overrides). Net: +1 GSI1 WCU and −1 to −10 base RCU per override creation (M frequency) |
+| `closeCurrent`, split | no new item. `RSER` grows by ≤ 50 numbers (≈ 0.2 KB). A series close to 1 KB (long notes) can cross into 2 KB, which adds 2 base WCU and 1 GSI1 WCU to its transactional writes. Accepted |
+| AP-17, AP-22 | no new request. ≤ 0.2 KB more per series on GSI1 reads that already happen: 0 RCU typical, ≈ 3 RCU worst case (100 series) |
+
+**Migration: none.** There is no prod data. Dev series that got overrides before the deploy have no set: their ghosts stay until `currentSeq` passes those overrides or the series is deleted, and their cap counts from zero. Dev data is test data, so there is no backfill. To clean a dev series by hand, delete it and create it again.
+
+**DynamoDB semantics to confirm in the T043 acceptance run** (the unit tests mock the SDK):
+- a `DELETE` of absent elements, or on an absent attribute, is a no-op;
+- a `DELETE` that empties the set removes the attribute;
+- `size()` on an absent attribute is false, hence the `attribute_not_exists OR size` form.
+
+The UpdateExpression guide confirms the clause grammar (`SET`, `REMOVE`, `ADD` and `DELETE` in one expression, each once, and no path in two clauses).
+
+### 10.2 CR-02 (and CR-04, CR-10): the watermark never waits for one user
+
+**Decision.** The sweep no longer holds a slot because of one user group. There are two cases:
+- **A**: a group that throws is moved aside by the sweep, with a failure counter.
+- **B**: a group whose email outcome is unknown is moved aside by the sender until its marker is 15 minutes old, and is then finalised without ever being resent.
+
+The slot is held only for systemic failures (the circuit breaker, or a failed park).
+
+`GroupResult.status = 'in_flight'` and `SlotState.held` are removed.
+
+**A. A group throws (sweep).** `walkPartition.flush` catches the error and calls `parkFailedGroup(sub, sks, readPk, now)`. This is a new export of `sender.ts`; the sender owns every entry write. `readPk` is the partition just read (`SLOT#<slot>#<shard>`).
+
+For each SK:
+
+1. Re-queue:
+   - `UpdateItem USER#<sub> / <sk>`
+   - `SET GSI2PK = :g2pk, GSI2SK = :g2sk, retrySlot = :r ADD groupFailures :one`
+   - Condition: `#status = :pending AND GSI2PK = :readPk AND #slot >= :oldest AND (attribute_not_exists(groupFailures) OR groupFailures < :lastTry)`
+   - Values:
+     - `:r` = `nextSlotAfter(now + 10 min)`, and `:g2pk`/`:g2sk` = `gsi2.slot(:r, sub, sk)`;
+     - `:oldest` = `slotFloor(now − 24 h)` (CL-18 window on the planned slot);
+     - `:lastTry` = `MAX_GROUP_FAILURES − 1` = 2.
+   - `ReturnValuesOnConditionCheckFailure: ALL_OLD`.
+2. On `ConditionalCheckFailed`, read `old` with `conditionFailedItem`:
+   - If `old` is absent, `old.status ≠ 'pending'`, or `old.GSI2PK ≠ :readPk`, **leave it**. It was finalised, re-planned or moved meanwhile (F-08).
+   - Otherwise (third failure, planned slot more than 24 h old, or a malformed entry without `slot`), **finalise it**:
+     - `SET #status = :st, #outcomes = :o, sentAt = :now, expiresAt = :ttl[, #reason = :r] REMOVE GSI2PK, GSI2SK, retrySlot ADD groupFailures :one`
+     - Condition: `#status = :pending AND GSI2PK = :readPk`.
+     - `:o` = `old.outcomes`, plus `'skipped:SENDER_ERROR'` for each channel of `old.channels` that has no outcome yet.
+     - `:st` = `sent` if one outcome is `sent`, else `skipped` with `#reason = SENDER_ERROR` (the `finalise` rule of §2.3).
+     - A condition failure here means "leave it".
+
+The guard is the GSI2 key, not the planned slot. The sweep holds keys only (GSI2 is KEYS_ONLY), and "still queued in the partition I read" is exactly the property that matters. An entry re-planned into the same slot legitimately belongs to the failing group.
+
+**Constants:**
+- `MAX_GROUP_FAILURES = 3`, aligned with the 3 email attempts of CL-18;
+- `GROUP_RETRY_DELAY_MS = 10 min`, fixed;
+- the three tries span about 20-30 minutes.
+
+**Retry run.** Slot `:r` reads the parked entries with the user's other entries. The sender still groups by planned slot (`eff`), so they keep their own marker and in-app dedupe key (F-05):
+- a repeated `writeNotifications` is a no-op (deterministic ids);
+- the marker protocol decides about the email (case B if it was left `sending`).
+
+**Circuit breaker.**
+- `consecutiveFailures` is kept per run and reset by every group that returns.
+- When a failure brings it to `SWEEP_BREAKER_FAILURES = 3`, that group is **not** parked, `state.halted = true`, and the run stops without advancing the slot, as in v1.1. A dependency outage (dev throttling, Cognito, SSM) then does not burn the three tries of every user and turn a whole slot into `SENDER_ERROR`. The first two groups of the streak have used one try each.
+- If `parkFailedGroup` itself throws, the run also halts.
+
+**Errors and alarm (CD-2).** The run throws `SweepGroupError` after the release when one of these happened:
+- the breaker opened;
+- a park failed;
+- at least one entry was finalised `SENDER_ERROR`.
+
+A parked group that will be retried logs `SweepGroupFailed` (`errorName` only) and the metric `SweepGroupParked`, and does not fail the run. The metric `SenderErrorSkipped` counts the terminal entries.
+
+**B. Unknown email outcome (sender, nothing thrown).** This covers every place that sets `in_flight` today (`sender.ts:905, 915, 981, 1002, 1018, 1031`):
+- `deliver()` returned `answered = false`;
+- the existing marker is `sending`;
+- the marker put failed but the read found nothing;
+- `retryMarker` lost the race.
+
+They all go through one helper, `settleUnknown(ctx, slot, emailList, marker?)`. Let `touched` = `Date.parse(marker.updatedAt ?? marker.at)`, or `now` when this run has just called SES or the marker is unknown. **(CR-04)** `readMarker` projects `updatedAt`.
+- If `now − touched > STUCK_SENDING_MS` (15 min), the group is **stuck**:
+  - there is no SES call;
+  - each entry is finalised with `email: 'skipped:SES_UNKNOWN'`: status `sent` if its in-app was delivered, else `skipped` with reason `SES_UNKNOWN` **(CR-10)**;
+  - the marker stays `sending` as evidence until its TTL;
+  - the run logs `StuckSending` (slot) and the metric `StuckSending`, and sets `result.stuck = true`;
+  - the sweep advances and throws `StuckSendingError` at the end of the run.
+- Otherwise the group is **moved aside**:
+  - `SET retrySlot = :r, GSI2PK = :g2pk, GSI2SK = :g2sk, #outcomes = :o`, with the F-08 guard `#status = :pending AND #slot = :slot`;
+  - `:r` = `nextSlotAfter(max(now, touched + 15 min))`;
+  - `:o` carries the in-app `sent` of step 4, so the retry does not redo it;
+  - `attempts` and `groupFailures` do not change;
+  - `result.parked += n`.
+
+  The loop is bounded: slot `:r` is read after the 15-minute mark. There the marker is either resolved (`sent` or `skipped` → finalised from `entrySks`, F-06; `failed` → the normal retry) or still `sending`, which is the stuck case and is terminal.
+
+**Never resend.** Only two transitions lead to an SES call: a new marker (`attribute_not_exists`) and `failed → sending`. Neither applies to a `sending` marker. **Narrow the unknown window** (same change): in `processSlot`, call `readAccount`, `signUnsubscribeToken` and `renderReminderEmail` **before** `putMarker('sending')` or `retryMarker`. A throw there (Cognito, SSM) then leaves no `sending` marker, and the retry can still send. Only `sendPace()` runs between the marker write and `deliver()`.
+
+**How StuckSending relates.** StuckSending is now the terminal step of case B, not a slot hold. It alarms once per stuck group, the entries record `SES_UNKNOWN` (NFR-006 debugging), and the marker keeps the evidence.
+
+**Invariants kept:**
+- **F-05**: an email retry re-queues through GSI2 and keeps `slot`. A park uses the same mechanism, and a later SES failure overwrites `retrySlot`.
+- **F-06**: `failed` only when SES answered, an unknown outcome is never resent, and the run finalises from `entrySks`.
+- **F-08**: every park write is guarded, by status + GSI2 key in case A and by status + planned slot in case B.
+- **FR-102**: one email per user and planned slot.
+- Mid-slot budget stop: unchanged.
+- §2.3 invariant: the slot of `GSI2PK` is `retrySlot ?? slot`.
+
+**Capacity.**
+- A parked entry costs 1 base WCU and 2 GSI2 WCU (key change).
+- A terminal entry costs 1 base WCU and 1 GSI2 WCU (index delete).
+- A failing group of 3 entries costs about 3 base and 6 GSI2 WCU per try. This is negligible, and the breaker also protects dev's 3 GSI2 WCU.
+
+**Test mode:** no parking. A throw fails the test call, as today.
+
+### 10.3 CR-05: no delivery before the queue slot; late entries are deferred, not lost
+
+**Rule 1 (future queue slot).**
+- The entry `BatchGet` also projects `retrySlot`.
+- After the expiry and `pending` filters, an entry with `(retrySlot ?? slot) > slotFloor(now)` is dropped from the group with **no write** (`result.deferred += 1`). It is still pending in its future partition and will be delivered there.
+- The rule applies before the lazy re-plan, and `now` comes from `deps.now()`, so test mode's `asOf` is respected.
+- A stale entry in an old slot passes the rule (its slot is in the past).
+
+**Rule 2 (marker already `sent` or `skipped`, entries not in its `entrySks`)** in `handleExisting`. After rule 1, these entries come only from three sources: the lazy catch-up (`eff` = an earlier slot whose email already went), a test-mode marker on a real slot (CR-09), or a residual race. v1.1 settled them `NOT_PENDING` and lost their email. Now:
+1. If `skipReason` (an email-level condition computed in this run) is set → `skipped:<skipReason>`. The condition is about the user and holds now.
+2. Else, if `slotToDate(e.slot) < now − 24 h` → `skipped:TOO_LATE`.
+3. Else **defer** (`deferEntry`):
+   - `SET #slot = :next, sendAtUtc = :nextIso, GSI2PK = :g2pk, GSI2SK = :g2sk, computedWith = :cw, #outcomes = :o REMOVE retrySlot`, with the F-08 guard on the old slot;
+   - `:next` = `nextSlotAfter(now)`, and `:cw` = the current profile.
+   - This is a re-plan, not a retry: the entry gets the next slot's marker and joins the user's other entries of that slot in one email (FR-102).
+   - `:o` keeps the in-app `sent` of step 4. The in-app dedupe key changes with the slot, so `outcomes` must be persisted in this same write, otherwise the in-app notification would be written twice.
+   - `:cw` stops the lazy re-plan from pulling the entry back to the consumed slot.
+   - `expiresAt` is unchanged.
+   - Bounded: the next slot's marker cannot exist yet, because rule 1 forbids early delivery and the catch-up targets past slots only. Otherwise rule 2 applies again, and the 24-h branch ends it.
+
+The `own` entries (listed in `entrySks`) are unchanged: they are finalised from the marker (F-06).
+
+### 10.4 CR-09 and CR-10
+
+| ID | Decision | Reason |
+|---|---|---|
+| CR-09 | **Accept**, plus a runbook line | Dev only: `ALLOW_CLOCK_OVERRIDE`, and an infra test asserts it is absent in prod. Test mode processes the user's **real** entries and finalises them `TEST_CAPTURE` by design (CL-28), so a later real run that finds a `TEST_CAPTURE` marker finalises only entries that test mode had already claimed (`entrySks`). After §10.3 rule 2, the entries it does not list are deferred, not lost. A distinct SK `SENT#<slot>#email-test` would add a key variant with no prod benefit. Runbook: "test mode consumes the selected slot's entries for that user; create a new reminder to test again" |
+| CR-10 | **Fix now** (folded into §10.2 B) | The move-aside design needs a terminal state to bound its loop, and the entry state then matches reality for NFR-006 debugging. No extra cost |
+| CR-04 | Fix now (folded into §10.2 B) | Measuring from `updatedAt ?? at` prevents an early alarm after a retry, which would now also finalise the entries too early |
+| CR-03 | Fix now as the review says (§2.8 amended) | Independent of the rest and compatible with it |
+
+### 10.5 Change list (backend-developer, one pass)
+
+| File | Changes |
+|---|---|
+| `services/api/src/reminders/occurrences.ts` | Delete `assertOverrideCapacity` and its call. `materialise`: the `RSER` `ConditionCheck` becomes the §10.1 `Update` and gets the new failure mapping. `closeCurrent`: `DELETE #ms :passed`, or `#ms` in `REMOVE` when the series ends (recomputed on each loop turn, `#ms` in the names). `splitSeries`: size condition plus `DELETE #ms :gone` or `REMOVE #ms` |
+| `services/api/src/reminders/calendar.ts` | Union of `series.materialisedSeqs` into `materialisedSeqs` (`asArray`) |
+| `services/api/src/notifications/digest.ts` | Pass `materialisedSeqs` to `expandSeries` (DM-1) |
+| `packages/shared/src/account/export-archive.ts` | Add `'materialisedSeqs'` to `EXPORT_STRIPPED_ATTRIBUTES` |
+| `services/api/src/notifications/sender.ts` | Constants `MAX_GROUP_FAILURES = 3` and `GROUP_RETRY_DELAY_MS = 600_000`. Remove `'in_flight'` from `GroupResult` and add `parked` and `deferred`. Project `retrySlot` and apply rule 1. `readMarker` projects `updatedAt`. New `settleUnknown` (stuck → `SES_UNKNOWN`, else park with the guard), which replaces the 6 `in_flight` sites. `handleExisting` applies rule 2 with the new `deferEntry`. `processSlot` reads the account and renders before the marker write. New export `parkFailedGroup(sub, sks, readPk, now)` (§10.2 A, two-step, `ALL_OLD` through `platform/ddb-errors.ts`). Update the header comment |
+| `services/api/src/notifications/sweep.ts` | Replace `SlotState.held` with `halted`, and add `parkedGroups` and `senderErrors`. `flush` catch: park, or halt (breaker 3, or a failed park). Reset `consecutiveFailures` on success. Add `parkGroup` to `SweepDeps` (injectable, default `parkFailedGroup`). The slot loop breaks only on `halted`. End-of-run throw order: `SweepGroupError` (halted, failed park or `SENDER_ERROR`), then `StuckSendingError`, then `NotificationBacklogError`. CR-03 lease seed. Update the header comment |
+| `services/api/src/notifications/sweep-handler.ts` | Wire `parkGroup` |
+| `services/api/src/reminders/series.ts`, `notifications/materialise.ts` | No change (a re-planned entry `Put` resets `groupFailures`, which is what we want; `replanUser` already removes `retrySlot`) |
+| Runbook (004) | CR-09 line, and the new metrics `SweepGroupParked` and `SenderErrorSkipped` |
+
+**Regression tests required** (every new command through `expectAllCommandsSafe`):
+- **calendar.test.ts:**
+  - a projected seq 3 is rescheduled from February to April: reading February shows no seq 3, and reading April shows it once (materialised);
+  - a projected occurrence that was rescheduled and then skipped is not projected again.
+- **digest.test.ts:** a rescheduled projected override is not listed at its original date, and a skipped projected occurrence is not listed.
+- **occurrences.test.ts:**
+  - `materialise` sends `Update RSER` with `ADD #ms :seq` (`Set([seq])`), the version, state and size condition, and no `#version` in the `UpdateExpression`;
+  - after one materialisation, a second projected occurrence acts with the old `If-Match` and succeeds;
+  - a size failure (`ALL_OLD` version equal) gives 400 `too_many_overrides`, and a version failure gives 409;
+  - `closeCurrent` sends `DELETE #ms` with `{seq..newCurrentSeq}`, including the loop case that skips a closed override;
+  - an ended series gets `REMOVE … #ms`;
+  - the split sends `DELETE` of the seqs ≥ split, its size condition, and maps a size-condition failure to 409.
+- **export-worker.test.ts:** `materialisedSeqs` is not in `data.json`.
+- **sweep.test.ts:**
+  - a throwing group of user A in slot N: user B's groups in N and N+1 are processed, `lastSlot` reaches N+1, A's entries get `ADD groupFailures` and `GSI2PK` = the slot ≥ now + 10 min, and the run does not throw;
+  - the third failure gives `skipped:SENDER_ERROR` (`REMOVE GSI2*`), and the run advances, then throws `SweepGroupError`;
+  - a planned slot more than 24 h old is terminal on the first failure;
+  - park guard: an entry whose `GSI2PK` changed is left untouched;
+  - 3 consecutive failing groups: the run halts, the slot is not advanced, and the third group is not parked;
+  - `parkGroup` throws: the run halts;
+  - replace the existing "in_flight holds the slot" tests.
+- **sender.test.ts / sender-idempotency.test.ts:**
+  - unknown SES outcome: the marker stays `sending`, the entries are re-queued to `nextSlotAfter(touched + 15 min)` with `outcomes.inapp = 'sent'`, and `parked` > 0;
+  - at that slot with the marker still `sending`: no `deliver()`, `SES_UNKNOWN` (status `sent` when in-app was delivered), the `StuckSending` metric, and the marker unchanged;
+  - `deliver()` is called at most once per marker across unknown → park → stuck;
+  - the marker turned `sent` meanwhile: finalised from `entrySks` with no SES call;
+  - a `retryMarker` 10 min after `at` is not stuck before `updatedAt + 15 min` (CR-04);
+  - a render, SSM or Cognito throw before the marker leaves no marker (the retry sends);
+  - rule 1: an entry with `slot` or `retrySlot` after the current slot gets no write, no marker and no notification;
+  - rule 2: a `sent` marker with an unlisted entry defers it to the next slot with `#slot`, `computedWith` and `outcomes` (the next run sends it in its own email and writes no second in-app notification); with a `skipReason` → that reason; older than 24 h → `TOO_LATE`.
+
+### 10.6 Notes for the orchestrator
+
+- **DM-1** (new, minor, fixed in §10.1): the digest had the same ghost problem as the calendar.
+- **DM-2** (new, to verify, outside T038): `export-worker.ts` writes `JSON.stringify(archive)`, and the DocumentClient returns `SS`/`NS` attributes (`RSER.channels`, `OCC.overrides`) as JS `Set`s, which `JSON.stringify` writes as `{}`. The GDPR export would then lose those values. I found no `Set` case in `export-worker.test.ts`. Suggested fix: convert `Set` to a sorted array in `stripInternal`, plus a test (backend-developer).
+- The global model (`docs/architecture/data-model.md` v1.6) needs a one-line sync for the two attributes and the two reasons (se-architect, non-blocking).
+- No stack deviation and no owner decision is needed. P-1 (§9.3) is unchanged.

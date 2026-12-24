@@ -55,7 +55,7 @@ Used by spec-compliance-reviewer (T039) and marked by T046. One item per require
 - [ ] CHK040 NFR-002: month view with 200 items <= 1 s; lazy chunks; Lighthouse /app/calendar
 - [ ] CHK041 NFR-006: 99% within 15 min; never twice per occurrence, lead and channel
 - [ ] CHK042 NFR-009: public unsubscribe route hardened (HMAC token, POST only, no oracle)
-- [ ] CHK043 NFR-010: cross-account 404 on the 17 authenticated routes
+- [ ] CHK043 NFR-010: cross-account 404 on the 18 authenticated routes
 - [ ] CHK044 NFR-011: reminder-write-sub and unsubscribe-ip limits, route throttle
 - [ ] CHK045 NFR-013: least privilege of the 3 new roles; SSM grants asserted; no secret to client
 - [ ] CHK046 NFR-014: no titles, notes, reasons, names, emails or tokens in logs

@@ -93,7 +93,7 @@ describe('MonthGrid', () => {
       item({ id: `o${String(n)}`, occurrenceId: `o${String(n)}`, title: `Task ${String(n)}` }),
     );
     await show(many);
-    const cell = screen.getByRole('gridcell', { name: /24 Dec 2026/ });
+    const cell = screen.getByRole('gridcell', { description: /24 Dec 2026/ });
     expect(
       within(cell).getByRole('button', { name: /Task 1, Rex, Vaccination, Scheduled/ }),
     ).toBeVisible();

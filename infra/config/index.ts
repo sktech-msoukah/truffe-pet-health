@@ -229,6 +229,19 @@ export function resolveConfig(
 
   const alarmEmail = optionalEmail(scope, 'alarmEmail') ?? env.alarmEmail;
   const fallbackFromEmail = optionalEmail(scope, 'fallbackFromEmail') ?? env.fallbackFromEmail;
+  // [S-2] A non-prod env with an SES identity must restrict recipients: an empty allow list would
+  // let the dev stack mail real addresses (and risk the SES reputation).
+  if (
+    env.envName !== 'prod' &&
+    (domain !== undefined || fallbackFromEmail !== undefined) &&
+    (env.emailAllowList ?? []).length === 0
+  ) {
+    throw new ConfigError(
+      `${env.stackPrefix} has an SES identity (domain or fallbackFromEmail) but an empty ` +
+        'emailAllowList: set emailAllowList in infra/config/' +
+        `${env.envName}.ts so non-prod mail only reaches approved recipients.`,
+    );
+  }
   const dockerCacheRaw = contextString(scope, 'dockerCache');
   const dockerCache =
     dockerCacheRaw === undefined

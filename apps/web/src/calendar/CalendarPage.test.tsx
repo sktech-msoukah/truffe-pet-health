@@ -281,7 +281,7 @@ describe('CalendarPage', () => {
     route([]);
     await show('/app/calendar?view=month&date=2026-12-24');
     await screen.findByRole('grid');
-    await user.click(screen.getByRole('gridcell', { name: /25 Dec 2026/ }));
+    await user.click(screen.getByRole('gridcell', { description: /25 Dec 2026/ }));
     expect(await screen.findByRole('dialog', { name: 'quick add' })).toHaveTextContent(
       '2026-12-25',
     );

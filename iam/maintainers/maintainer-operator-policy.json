@@ -57,8 +57,13 @@
         "sqs:ListMessageMoveTasks",
         "sqs:CancelMessageMoveTask"
       ],
+      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-dlq"
+    },
+    {
+      "Sid": "FailureQueueTriageBothEnvs",
+      "Effect": "Allow",
+      "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
       "Resource": [
-        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-dlq",
         "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-pets-failed",
         "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-notifications-failed"
       ]

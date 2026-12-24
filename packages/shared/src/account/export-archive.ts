@@ -17,6 +17,7 @@ export const EXPORT_STRIPPED_ATTRIBUTES = [
   'LSI2SK',
   'entityType',
   'version',
+  'materialisedSeqs',
   'expiresAt',
   's3Key',
 ] as const;

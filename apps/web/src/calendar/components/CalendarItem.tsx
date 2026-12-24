@@ -35,7 +35,7 @@ export function CalendarItem({
   const closed = item.state === 'done' || item.state === 'skipped' || item.state === 'cancelled';
   const label = t('calendar:item.label', {
     title: item.title,
-    petName: item.petName,
+    petName: `${item.petName}${time ? ` · ${time}` : ''}`,
     category,
     state,
     date: format.formatDate(item.dueDate),
@@ -71,17 +71,22 @@ export function CalendarItem({
     >
       <PetColourDot index={item.petColour} />
       <span className="calendar-item__text">
-        <span className="calendar-item__title">{item.title}</span>
+        <span className="calendar-item__title">{item.title}</span>{' '}
         <span className="calendar-item__meta">
           {item.petName}
           {time ? ` · ${time}` : ''}
-        </span>
+        </span>{' '}
         <CategoryIcon
           category={item.category}
           label={category}
           className="calendar-item__category"
         />
-        {item.state !== 'scheduled' ? <span className="calendar-item__state">{state}</span> : null}
+        {item.state !== 'scheduled' ? (
+          <>
+            {' '}
+            <span className="calendar-item__state">{state}</span>
+          </>
+        ) : null}
       </span>
     </button>
   );

@@ -277,9 +277,11 @@ describe('rescheduleOccurrence (004-D, CL-10)', () => {
         state: 'pending',
       },
     });
-    expect(items![1]!.ConditionCheck).toMatchObject({
+    expect(items![1]!.Update).toMatchObject({
       Key: { SK: `RSER#${SERIES}` },
-      ConditionExpression: '#version = :v AND #state = :active',
+      UpdateExpression: 'ADD #ms :seq',
+      ConditionExpression:
+        '#version = :v AND #state = :active AND (attribute_not_exists(#ms) OR size(#ms) < :cap)',
     });
     expect(out.occurrence).toMatchObject({
       seq: 3,
@@ -361,8 +363,16 @@ describe('rescheduleOccurrence (004-D, CL-10)', () => {
     });
   });
 
-  it('[F-11] the 51st override is refused', async () => {
-    for (let seq = 10; seq < 60; seq += 1) db.occurrences[`${SERIES}#${seq}`] = makeOcc(seq);
+  it('[F-11] the 51st override is refused (the size condition fails, version and state still match)', async () => {
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([
+          OK,
+          { ...FAILED, Item: wire({ ownerId: SUB, version: 1, state: 'active' }) },
+          OK,
+        ]),
+      );
     await expect(reschedule({ dueDate: '2027-06-10' }, 3, 1)).rejects.toMatchObject({
       details: { issues: [{ code: 'too_many_overrides' }] },
     });
@@ -432,7 +442,7 @@ describe('editOccurrence scope following: the split (004-E, CL-09)', () => {
     expect(items![0]!.ConditionCheck).toMatchObject({ Key: { SK: 'META' } });
     expect(items![1]!.Update).toMatchObject({
       Key: { SK: `RSER#${SERIES}` },
-      ConditionExpression: '#version = :v AND ownerId = :sub',
+      ConditionExpression: '#version = :v AND ownerId = :sub AND attribute_not_exists(#ms)',
     });
     expect(items![1]!.Update!.ExpressionAttributeValues).toMatchObject({ ':ebs': 3, ':nv': 2 });
     expect(items![1]!.Update!.UpdateExpression).not.toContain('REMOVE');
@@ -473,7 +483,7 @@ describe('editOccurrence scope following: the split (004-E, CL-09)', () => {
     db.occurrences[`${SERIES}#1`] = makeOcc(1, { snoozedUntil: '2026-12-30' });
     const out = await split({ dueDate: '2027-01-10' }, 1);
     const [items] = tx();
-    expect(items![1]!.Update!.UpdateExpression).toContain('REMOVE currentSeq, GSI1PK, GSI1SK');
+    expect(items![1]!.Update!.UpdateExpression).toContain('REMOVE currentSeq, GSI1PK, GSI1SK, #ms');
     expect(items![1]!.Update!.ExpressionAttributeValues).toMatchObject({
       ':ebs': 1,
       ':ended': 'ended',
@@ -501,6 +511,61 @@ describe('editOccurrence scope following: the split (004-E, CL-09)', () => {
       .filter((i) => i.Delete !== undefined)
       .map((i) => (i.Delete!.Key as { SK: string }).SK);
     expect(deletes).toEqual([`OCC#${SERIES}#000005`]);
+  });
+
+  it('[FR-096] [CR-01] the split removes the stored overrides at or after it from the set and guards its size', async () => {
+    db.series[SERIES] = makeSeries({
+      recurrence: { type: 'every', every: 3, unit: 'month', ends: { type: 'after', count: 9 } },
+      materialisedSeqs: new Set([2, 4, 6]),
+    });
+    db.occurrences[`${SERIES}#4`] = makeOcc(4);
+    await split({ title: 'New' }, 3);
+    const u = tx()[0]![1]!.Update!;
+    expect(u.UpdateExpression).toMatch(/ DELETE #ms :gone$/);
+    expect(u.ConditionExpression).toBe('#version = :v AND ownerId = :sub AND size(#ms) = :n');
+    expect(u.ExpressionAttributeValues).toMatchObject({ ':n': 3, ':gone': new Set([4, 6]) });
+    expect(u.ExpressionAttributeNames).toMatchObject({ '#ms': 'materialisedSeqs' });
+  });
+
+  it('[FR-096] [CR-01] with no override at or after the split there is no DELETE clause', async () => {
+    db.series[SERIES] = makeSeries({
+      recurrence: { type: 'every', every: 3, unit: 'month', ends: { type: 'after', count: 9 } },
+      materialisedSeqs: new Set([2]),
+    });
+    await split({ title: 'New' }, 3);
+    const u = tx()[0]![1]!.Update!;
+    expect(u.UpdateExpression).not.toContain('DELETE');
+    expect(u.ConditionExpression).toContain('size(#ms) = :n');
+    expect(u.ExpressionAttributeValues).not.toHaveProperty(':gone');
+  });
+
+  it('[FR-096] [CR-01] a split that ends the old series removes the whole set', async () => {
+    db.series[SERIES] = makeSeries({
+      recurrence: { type: 'every', every: 3, unit: 'month', ends: { type: 'after', count: 9 } },
+      materialisedSeqs: new Set([4]),
+    });
+    await split({ dueDate: '2027-01-10' }, 1);
+    const u = tx()[0]![1]!.Update!;
+    expect(u.UpdateExpression).toContain('REMOVE currentSeq, GSI1PK, GSI1SK, #ms');
+    expect(u.UpdateExpression).not.toContain('DELETE');
+    expect(u.ExpressionAttributeValues).not.toHaveProperty(':gone');
+  });
+
+  it('[FR-096] [CR-01] a failed size condition (a concurrent materialise) is 409', async () => {
+    db.series[SERIES] = makeSeries({
+      recurrence: { type: 'every', every: 3, unit: 'month', ends: { type: 'after', count: 9 } },
+    });
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        cancelled([
+          OK,
+          { ...FAILED, Item: wire({ ownerId: SUB, version: 1, state: 'active' }) },
+          OK,
+          OK,
+        ]),
+      );
+    await expect(split({ title: 'New' }, 3)).rejects.toBeInstanceOf(ConflictError);
   });
 
   it('[FR-096] a retried PATCH (the new series already exists) answers with the split result', async () => {

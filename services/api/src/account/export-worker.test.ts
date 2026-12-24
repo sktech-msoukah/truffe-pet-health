@@ -431,6 +431,46 @@ describe('export worker', () => {
     expect(raw).not.toMatch(/sendAtUtc|SENT#|NE#|GSI2|SLOT#/);
   });
 
+  it('[FR-024] [NFR-019] [CR-01] [DM-2] materialisedSeqs is not exported and DynamoDB sets are written as sorted arrays, not {}', async () => {
+    wire();
+    const series = {
+      PK: `PET#${PET}`,
+      SK: 'RSER#01JFA2B3C4D5E6F7G8H9J0K1S1',
+      entityType: 'ReminderSeries',
+      title: 'Rabies booster',
+      channels: new Set(['inapp', 'email']),
+      materialisedSeqs: new Set([12, 3, 4]),
+    };
+    const occurrence = {
+      PK: `PET#${PET}`,
+      SK: 'OCC#01JFA2B3C4D5E6F7G8H9J0K1S1#00000003',
+      entityType: 'ReminderOccurrence',
+      state: 'pending',
+      overrides: new Set(['title', 'dueDate']),
+    };
+    ddb
+      .on(QueryCommand)
+      .callsFake(
+        (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+          if (input.IndexName === 'GSI1') return { Items: [{ PK: `PET#${PET}` }] };
+          return input.ExpressionAttributeValues[':pk']!.startsWith('PET#')
+            ? { Items: [{ ...pet, SK: 'META', status: 'active' }, series, occurrence] }
+            : { Items: [profile] };
+        },
+      );
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+    const raw = c.entries.get('data.json')!.toString();
+    const data = ExportArchiveSchema.parse(JSON.parse(raw));
+    expect(raw).not.toContain('materialisedSeqs');
+    expect(data.entities.ReminderSeries).toEqual([
+      { title: 'Rabies booster', channels: ['email', 'inapp'] },
+    ]);
+    expect(data.entities.ReminderOccurrence).toEqual([
+      { state: 'pending', overrides: ['dueDate', 'title'] },
+    ]);
+  });
+
   it('[FR-024] aborts and cancels when the account is deleting', async () => {
     wire({ profile: { ...profile, status: 'deleting' } });
     const zip = vi.fn();
@@ -503,5 +543,16 @@ describe('export worker', () => {
         name: 'n',
       }),
     ).toEqual({ name: 'n' });
+  });
+
+  it('[NFR-019] [DM-2] stripInternal converts DynamoDB sets to sorted arrays and drops materialisedSeqs', () => {
+    expect(
+      stripInternal({
+        materialisedSeqs: new Set([10, 2]),
+        channels: new Set(['inapp', 'email']),
+        nums: new Set([10, 9, 2]),
+      }),
+    ).toEqual({ channels: ['email', 'inapp'], nums: [2, 9, 10] });
+    expect(JSON.stringify(stripInternal({ s: new Set(['b', 'a']) }))).toBe('{"s":["a","b"]}');
   });
 });

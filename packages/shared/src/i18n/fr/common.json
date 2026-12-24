@@ -80,6 +80,7 @@
   "bell": {
     "label": "Notifications",
     "labelUnread": "Notifications, {count, plural, one {# non lue} other {# non lues}}",
+    "unreadWord": "{count, plural, one {non lue} other {non lues}}",
     "open": "Ouvrir les notifications",
     "badgeOverflow": "{max}+"
   },

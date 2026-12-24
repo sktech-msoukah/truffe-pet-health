@@ -8,7 +8,7 @@
 //   rescheduleOccurrence, editOccurrence    004-D (`this`) and 004-E (`following`, the split)
 // Entries are rewritten right after each commit (`syncOccurrenceEntries`). Condition failures are read only through
 // platform/ddb-errors.ts. Logs: ids and counts only.
-import { QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type {
   DoneResult,
   OccurrenceActionResult,
@@ -24,7 +24,7 @@ import {
   completedOnIssue,
   isSnoozeUntilInWindow,
 } from '@truffe-pet-health/shared/reminders/limits';
-import { gsi1, keys, lsi1, padSeq, type OccurrenceRef } from '@truffe-pet-health/shared/model/keys';
+import { gsi1, keys, lsi1, type OccurrenceRef } from '@truffe-pet-health/shared/model/keys';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import {
   addDays,
@@ -231,36 +231,6 @@ export async function getOccurrence(
 // Shared pieces
 // ---------------------------------------------------------------------------
 
-/** CL-09 cap, checked when a projected occurrence is materialised (F-11): at most 50 items after the current one. */
-async function assertOverrideCapacity(ctx: Ctx): Promise<void> {
-  const currentSeq = Number(ctx.series.currentSeq);
-  const { petId, seriesId } = ctx.ref;
-  let count = 0;
-  let startKey: Record<string, unknown> | undefined;
-  for (let page = 0; page < 5; page += 1) {
-    const out = await getDocClient().send(
-      new QueryCommand({
-        TableName: mainTableName(),
-        KeyConditionExpression: 'PK = :pk AND SK BETWEEN :lo AND :hi',
-        ExpressionAttributeValues: {
-          ':pk': keys.pet(petId).PK,
-          ':lo': `OCC#${seriesId}#${padSeq(currentSeq + 1)}`,
-          ':hi': `OCC#${seriesId}#999999`,
-        },
-        Select: 'COUNT',
-        ConsistentRead: true,
-        ...(startKey === undefined ? {} : { ExclusiveStartKey: startKey }),
-      }),
-    );
-    count += out.Count ?? 0;
-    startKey = out.LastEvaluatedKey;
-    if (count >= OVERRIDE_CAP || startKey === undefined) break;
-  }
-  if (count >= OVERRIDE_CAP) {
-    throw validationFailed([{ path: ['body'], code: 'too_many_overrides' }]);
-  }
-}
-
 /** `base64url(sha256(sub#key))[0..22]`: fixed size, the raw client key is never stored (F-12). */
 export const doneKeyHash = (sub: string, key: string): string =>
   createHash('sha256').update(`${sub}#${key}`, 'utf8').digest('base64url').slice(0, 22);
@@ -309,6 +279,13 @@ interface CloseResult {
   series: PlainItem;
   next: PlainItem | null;
 }
+
+/** Every seq that `currentSeq` passes when it moves from `from` to `to` (both inclusive): leaves `materialisedSeqs`. */
+const passedSeqs = (from: number, to: number): Set<number> => {
+  const out = new Set<number>();
+  for (let n = from; n <= to; n += 1) out.add(n);
+  return out;
+};
 
 /** Closes the current occurrence, puts the next one and moves the series (one transaction of at most 4 items). */
 async function closeCurrent(
@@ -370,14 +347,16 @@ async function closeCurrent(
 
     const seriesSet =
       candidate === null
-        ? 'SET #state = :ended, updatedAt = :now, #version = :nv REMOVE currentSeq, GSI1PK, GSI1SK'
-        : `SET currentSeq = :cs, updatedAt = :now, #version = :nv${reanchor ? ', anchorDate = :ad, anchorSeq = :as' : ''}`;
+        ? 'SET #state = :ended, updatedAt = :now, #version = :nv REMOVE currentSeq, GSI1PK, GSI1SK, #ms'
+        : `SET currentSeq = :cs, updatedAt = :now, #version = :nv${reanchor ? ', anchorDate = :ad, anchorSeq = :as' : ''} DELETE #ms :passed`;
     const seriesValues: Record<string, unknown> = {
       ':now': p.nowIso,
       ':nv': seriesVersion + 1,
       ':v': seriesVersion,
       ':sub': ctx.sub,
-      ...(candidate === null ? { ':ended': 'ended' } : { ':cs': candidate.seq }),
+      ...(candidate === null
+        ? { ':ended': 'ended' }
+        : { ':cs': candidate.seq, ':passed': passedSeqs(seq, candidate.seq) }),
       ...(candidate !== null && reanchor ? { ':ad': p.completedOn, ':as': seq } : {}),
     };
 
@@ -401,8 +380,8 @@ async function closeCurrent(
           ConditionExpression: '#version = :v AND ownerId = :sub',
           ExpressionAttributeNames:
             candidate === null
-              ? { '#state': 'state', '#version': 'version' }
-              : { '#version': 'version' },
+              ? { '#state': 'state', '#version': 'version', '#ms': 'materialisedSeqs' }
+              : { '#version': 'version', '#ms': 'materialisedSeqs' },
           ExpressionAttributeValues: seriesValues,
           ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         },
@@ -592,7 +571,6 @@ async function materialise(
   build: (item: PlainItem) => PlainItem,
 ): Promise<PlainItem> {
   assertVersion(ctx, expected);
-  await assertOverrideCapacity(ctx);
   const item = build(effectiveItem(ctx));
   try {
     await transact([
@@ -605,12 +583,25 @@ async function materialise(
         },
       },
       {
-        ConditionCheck: {
+        // CR-01/CR-08: records the seq in the series set (exact cap, calendar and digest hide the projected twin).
+        // No version bump and no updatedAt, so the `If-Match` of the other projected occurrences still holds.
+        Update: {
           TableName: mainTableName(),
           Key: keys.reminderSeries(ctx.ref.petId, ctx.ref.seriesId),
-          ConditionExpression: '#version = :v AND #state = :active',
-          ExpressionAttributeNames: { '#version': 'version', '#state': 'state' },
-          ExpressionAttributeValues: { ':v': Number(ctx.series.version), ':active': 'active' },
+          UpdateExpression: 'ADD #ms :seq',
+          ConditionExpression:
+            '#version = :v AND #state = :active AND (attribute_not_exists(#ms) OR size(#ms) < :cap)',
+          ExpressionAttributeNames: {
+            '#version': 'version',
+            '#state': 'state',
+            '#ms': 'materialisedSeqs',
+          },
+          ExpressionAttributeValues: {
+            ':v': Number(ctx.series.version),
+            ':active': 'active',
+            ':seq': new Set([ctx.ref.seq]),
+            ':cap': OVERRIDE_CAP,
+          },
           ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         },
       },
@@ -621,6 +612,10 @@ async function materialise(
     if (o?.code === 'ConditionalCheckFailed') return conflictFrom(ctx, o.item);
     if (s?.code === 'ConditionalCheckFailed') {
       if (s.item?.ownerId !== ctx.sub) throw new NotFoundError();
+      if (s.item.version === Number(ctx.series.version) && s.item.state === 'active') {
+        // Only the size condition failed: the CL-09 cap.
+        throw validationFailed([{ path: ['body'], code: 'too_many_overrides' }]);
+      }
       throw new ConflictError({ details: { current: toSeriesView(s.item) } });
     }
     if (m?.code === 'ConditionalCheckFailed') failMeta(ctx, m.item);
@@ -1075,6 +1070,13 @@ async function splitSeries(
 
   const seriesVersion = Number(series.version);
   const oldEnds = typeof series.currentSeq === 'number' && series.currentSeq >= seq;
+  // Stored overrides at or after the split leave the set. The size condition closes the race with a concurrent
+  // `materialise` (which does not bump the version): a pending override would be orphaned.
+  const materialised = asArray<number>(series.materialisedSeqs);
+  const gone = new Set(materialised.filter((n) => n >= seq));
+  const sizeCondition =
+    materialised.length > 0 ? ' AND size(#ms) = :n' : ' AND attribute_not_exists(#ms)';
+  const msClause = oldEnds ? '' : gone.size > 0 ? ' DELETE #ms :gone' : '';
   const items: TransactItems = [
     metaCheck(ctx),
     {
@@ -1082,12 +1084,14 @@ async function splitSeries(
         TableName: mainTableName(),
         Key: keys.reminderSeries(ref.petId, ref.seriesId),
         UpdateExpression: oldEnds
-          ? 'SET endsBeforeSeq = :ebs, #state = :ended, updatedAt = :now, #version = :nv REMOVE currentSeq, GSI1PK, GSI1SK'
-          : 'SET endsBeforeSeq = :ebs, updatedAt = :now, #version = :nv',
-        ConditionExpression: '#version = :v AND ownerId = :sub',
-        ExpressionAttributeNames: oldEnds
-          ? { '#state': 'state', '#version': 'version' }
-          : { '#version': 'version' },
+          ? 'SET endsBeforeSeq = :ebs, #state = :ended, updatedAt = :now, #version = :nv REMOVE currentSeq, GSI1PK, GSI1SK, #ms'
+          : `SET endsBeforeSeq = :ebs, updatedAt = :now, #version = :nv${msClause}`,
+        ConditionExpression: `#version = :v AND ownerId = :sub${sizeCondition}`,
+        ExpressionAttributeNames: {
+          '#version': 'version',
+          '#ms': 'materialisedSeqs',
+          ...(oldEnds ? { '#state': 'state' } : {}),
+        },
         ExpressionAttributeValues: {
           ':ebs': seq,
           ':now': nowIso,
@@ -1095,6 +1099,8 @@ async function splitSeries(
           ':v': seriesVersion,
           ':sub': sub,
           ...(oldEnds ? { ':ended': 'ended' } : {}),
+          ...(materialised.length > 0 ? { ':n': materialised.length } : {}),
+          ...(!oldEnds && gone.size > 0 ? { ':gone': gone } : {}),
         },
         ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       },

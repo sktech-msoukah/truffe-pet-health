@@ -3,6 +3,11 @@
 // process, as the Lambda runtime does, and fails on any init-time crash (CJS globals in an ESM bundle,
 // a missing dynamic require, a native module that does not load, a top-level throw) or on a hang.
 //
+// - Catches IMPORT-TIME errors only (module init); it never invokes the handler, so runtime logic bugs
+//   are out of scope.
+// - Only assets referenced by the current `*.template.json` are checked: stale asset folders left in
+//   cdk.out by earlier synths are never visited (run `cdk synth` into a clean cdk.out to also drop
+//   stale templates).
 // - Assets come from `cdk.out/*.template.json` (AWS::Lambda::Function with an asset path and a nodejs runtime).
 // - One child process per bundle (`--child <file>`): a crash or hang is isolated, 60 s each, then killed.
 // - The child gets a clean environment: stub region, fake credentials, no instance metadata, and every

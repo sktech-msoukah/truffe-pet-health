@@ -216,6 +216,28 @@ describe('getCalendar (AP-17)', () => {
     expect(result.items.find((i) => i.dueDate === '2026-12-15')?.projected).toBe(false);
   });
 
+  it('[FR-083] [CR-01] a projected seq 3 rescheduled from December to April shows only in April, once', async () => {
+    seriesRows = [{ ...series(), currentSeq: 1, materialisedSeqs: new Set([3]) }];
+    occurrences = [occ(1), occ(3, { dueDate: '2027-04-10' })];
+    const dec = await getCalendar(range);
+    expect(dec.items.find((i) => i.id === `${PET}.${SERIES}.000003`)).toBeUndefined();
+    expect(dec.items.filter((i) => i.dueDate === '2026-12-15')).toHaveLength(0);
+    const apr = await getCalendar({ sub: SUB, from: '2027-04-01', to: '2027-04-30', now: NOW });
+    expect(apr.items.filter((i) => i.id === `${PET}.${SERIES}.000003`)).toHaveLength(1);
+    expect(apr.items.find((i) => i.id === `${PET}.${SERIES}.000003`)).toMatchObject({
+      projected: false,
+      dueDate: '2027-04-10',
+    });
+  });
+
+  it('[FR-083] [CR-01] a rescheduled then skipped projected occurrence is not projected again', async () => {
+    seriesRows = [{ ...series(), currentSeq: 1, materialisedSeqs: new Set([3]) }];
+    occurrences = [occ(1), occ(3, { dueDate: '2027-04-10', state: 'skipped' })];
+    const dec = await getCalendar(range);
+    expect(dec.items.find((i) => i.id === `${PET}.${SERIES}.000003`)).toBeUndefined();
+    expect(dec.items.filter((i) => i.dueDate === '2026-12-15')).toHaveLength(0);
+  });
+
   it('[FR-083] a single reminder gives one item and no projection', async () => {
     seriesRows = [series({ recurrence: { type: 'none' }, currentSeq: 1 })];
     occurrences = [occ(1)];

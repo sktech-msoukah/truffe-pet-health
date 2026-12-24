@@ -15,7 +15,6 @@ export function NotificationBell(): ReactElement {
   const { pathname } = useLocation();
   const query = useUnreadCount();
   const unread = query.data?.unread ?? 0;
-  const label = unread > 0 ? t('bell.labelUnread', { count: unread }) : t('bell.label');
 
   // Route change: refetch the counter if it is stale (staleTime 60 s), never on the first render.
   const firstPath = useRef(pathname);
@@ -39,12 +38,16 @@ export function NotificationBell(): ReactElement {
 
   return (
     <>
-      <Link to="/app/notifications" className="shell-bell" aria-label={label}>
-        <span aria-hidden="true">{t('bell.label')}</span>
+      <Link to="/app/notifications" className="shell-bell">
+        <span>{t('bell.label')}</span>
         {unread > 0 ? (
-          <span className="shell-bell__badge" aria-hidden="true">
-            {unread > BADGE_MAX ? t('bell.badgeOverflow', { max: BADGE_MAX }) : unread}
-          </span>
+          <>
+            {' '}
+            <span className="shell-bell__badge">
+              {unread > BADGE_MAX ? t('bell.badgeOverflow', { max: BADGE_MAX }) : unread}
+            </span>{' '}
+            <span className="visually-hidden">{t('bell.unreadWord', { count: unread })}</span>
+          </>
         ) : null}
       </Link>
       <span role="status" aria-live="polite" className="visually-hidden">

@@ -79,8 +79,29 @@ describe('sender idempotency', () => {
     expect(marker(table)).toMatchObject({ state: 'sending' });
     now = new Date('2026-11-24T08:30:00.000Z');
     const res = await processUserGroup(SUB, [e!.SK], deps());
-    expect(res).toMatchObject({ status: 'in_flight', stuck: true });
+    expect(res).toMatchObject({ status: 'done', stuck: true });
     expect(deliver).toHaveBeenCalledTimes(1);
+    // 10.2 B (CR-10): the entry is finalised, the marker stays `sending` as evidence
+    expect(entry(table, e!.SK)).toMatchObject({
+      status: 'sent',
+      outcomes: { inapp: 'sent', email: 'skipped:SES_UNKNOWN' },
+    });
+    expect(marker(table)).toMatchObject({ state: 'sending' });
+  });
+
+  it('[NFR-006] [F-06] [CR-02] deliver() is called at most once per marker across unknown -> park -> stuck, however often it runs', async () => {
+    const [e] = seedReminder(table);
+    deliver.mockResolvedValue({ outcome: 'failed', answered: false, errorName: 'TimeoutError' });
+    for (const t of ['08:02', '08:07', '08:12', '08:21', '08:26', '08:40']) {
+      now = new Date(`2026-11-24T${t}:00.000Z`);
+      await processUserGroup(SUB, [e!.SK], deps());
+    }
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(entry(table, e!.SK)).toMatchObject({
+      status: 'sent',
+      outcomes: { inapp: 'sent', email: 'skipped:SES_UNKNOWN' },
+    });
+    expect(notifications(table)).toHaveLength(1);
   });
 
   it('[NFR-006] [FR-102] two concurrent groups for the same user and slot send one email and one notification', async () => {

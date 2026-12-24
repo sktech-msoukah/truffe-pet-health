@@ -15,7 +15,11 @@ import { envConfigSchema, FREE_TIER_PROVISIONED_UNITS } from '../config/schema.t
 import { synth, synthContext, TEST_DOMAIN } from './helpers/synth.ts';
 
 const DOMAIN = { domainName: 'example.org', hostedZoneId: 'Z0000000000000000TEST' };
-const NO_PROCESS_ENV: ResolveConfigOptions = { processEnv: {} };
+// dev needs an allow list as soon as it has an SES identity ([S-2]); the shipped dev config has none.
+const NO_PROCESS_ENV: ResolveConfigOptions = {
+  processEnv: {},
+  envConfigs: { dev: { ...devConfig, emailAllowList: ['qa@example.org'] }, prod: prodConfig },
+};
 
 function resolve(
   context: Record<string, unknown>,
@@ -25,7 +29,7 @@ function resolve(
 }
 
 function withShared(overrides: Partial<SharedConfig>): ResolveConfigOptions {
-  return { processEnv: {}, shared: { ...sharedConfig, ...overrides } };
+  return { ...NO_PROCESS_ENV, shared: { ...sharedConfig, ...overrides } };
 }
 
 describe('resolveConfig: env selection and static values', () => {
@@ -440,4 +444,30 @@ describe('test helper synth() (tasks.md "Format", PFR-003)', () => {
       else expect(() => result.template('EdgeCert')).toThrow(/not synthesised/);
     },
   );
+});
+
+describe('resolveConfig: [S-2] non-prod SES identity requires an email allow list', () => {
+  const withList = (list: readonly string[]): ResolveConfigOptions => ({
+    processEnv: {},
+    envConfigs: { dev: { ...devConfig, emailAllowList: list }, prod: prodConfig },
+  });
+  const domainCtx = { env: 'dev', ...DOMAIN };
+
+  it('fails for dev with a domain and an empty list', () => {
+    expect(() => resolve(domainCtx, withList([]))).toThrow(/empty emailAllowList/);
+  });
+  it('fails for dev with fallbackFromEmail and an empty list', () => {
+    expect(() =>
+      resolve({ env: 'dev', fallbackFromEmail: 'noreply@example.org' }, withList([])),
+    ).toThrow(ConfigError);
+  });
+  it('passes for dev with a domain and a non-empty list', () => {
+    expect(() => resolve(domainCtx, withList(['qa@example.org']))).not.toThrow();
+  });
+  it('passes for dev without an identity and an empty list', () => {
+    expect(() => resolve({ env: 'dev' }, withList([]))).not.toThrow();
+  });
+  it('does not apply to prod', () => {
+    expect(() => resolve({ env: 'prod', ...DOMAIN }, withList([]))).not.toThrow();
+  });
 });

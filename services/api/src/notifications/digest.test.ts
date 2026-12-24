@@ -76,6 +76,20 @@ describe('computeDigest', () => {
     expect(d.upcoming[0]).toMatchObject({ petId: PET, petName: 'Rex', state: 'due_today' });
   });
 
+  it('[FR-104] [DM-1] a rescheduled projected override is not listed at its original date, a skipped one is not listed', async () => {
+    seedReminder(table, {
+      dueDate: '2026-11-30',
+      series: {
+        anchorDate: '2026-11-30',
+        recurrence: { type: 'every', every: 3, unit: 'day', ends: { type: 'never' } },
+        // seq 2 (2026-12-03) was rescheduled, seq 3 (2026-12-06) was skipped from the calendar.
+        materialisedSeqs: new Set([2, 3]),
+      },
+    });
+    const d = await computeDigest(SUB, 'Europe/Paris', MONDAY);
+    expect(d.upcoming.map((i) => i.dueDate)).toEqual(['2026-11-30']);
+  });
+
   it('[FR-104] drops snoozed items, items of a pet that is not active, and items beyond today + 7', async () => {
     seedReminder(table, { dueDate: '2026-11-30', occurrence: { snoozedUntil: '2026-12-02' } });
     seedReminder(table, { seriesId: 'Z7Q2M9C1K8T3N6V0B5X2R7W1HB', dueDate: '2026-12-20' });

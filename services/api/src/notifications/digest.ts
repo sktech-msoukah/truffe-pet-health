@@ -18,7 +18,7 @@ import {
 } from '@truffe-pet-health/shared/time/index';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { ServiceUnavailableError } from '../platform/errors.ts';
-import { seriesIdOf, seriesSchedule } from '../reminders/view.ts';
+import { asArray, seriesIdOf, seriesSchedule } from '../reminders/view.ts';
 import { buildDigestEntry, writeDigestEntry, type PlanningProfile } from './materialise.ts';
 import type { DigestSection, ReminderEmailItem } from './templates.ts';
 
@@ -126,6 +126,7 @@ export async function computeDigest(
     for (const p of expandSeries(seriesSchedule(s), today, to, {
       today,
       startSeq: currentSeq + 1,
+      materialisedSeqs: new Set(asArray<number>(s.materialisedSeqs)),
     })) {
       const occurrenceId = encodeOccurrenceRef({ petId, seriesId: seriesIdOf(s), seq: p.seq });
       if (seen.has(occurrenceId)) continue;

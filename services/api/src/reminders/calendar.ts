@@ -188,7 +188,10 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
     const projected = expandSeries(seriesSchedule(series), from, to, {
       today,
       startSeq: Number(series.currentSeq) + 1,
-      materialisedSeqs: storedSeqs.get(seriesId) ?? new Set<number>(),
+      materialisedSeqs: new Set([
+        ...(storedSeqs.get(seriesId) ?? []),
+        ...asArray<number>(series.materialisedSeqs),
+      ]),
       limit: REMINDER_FIELD_LIMITS.calendarMaxItems,
     });
     for (const occurrence of projected) {

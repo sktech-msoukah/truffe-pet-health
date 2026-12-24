@@ -11,11 +11,11 @@
 //   and its indexes (GSI1 and GSI2 `Query`); cognito-idp:AdminGetUser on the user pool; ses:SendEmail (identity and
 //   configuration set); ssm:GetParameter(s) on the messaging parameters and api/email-hmac-key; kms:Decrypt when
 //   the parameters use a customer key; X-Ray PutTraceSegments (Tracing PASS_THROUGH, CD-4).
-// Thrown errors (`NotificationBacklogError`, `StuckSendingError`, `SweepGroupError`) fail the invocation and feed the
-// CD-2 alarm.
+// Thrown errors (`SweepGroupError`, `StuckSendingError`, `NotificationBacklogError`) fail the invocation and feed the
+// CD-2 alarm. A failed user group is moved aside (`parkGroup`) and does not stop the other users (T038, 10.2).
 import { z } from 'zod';
 import { logger, metrics } from '../platform/logger.ts';
-import { createSenderDeps, processUserGroup } from './sender.ts';
+import { createSenderDeps, parkFailedGroup, processUserGroup } from './sender.ts';
 import { handleSweepEvent, type SweepDeps, type SweepEvent } from './sweep.ts';
 
 const SLOT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -46,6 +46,7 @@ export const createSweepDeps = (owner: string): SweepDeps => {
     owner,
     allowClockOverride: process.env.ALLOW_CLOCK_OVERRIDE === 'true',
     elapsedMs: () => Date.now() - started,
+    parkGroup: parkFailedGroup,
     makeProcessor: ({ capture, now }) => {
       const sender = createSenderDeps({
         capture,

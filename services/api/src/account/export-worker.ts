@@ -106,12 +106,17 @@ This archive contains the data of your Truffe account (GDPR article 20).
 Internal technical identifiers are not included. The archive stays available for 7 days in the app.
 `;
 
+const compareSetValues = (a: string | number, b: string | number): number =>
+  typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
+
 /** Removes the internal attributes from an item (exported shape). */
 export const stripInternal = (item: Item): Item => {
   const out: Item = {};
   const stripped: ReadonlySet<string> = new Set(EXPORT_STRIPPED_ATTRIBUTES);
   for (const [k, v] of Object.entries(item)) {
-    if (!stripped.has(k) && !k.startsWith('GSI') && !k.startsWith('LSI')) out[k] = v;
+    if (stripped.has(k) || k.startsWith('GSI') || k.startsWith('LSI')) continue;
+    // DynamoDB sets come back as JS Sets, which JSON.stringify writes as `{}` (DM-2): export sorted arrays.
+    out[k] = v instanceof Set ? ([...v] as (string | number)[]).sort(compareSetValues) : v;
   }
   return out;
 };

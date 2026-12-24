@@ -94,6 +94,25 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       });
     });
 
+    it('[S-1] schedule role trust pins aws:SourceArn to the jobs schedule GROUP and the account', () => {
+      const roles = entries(template, 'AWS::IAM::Role').filter(
+        ([, r]) => props(r).RoleName === `${prefix}-notification-sweep-schedule-role`,
+      );
+      expect(roles).toHaveLength(1);
+      const trust = text(props(roles[0]![1]).AssumeRolePolicyDocument);
+      expect(trust).toContain('aws:SourceAccount');
+      expect(trust).toContain('aws:SourceArn');
+      expect(trust).toContain(`schedule-group/${prefix}-jobs`);
+      expect(trust).not.toContain(`schedule/${prefix}`);
+    });
+    it('[S-4] ses-events UpdateItem is limited to USER# leading keys', () => {
+      const statements = statementsOf(template, `${prefix}-ses-events`, 'x');
+      const update = statements.filter((st) => text(st.Action).includes('dynamodb:UpdateItem'));
+      expect(update).toHaveLength(1);
+      expect(JSON.stringify(update[0])).toContain(
+        '"ForAllValues:StringLike":{"dynamodb:LeadingKeys":["USER#*"]}',
+      );
+    });
     it('[FR-101] schedule: rate(5 minutes), retry 0, own role with the exact name, input mode run', () => {
       const found = entries(template, 'AWS::Scheduler::Schedule').filter(
         ([, r]) => props(r).Name === sweepName,

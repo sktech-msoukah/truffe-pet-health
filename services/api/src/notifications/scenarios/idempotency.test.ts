@@ -86,19 +86,26 @@ describe('a retried sender', () => {
       }
       return undefined;
     };
-    await expect(sweepSlot(world, SLOT, 'req-1')).rejects.toThrow();
+    // §10.2 A: the throwing group is moved aside (groupFailures 1, retried about 10 minutes later), the run goes on
+    // (v1.1 failed the run with SweepGroupError and held the slot, so the same slot was retried at once).
+    await sweepSlot(world, SLOT, 'req-1');
     expect(world.deliver).not.toHaveBeenCalled();
-    expect(leadEntries(world.table, 'L000')).toHaveLength(1); // still pending, still in its slot
+    expect(leadEntries(world.table, 'L000')).toHaveLength(1); // still pending, in its retry slot
+    expect(leadEntries(world.table, 'L000')[0]).toMatchObject({
+      groupFailures: 1,
+      retrySlot: '2027-06-10T07:15',
+      slot: SLOT,
+    });
 
-    await sweepSlot(world, SLOT, 'req-2');
-    await sweepSlot(world, SLOT, 'req-3');
+    await sweepSlot(world, '2027-06-10T07:15', 'req-2');
+    await sweepSlot(world, '2027-06-10T07:15', 'req-3');
     expect(world.deliver).toHaveBeenCalledTimes(1);
     expect(notifications(world.table)).toHaveLength(1);
     expect(leadEntries(world.table, 'L000', 'sent')).toHaveLength(1);
     expect(marker(world.table, SLOT)).toMatchObject({ state: 'sent' });
   });
 
-  it('[NFR-006] [F-06] a crash inside SES (marker `sending`): later sweeps never resend, one attempt per entry', async () => {
+  it('[NFR-006] [F-06] [CR-02] a crash inside SES (marker `sending`): the group is parked, nothing holds the slot, later sweeps never resend, the entry ends SES_UNKNOWN', async () => {
     await create({ dueDate: '2027-06-10', leadDays: [0] }, CREATED);
     // A running system has a watermark; without one the first run never looks back (no back-fill).
     world.table.put({
@@ -108,18 +115,31 @@ describe('a retried sender', () => {
       lastSlot: '2027-06-10T06:55',
     });
     world.deliver.mockRejectedValueOnce(new Error('lambda timeout'));
-    await expect(sweepSlot(world, SLOT, 'req-1')).rejects.toThrow();
+    // §10.2 A: a throwing group no longer fails the run or holds the slot: it is moved aside (groupFailures 1, +10 min).
+    await expect(sweepSlot(world, SLOT, 'req-1')).resolves.toMatchObject({
+      groups: 1,
+      slotsAdvanced: 1,
+      lastSlot: SLOT,
+    });
     expect(marker(world.table, SLOT)).toMatchObject({ state: 'sending' });
-    // Inside the 15 minute window the group is in flight: the slot is held, never resent, never advanced.
+    expect(leadEntries(world.table, 'L000')[0]).toMatchObject({
+      groupFailures: 1,
+      retrySlot: '2027-06-10T07:15',
+    });
+    // The slot was passed: a repeated run at the same instant has nothing to do (v1.1 held the slot: groups 1).
     for (const owner of ['req-2', 'req-3']) {
       const run = await sweepSlot(world, SLOT, owner);
-      expect(run).toMatchObject({ groups: 1, slotsAdvanced: 0 });
+      expect(run).toMatchObject({ groups: 0, slotsAdvanced: 0 });
     }
-    // Past the window the marker is reported stuck (alarm), still never resent.
+    // Past the window the marker is reported stuck (alarm), still never resent, and the entry records SES_UNKNOWN.
     await expect(sweepSlot(world, '2027-06-10T07:20', 'req-4')).rejects.toBeInstanceOf(
       StuckSendingError,
     );
     expect(world.deliver).toHaveBeenCalledTimes(1);
+    expect(leadEntries(world.table, 'L000', 'sent')[0]).toMatchObject({
+      outcomes: { inapp: 'sent', email: 'skipped:SES_UNKNOWN' },
+    });
+    expect(marker(world.table, SLOT)).toMatchObject({ state: 'sending' });
   });
 
   it('[NFR-006] a failed SES answer is retried within the cap, then one email is sent', async () => {

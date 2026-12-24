@@ -1,6 +1,6 @@
 // Test fixture (not a test file): an in-memory single table behind the mocked DocumentClient, with the small
-// expression subset that the sweep, the sender and the notification writer use (SET / REMOVE / ADD, equality,
-// `<`, `attribute_(not_)exists`, AND / OR, `begins_with`, `BETWEEN`). It makes the idempotency suites real:
+// expression subset that the sweep, the sender and the notification writer use (SET / REMOVE / ADD / DELETE, size(), equality,
+// `<`, parenthesised groups, `attribute_(not_)exists`, AND / OR, `begins_with`, `BETWEEN`). It makes the idempotency suites real:
 // a second run sees what the first one wrote.
 import {
   BatchGetCommand,
@@ -66,6 +66,19 @@ export class FakeTable {
     if (m) return this.attr(row, m[1]!, names) === undefined;
     m = /^attribute_exists\((.+)\)$/.exec(a);
     if (m) return this.attr(row, m[1]!, names) !== undefined;
+    // size(path) <op> :v (a set, list, map or string; false when the attribute is absent, like DynamoDB)
+    const sized = /^size\((.+)\) (=|<|<>|<=|>=|>) (:\w+)$/.exec(a);
+    if (sized) {
+      const target = this.attr(row, sized[1]!, names);
+      if (target === undefined) return false;
+      const n =
+        target instanceof Set || target instanceof Map
+          ? target.size
+          : Array.isArray(target) || typeof target === 'string'
+            ? target.length
+            : Object.keys(target as object).length;
+      return this.compare(n, sized[2]!, this.value(sized[3]!, values) as number);
+    }
     m = /^(\S+) (=|<|<>|<=|>=|>) (:\w+)$/.exec(a);
     if (m) {
       const left = this.attr(row, m[1]!, names) as never;
@@ -88,16 +101,63 @@ export class FakeTable {
     throw new Error(`FakeTable: unsupported condition atom "${a}"`);
   }
 
+  /** Splits at a top-level (outside parentheses) separator such as ' OR ' or ' AND '. */
+  private splitTop(expr: string, sep: string): string[] {
+    const out: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < expr.length; i += 1) {
+      const ch = expr[i];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      else if (depth === 0 && expr.startsWith(sep, i)) {
+        out.push(expr.slice(start, i));
+        start = i + sep.length;
+        i += sep.length - 1;
+      }
+    }
+    out.push(expr.slice(start));
+    return out;
+  }
+
+  private evaluate(row: Row | undefined, raw: string, names: Names, values: Values): boolean {
+    const expr = raw.trim();
+    const ors = this.splitTop(expr, ' OR ');
+    if (ors.length > 1) return ors.some((p) => this.evaluate(row, p, names, values));
+    const ands = this.splitTop(expr, ' AND ');
+    if (ands.length > 1) return ands.every((p) => this.evaluate(row, p, names, values));
+    // a fully parenthesised group: "( ... )" (not a function call such as attribute_exists(x))
+    if (expr.startsWith('(') && expr.endsWith(')')) {
+      return this.evaluate(row, expr.slice(1, -1), names, values);
+    }
+    return this.atom(row, expr, names, values);
+  }
+
+  private compare(left: number, op: string, right: number): boolean {
+    switch (op) {
+      case '=':
+        return left === right;
+      case '<>':
+        return left !== right;
+      case '<':
+        return left < right;
+      case '<=':
+        return left <= right;
+      case '>':
+        return left > right;
+      default:
+        return left >= right;
+    }
+  }
+
   private condition(row: Row | undefined, expr: string | undefined, names: Names, values: Values) {
     if (expr === undefined) return true;
-    return expr
-      .split(' OR ')
-      .some((or) => or.split(' AND ').every((atom) => this.atom(row, atom, names, values)));
+    return this.evaluate(row, expr, names, values);
   }
 
   private apply(row: Row, expr: string, names: Names, values: Values): void {
     const parts = expr
-      .split(/\b(SET|REMOVE|ADD)\b/)
+      .split(/\b(SET|REMOVE|ADD|DELETE)\b/)
       .map((s) => s.trim())
       .filter(Boolean);
     const resolve = (t: string): string => (t.startsWith('#') ? (names?.[t] ?? t) : t);
@@ -122,8 +182,21 @@ export class FakeTable {
         if (kw === 'REMOVE') delete row[resolve(item)];
         else if (kw === 'ADD') {
           const [attr, val] = item.split(/\s+/) as [string, string];
-          row[resolve(attr)] =
-            ((row[resolve(attr)] as number | undefined) ?? 0) + Number(values?.[val]);
+          const add = values?.[val];
+          if (add instanceof Set) {
+            // ADD to a set: union (the attribute is created when absent)
+            row[resolve(attr)] = new Set([...((row[resolve(attr)] as Set<unknown>) ?? []), ...add]);
+          } else {
+            row[resolve(attr)] = ((row[resolve(attr)] as number | undefined) ?? 0) + Number(add);
+          }
+        } else if (kw === 'DELETE') {
+          // DELETE elements from a set; a set that becomes empty removes the attribute; absent is a no-op
+          const [attr, val] = item.split(/\s+/) as [string, string];
+          const current = row[resolve(attr)] as Set<unknown> | undefined;
+          if (current === undefined) continue;
+          const left = new Set([...current].filter((x) => !(values?.[val] as Set<unknown>).has(x)));
+          if (left.size === 0) delete row[resolve(attr)];
+          else row[resolve(attr)] = left;
         } else {
           const eq = item.indexOf(' = ');
           const lhs = resolve(item.slice(0, eq).trim());
