@@ -93,10 +93,36 @@
     {
       "id": "003-pet-profiles-weight",
       "release": "MVP",
-      "status": "pending",
-      "reviewIteration": 0,
-      "pr": null,
-      "reports": []
+      "status": "deployed-dev",
+      "reviewIteration": 3,
+      "pr": 35,
+      "reports": [
+        "docs/quality/003-pet-profiles-weight/code-review-1.md",
+        "code-review-2.md",
+        "code-review-3.md",
+        "spec-compliance-1.md",
+        "spec-compliance-2.md",
+        "asvs-l2.md",
+        "iam-reconciliation.md"
+      ],
+      "fixPrs": [
+        36,
+        37
+      ],
+      "deployedDevAt": "2026-12-24",
+      "next": [
+        "T043 dev acceptance (owner: SSO login + gps.heic on Mac/Linux)",
+        "T044 QA on dev (owner: iPhone/Android camera, VoiceOver/TalkBack)",
+        "T045 traceability",
+        "T046 verify-and-mark"
+      ],
+      "followUps": [
+        "FU3-01 native-module cache key ignores lockfile",
+        "FU3-02 stale comment pets.ts:62 + runbook note",
+        "FU3-03 limit read consistency",
+        "flaky e2e auth.spec.ts:293 expired-session redirect on chromium (failed 2x on PR 37, passed on rerun)",
+        "Lighthouse TBT budget flaky on CI runners"
+      ]
     },
     {
       "id": "004-reminders-calendar-email",
