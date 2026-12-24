@@ -8,13 +8,15 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { ExportArchiveSchema } from '@truffe-pet-health/shared/account/export-archive';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { logger } from '../platform/logger.ts';
 import { resetDocClient } from '../platform/ddb.ts';
 import {
@@ -133,8 +135,11 @@ const wire = (
     );
   ddb.on(UpdateCommand).resolves({});
   ddb.on(PutCommand).resolves({});
+  ddb.on(TransactWriteCommand).resolves({});
   cognito.on(AdminGetUserCommand).resolves({ UserAttributes: [{ Name: 'email', Value: EMAIL }] });
 };
+
+afterEach(() => expectAllCommandsSafe(ddb));
 
 beforeEach(() => {
   ddb.reset();
@@ -224,15 +229,19 @@ describe('export worker', () => {
       availableUntil: '2026-12-29T10:00:00.000Z',
     });
     const puts = ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item);
-    expect(puts).toContainEqual(
-      expect.objectContaining({
-        SK: `NOTIF#${EXPORT_ID}`,
-        type: 'export-ready',
-        channel: 'inapp',
-        titleKey: 'notif.export.ready',
-        link: `/app/settings/privacy?export=${EXPORT_ID}`,
-      }),
-    );
+    const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    expect(tx[0]!.Put!.Item).toMatchObject({
+      type: 'export_ready',
+      channel: 'inapp',
+      read: false,
+      titleKey: 'notifications.export.ready',
+      params: { exportId: EXPORT_ID },
+      link: `/app/settings/privacy?export=${EXPORT_ID}`,
+      createdAt: expect.any(String) as string,
+    });
+    expect(tx[0]!.Put!.ConditionExpression).toBe('attribute_not_exists(PK)');
+    expect(String(tx[0]!.Put!.Item!.SK)).toMatch(/^NOTIF#[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(tx[1]!.Update!.UpdateExpression).toContain('ADD #un :one');
     expect(puts).toContainEqual(
       expect.objectContaining({
         action: 'account.export.ready',
@@ -360,6 +369,108 @@ describe('export worker', () => {
     expect(data.files).toMatchObject([{ entityType: 'Pet', id: PET }]);
   });
 
+  it('[FR-024] [FR-099] [NFR-020] 004: exports series, occurrences, notifications and the calendar filter; never notification entries or sent markers', async () => {
+    wire();
+    const series = {
+      PK: `PET#${PET}`,
+      SK: 'RSER#01JFA2B3C4D5E6F7G8H9J0K1S1',
+      entityType: 'ReminderSeries',
+      title: 'Rabies booster',
+      GSI1PK: `USER#${SUB}`,
+      GSI1SK: 'RSER#x',
+    };
+    const occurrence = {
+      PK: `PET#${PET}`,
+      SK: 'OCC#01JFA2B3C4D5E6F7G8H9J0K1S1#00000001',
+      entityType: 'ReminderOccurrence',
+      state: 'pending',
+      dueLocal: '2027-01-10T09:00',
+      LSI1SK: 'x',
+    };
+    const calendarFilter = {
+      PK: `USER#${SUB}`,
+      SK: 'CALFILTER',
+      entityType: 'CalendarFilter',
+      petIds: [PET],
+    };
+    const entry = {
+      PK: `USER#${SUB}`,
+      SK: `NE#${PET}#01JFA2B3C4D5E6F7G8H9J0K1S1#00000001#7`,
+      entityType: 'NotificationEntry',
+      GSI2PK: 'SLOT#x#1',
+      GSI2SK: 'x',
+      sendAtUtc: '2027-01-03T08:00:00Z',
+    };
+    const marker = {
+      PK: `USER#${SUB}`,
+      SK: 'SENT#202701030800#email',
+      entityType: 'SentMarker',
+    };
+    ddb
+      .on(QueryCommand)
+      .callsFake(
+        (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+          if (input.IndexName === 'GSI1') return { Items: [{ PK: `PET#${PET}` }] };
+          return input.ExpressionAttributeValues[':pk']!.startsWith('PET#')
+            ? { Items: [{ ...pet, SK: 'META', status: 'active' }, series, occurrence] }
+            : { Items: [profile, notification, calendarFilter, entry, marker] };
+        },
+      );
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+    const raw = c.entries.get('data.json')!.toString();
+    const data = ExportArchiveSchema.parse(JSON.parse(raw));
+    expect(data.entities.ReminderSeries).toEqual([{ title: 'Rabies booster' }]);
+    expect(data.entities.ReminderOccurrence).toEqual([
+      { state: 'pending', dueLocal: '2027-01-10T09:00' },
+    ]);
+    expect(data.entities.Notification).toEqual([{ type: 'welcome' }]);
+    expect(data.entities.CalendarFilter).toEqual([{ petIds: [PET] }]);
+    expect(data.entities).not.toHaveProperty('NotificationEntry');
+    expect(data.entities).not.toHaveProperty('SentMarker');
+    expect(raw).not.toMatch(/sendAtUtc|SENT#|NE#|GSI2|SLOT#/);
+  });
+
+  it('[FR-024] [NFR-019] [CR-01] [DM-2] materialisedSeqs is not exported and DynamoDB sets are written as sorted arrays, not {}', async () => {
+    wire();
+    const series = {
+      PK: `PET#${PET}`,
+      SK: 'RSER#01JFA2B3C4D5E6F7G8H9J0K1S1',
+      entityType: 'ReminderSeries',
+      title: 'Rabies booster',
+      channels: new Set(['inapp', 'email']),
+      materialisedSeqs: new Set([12, 3, 4]),
+    };
+    const occurrence = {
+      PK: `PET#${PET}`,
+      SK: 'OCC#01JFA2B3C4D5E6F7G8H9J0K1S1#00000003',
+      entityType: 'ReminderOccurrence',
+      state: 'pending',
+      overrides: new Set(['title', 'dueDate']),
+    };
+    ddb
+      .on(QueryCommand)
+      .callsFake(
+        (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+          if (input.IndexName === 'GSI1') return { Items: [{ PK: `PET#${PET}` }] };
+          return input.ExpressionAttributeValues[':pk']!.startsWith('PET#')
+            ? { Items: [{ ...pet, SK: 'META', status: 'active' }, series, occurrence] }
+            : { Items: [profile] };
+        },
+      );
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+    const raw = c.entries.get('data.json')!.toString();
+    const data = ExportArchiveSchema.parse(JSON.parse(raw));
+    expect(raw).not.toContain('materialisedSeqs');
+    expect(data.entities.ReminderSeries).toEqual([
+      { title: 'Rabies booster', channels: ['email', 'inapp'] },
+    ]);
+    expect(data.entities.ReminderOccurrence).toEqual([
+      { state: 'pending', overrides: ['dueDate', 'title'] },
+    ]);
+  });
+
   it('[FR-024] aborts and cancels when the account is deleting', async () => {
     wire({ profile: { ...profile, status: 'deleting' } });
     const zip = vi.fn();
@@ -432,5 +543,16 @@ describe('export worker', () => {
         name: 'n',
       }),
     ).toEqual({ name: 'n' });
+  });
+
+  it('[NFR-019] [DM-2] stripInternal converts DynamoDB sets to sorted arrays and drops materialisedSeqs', () => {
+    expect(
+      stripInternal({
+        materialisedSeqs: new Set([10, 2]),
+        channels: new Set(['inapp', 'email']),
+        nums: new Set([10, 9, 2]),
+      }),
+    ).toEqual({ channels: ['email', 'inapp'], nums: [2, 9, 10] });
+    expect(JSON.stringify(stripInternal({ s: new Set(['b', 'a']) }))).toBe('{"s":["a","b"]}');
   });
 });

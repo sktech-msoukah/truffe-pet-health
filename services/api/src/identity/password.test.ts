@@ -13,10 +13,12 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import {
   clearSessionCache,
@@ -59,6 +61,8 @@ const profile = {
   timeZone: 'Europe/Paris',
 };
 
+afterEach(() => expectAllCommandsSafe(ddb));
+
 beforeEach(() => {
   ddb.reset();
   cognito.reset();
@@ -93,6 +97,9 @@ beforeEach(() => {
     .resolves({ UserAttributes: [{ Name: 'email', Value: 'jane@example.org' }] });
 });
 
+const securityNotification = () =>
+  ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems![0]!.Put!.Item!);
+
 describe('postPassword', () => {
   it('[US-005] [FR-012] re-authenticates, sets the password, revokes, emails, audits and answers 204', async () => {
     const res = asStructured(await call());
@@ -119,6 +126,26 @@ describe('postPassword', () => {
     const audit = ddb.commandCalls(PutCommand)[0]!.args[0].input.Item!;
     expect(audit).toMatchObject({ action: 'auth.password.changed', actorId: SUB, targetId: SUB });
     expect(JSON.stringify(audit)).not.toContain('Truffe2027xyzw');
+  });
+
+  it('[FR-017] [FR-100] writes a security_password_changed in-app notification, without any content', async () => {
+    expect(asStructured(await call()).statusCode).toBe(204);
+    const [item, ...rest] = securityNotification();
+    expect(rest).toHaveLength(0);
+    expect(item).toMatchObject({
+      PK: `USER#${SUB}`,
+      type: 'security_password_changed',
+      titleKey: 'notifications.security.passwordChanged',
+      channel: 'inapp',
+      read: false,
+      params: {},
+    });
+    expect(JSON.stringify(item)).not.toContain('jane@example.org');
+  });
+
+  it('[FR-017] a failing in-app notification never fails the password change', async () => {
+    ddb.on(TransactWriteCommand).rejects(new Error('boom'));
+    expect(asStructured(await call()).statusCode).toBe(204);
   });
 
   it('[US-008] [FR-017] the security email is still sent when the user turned email reminders off', async () => {

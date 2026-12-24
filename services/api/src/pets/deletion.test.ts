@@ -1,7 +1,8 @@
 // Tests of the pet deletion request [US-022] [FR-055] [FR-099] [NFR-014] [NFR-034] (CL-12, plan D9, 003-F).
 import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { getDocClient } from '../platform/ddb.ts';
 
 const h = vi.hoisted(() => ({ audit: vi.fn() }));
@@ -10,6 +11,9 @@ vi.mock('../platform/audit.ts', () => ({ writeAudit: h.audit }));
 import { deletePet } from './deletion.ts';
 
 const ddb = mockClient(getDocClient());
+
+// Reserved-word guard (NFR-006): every command a test sent must keep names in ExpressionAttributeNames.
+afterEach(() => expectAllCommandsSafe(ddb));
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
 const OTHER = '0b5e7c2d-9a1f-0c3e-c4d5-6e7f8a9b0c1d';
 const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';

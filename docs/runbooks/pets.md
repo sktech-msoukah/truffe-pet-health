@@ -24,7 +24,7 @@ Commands use the AWS CLI with region `eu-west-1`. Replace the placeholders: `<AW
 | Purge log group | `/truffe-pet-health/<env>/states/pet-purge` |
 | Daily reconciler | `account-jobs` (Lambda, scheduled daily at 03:00 Europe/Paris) |
 
-Operator permissions (from the operator policy): dev allows `states:StartExecution`, `StopExecution` and `RedriveExecution` on the dev state machines. Prod allows only `states:RedriveExecution` on `truffe-pet-health-prod-pet-purge:*` executions. In prod, the operator is denied `StartExecution`, so a prod purge can be restarted only by redrive (or by the daily reconciler). The operator can read `pets-failed` (`ReceiveMessage`, `DeleteMessage`) and redrive DLQ messages in both envs.
+Operator permissions (from the operator policy): dev allows `states:StartExecution`, `StopExecution` and `RedriveExecution` on the dev state machines. Prod allows only `states:RedriveExecution` on `truffe-pet-health-prod-pet-purge:*` executions. In prod, the operator is denied `StartExecution`, so a prod purge can be restarted only by redrive (or by the daily reconciler). The operator can triage `pets-failed` (`ReceiveMessage`, `DeleteMessage`, `GetQueueAttributes`) in both envs. There is no move task on `pets-failed` (section 3.4).
 
 ## 2. Redrive or restart a `pet-purge` execution
 
@@ -143,16 +143,11 @@ Write the ids into your incident note, then decide per message.
 
 **Unknown or malformed message**: keep it, note its id, and escalate. Do not delete messages you do not understand.
 
-### 3.4 Dead-letter queue redrive
+### 3.4 No move task: triage is receive, read, delete
 
-If a batch of photo messages is caused by a bug that is now fixed, the SQS message move task moves them back from the DLQ. Confirm the destination with the developer first, because a move re-runs the processing.
+`pets-failed` **cannot be redriven** with an SQS message move task. A move task (`StartMessageMoveTask`) only works when the source queue is the dead-letter queue of another SQS queue's redrive policy. `pets-failed` is an EventBridge target DLQ, a Lambda on-failure destination and a Step Functions `Catch` target, so a move task fails on it. The operator policy grants the move-task actions only on `truffe-pet-health-*-dlq` queues (security review 004, S-3, R-15).
 
-```bash
-aws sqs start-message-move-task --profile <maintainer-profile> --region eu-west-1 \
-  --source-arn arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-<env>-pets-failed
-```
-
-**Expected**: a `TaskHandle`. Check it with `aws sqs list-message-move-tasks --source-arn <same ARN>`. Cancel with `cancel-message-move-task` if the move is wrong.
+Triage is **receive, read and delete** (sections 3.2 and 3.3). The fix for a failed message has its own path: a redrive or a restart of the purge execution (section 2), or, for a photo, the owner's decision in section 3.3. Replaying events from this queue is not an operator action.
 
 ## 4. Change `maxActivePets` or `maxWeightEntriesPerPet`
 

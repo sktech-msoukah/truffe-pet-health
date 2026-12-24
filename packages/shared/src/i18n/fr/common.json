@@ -17,7 +17,9 @@
     "signUp": "Créer un compte",
     "security": "Sécurité",
     "settings": "Paramètres",
-    "signOut": "Se déconnecter"
+    "signOut": "Se déconnecter",
+    "calendar": "Calendrier",
+    "notifications": "Notifications"
   },
   "language": {
     "switcherLabel": "Choisir la langue",
@@ -74,5 +76,17 @@
     "title": "Une erreur est survenue",
     "body": "Cette page n’a pas pu s’afficher. Rechargez la page ou revenez à l’accueil.",
     "reload": "Recharger la page"
+  },
+  "bell": {
+    "label": "Notifications",
+    "labelUnread": "Notifications, {count, plural, one {# non lue} other {# non lues}}",
+    "unreadWord": "{count, plural, one {non lue} other {non lues}}",
+    "open": "Ouvrir les notifications",
+    "badgeOverflow": "{max}+"
+  },
+  "emailBanner": {
+    "title": "Nous ne pouvons pas joindre votre adresse e-mail",
+    "body": "Un message n’a pas pu être remis à votre adresse\u00a0: les rappels par e-mail sont suspendus. Vérifiez votre adresse ou changez-la pour les reprendre.",
+    "action": "Vérifier mon adresse e-mail"
   }
 }

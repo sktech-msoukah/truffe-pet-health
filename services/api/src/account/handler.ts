@@ -4,6 +4,7 @@
 import { initRateLimitDeps } from '../platform/rate-limit-deps.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import { httpRouter, type HttpRoute } from '../platform/router.ts';
+import '../reminders/listeners/preferences.ts'; // re-plan on timeZone / sendTime, digest on/off (plan D15)
 import { postAcceptances } from './acceptances.ts';
 import { postDeletion } from './deletion-route.ts';
 import { postEmailChange, postEmailChangeVerify } from './email-change.ts';

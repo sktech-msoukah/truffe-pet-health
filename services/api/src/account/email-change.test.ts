@@ -18,7 +18,8 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import type * as secrets from '../platform/secrets.ts';
 import { resetEmailCapCache } from '../identity/email-cap.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
@@ -103,6 +104,8 @@ const auditActions = () =>
     .map((c) => c.args[0].input.Item!)
     .filter((i) => typeof i.action === 'string')
     .map((i) => String(i.action));
+
+afterEach(() => expectAllCommandsSafe(ddb));
 
 beforeEach(() => {
   ddb.reset();
@@ -306,6 +309,37 @@ describe('POST /v1/me/email-change/verify', () => {
     );
     expect(auditActions()).toEqual(['account.email.changed']);
     expect(cognito.commandCalls(RevokeTokenCommand)).toHaveLength(1);
+  });
+
+  it('[FR-105] a verified change resets the delivery status to delivering and clears the suppression', async () => {
+    await verify(verifyBody);
+    const update =
+      ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems![0]!.Update!;
+    expect(update.UpdateExpression).toContain('#eds = :delivering');
+    expect(update.UpdateExpression).toContain('REMOVE #esa, #esr');
+    expect(update.ExpressionAttributeNames).toMatchObject({
+      '#eds': 'emailDeliveryStatus',
+      '#esa': 'emailSuppressedAt',
+      '#esr': 'emailSuppressedReason',
+    });
+    expect(update.ExpressionAttributeValues).toMatchObject({ ':delivering': 'delivering' });
+  });
+
+  it('[FR-017] [FR-100] a verified change writes a security_email_changed notification (best effort)', async () => {
+    await verify(verifyBody);
+    const txs = ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems!);
+    expect(txs).toHaveLength(2);
+    expect(txs[1]![0]!.Put!.Item).toMatchObject({
+      type: 'security_email_changed',
+      titleKey: 'notifications.security.emailChanged',
+      params: {},
+    });
+    expect(JSON.stringify(txs[1])).not.toContain('example.com');
+  });
+
+  it('[FR-017] a failing notification write never fails the verified change', async () => {
+    ddb.on(TransactWriteCommand).resolvesOnce({}).rejects(new Error('boom'));
+    expect(res(await verify(verifyBody)).status).toBe(200);
   });
 
   it('[FR-018] 400 INVALID_VERIFICATION_CODE reason mismatch', async () => {

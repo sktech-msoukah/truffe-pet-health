@@ -409,3 +409,43 @@ Every FR and US of the slice has at least one tagged test.
 
 - NFR-035: tagged since T045 in `api/doc-processor/photo.test.ts` (2 tests) and `infra/test/constructs/buckets.test.ts` (lifecycle). Closed.
 - No requirement ID without a test was found.
+
+## 004-reminders-calendar-email
+
+Provisional rows written by the spec-compliance-reviewer (T039, iteration 1, 2026-12-24). T045 finalises them after the dev run (T043) and QA (T044). The full per-checklist matrix and the findings are in `docs/quality/004-reminders-calendar-email/spec-compliance.md`. "ENV-BLOCKED ok" means the part up to the SES boundary is tested, and only inbox receipt is blocked by OQ-1. Paths: `api` = `services/api/src`, `shared` = `packages/shared/src`, `web` = `apps/web/src`.
+
+| Req ID | Description | Feature | Code location | Test(s) | Status |
+|---|---|---|---|---|---|
+| FR-083 | Month, week, agenda; default by width | F-019 | web `calendar/CalendarPage.tsx`, `components/{MonthGrid,WeekGrid,AgendaList}.tsx`; api `reminders/calendar.ts` | `calendar.test.ts`, `CalendarPage.test.tsx`, `AgendaList.test.tsx`, `e2e/calendar.spec.ts`, `acceptance/reminders/us-031` | IMPLEMENTED+TESTED (M-1 fixed: `materialisedSeqs`, `calendar.test.ts` [CR-01]) |
+| FR-084 | Pet colour + category icon + label | F-019 | web `components/ui/{CategoryIcon,PetColourDot,DayCell}.tsx`, `calendar/components/CalendarItem.tsx`; api `reminders/view.ts` | `CategoryIcon/PetColourDot/DayCell/MonthGrid.test.tsx`, `calendar.test.ts`, `us-031` | IMPLEMENTED+TESTED (004 scope; 005/010 add kinds) |
+| FR-085 | Persistent filter (server `CALFILTER`, OQ-3) | F-019 | api `reminders/calendar.ts`; web `calendar/components/FilterBar.tsx` | `calendar.test.ts`, `FilterBar.test.tsx`, `e2e/calendar.spec.ts` (reload), `us-031` | IMPLEMENTED+TESTED |
+| FR-086 | Detail panel actions | F-019 | web `calendar/components/DetailPanel.tsx`; api `reminders/routes/occurrence-routes.ts` | `DetailPanel.test.tsx`, `e2e/calendar-actions.spec.ts`, `us-032` | IMPLEMENTED+TESTED (Open record re-run in 005) |
+| FR-087 | Quick add from a day | F-019 | web `calendar/components/QuickAddDialog.tsx` | `QuickAddDialog.test.tsx`, `e2e/calendar-actions.spec.ts`, `us-032` | IMPLEMENTED+TESTED |
+| FR-088 | Drag and drop + keyboard reschedule | F-019 | web `calendar/useDragReschedule.ts`, `RescheduleDialog.tsx`; api `reminders/occurrences.ts` | `useDragReschedule.test.tsx`, `RescheduleDialog.test.tsx`, `occurrence-actions.test.ts`, `e2e/calendar-actions.spec.ts`, `us-032` | IMPLEMENTED+TESTED (M-1 fixed in round 2: no ghost at the original date, `calendar.test.ts` [CR-01]) |
+| FR-089 | Today, previous, next, jump | F-019 | web `calendar/CalendarPage.tsx` | `CalendarPage.test.tsx`, `e2e/calendar.spec.ts`, `us-031` | IMPLEMENTED+TESTED |
+| FR-090 | Reminder fields | F-020 | shared `api/reminders.ts`; api `reminders/series.ts`; web `reminders/ReminderFormPage.tsx` | `reminders.test.ts`, `refine-codes.test.ts`, `series.test.ts`, `ReminderFormPage.test.tsx`, `us-033` | IMPLEMENTED+TESTED |
+| FR-091 | Recurrence, end rules, month-end | F-020 | shared `time/recurrence.ts` | `recurrence.test.ts`, `scenarios/month-end.test.ts`, `us-033` | IMPLEMENTED+TESTED |
+| FR-092 | States in the user's zone | F-020 | shared `time/state.ts`, `time/zone.ts` | `state.test.ts`, `zone.test.ts`, `view.test.ts`, `us-034` | IMPLEMENTED+TESTED |
+| FR-093 | Done, prefill, repeat-from | F-020 | api `reminders/occurrences.ts`; web `DetailPanel.tsx` | `occurrences.test.ts`, `scenarios/idempotency.test.ts`, `DetailPanel.test.tsx`, `us-034` | IMPLEMENTED+TESTED (005 saves the record) |
+| FR-094 | Snooze keeps due date and state | F-020 | api `reminders/occurrences.ts`; shared `time/planning.ts` | `occurrence-actions.test.ts`, `planning.test.ts`, `SnoozeMenu.test.tsx`, `us-034` | IMPLEMENTED+TESTED |
+| FR-095 | Skip with reason | F-020 | api `reminders/occurrences.ts` | `occurrences.test.ts`, `SkipDialog.test.tsx`, `us-034` | IMPLEMENTED+TESTED |
+| FR-096 | Edit this / this and following | F-020 | api `reminders/occurrences.ts` | `occurrences.test.ts`, `ScopeDialog.test.tsx`, `us-035` | IMPLEMENTED+TESTED (M-1 fixed: `materialisedSeqs` cap and split, `occurrences.test.ts`, `occurrence-actions.test.ts` [CR-01]) |
+| FR-097 | Cancel or delete | F-020 | api `reminders/series.ts`, `notifications/materialise.ts` | `series.test.ts`, `series-routes.test.ts`, `us-035` | IMPLEMENTED+TESTED |
+| FR-098 | Follow-ups +1/+7, can be disabled | F-020 | shared `time/planning.ts`; api `notifications/sender.ts` | `planning.test.ts`, `sender.test.ts`, `NotificationSettings.test.tsx`, `us-035` | IMPLEMENTED+TESTED · ENV-BLOCKED ok |
+| FR-099 | Inactive or deleted pet cancels reminders | F-020 | api `reminders/listeners/pet-status.ts`, `pets/pet-purge-worker.ts` | `pet-status.test.ts`, `pet-purge-worker.test.ts`, `acceptance/reminders/reruns` | IMPLEMENTED+TESTED |
+| FR-100 | Notification centre | F-020 | api `notifications/{centre,write,security}.ts`; web `notifications/*` | `centre.test.ts`, `write.test.ts`, `NotificationBell.test.tsx`, `e2e/notifications.spec.ts`, `us-036` | IMPLEMENTED+TESTED |
+| FR-101 | Emails at local send time; timed lead 0 | F-021 | shared `time/planning.ts`; api `notifications/{materialise,sweep,sender}.ts` | `planning.test.ts`, `scenarios/dst.test.ts`, `sweep.test.ts`, `sender.test.ts`, `us-037` | IMPLEMENTED+TESTED · ENV-BLOCKED ok |
+| FR-102 | One grouped email per user and slot | F-021 | api `notifications/{sweep,sender}.ts` | `sender.test.ts`, `sender-idempotency.test.ts`, `us-037`, `us-038` | IMPLEMENTED+TESTED · ENV-BLOCKED ok |
+| FR-103 | Content, preferences link, one-click unsubscribe | F-021 | api `notifications/{templates,unsubscribe-token,unsubscribe}.ts`; web `pages/UnsubscribePage.tsx` | `templates.test.ts`, `unsubscribe.test.ts`, `UnsubscribePage.test.tsx`, `e2e/unsubscribe.spec.ts`, `us-037` | IMPLEMENTED+TESTED · ENV-BLOCKED ok |
+| FR-104 | Monday digest; none when empty | F-021 | api `notifications/digest.ts` | `digest.test.ts`, `us-038` | IMPLEMENTED+TESTED · ENV-BLOCKED ok |
+| FR-105 | Bounce or complaint: stop and banner | F-021 | api `notifications/ses-events.ts`, `identity/session.ts`; web `notifications/EmailDeliveryBanner.tsx` | `ses-events.test.ts`, `session.test.ts`, `EmailDeliveryBanner.test.tsx`, `us-039` | IMPLEMENTED+TESTED · ENV-BLOCKED ok |
+| FR-106 | Transactional emails ignore reminder preferences | F-021 | api `identity/mail/mailer.ts` | `transactional-independence.test.ts`, `mailer.test.ts`, `us-039` | IMPLEMENTED+TESTED · ENV-BLOCKED ok (Cognito reset checked manually in T044) |
+| FR-107 | Catch-up within 24 h | F-021 | api `notifications/sweep.ts` | `sweep.test.ts`, `us-037` | IMPLEMENTED+TESTED · ENV-BLOCKED ok (m-3 fixed: seed persisted by the lease, `sweep.test.ts` [CR-03]) |
+| US-031..US-039 | Slice stories | F-019..F-021 | see FR rows | `tests/acceptance/reminders/us-031..us-039`, `tests/e2e/{calendar,calendar-actions,notifications,unsubscribe}.spec.ts` | IMPLEMENTED+TESTED; dev run in T043, Playwright run in T035 |
+| Re-runs US-022, US-011, US-008 | Earlier-slice scenarios | F-012, F-007, F-004 | api `reminders/listeners/*`, `pets/pet-purge-worker.ts`, `account/deletion.ts` | `acceptance/reminders/reruns`, `pet-purge-worker.test.ts`, `scenarios/replan.test.ts` | IMPLEMENTED+TESTED (dev run pending) |
+| NFR-001 | p95 400/800 ms | all | `api-reminders` 512 MB | `us-031` latency case | PARTIAL: measured in T043 |
+| NFR-006 | Within 15 min, never twice | F-021 | api `notifications/{sweep,sender}.ts` | `sender-idempotency.test.ts`, `scenarios/idempotency.test.ts` | IMPLEMENTED+TESTED |
+| NFR-010 | Cross-account 404 (18 routes) | all | `platform/ownership.ts` | `contract/cross-account-registry.test.ts`, `acceptance/cross-account/registry.ts` | IMPLEMENTED+TESTED (m-1 fixed: `GET /v1/reminders?petId` foreign-id entry) |
+| NFR-030 | Deliverability | F-021 | runbook `docs/runbooks/notifications.md` | none | ENV-BLOCKED (OQ-1) |
+| NFR-031 | Cost within plan | all | plan.md | none yet | PARTIAL: T043 |
+| Other NFRs (002, 009, 011, 013, 014, 020-024, 029, 032, 034) | see spec-compliance.md CHK040-CHK056 | all | see report | see report | IMPLEMENTED+TESTED |

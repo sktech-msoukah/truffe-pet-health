@@ -40,6 +40,7 @@ export const CONTEXT_KEYS = [
   'allowNoDomain',
   'alarmEmail',
   'fallbackFromEmail',
+  'emailAllowList',
   'appVersion',
   'dockerCache',
 ] as const;
@@ -186,6 +187,23 @@ function optionalEmail(
   return parseWith(envConfigSchema.shape[key], value, `context "${key}"`);
 }
 
+const allowListEntrySchema = envConfigSchema.shape.fallbackFromEmail.unwrap();
+
+/**
+ * Optional `-c emailAllowList=a@x.org,b@y.org`: parsed, trimmed, each entry validated as an email.
+ * Returns undefined when not set. A local override only (deploy.yml never passes it).
+ */
+function contextEmailAllowList(scope: IConstruct): readonly string[] | undefined {
+  const raw = contextString(scope, 'emailAllowList');
+  if (raw === undefined) return undefined;
+  const entries = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  if (entries.length === 0) return undefined;
+  return entries.map((entry) => parseWith(allowListEntrySchema, entry, 'context "emailAllowList"'));
+}
+
 /**
  * Builds the configuration of the env selected by `-c env`, from `shared.ts`, `<env>.ts`, the
  * context overrides and the process environment. Throws `ConfigError` on any invalid or
@@ -227,8 +245,24 @@ export function resolveConfig(
     );
   }
 
+  const contextAllowList = contextEmailAllowList(scope);
+  const emailAllowList = contextAllowList ?? env.emailAllowList;
   const alarmEmail = optionalEmail(scope, 'alarmEmail') ?? env.alarmEmail;
   const fallbackFromEmail = optionalEmail(scope, 'fallbackFromEmail') ?? env.fallbackFromEmail;
+  // [S-2] A non-prod env with an SES identity must restrict recipients: an empty allow list would
+  // let the dev stack mail real addresses (and risk the SES reputation).
+  if (
+    env.envName !== 'prod' &&
+    (domain !== undefined || fallbackFromEmail !== undefined) &&
+    (emailAllowList ?? []).length === 0
+  ) {
+    throw new ConfigError(
+      `${env.stackPrefix} has an SES identity (domain or fallbackFromEmail) but an empty ` +
+        'emailAllowList: set emailAllowList in infra/config/' +
+        `${env.envName}.ts (or pass -c emailAllowList=<address>[,<address>] for a local synth) so ` +
+        'non-prod mail only reaches approved recipients [NFR-014] (ADR-0016: one shared SES account).',
+    );
+  }
   const dockerCacheRaw = contextString(scope, 'dockerCache');
   const dockerCache =
     dockerCacheRaw === undefined
@@ -260,6 +294,7 @@ export function resolveConfig(
 
   return {
     ...env,
+    emailAllowList,
     project: shared.project,
     region: shared.region,
     account,

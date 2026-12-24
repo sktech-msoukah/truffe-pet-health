@@ -5,7 +5,7 @@ import { isIPv4, isIPv6 } from 'node:net';
 import { clearCaches } from '@aws-lambda-powertools/parameters';
 import { getParameter } from '@aws-lambda-powertools/parameters/ssm';
 
-export type SubkeyLabel = 'email-lookup' | 'rate-subject' | 'deletion-evidence';
+export type SubkeyLabel = 'email-lookup' | 'rate-subject' | 'deletion-evidence' | 'unsubscribe';
 
 /** Cache duration of the SSM parameter, in seconds (5 min). */
 export const KEY_CACHE_SECONDS = 300;
@@ -41,6 +41,7 @@ const loadKeys = async (): Promise<CachedKeys> => {
       'email-lookup': derive(root, 'email-lookup'),
       'rate-subject': derive(root, 'rate-subject'),
       'deletion-evidence': derive(root, 'deletion-evidence'),
+      unsubscribe: derive(root, 'unsubscribe'),
     },
   };
 };
@@ -88,6 +89,12 @@ export const deletionEvidenceHmac = async (sub: string): Promise<string> =>
   createHmac('sha256', await subkey('deletion-evidence'))
     .update(sub)
     .digest('hex');
+
+/** Raw HMAC-SHA-256 of `data` with the `unsubscribe` subkey (004 one-click unsubscribe token, CL-20). */
+export const unsubscribeHmac = async (data: string): Promise<Buffer> =>
+  createHmac('sha256', await subkey('unsubscribe'))
+    .update(data)
+    .digest();
 
 const expandIpv6 = (ip: string): number[] => {
   const zone = ip.indexOf('%');

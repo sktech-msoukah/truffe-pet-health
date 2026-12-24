@@ -33,3 +33,17 @@ export {
   type SegmentedOption,
 } from './SegmentedControl.tsx';
 export { ConfirmByTyping, type ConfirmByTypingProps } from './ConfirmByTyping.tsx';
+export {
+  CategoryIcon,
+  REMINDER_CATEGORIES,
+  type CategoryIconProps,
+  type ReminderCategory,
+} from './CategoryIcon.tsx';
+export {
+  PET_COLOUR_COUNT,
+  PetColourDot,
+  petColourSlot,
+  type PetColourDotProps,
+} from './PetColourDot.tsx';
+export { DayCell, type DayCellProps } from './DayCell.tsx';
+export { Menu, type MenuItem, type MenuProps } from './Menu.tsx';

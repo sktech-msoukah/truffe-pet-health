@@ -49,7 +49,12 @@
     "save": "Enregistrer les notifications",
     "saved": "Préférences enregistrées.",
     "loadError": "Impossible de charger vos préférences de notification.",
-    "leadTimeError": "Choisissez au moins un délai de rappel."
+    "leadTimeError": "Choisissez au moins un délai de rappel.",
+    "emailRemindersHint": "Désactivée, plus aucun rappel n’est envoyé par e-mail. Les e-mails de sécurité du compte sont toujours envoyés.",
+    "overdueFollowUps": "Relances en cas de retard",
+    "overdueFollowUpsHint": "Une relance 1 jour et une autre 7 jours après l’échéance d’un rappel non terminé.",
+    "weeklyDigestHint": "Chaque lundi à l’heure d’envoi : éléments en retard et échéances des 7 prochains jours. Rien n’est envoyé s’il n’y a rien à signaler.",
+    "emailSuppressed": "Les rappels par e-mail sont suspendus car votre adresse n’a pas pu être jointe. Ils reprendront après un changement d’adresse."
   },
   "preferences": {
     "conflict": "Vos préférences ont été modifiées ailleurs. Rechargez la page avant d’enregistrer.",

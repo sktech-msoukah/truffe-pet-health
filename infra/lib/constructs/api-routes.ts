@@ -19,6 +19,8 @@ export const PUBLIC_ROUTES = [
   'GET /v1/health',
   'POST /v1/auth/sign-up',
   'POST /v1/auth/resend-code',
+  // 004 (T028): one-click unsubscribe; the caller is an email client and the HMAC token is the credential.
+  'POST /v1/email/unsubscribe',
 ] as const;
 export type PublicRouteKey = (typeof PUBLIC_ROUTES)[number];
 

@@ -1,0 +1,245 @@
+// [FR-090] [FR-091] [FR-096] [FR-083] [FR-103] Plan D19: every custom refine of 004 carries `params.code`, and each code
+// is a contract ValidationIssue code. The platform validator (services/api .../validate.ts wireCode) sends
+// `params.code` when it matches /^[a-z][a-z0-9_]{0,63}$/ and the raw Zod code ("custom") otherwise.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+import {
+  CalendarQuerySchema,
+  DoneInputSchema,
+  OccurrenceEditSchema,
+  REMINDER_ISSUE_CODES,
+  ReminderCreateSchema,
+  SkipInputSchema,
+} from './reminders.ts';
+import { MarkReadInputSchema, UnsubscribeQuerySchema } from './notifications.ts';
+
+// ValidationIssue.code of contracts/openapi.yaml (004 list) plus the codes reused from 003 and small extensions.
+const CONTRACT_CODES = [
+  'required',
+  'too_long',
+  'invalid_characters',
+  'out_of_range',
+  'duplicate_lead',
+  'lead_exceeds_interval',
+  'ends_before_start',
+  'inapp_required',
+  'date_in_future',
+  'range_too_large',
+  'range_inverted',
+  'no_changes',
+  'field_not_allowed_for_scope',
+  'invalid_token',
+];
+const EXTENSIONS = ['invalid_date', 'duplicate_channel', 'duplicate_id', 'too_many_overrides'];
+
+const wire = (issue: z.core.$ZodIssue): string => {
+  if (issue.code !== 'custom') return issue.code;
+  const c = (issue.params as { code?: unknown } | undefined)?.code;
+  return typeof c === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(c) ? c : issue.code;
+};
+
+const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+const base = {
+  petId: PET,
+  title: 'T',
+  category: 'other',
+  dueDate: '2026-12-01',
+  recurrence: { type: 'none' },
+  leadDays: [] as number[],
+};
+const every = (ends: unknown, n = 1, unit = 'week') => ({ type: 'every', every: n, unit, ends });
+
+interface Case {
+  name: string;
+  schema: z.ZodType;
+  input: unknown;
+  expect: string;
+}
+const CASES: Case[] = [
+  {
+    name: 'missing title',
+    schema: ReminderCreateSchema,
+    input: { ...base, title: undefined },
+    expect: 'required',
+  },
+  {
+    name: 'blank title',
+    schema: ReminderCreateSchema,
+    input: { ...base, title: ' ' },
+    expect: 'required',
+  },
+  {
+    name: 'long title',
+    schema: ReminderCreateSchema,
+    input: { ...base, title: 'x'.repeat(121) },
+    expect: 'too_long',
+  },
+  {
+    name: 'control char',
+    schema: ReminderCreateSchema,
+    input: { ...base, title: 'a\u0001' },
+    expect: 'invalid_characters',
+  },
+  {
+    name: 'long notes',
+    schema: ReminderCreateSchema,
+    input: { ...base, notes: 'x'.repeat(2001) },
+    expect: 'too_long',
+  },
+  {
+    name: 'bad date',
+    schema: ReminderCreateSchema,
+    input: { ...base, dueDate: '2026-02-30' },
+    expect: 'invalid_date',
+  },
+  {
+    name: 'duplicate lead',
+    schema: ReminderCreateSchema,
+    input: { ...base, leadDays: [1, 1] },
+    expect: 'duplicate_lead',
+  },
+  {
+    name: 'no inapp',
+    schema: ReminderCreateSchema,
+    input: { ...base, channels: ['email'] },
+    expect: 'inapp_required',
+  },
+  {
+    name: 'duplicate channel',
+    schema: ReminderCreateSchema,
+    input: { ...base, channels: ['inapp', 'inapp'] },
+    expect: 'duplicate_channel',
+  },
+  {
+    name: 'every range',
+    schema: ReminderCreateSchema,
+    input: { ...base, recurrence: every({ type: 'never' }, 400, 'day') },
+    expect: 'out_of_range',
+  },
+  {
+    name: 'count range',
+    schema: ReminderCreateSchema,
+    input: { ...base, recurrence: every({ type: 'after', count: 0 }) },
+    expect: 'out_of_range',
+  },
+  {
+    name: 'ends before start',
+    schema: ReminderCreateSchema,
+    input: { ...base, recurrence: every({ type: 'on', date: '2026-01-01' }) },
+    expect: 'ends_before_start',
+  },
+  {
+    name: 'lead vs interval',
+    schema: ReminderCreateSchema,
+    input: { ...base, leadDays: [7], recurrence: every({ type: 'never' }) },
+    expect: 'lead_exceeds_interval',
+  },
+  {
+    name: 'no changes',
+    schema: OccurrenceEditSchema,
+    input: { scope: 'this', changes: {} },
+    expect: 'no_changes',
+  },
+  {
+    name: 'field not allowed',
+    schema: OccurrenceEditSchema,
+    input: { scope: 'this', changes: { category: 'other' } },
+    expect: 'field_not_allowed_for_scope',
+  },
+  {
+    name: 'following ends before start',
+    schema: OccurrenceEditSchema,
+    input: {
+      scope: 'following',
+      changes: { dueDate: '2026-02-01', recurrence: every({ type: 'on', date: '2026-01-01' }) },
+    },
+    expect: 'ends_before_start',
+  },
+  {
+    name: 'following lead vs interval',
+    schema: OccurrenceEditSchema,
+    input: { scope: 'following', changes: { leadDays: [7], recurrence: every({ type: 'never' }) } },
+    expect: 'lead_exceeds_interval',
+  },
+  {
+    name: 'following range',
+    schema: OccurrenceEditSchema,
+    input: { scope: 'following', changes: { recurrence: every({ type: 'never' }, 99) } },
+    expect: 'out_of_range',
+  },
+  {
+    name: 'done bad date',
+    schema: DoneInputSchema,
+    input: { completedOn: '2026-00-10' },
+    expect: 'invalid_date',
+  },
+  {
+    name: 'skip reason',
+    schema: SkipInputSchema,
+    input: { reason: 'x'.repeat(201) },
+    expect: 'too_long',
+  },
+  {
+    name: 'range inverted',
+    schema: CalendarQuerySchema,
+    input: { from: '2026-12-02', to: '2026-12-01' },
+    expect: 'range_inverted',
+  },
+  {
+    name: 'range too large',
+    schema: CalendarQuerySchema,
+    input: { from: '2026-01-01', to: '2026-12-01' },
+    expect: 'range_too_large',
+  },
+  {
+    name: 'bad token',
+    schema: UnsubscribeQuerySchema,
+    input: { t: 'nope' },
+    expect: 'invalid_token',
+  },
+  {
+    name: 'duplicate ids',
+    schema: MarkReadInputSchema,
+    input: { ids: [PET, PET] },
+    expect: 'duplicate_id',
+  },
+];
+
+describe('[FR-090] [FR-091] [FR-096] [FR-083] [FR-103] contract issue codes reach the wire (D19)', () => {
+  for (const c of CASES) {
+    it(`[FR-090] ${c.name} gives the code \`${c.expect}\``, () => {
+      const r = c.schema.safeParse(c.input);
+      expect(r.success).toBe(false);
+      const codes = r.error!.issues.map(wire);
+      expect(codes).toContain(c.expect);
+      expect(codes).not.toContain('custom'); // no custom issue falls back to the raw code
+    });
+  }
+
+  it('[FR-090] REMINDER_ISSUE_CODES is exactly the contract list plus the documented extensions', () => {
+    expect([...REMINDER_ISSUE_CODES].sort()).toEqual([...CONTRACT_CODES, ...EXTENSIONS].sort());
+  });
+
+  it('[FR-090] every contract code is exercised by a case', () => {
+    const exercised = new Set(CASES.map((c) => c.expect));
+    // `date_in_future` is decided by the service (it needs today): covered by the completedOnIssue test
+    for (const code of CONTRACT_CODES.filter((x) => x !== 'date_in_future')) {
+      expect(exercised.has(code), code).toBe(true);
+    }
+  });
+
+  it('[FR-090] source check: every refine and addIssue of the 004 schemas names a known code', () => {
+    const known = new Set<string>(REMINDER_ISSUE_CODES);
+    for (const file of ['reminders.ts', 'notifications.ts']) {
+      const src = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+      expect(src.match(/\.(refine|superRefine)\(/g)?.length ?? 0, file).toBeGreaterThan(0);
+      for (const m of src.matchAll(/addIssue\(\s*ctx,\s*'([a-z_]+)'/g))
+        expect(known.has(m[1]!), m[1]).toBe(true);
+      for (const m of src.matchAll(/code\('([a-z_]+)'\)/g))
+        expect(known.has(m[1]!), m[1]).toBe(true);
+      for (const m of src.matchAll(/params: \{ code: '([a-z_]+)' \}/g))
+        expect(known.has(m[1]!), m[1]).toBe(true);
+    }
+  });
+});

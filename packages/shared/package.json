@@ -14,6 +14,8 @@
     "./identity/*": "./src/identity/*.ts",
     "./account/*": "./src/account/*.ts",
     "./pets/*": "./src/pets/*.ts",
+    "./reminders/*": "./src/reminders/*.ts",
+    "./time/*": "./src/time/*.ts",
     "./legal/*": "./src/legal/*.ts",
     "./reference/*": "./src/reference/*.ts",
     "./events/*": "./src/events/*.ts",
@@ -28,10 +30,12 @@
     "i18n:check": "tsx scripts/check-i18n.ts"
   },
   "dependencies": {
+    "luxon": "3.7.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@formatjs/icu-messageformat-parser": "^3.5.23",
+    "@types/luxon": "3.7.6",
     "@types/node": "^22.20.8"
   }
 }

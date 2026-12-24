@@ -20,6 +20,23 @@ const MfaResetBanner = lazy(async () => ({
   default: (await import('../account/MfaResetBanner.tsx')).MfaResetBanner,
 }));
 
+const NotificationBell = lazy(async () => ({
+  default: (await import('../notifications/NotificationBell.tsx')).NotificationBell,
+}));
+const EmailDeliveryBanner = lazy(async () => ({
+  default: (await import('../notifications/EmailDeliveryBanner.tsx')).EmailDeliveryBanner,
+}));
+
+/** Invisible box of the bell while its chunk loads: the header keeps its layout (no shift) [NFR-002]. */
+function BellPlaceholder(): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <span className="shell-bell shell-bell--placeholder" aria-hidden="true">
+      <span>{t('bell.label')}</span> <span className="shell-bell__badge shell-bell__badge--empty" />
+    </span>
+  );
+}
+
 export function ShellRoute(): ReactElement {
   const { t } = useTranslation();
   const { status, signOut, account } = useAuth();
@@ -84,9 +101,17 @@ export function ShellRoute(): ReactElement {
             <Suspense fallback={null}>
               <ExportReadyBanner />
               <MfaResetBanner />
+              <EmailDeliveryBanner />
             </Suspense>
           ) : null}
         </>
+      }
+      bell={
+        status === 'signedIn' ? (
+          <Suspense fallback={<BellPlaceholder />}>
+            <NotificationBell />
+          </Suspense>
+        ) : null
       }
       navExtra={navExtra}
       {...(status === 'signedIn' ? { persistLanguage } : {})}

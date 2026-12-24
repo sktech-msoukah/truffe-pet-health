@@ -138,6 +138,91 @@ function petEntries(): CrossAccountEntry[] {
   ];
 }
 
+/**
+ * 004 [NFR-010] [US-031..US-035]: user B on user A's `petId` (create and `?petId` list filter), `seriesId` and
+ * `occurrenceId` (12 foreign-id routes). The other 6 authenticated routes (3 calendar, list reminders without petId,
+ * 3 notification routes) act
+ * on the token `sub` only and are in `selfOnlyRoutes`: a notification id of user A sent by user B is simply not in B's
+ * partition, so it is a no-op and never reveals anything. Bodies and headers are valid, so the 404 can only come from
+ * the ownership check. `ACCEPTANCE_RESOURCE_IDS` must carry `petId`, `seriesId` and `occurrenceId` of user A.
+ */
+function reminderEntries(): CrossAccountEntry[] {
+  const series = (o: OwnerIds): string => `/v1/reminders/${o.resourceIds.seriesId}`;
+  const occ = (o: OwnerIds): string => `/v1/occurrences/${o.resourceIds.occurrenceId}`;
+  const ifMatch = { 'if-match': '"v1"' };
+  const e = (routeKey: string, build: (o: OwnerIds) => CrossAccountRequest): CrossAccountEntry => ({
+    routeKey,
+    buildRequest: build,
+    expectedStatus: 404,
+  });
+  return [
+    e('POST /v1/reminders', (o) => ({
+      method: 'POST',
+      path: '/v1/reminders',
+      body: {
+        petId: o.resourceIds.petId,
+        title: 'Rabies booster',
+        category: 'vaccination',
+        dueDate: '2030-01-01',
+        recurrence: { type: 'none' },
+        leadDays: [7],
+      },
+      headers: { 'idempotency-key': 'cross-account-key-0004' },
+    })),
+    e('GET /v1/reminders?petId={petId}', (o) => ({
+      method: 'GET',
+      path: `/v1/reminders?petId=${o.resourceIds.petId}`,
+    })),
+    e('GET /v1/reminders/{seriesId}', (o) => ({ method: 'GET', path: series(o) })),
+    e('DELETE /v1/reminders/{seriesId}', (o) => ({
+      method: 'DELETE',
+      path: series(o),
+      headers: ifMatch,
+    })),
+    e('POST /v1/reminders/{seriesId}/cancel', (o) => ({
+      method: 'POST',
+      path: `${series(o)}/cancel`,
+      headers: ifMatch,
+    })),
+    e('GET /v1/occurrences/{occurrenceId}', (o) => ({ method: 'GET', path: occ(o) })),
+    e('PATCH /v1/occurrences/{occurrenceId}', (o) => ({
+      method: 'PATCH',
+      path: occ(o),
+      body: { scope: 'this', changes: { title: 'Renamed' } },
+      headers: ifMatch,
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/done', (o) => ({
+      method: 'POST',
+      path: `${occ(o)}/done`,
+      body: {},
+      headers: { 'idempotency-key': 'cross-account-key-0005' },
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/snooze', (o) => ({
+      method: 'POST',
+      path: `${occ(o)}/snooze`,
+      body: { preset: '1d' },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/occurrences/{occurrenceId}/snooze', (o) => ({
+      method: 'DELETE',
+      path: `${occ(o)}/snooze`,
+      headers: ifMatch,
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/skip', (o) => ({
+      method: 'POST',
+      path: `${occ(o)}/skip`,
+      body: { reason: 'not needed' },
+      headers: ifMatch,
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/reschedule', (o) => ({
+      method: 'POST',
+      path: `${occ(o)}/reschedule`,
+      body: { dueDate: '2030-02-01' },
+      headers: ifMatch,
+    })),
+  ];
+}
+
 export const crossAccountRegistry: CrossAccountEntry[] = [
   {
     routeKey: 'GET /v1/me/exports/{exportId}',
@@ -156,6 +241,7 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
     expectedStatus: 404,
   },
   ...petEntries(),
+  ...reminderEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -230,6 +316,17 @@ export const selfOnlyRoutes: readonly string[] = [
   'GET /v1/pets',
   'POST /v1/pets',
   'POST /v1/pets/identification-check',
+  // 004: calendar and notification routes act on the token `sub` only; `GET /v1/reminders` lists the caller's series.
+  // The 10 series/occurrence routes (3 series, 7 occurrence), `POST /v1/reminders` and `GET /v1/reminders?petId` (foreign petId) are
+  // entries above: 12 foreign-id entries in total. The public
+  // `POST /v1/email/unsubscribe` is not authenticated and is not listed.
+  'GET /v1/calendar',
+  'GET /v1/calendar/filter',
+  'PUT /v1/calendar/filter',
+  'GET /v1/reminders',
+  'GET /v1/notifications',
+  'GET /v1/notifications/unread-count',
+  'POST /v1/notifications/read',
 ];
 
 /**

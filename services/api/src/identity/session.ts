@@ -49,6 +49,8 @@ export const toSessionResponse = (
       ? {}
       : { exportReady: exportReadyOf(profile, now) }),
     mfaResetPending: typeof profile.mfaResetAt === 'string' && profile.mfaEnabled !== true,
+    // 004 FR-105 (data-model 2.9): reminder emails to the current address are suppressed (bounce or complaint).
+    emailDeliveryIssue: profile.emailDeliveryStatus === 'suppressed',
   });
 
 /**

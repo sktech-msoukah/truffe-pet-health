@@ -1,0 +1,188 @@
+/* Calendar design-system additions [T008] [FR-084] [NFR-022]: CategoryIcon, PetColourDot, DayCell, Menu. */
+
+.ui-category {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text);
+}
+
+.ui-category__icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-pet-dot {
+  display: inline-flex;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+
+.ui-pet-dot__svg {
+  width: 100%;
+  height: 100%;
+  fill: var(--pet-colour);
+  stroke: var(--color-text);
+  stroke-width: 1.5;
+}
+
+.ui-pet-dot--1 {
+  --pet-colour: var(--pet-1);
+}
+.ui-pet-dot--2 {
+  --pet-colour: var(--pet-2);
+}
+.ui-pet-dot--3 {
+  --pet-colour: var(--pet-3);
+}
+.ui-pet-dot--4 {
+  --pet-colour: var(--pet-4);
+}
+.ui-pet-dot--5 {
+  --pet-colour: var(--pet-5);
+}
+.ui-pet-dot--6 {
+  --pet-colour: var(--pet-6);
+}
+.ui-pet-dot--7 {
+  --pet-colour: var(--pet-7);
+}
+.ui-pet-dot--8 {
+  --pet-colour: var(--pet-8);
+}
+
+.ui-day-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--target-min);
+  padding: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.ui-day-cell__number {
+  align-self: flex-start;
+  min-width: 1.75rem;
+  padding: 0 var(--space-1);
+  font-weight: 600;
+  text-align: center;
+}
+
+.ui-day-cell.is-outside {
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+}
+
+/* Today: a ring around the number and a visible text, never colour only. */
+.ui-day-cell.is-today .ui-day-cell__number {
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius);
+}
+
+/* Selected: thick border plus a check mark. */
+.ui-day-cell[aria-selected='true'] {
+  background: var(--color-accent-soft);
+  border: 3px solid var(--color-accent);
+}
+
+.ui-day-cell[aria-selected='true']::after {
+  content: '\2713';
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+/* Drop target during a drag: dashed outline. */
+.ui-day-cell.is-drop-target {
+  outline: 3px dashed var(--color-focus);
+  outline-offset: -3px;
+}
+
+.ui-day-cell__items {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ui-menu {
+  position: relative;
+  display: inline-block;
+}
+
+.ui-menu__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ui-menu__list {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  min-width: 12rem;
+  max-width: calc(100vw - 2 * var(--space-4));
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+
+.ui-menu__list[hidden] {
+  display: none;
+}
+
+.ui-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--target-min);
+  padding: 0 var(--space-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ui-menu__item:hover,
+.ui-menu__item:focus-visible {
+  background: var(--color-accent-soft);
+}
+
+.ui-menu__item--danger {
+  color: var(--color-danger);
+}
+
+.ui-menu__item[aria-disabled='true'] {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}

@@ -73,8 +73,9 @@ const ZOD_BY_SCHEMA: Record<string, z.ZodType> = {
   StaffRole: StaffRoleSchema,
   StaffReason: StaffReasonSchema,
   PendingAcceptance: PendingAcceptanceSchema,
-  SessionResponse: SessionResponseSchema,
-  NotifyPreferences: NotifyPreferencesSchema,
+  // 002 views: 004 adds emailDeliveryIssue and notify.overdueFollowUps (checked by the 004 contract test).
+  SessionResponse: SessionResponseSchema.omit({ emailDeliveryIssue: true }),
+  NotifyPreferences: NotifyPreferencesSchema.omit({ overdueFollowUps: true }),
   PreferencesUpdate: PreferencesUpdateSchema,
   EmailChangeRequest: EmailChangeRequestSchema,
   EmailChangeAccepted: EmailChangeAcceptedSchema,
@@ -223,7 +224,7 @@ describe('openapi 002 ErrorCode (full enum after 002) [CL-25]', () => {
 describe('openapi 002 samples round-trip and routes [FR-190] [NFR-010]', () => {
   it('[NFR-032] sample payloads parse with the Zod mirrors', () => {
     expect(
-      SessionResponseSchema.safeParse({
+      SessionResponseSchema.omit({ emailDeliveryIssue: true }).safeParse({
         sub: SUB,
         status: 'active',
         language: 'en',

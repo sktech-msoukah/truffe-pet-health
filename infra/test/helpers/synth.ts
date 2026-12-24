@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
-import type { DomainConfig, EnvName } from '../../config/index.ts';
+import { devConfig, prodConfig, type DomainConfig, type EnvName } from '../../config/index.ts';
 import { buildApp, type BuiltApp } from '../../lib/app-builder.ts';
 import { STACK_IDS, type StackId } from '../../lib/naming.ts';
 import type { AppStack } from '../../lib/stacks/app-stack.ts';
@@ -68,7 +68,17 @@ export function synthContext(options: SynthOptions): Record<string, unknown> {
 
 export function synth(options: SynthOptions): SynthResult {
   const app = new App({ context: synthContext(options) });
-  const built = buildApp(app, { processEnv: options.processEnv ?? {} });
+  // [S-2] dev with an SES identity needs an allow list; the shipped dev config has none (no identity).
+  const context = synthContext(options);
+  const hasIdentity = context.domainName !== undefined || context.fallbackFromEmail !== undefined;
+  const envConfigs =
+    options.env === 'dev' && hasIdentity && (devConfig.emailAllowList ?? []).length === 0
+      ? { dev: { ...devConfig, emailAllowList: ['qa@allowlist.test'] }, prod: prodConfig }
+      : undefined;
+  const built = buildApp(app, {
+    processEnv: options.processEnv ?? {},
+    ...(envConfigs && { envConfigs }),
+  });
   options.beforeSynth?.(built);
 
   const byId: Record<StackId, AppStack | undefined> = {

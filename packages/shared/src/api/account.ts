@@ -36,6 +36,8 @@ export const NotifyPreferencesSchema = z.strictObject({
     .refine((a) => new Set(a).size === a.length, { error: 'unique' }),
   weeklyDigest: z.boolean(),
   importReadyEmails: z.boolean(),
+  /** FR-098 follow-ups; optional on the wire, absent = true (004 CL-12). */
+  overdueFollowUps: z.boolean().optional(),
 });
 export type NotifyPreferences = z.infer<typeof NotifyPreferencesSchema>;
 

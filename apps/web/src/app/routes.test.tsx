@@ -1,7 +1,14 @@
 import { type RouteObject } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import {
+  CALENDAR_PATHS,
+  UNSUBSCRIBE_PATH,
+  createCalendarRoutes,
+  createUnsubscribeRoute,
+} from '../calendar/routes.ts';
 import { createPetRoutes, PET_PATHS } from '../pets/routes.ts';
 import { createRoutes } from './routes.tsx';
+import routesSource from './routes.tsx?raw';
 
 function find(routes: RouteObject[], id: string): RouteObject | undefined {
   for (const route of routes) {
@@ -32,6 +39,60 @@ describe('pet routes', () => {
     for (const route of routes) {
       const lazy = route.lazy as { Component: () => Promise<unknown> };
       expect(typeof (await lazy.Component())).toBe('function');
+    }
+  });
+});
+
+describe('calendar, reminders and notifications routes', () => {
+  it('[US-031] [US-032] [US-036] [NFR-002] the four app routes sit under the protected /app and are lazy chunks', () => {
+    const children = find(createRoutes(), 'app')?.children ?? [];
+    for (const path of Object.values(CALENDAR_PATHS)) {
+      const route = children.find((child) => child.path === path);
+      expect(route, path).toBeDefined();
+      expect(route?.Component, `${path} must not be eagerly bound`).toBeUndefined();
+      expect(typeof (route?.lazy as { Component?: unknown } | undefined)?.Component, path).toBe(
+        'function',
+      );
+    }
+  });
+
+  it('[US-037] [FR-103] /email/unsubscribe is public (outside /app) and lazy', () => {
+    const pages = find(createRoutes(), 'pages');
+    const route = pages?.children?.find((child) => child.path === UNSUBSCRIBE_PATH);
+    expect(route).toBeDefined();
+    expect(route?.Component).toBeUndefined();
+    expect(typeof (route?.lazy as { Component?: unknown } | undefined)?.Component).toBe('function');
+    const inApp = find(createRoutes(), 'app')?.children?.some((c) => c.path === UNSUBSCRIBE_PATH);
+    expect(inApp).toBe(false);
+  });
+
+  it('[NFR-002] each calendar loader resolves to its own component only when called, and the pet chunk stays separate', async () => {
+    const routes = createCalendarRoutes();
+    expect(routes).toHaveLength(4);
+    for (const route of routes) {
+      const lazy = route.lazy as { Component: () => Promise<unknown> };
+      expect(typeof (await lazy.Component())).toBe('function');
+    }
+    expect(
+      typeof (await (
+        createUnsubscribeRoute().lazy as { Component: () => Promise<unknown> }
+      ).Component()),
+    ).toBe('function');
+  });
+
+  it('[NFR-002] the route table never statically imports a page of the pet, calendar, reminder or notification chunks', () => {
+    const statics = routesSource.split('\n').filter((line) => /^import\s(?!type\s)/.test(line));
+    for (const forbidden of [
+      'Page.tsx',
+      'pets/components',
+      'calendar/Calendar',
+      'reminders/',
+      'notifications/',
+    ]) {
+      expect(
+        statics.filter((line) => line.includes(forbidden)),
+        forbidden,
+      ).toEqual([]);
     }
   });
 });

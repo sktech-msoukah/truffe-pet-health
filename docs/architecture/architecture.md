@@ -214,6 +214,12 @@ Default Lambda settings: Node.js 22.x, arm64, 512 MB for API handlers (1,024 MB 
 8. Idempotency (Powertools Idempotency with a DynamoDB persistence layer) for non-idempotent POSTs that carry an `Idempotency-Key` header, and optimistic concurrency (`If-Match` / `version`) on updates (NFR-034).
 9. Error model `{ code, message, details? }`. Messages are i18n keys resolved on the client. No stack traces.
 
+**Amendment (2026-12-24, spec 004, owner decision CD-1 A).** The reminders and notifications rows above change as follows:
+- `email-sender` is no longer a Lambda function. The sender is the module `notifications/sender.ts`, called in-process by `notification-sweep` (ADR-0006 amendment).
+- Spec 004 adds these runtime pieces: `api-reminders` (18 routes, one of them the public unsubscribe route, `POST /v1/email/unsubscribe`), `notification-sweep` (scheduled, with the in-process sender) and `ses-events` (EventBridge, SES event destination).
+- The unsubscribe route is in `api-reminders` for now (spec 004 D1), not in `api-public`.
+- No separate `digest-job` Lambda is part of spec 004. The weekly digest is a `DIGEST` entry sent by the in-process sender.
+
 ---
 
 ## 6. Identity, roles and authorisation
@@ -456,6 +462,13 @@ An EventBridge Scheduler schedule (`rate(5 minutes)`) invokes `notification-swee
 3. `email-sender` (SQS, batch 10, max concurrency sized to the SES send rate) re-checks the state at send time: the occurrence is not done, skipped, cancelled or snoozed, the user is active, the email is not suppressed, preferences are on. It then renders the FR/EN template with List-Unsubscribe and List-Unsubscribe-Post (FR-103), sends through SES, and marks the entries `sent` with a conditional update. The dedupe key `userId#slot` is used with `attribute_not_exists`, so an occurrence/lead time is never sent twice (NFR-006).
 4. Writes the in-app notification items (FR-100) and the metrics (lag, sent, skipped). An alarm fires if lag > 15 min or if DLQ depth > 0 (NFR-029).
 
+**Amendment (2026-12-24, spec 004, owner decision CD-1 A, ADR-0006 amendment).** Steps 2 and 3 above are replaced for spec 004:
+- There is no `email-send` SQS queue and no `email-sender` consumer. `notification-sweep` calls `notifications/sender.ts` itself, one user group at a time, paced by a token bucket at `SES_SEND_RATE` (dev 1/s, prod 10/s). The run budget is 240 s (function timeout 290 s). Groups not sent in a run stay pending for the next run.
+- The per-group checks, the grouped send with List-Unsubscribe headers, the in-app writes and the conditional `sent` markers (dedupe key `userId#slot`) are unchanged.
+- A failed group stays pending and is retried by the next run, at most 3 attempts within 24 h.
+- The alarm for failed or late sending is the CD-2 A alarm on the `Errors` metric of `notification-sweep` (Sum ≥ 1 over 3 × 5 min, missing data counts as breaching). The `notifications-failed` SQS queue has no consumer.
+- Why: an SQS event source mapping would long-poll all month and bill about 0.5-0.7 M `ReceiveMessage` requests, while the in-process sender costs about USD 0 and gives exact SES pacing. At the month-12 peak (about 1,000 emails at 09:00) the send takes about 100 s at 10/s, within the 15-minute NFR-006 target.
+
 Why not one EventBridge Scheduler schedule per reminder:
 - Changing the time zone or send time would require rewriting every schedule of the user.
 - The FR-102 grouping needs a per-user batching step anyway.
@@ -543,6 +556,11 @@ Removed compared with version 1.0: GuardDuty Malware Protection (≈ $3-5 at mon
 | Anthropic Claude Haiku 4.5 (`eu.anthropic.claude-haiku-4-5-20251001-v1:0`) | ~$1.10 / ~$5.50 | $0.0085 | $0.034 | ≈ $68 | **no** (the cap would stop imports after about 1,150 pages; raising the cap breaks NFR-031) |
 
 **Consequence for the design:** NFR-031 ($60 for prod at month 12) and the default $10 cap (FR-149) only allow a **lite-class model as the default**. A stronger Bedrock model is affordable only if it wins the NFR-026 benchmark by a margin that justifies raising the cap, which is the owner's call. The reserved `escalationModelId` (re-run only the pages whose key fields come back low-confidence) is off by default and costed in spec 008.
+
+**Amendment (2026-12-24, spec 004, owner decision CD-1 A).** Costs added by spec 004 (full table in `specs/004-reminders-calendar-email/plan.md`, "Cost impact"; SES sending excluded until OQ-1 is answered):
+- No `email-send` SQS queue and no idle SQS poller for reminder email, so no SQS cost for this item.
+- Added by 004 at month 12: `notification-sweep` Lambda ≈ USD 0.03-0.05, DynamoDB sweep and reminder items ≈ USD 0.30-0.60, API Gateway ≈ USD 0.20-0.35, EventBridge Scheduler and SES event rule free, CloudWatch alarm for the sweep USD 0.10 per env per month (CD-2 A), X-Ray ≈ 0 (CD-4 A, pass-through on the sweep).
+- Total added by 004: ≈ USD 0.12-0.15 per month for dev, ≈ USD 0.15-0.20 for prod at month 1, ≈ USD 0.65-1.15 for prod at month 12, plus SES ≈ USD 3.20 once enabled (already in the table above).
 
 ---
 

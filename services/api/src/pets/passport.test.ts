@@ -6,7 +6,8 @@ import {
   TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { resetDocClient } from '../platform/ddb.ts';
 import {
   asStructured,
@@ -24,6 +25,9 @@ import { deletePassport, putPassport } from './passport.ts';
 import { canceled, OTHER_SUB, PET_ID, petMeta } from './test-helpers.ts';
 
 const ddb = mockClient(DynamoDBDocumentClient);
+
+// Reserved-word guard (NFR-006): every command a test sent must keep names in ExpressionAttributeNames.
+afterEach(() => expectAllCommandsSafe(ddb));
 const put = withPlatform(putPassport);
 const del = withPlatform(deletePassport);
 const path = `/v1/pets/${PET_ID}/passport`;

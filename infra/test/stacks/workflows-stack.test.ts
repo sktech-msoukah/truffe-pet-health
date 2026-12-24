@@ -39,6 +39,7 @@ function ruleNamed(template: Template, name: string): [string, Resource] {
       name,
       name.replace('scan-completed-log', 'scan-completed-photos'),
       name.replace('scan-completed-log', 'pet-purge-failed'),
+      name.replace('scan-completed-log', 'ses-events'),
     ].sort(),
   );
   return entries.find(([, r]) => r.Properties.Name === name)!;
@@ -190,7 +191,7 @@ for (const env of ['dev', 'prod'] as const) {
       template.resourceCountIs('Custom::CloudwatchLogResourcePolicy', 0);
       // The only Lambda functions are the 3 account functions (002) and doc-processor + pet-purge-worker (003);
       // no CDK custom-resource function.
-      template.resourceCountIs('AWS::Lambda::Function', 5);
+      template.resourceCountIs('AWS::Lambda::Function', 7);
       template.resourceCountIs('Custom::AWS', 0);
     });
   });
@@ -274,8 +275,8 @@ for (const env of ['dev', 'prod'] as const) {
         SqsManagedSseEnabled: true,
         MessageRetentionPeriod: 1209600,
       });
-      // export-failed (002) and pets-failed (003): two queues, no consumer on either.
-      template.resourceCountIs('AWS::SQS::Queue', 2);
+      // export-failed (002), pets-failed (003), notifications-failed (004): three queues, no consumer on either.
+      template.resourceCountIs('AWS::SQS::Queue', 3);
       template.resourceCountIs('AWS::Lambda::EventSourceMapping', 0);
     });
 

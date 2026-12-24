@@ -3,7 +3,7 @@
 import { App, CfnOutput } from 'aws-cdk-lib';
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
-import { resolveConfig } from '../../config/index.ts';
+import { devConfig, prodConfig, resolveConfig } from '../../config/index.ts';
 import { EDGE_REGION } from '../../lib/naming.ts';
 import { EdgeCertStack } from '../../lib/stacks/edge-cert-stack.ts';
 import { synth, synthContext, TEST_DOMAIN, type SynthResult } from '../helpers/synth.ts';
@@ -150,7 +150,11 @@ describe('EdgeCertStack guards', () => {
 
   it('[PFR-005] [NFR-017] refuses any region other than us-east-1', () => {
     const app = new App({ context: synthContext({ env: 'dev', domain: true }) });
-    const config = resolveConfig(app, { processEnv: {} });
+    // [S-2] dev with a domain needs an allow list; the shipped dev config has none.
+    const config = resolveConfig(app, {
+      processEnv: {},
+      envConfigs: { dev: { ...devConfig, emailAllowList: ['qa@example.org'] }, prod: prodConfig },
+    });
     expect(
       () =>
         new EdgeCertStack(app, 'Edge', {

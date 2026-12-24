@@ -59,7 +59,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
   });
 
   it('[PFR-019] [NFR-029] the 5xx alarm uses metric math with a 20 request guard, period 300, threshold 1', () => {
-    template.resourceCountIs('AWS::CloudWatch::Alarm', 5);
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 6);
     template.hasResourceProperties('AWS::CloudWatch::Alarm', {
       AlarmName: `${prefix}-api-5xx-rate`,
       Threshold: 1,
@@ -90,7 +90,7 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
 
   it('[PFR-019] the 5xx alarm notifies the Foundation alarm topic', () => {
     const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
-    expect(alarms).toHaveLength(5);
+    expect(alarms).toHaveLength(6);
     for (const alarm of alarms) {
       const actions = (alarm.Properties as { AlarmActions?: unknown[] }).AlarmActions ?? [];
       expect(actions).toHaveLength(1);
@@ -130,6 +130,51 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     });
     expect(JSON.stringify(props.Dimensions)).toContain('PetsFailedQueue');
     expect(JSON.stringify(props.AlarmActions)).toContain('AlarmTopic');
+  });
+
+  it('[NFR-029] CD-2 A: notification-sweep alarm Errors Sum >= 1 over 3 x 5 min, missing data breaching, alarm topic; no SES reputation alarm (CD-3)', () => {
+    const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm')).filter(
+      (r) => (r.Properties as { AlarmName?: string }).AlarmName === `${prefix}-notification-sweep`,
+    );
+    expect(alarms).toHaveLength(1);
+    const props = alarms[0]!.Properties as Record<string, unknown>;
+    expect(props).toMatchObject({
+      Namespace: 'AWS/Lambda',
+      MetricName: 'Errors',
+      Statistic: 'Sum',
+      Period: 300,
+      EvaluationPeriods: 3,
+      DatapointsToAlarm: 3,
+      Threshold: 1,
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      TreatMissingData: 'breaching',
+    });
+    expect(JSON.stringify(props.AlarmActions)).toContain('AlarmTopic');
+    const body = JSON.stringify(template.toJSON());
+    expect(body).not.toContain('Reputation');
+  });
+
+  it('[NFR-029] dashboard widgets of 004: sweep, ses-events, notifications-failed', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'notification-sweep duration',
+      'notification-sweep invocations and errors',
+      'ses-events errors',
+      'notifications-failed depth',
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
+  });
+
+  it('[NFR-029] dashboard widgets of api-reminders: errors, invocations, duration (R-12)', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'api-reminders errors',
+      'api-reminders invocations',
+      'api-reminders duration',
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
   });
 
   it('[NFR-029] dashboard widgets of 003: api-pets, doc-processor, pet-purge, pets-failed', () => {
@@ -352,7 +397,7 @@ describe('ObservabilityStack prod [PLT-07] [PFR-019]', () => {
 
 describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
   for (const env of ['dev', 'prod'] as const) {
-    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 5 alarms in Observability (API 5xx, identity-errors, reset-signout-failed, account-errors, pets-failed), total reported`, () => {
+    it(`[PFR-019] [NFR-029] ${env}: 6 AV alarms in Data + 6 alarms in Observability (API 5xx, identity-errors, reset-signout-failed, account-errors, pets-failed, notification-sweep), total reported`, () => {
       const result = synth({ env, allowNoDomain: env === 'prod' });
       const alarmCount = (template: Template): number =>
         Object.keys(template.findResources('AWS::CloudWatch::Alarm')).length;
@@ -367,8 +412,8 @@ describe('alarm inventory per env [PFR-019] [NFR-029] (cost note)', () => {
       console.log(`[T068] ${env} CloudWatch alarms total=${total} (${breakdown})`);
 
       expect(alarmCount(result.template('Data'))).toBe(6);
-      expect(alarmCount(result.template('Observability'))).toBe(5);
-      expect(total).toBe(11);
+      expect(alarmCount(result.template('Observability'))).toBe(6);
+      expect(total).toBe(12);
     });
   }
 });

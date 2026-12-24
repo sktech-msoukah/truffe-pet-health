@@ -27,6 +27,7 @@ import {
 import { STAFF_GROUPS } from '@truffe-pet-health/shared/api/whoami';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import { IDENTITY_LIMITS } from '@truffe-pet-health/shared/identity/limits';
+import { notifySecurityEvent } from '../notifications/security.ts';
 import { writeAudit } from '../platform/audit.ts';
 import {
   InvalidCredentialsError,
@@ -277,6 +278,7 @@ export const enableMfa = async (
   await syncProfileAfterCognito(sub, true);
   await audit(AuditAction.MFA_ENABLED, sub, correlationId);
   await notifyMfaChange(sub, account.email, 'mfaEnabled', new Date());
+  await notifySecurityEvent(sub, 'mfaEnabled', { eventId: correlationId });
   return { mfaEnabled: true, changed: true };
 };
 
@@ -349,6 +351,7 @@ export const disableMfa = async (
   await syncProfileAfterCognito(sub, false);
   await audit(AuditAction.MFA_DISABLED, sub, correlationId);
   await notifyMfaChange(sub, account.email, 'mfaDisabled', new Date());
+  await notifySecurityEvent(sub, 'mfaDisabled', { eventId: correlationId });
   return { mfaEnabled: false, changed: true };
 };
 

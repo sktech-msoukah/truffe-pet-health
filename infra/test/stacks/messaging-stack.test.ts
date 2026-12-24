@@ -226,3 +226,22 @@ describe('Messaging helpers', () => {
     expect(senderName('dev')).toBe('Truffe dev');
   });
 });
+
+describe('Messaging stack: bounce and complaint events to the default bus (004 T029) [FR-105]', () => {
+  for (const env of ['dev', 'prod'] as const) {
+    it(`${env}: one EventBridge event destination on the default bus, BOUNCE + COMPLAINT only`, () => {
+      const template = synth({ env, allowNoDomain: env === 'prod' }).template('Messaging');
+      template.resourceCountIs('AWS::SES::ConfigurationSetEventDestination', 1);
+      template.hasResourceProperties('AWS::SES::ConfigurationSetEventDestination', {
+        EventDestination: {
+          Enabled: true,
+          MatchingEventTypes: ['bounce', 'complaint'],
+          EventBridgeDestination: {
+            EventBusArn: Match.objectLike({ 'Fn::Join': Match.anyValue() }),
+          },
+        },
+      });
+      expect(JSON.stringify(template.toJSON())).toContain('event-bus/default');
+    });
+  }
+});

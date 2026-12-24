@@ -1,7 +1,8 @@
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { getDocClient } from '../platform/ddb.ts';
 import { NotFoundError } from '../platform/errors.ts';
 
@@ -25,6 +26,7 @@ const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
 const NOW = new Date('2026-12-22T10:00:00.000Z');
 const HMAC = 'a'.repeat(64);
 const ddb = mockClient(getDocClient());
+afterEach(() => expectAllCommandsSafe(ddb));
 
 const mailer = { send: vi.fn() };
 const startPurge = vi.fn();
@@ -224,6 +226,25 @@ describe('startAccountDeletion', () => {
       }),
       { bestEffort: true },
     );
+  });
+
+  it('[FR-024] [FR-099] re-run: the notification cancel runs after the PROFILE transaction and before the purge starts', async () => {
+    const order: string[] = [];
+    ddb.on(TransactWriteCommand).callsFake(() => {
+      order.push('tx');
+      return {};
+    });
+    h.cancelNotifications.mockImplementation(() => {
+      order.push('cancel');
+      return Promise.resolve(3);
+    });
+    startPurge.mockImplementation(() => {
+      order.push('purge');
+      return Promise.resolve();
+    });
+    await startAccountDeletion(SUB, { ...base, trigger: 'user' }, deps());
+    expect(order).toEqual(['tx', 'cancel', 'purge']);
+    expect(h.cancelNotifications).toHaveBeenCalledTimes(1);
   });
 
   it('[FR-025] the confirmation email goes to the address read before, in the user language, with no cancel offer or date', async () => {

@@ -33,3 +33,15 @@ Option **C**.
 - Changing the time zone or send time triggers a re-materialisation of the user's pending entries in the same request (a bounded Query + BatchWrite).
 - v1.1 web push and v2 native push are additional channels of the same entries. No new scheduler is needed.
 - If a measured NFR-006 breach ever comes from the 5-minute granularity, the rate can go to 1 minute (still about $0).
+
+## Amendment (2026-12-24, spec 004, owner decision CD-1 A)
+
+**The sender runs inside the sweep instead of the `email-send` queue.** The Decision above sends one SQS message per user and slot to `email-send`, consumed by `email-sender`. Spec 004 replaces that queue and consumer with an in-process sender:
+
+- `notification-sweep` reads the watermark, queries the slot index, groups the entries by user and slot, and calls the sender module `notifications/sender.ts` for each user group. The sends are paced by a token bucket at the configured SES rate (dev 1/s, prod 10/s). The run budget is 240 s; groups that are not sent in a run stay pending for the next run.
+- The work per group does not change: re-check the state at send time, send one grouped email, write the in-app notifications, and mark the entries `sent` with conditional writes (dedupe key `userId#slot`). NFR-006 is unchanged.
+- A failed group stays pending. The next run retries it, at most 3 attempts within 24 h.
+- Entries are still one per occurrence × lead time × channel, plus the follow-up and digest entries.
+- For spec 004, the alarm on failed or late sending is the CD-2 A alarm: one alarm on the `Errors` metric of `notification-sweep` (Sum ≥ 1 over 3 × 5 min, missing data counts as breaching, so a stopped schedule also alarms). The `notifications-failed` SQS queue has no consumer.
+
+**Why.** An SQS event source mapping long-polls even when idle, about 0.5-0.7 M `ReceiveMessage` requests a month. Those requests are billed, because the shared 1 M free SQS requests are already used by the `av-scan` pollers. The in-process sender costs about USD 0 and paces SES exactly. At the month-12 peak (about 1,000 emails at 09:00) the send takes about 100 s at 10/s, well within the 15-minute NFR-006 target. The sender stays a separate module, so moving it to a queue later is wiring only. Not a stack deviation.

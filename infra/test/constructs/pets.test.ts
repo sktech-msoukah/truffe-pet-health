@@ -63,6 +63,8 @@ for (const env of ['dev', 'prod'] as const) {
       );
       expect(roles.map(([, r]) => (r.Properties as Json).RoleName)).toEqual([
         `${prefix}-doc-processor-role`,
+        // 004 (T029): the sweep schedule role is the other reserved name in this stack
+        `${prefix}-notification-sweep-schedule-role`,
       ]);
     });
 

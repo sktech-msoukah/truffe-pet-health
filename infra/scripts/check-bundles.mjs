@@ -1,0 +1,189 @@
+// Bundle import check (T031, NFR-002, NFR-006, NFR-032; lesson of 003: `__dirname is not defined` at init).
+// After `cdk synth`, imports the entry file of every synthesized Node.js Lambda asset in a pure Node ESM
+// process, as the Lambda runtime does, and fails on any init-time crash (CJS globals in an ESM bundle,
+// a missing dynamic require, a native module that does not load, a top-level throw) or on a hang.
+//
+// - Catches IMPORT-TIME errors only (module init); it never invokes the handler, so runtime logic bugs
+//   are out of scope.
+// - Only assets referenced by the current `*.template.json` are checked: stale asset folders left in
+//   cdk.out by earlier synths are never visited (run `cdk synth` into a clean cdk.out to also drop
+//   stale templates).
+// - Assets come from `cdk.out/*.template.json` (AWS::Lambda::Function with an asset path and a nodejs runtime).
+// - One child process per bundle (`--child <file>`): a crash or hang is isolated, 60 s each, then killed.
+// - The child gets a clean environment: stub region, fake credentials, no instance metadata, and every
+//   AWS endpoint redirected to a closed local port, so nothing can reach AWS. Literal function env values
+//   from the template are passed, unresolved references become "stub".
+// - The handler export is checked after the import (it must be a function).
+//
+// Usage: node scripts/check-bundles.mjs [cdkOutDir]   (default: infra/cdk.out)
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const TIMEOUT_MS = 60_000;
+const CONCURRENCY = 4;
+const DEAD_ENDPOINT = 'http://127.0.0.1:9';
+
+async function child(file, handlerName) {
+  const mod = await import(pathToFileURL(file).href);
+  if (typeof mod[handlerName] !== 'function') {
+    throw new Error(
+      `export "${handlerName}" is not a function (found: ${typeof mod[handlerName]})`,
+    );
+  }
+}
+
+function collect(cdkOut) {
+  const found = new Map(); // asset dir -> { handler, env, owners[] }
+  const templates = readdirSync(cdkOut).filter((f) => f.endsWith('.template.json'));
+  for (const name of templates) {
+    const template = JSON.parse(readFileSync(path.join(cdkOut, name), 'utf8'));
+    for (const [id, res] of Object.entries(template.Resources ?? {})) {
+      if (res.Type !== 'AWS::Lambda::Function') continue;
+      const assetPath = res.Metadata?.['aws:asset:path'];
+      const props = res.Properties ?? {};
+      if (!assetPath || !String(props.Runtime ?? '').startsWith('nodejs')) continue;
+      const dir = path.join(cdkOut, assetPath);
+      const env = {};
+      for (const [k, v] of Object.entries(props.Environment?.Variables ?? {})) {
+        env[k] = typeof v === 'string' ? v : 'stub';
+      }
+      const owner = `${name.replace(/\.template\.json$/, '')}/${id}`;
+      const entry = found.get(dir) ?? {
+        handler: props.Handler ?? 'index.handler',
+        env,
+        owners: [],
+      };
+      entry.owners.push(owner);
+      found.set(dir, entry);
+    }
+  }
+  return found;
+}
+
+function runChild(dir, entry) {
+  const [base, exportName = 'handler'] = [
+    entry.handler.slice(0, entry.handler.lastIndexOf('.')),
+    entry.handler.slice(entry.handler.lastIndexOf('.') + 1),
+  ];
+  const label = entry.owners.join(', ');
+  const file = path.join(dir, `${base}.mjs`);
+  if (!existsSync(file)) {
+    // CDK framework providers (S3 auto-delete, Trigger, ...) ship CommonJS `index.js` / `__entrypoint__.js`:
+    // not our bundles. Our NodejsFunction output is always `<name>.mjs`; a missing one is a failure.
+    const cjs = ['.js', '.cjs'].some(
+      (e) =>
+        existsSync(path.join(dir, base + e)) || existsSync(path.join(dir, '__entrypoint__' + e)),
+    );
+    return Promise.resolve(
+      cjs
+        ? { label, ok: true, skipped: true, detail: 'skipped (CommonJS CDK framework provider)' }
+        : { label, ok: false, detail: `entry ${base}.mjs not found in ${dir}` },
+    );
+  }
+  const env = {
+    ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
+    ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+    ...entry.env,
+    AWS_REGION: 'eu-west-1',
+    AWS_DEFAULT_REGION: 'eu-west-1',
+    AWS_ACCESS_KEY_ID: 'AKIAFAKEFAKEFAKEFAKE',
+    AWS_SECRET_ACCESS_KEY: 'fake-secret-access-key-for-import-check',
+    AWS_EC2_METADATA_DISABLED: 'true',
+    AWS_ENDPOINT_URL: DEAD_ENDPOINT,
+    AWS_LAMBDA_FUNCTION_NAME: 'bundle-import-check',
+    AWS_LAMBDA_FUNCTION_VERSION: '$LATEST',
+    AWS_EXECUTION_ENV: 'AWS_Lambda_nodejs22.x',
+    LAMBDA_TASK_ROOT: dir,
+    NODE_ENV: 'production',
+    POWERTOOLS_DEV: 'false',
+    POWERTOOLS_METRICS_NAMESPACE: 'bundle-import-check',
+  };
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const proc = spawn(process.execPath, [import.meta.filename, '--child', file, exportName], {
+      cwd: dir,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    proc.stdout.on('data', (d) => (out += d));
+    proc.stderr.on('data', (d) => (out += d));
+    const timer = setTimeout(() => {
+      proc.kill('SIGKILL');
+      resolve({
+        label,
+        ok: false,
+        detail: `timeout after ${TIMEOUT_MS / 1000}s (hang at import)\n${out}`,
+      });
+    }, TIMEOUT_MS);
+    proc.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ label, ok: false, detail: `spawn error: ${e.message}` });
+    });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      const ms = Date.now() - started;
+      resolve(
+        code === 0
+          ? { label, ok: true, detail: `${ms} ms` }
+          : {
+              label,
+              ok: false,
+              detail: `exit ${code}\n${out.trim().split('\n').slice(0, 15).join('\n')}`,
+            },
+      );
+    });
+  });
+}
+
+async function main() {
+  const cdkOut = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '..', 'cdk.out'));
+  if (!existsSync(cdkOut)) {
+    console.error(`check-bundles: ${cdkOut} not found. Run "cdk synth" first.`);
+    process.exit(2);
+  }
+  const found = collect(cdkOut);
+  if (found.size === 0) {
+    console.error(
+      'check-bundles: no Node.js Lambda asset found in the templates (is asset metadata disabled?).',
+    );
+    process.exit(2);
+  }
+  console.log(`check-bundles: ${found.size} bundle(s) in ${cdkOut}`);
+  const queue = [...found.entries()];
+  const results = [];
+  await Promise.all(
+    Array.from({ length: CONCURRENCY }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const r = await runChild(next[0], next[1]);
+        console.log(
+          `${r.skipped ? 'skip  ' : r.ok ? 'ok    ' : 'FAILED'} ${r.label} (${path.basename(next[0])})${r.ok ? ` ${r.detail}` : ''}`,
+        );
+        if (!r.ok) console.log(r.detail.replace(/^/gm, '        '));
+        results.push(r);
+      }
+    }),
+  );
+  const failed = results.filter((r) => !r.ok);
+  if (failed.length > 0) {
+    console.error(
+      `check-bundles: ${failed.length} of ${results.length} bundle(s) failed to import.`,
+    );
+    process.exit(1);
+  }
+  console.log(`check-bundles: all ${results.length} bundle(s) import cleanly.`);
+}
+
+if (process.argv[2] === '--child') {
+  child(process.argv[3], process.argv[4]).then(
+    () => process.exit(0),
+    (e) => {
+      console.error(e instanceof Error ? (e.stack ?? e.message) : String(e));
+      process.exit(1);
+    },
+  );
+} else {
+  await main();
+}

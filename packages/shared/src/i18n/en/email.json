@@ -101,5 +101,37 @@
     "title": "Two-factor authentication reset",
     "body": "Our support team reset two-factor authentication on your account. Set it up again the next time you sign in.",
     "ignore": "If you did not ask for this reset, contact us right away."
+  },
+  "reminderState": {
+    "scheduled": "Scheduled",
+    "due_soon": "Due soon",
+    "due_today": "Due today",
+    "overdue": "Overdue",
+    "done": "Done",
+    "skipped": "Skipped",
+    "cancelled": "Cancelled"
+  },
+  "reminder": {
+    "subject": "Truffe: {count, plural, one {# care reminder} other {# care reminders}}",
+    "title": "Your care reminders",
+    "intro": "Here is what needs your attention for your pets.",
+    "petHeading": "{petName}",
+    "dueOn": "Due on {date}",
+    "dueOnAt": "Due on {date} at {time}",
+    "openItem": "Open in Truffe",
+    "manage": "Manage my notification preferences"
+  },
+  "digest": {
+    "subject": "Your Truffe weekly digest",
+    "title": "Your week with your pets",
+    "intro": "Here are the overdue items and the items due in the next 7 days.",
+    "overdueHeading": "Overdue",
+    "upcomingHeading": "Coming up in the next 7 days",
+    "openCalendar": "Open the calendar"
+  },
+  "unsubscribe": {
+    "footer": "You receive this email because reminder emails are turned on for your Truffe account.",
+    "link": "Unsubscribe from reminder emails",
+    "manageHint": "You can also change your preferences in Truffe at any time."
   }
 }

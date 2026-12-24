@@ -1,0 +1,76 @@
+/* Reminder form [US-032] [US-033] [NFR-022] [NFR-024]: tokens only, no inline style, stacks at 320 px. */
+.reminder-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.reminder-form__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.reminder-form__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.reminder-form__legend {
+  padding: 0 var(--space-2);
+  font-weight: 600;
+}
+
+.reminder-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.reminder-form__row > * {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.reminder-form__checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.reminder-form__textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.reminder-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.reminder-form__hint {
+  margin: 0;
+}
+
+.reminder-quick-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.reminder-quick-add__more {
+  align-self: flex-start;
+}

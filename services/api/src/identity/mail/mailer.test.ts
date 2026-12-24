@@ -189,3 +189,74 @@ describe('mailer', () => {
     expect(await mailer.send(req)).toBe('sent');
   });
 });
+
+describe('[FR-103] mailer headers, tags and rendered content', () => {
+  const content = { subject: 'S', text: 'T', html: '<p>H</p>' };
+
+  it('[FR-103] passes Simple.Headers and EmailTags to SES for a rendered email', async () => {
+    withSender();
+    const mailer = createMailer({ env: baseEnv, ...makeSinks() });
+    const outcome = await mailer.send({
+      to: 'a@b.fr',
+      label: 'reminder',
+      content,
+      headers: {
+        'List-Unsubscribe': '<https://api.test/v1/email/unsubscribe?t=x>',
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+      tags: { kind: 'reminder', env: 'dev' },
+    });
+    expect(outcome).toBe('sent');
+    const input = sesMock.commandCalls(SendEmailCommand)[0]?.args[0].input;
+    expect(input?.Content?.Simple?.Headers).toEqual([
+      { Name: 'List-Unsubscribe', Value: '<https://api.test/v1/email/unsubscribe?t=x>' },
+      { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
+    ]);
+    expect(input?.EmailTags).toEqual([
+      { Name: 'kind', Value: 'reminder' },
+      { Name: 'env', Value: 'dev' },
+    ]);
+    expect(input?.Content?.Simple?.Subject?.Data).toBe('S');
+    expect(input?.Content?.Simple?.Body?.Html?.Data).toBe('<p>H</p>');
+    expect(input?.ConfigurationSetName).toBe('cfg-set');
+  });
+
+  it('[FR-106] leaves Headers and EmailTags out for transactional template emails', async () => {
+    withSender();
+    const mailer = createMailer({ env: baseEnv, ...makeSinks() });
+    await mailer.send({
+      to: 'a@b.fr',
+      template: EMAIL_TEMPLATE_NAMES[0]!,
+      lang: 'fr',
+      params: { code: '1', date: 'd', time: 't', document: 'D', version: '1', url: '/u' },
+    });
+    const input = sesMock.commandCalls(SendEmailCommand)[0]?.args[0].input;
+    expect(input).toBeDefined();
+    expect(input?.Content?.Simple).not.toHaveProperty('Headers');
+    expect(input).not.toHaveProperty('EmailTags');
+  });
+
+  it('[FR-107] keeps the skipped outcome when no sender is configured (OQ-1)', async () => {
+    const sinks = makeSinks();
+    const mailer = createMailer({ env: {}, ...sinks });
+    const outcome = await mailer.send({
+      to: 'a@b.fr',
+      label: 'reminder',
+      content,
+      headers: { 'X-A': 'b' },
+    });
+    expect(outcome).toBe('skipped');
+    expect(sinks.logger.info).toHaveBeenCalledWith(
+      'SecurityEmailSkipped',
+      expect.objectContaining({ template: 'reminder', reason: 'NO_SENDER' }),
+    );
+    expect(sesMock.commandCalls(SendEmailCommand)).toHaveLength(0);
+  });
+
+  it('[FR-107] returns failed on an SES rejection of a rendered email', async () => {
+    withSender();
+    sesMock.on(SendEmailCommand).rejects(new MessageRejected({ message: 'no', $metadata: {} }));
+    const mailer = createMailer({ env: baseEnv, ...makeSinks() });
+    expect(await mailer.send({ to: 'a@b.fr', label: 'digest', content })).toBe('failed');
+  });
+});

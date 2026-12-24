@@ -1,0 +1,109 @@
+{
+  "title": "Calendrier",
+  "views": {
+    "label": "Affichage",
+    "month": "Mois",
+    "week": "Semaine",
+    "agenda": "Agenda"
+  },
+  "nav": {
+    "label": "Navigation du calendrier",
+    "today": "Aujourd’hui",
+    "previous": "Période précédente",
+    "next": "Période suivante",
+    "jumpToDate": "Aller à une date",
+    "jumpLabel": "Date à afficher",
+    "jumpApply": "Afficher",
+    "add": "Ajouter un rappel",
+    "showing": "Période affichée : {range}"
+  },
+  "filters": {
+    "title": "Filtres",
+    "pets": "Animaux",
+    "categories": "Catégories",
+    "allPets": "Tous les animaux",
+    "allCategories": "Toutes les catégories",
+    "reset": "Réinitialiser les filtres",
+    "active": "{count, plural, one {# filtre actif} other {# filtres actifs}}",
+    "noPets": "Aucun animal actif à afficher.",
+    "saveFailed": "Vos filtres n’ont pas pu être enregistrés sur le serveur. Ils restent appliqués sur cet écran."
+  },
+  "category": {
+    "vaccination": "Vaccin",
+    "antiparasitic": "Antiparasitaire",
+    "medication": "Traitement",
+    "appointment": "Rendez-vous",
+    "travel": "Voyage",
+    "weight": "Pesée",
+    "other": "Autre"
+  },
+  "item": {
+    "recurring": "Récurrent",
+    "projected": "Prévu",
+    "snoozedUntil": "Reporté jusqu’au {date}",
+    "atTime": "à {time}",
+    "petColour": "Couleur de {name}",
+    "label": "{title}, {petName}, {category}, {state}, le {date}",
+    "more": "{count, plural, one {# autre élément} other {# autres éléments}}",
+    "dayLabel": "{date} : {count, plural, =0 {aucun élément} one {# élément} other {# éléments}}"
+  },
+  "loading": "Chargement du calendrier…",
+  "error": "Le calendrier n’a pas pu être chargé. Vérifiez votre connexion et réessayez.",
+  "retry": "Réessayer",
+  "empty": {
+    "title": "Rien de prévu",
+    "body": "Aucun élément sur cette période. Ajoutez un rappel pour ne rien oublier.",
+    "action": "Ajouter un rappel",
+    "filtered": "Aucun élément ne correspond à vos filtres sur cette période."
+  },
+  "truncated": "Seuls les premiers éléments sont affichés. Réduisez la période ou ajoutez un filtre pour voir le reste.",
+  "offline": "Vous êtes hors ligne. Le calendrier affiche les dernières données chargées et les modifications sont désactivées.",
+  "detail": {
+    "title": "Détail de l’élément",
+    "close": "Fermer",
+    "pet": "Animal",
+    "category": "Catégorie",
+    "due": "Échéance",
+    "time": "Heure",
+    "state": "État",
+    "notes": "Notes",
+    "recurrence": "Répétition",
+    "noNotes": "Aucune note",
+    "actions": {
+      "done": "Marquer comme fait",
+      "snooze": "Reporter les rappels",
+      "unsnooze": "Réactiver les rappels",
+      "skip": "Ignorer cette échéance",
+      "reschedule": "Déplacer",
+      "edit": "Modifier",
+      "openRecord": "Ouvrir le dossier",
+      "cancelSeries": "Annuler le rappel",
+      "deleteSeries": "Supprimer le rappel"
+    },
+    "actionsLabel": "Actions sur cet élément",
+    "notFound": "Cet élément n’existe plus.",
+    "projectedHint": "Cette échéance est calculée d’après la répétition du rappel."
+  },
+  "quickAdd": {
+    "title": "Ajouter un rappel",
+    "forDay": "Ajouter un rappel le {date}",
+    "submit": "Ajouter",
+    "saving": "Ajout…",
+    "cancel": "Annuler",
+    "success": "Rappel ajouté.",
+    "noActivePet": "Ajoutez d’abord un animal pour créer un rappel.",
+    "moreOptions": "Plus d’options"
+  },
+  "drag": {
+    "instructions": "Faites glisser l’élément vers un autre jour, ou utilisez « Déplacer » pour choisir une date au clavier.",
+    "grabbed": "{title} saisi. Déposez-le sur un autre jour.",
+    "moved": "{title} déplacé au {date}.",
+    "notMovable": "Cet élément est terminé ou annulé : il ne peut plus être déplacé.",
+    "failed": "Le déplacement a échoué. L’élément reste à sa date.",
+    "readOnly": "Cet élément ne peut plus être modifié."
+  },
+  "announce": {
+    "loaded": "Calendrier mis à jour : {range}.",
+    "filtered": "Filtres appliqués."
+  }
+}

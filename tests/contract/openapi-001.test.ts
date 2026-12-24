@@ -61,6 +61,7 @@ const SessionResponse001Schema = SessionResponseSchema.omit({
   pendingAcceptances: true,
   exportReady: true,
   mfaResetPending: true,
+  emailDeliveryIssue: true, // 004 (checked by the 004 contract test)
 });
 
 /** Component schema -> Zod schema, for those that have a Zod mirror in packages/shared. */

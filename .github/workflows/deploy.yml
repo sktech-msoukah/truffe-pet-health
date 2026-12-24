@@ -291,6 +291,10 @@ jobs:
             echo "user_pool_id=$(get UserPoolId)"
             echo "user_pool_client_id=$(get UserPoolClientId)"
             echo "selftest_function=$(get AvSelftestFunctionName)"
+            echo "sweep_function=$(get NotificationSweepFunctionName)"
+            echo "ses_events_function=$(get SesEventsFunctionName)"
+            echo "sweep_schedule=$(get NotificationSweepScheduleName)"
+            echo "configuration_set=$(get ConfigurationSetName)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build web app
@@ -385,6 +389,69 @@ jobs:
             PENDING_DEFINITIONS) echo "::warning::AV self-test PENDING_DEFINITIONS: virus definitions are not published yet. Run the definitions updater and re-run the acceptance test." ;;
             *) echo "::error::AV self-test status $status."; jq -r '.checks[]? | select(.ok | not) | "failed check: " + .name' selftest-report.json; exit 1 ;;
           esac
+
+      # T031 async-path smoke, DEV ONLY (never prod: no invoke permission there, and no synthetic events in
+      # prod data paths). Three steps, each capped at 2 minutes (timeout-minutes and CLI timeouts).
+      # IAM needed on the dev deploy role: lambda:InvokeFunction on the sweep and ses-events functions,
+      # scheduler:GetSchedule on the notification-sweep schedule (iam/ T032).
+      - name: Async smoke 1/3, sweep probe lag (dev only)
+        if: steps.guard.outputs.ready == 'true' && env.DEPLOY_ENV == 'dev'
+        timeout-minutes: 2
+        env:
+          FUNCTION_NAME: ${{ steps.out.outputs.sweep_function }}
+        run: |
+          set -euo pipefail
+          [ -n "$FUNCTION_NAME" ] || { echo "::error::NotificationSweepFunctionName output is empty in dev."; exit 1; }
+          fn_error="$(aws lambda invoke --function-name "$FUNCTION_NAME" --invocation-type RequestResponse             --cli-binary-format raw-in-base64-out --payload '{"mode":"probe"}'             --cli-connect-timeout 10 --cli-read-timeout 100 --query 'FunctionError' --output text sweep-probe.json)"
+          if [ "$fn_error" != "None" ] && [ -n "$fn_error" ]; then
+            echo "::error::Sweep probe failed ($fn_error)."; exit 1
+          fi
+          jq -e '.mode == "probe"' sweep-probe.json >/dev/null || { echo "::error::Unexpected probe answer shape."; exit 1; }
+          last_slot="$(jq -r '.lastSlot // "null"' sweep-probe.json)"
+          lag="$(jq -r '.lagSeconds // 0' sweep-probe.json)"
+          echo "### Sweep probe: lastSlot=$last_slot lagSeconds=$lag" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$last_slot" = "null" ]; then
+            echo "Fresh table (no watermark yet): accepted."
+          elif [ "$lag" -le 900 ]; then
+            echo "Sweep lag ${lag}s <= 900s."
+          else
+            echo "::error::Sweep lag ${lag}s exceeds 900s (lastSlot $last_slot)."; exit 1
+          fi
+
+      - name: Async smoke 2/3, ses-events unknown-address bounce is ignored (dev only)
+        if: steps.guard.outputs.ready == 'true' && env.DEPLOY_ENV == 'dev'
+        timeout-minutes: 2
+        env:
+          FUNCTION_NAME: ${{ steps.out.outputs.ses_events_function }}
+          CONFIGURATION_SET: ${{ steps.out.outputs.configuration_set }}
+        run: |
+          set -euo pipefail
+          [ -n "$FUNCTION_NAME" ] || { echo "::error::SesEventsFunctionName output is empty in dev."; exit 1; }
+          [ -n "$CONFIGURATION_SET" ] || { echo "::error::ConfigurationSetName output is empty in dev."; exit 1; }
+          # Permanent bounce for an address that belongs to nobody (reserved .invalid TLD), tagged with the
+          # env's own configuration set so the handler reaches the address lookup: expected { ignored: 1 }.
+          jq -n --arg cs "$CONFIGURATION_SET" --arg a "smoke-unknown-${GITHUB_RUN_ID}@example.invalid" '{
+            "detail-type": "Email Bounced", source: "aws.ses",
+            detail: { mail: { tags: { "ses:configuration-set": [$cs] } },
+                      bounce: { bounceType: "Permanent", bouncedRecipients: [{ emailAddress: $a }] } } }' > ses-event.json
+          fn_error="$(aws lambda invoke --function-name "$FUNCTION_NAME" --invocation-type RequestResponse             --cli-binary-format raw-in-base64-out --payload file://ses-event.json             --cli-connect-timeout 10 --cli-read-timeout 100 --query 'FunctionError' --output text ses-events-result.json)"
+          if [ "$fn_error" != "None" ] && [ -n "$fn_error" ]; then
+            echo "::error::ses-events failed ($fn_error)."; exit 1
+          fi
+          jq -e '.ignored == 1 and (.suppressed // 0) == 0' ses-events-result.json >/dev/null             || { echo "::error::Expected { ignored: 1 } from ses-events, got: $(cat ses-events-result.json)"; exit 1; }
+          echo "ses-events ignored the unknown address."
+
+      - name: Async smoke 3/3, sweep schedule is ENABLED (dev only)
+        if: steps.guard.outputs.ready == 'true' && env.DEPLOY_ENV == 'dev'
+        timeout-minutes: 2
+        env:
+          SCHEDULE_NAME: ${{ steps.out.outputs.sweep_schedule }}
+        run: |
+          set -euo pipefail
+          [ -n "$SCHEDULE_NAME" ] || { echo "::error::NotificationSweepScheduleName output is empty in dev."; exit 1; }
+          state="$(aws scheduler get-schedule --group-name "truffe-pet-health-${DEPLOY_ENV}-jobs"             --name "$SCHEDULE_NAME" --cli-connect-timeout 10 --cli-read-timeout 100 --query 'State' --output text)"
+          [ "$state" = "ENABLED" ] || { echo "::error::Schedule $SCHEDULE_NAME is $state, expected ENABLED."; exit 1; }
+          echo "Schedule $SCHEDULE_NAME is ENABLED."
 
       - name: Smoke tests (ApiUrl, WebUrl)
         if: steps.guard.outputs.ready == 'true'

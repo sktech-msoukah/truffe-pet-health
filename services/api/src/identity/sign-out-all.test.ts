@@ -8,10 +8,12 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   SUB,
   accessClaims,
@@ -40,6 +42,8 @@ const rejection = async (p: Promise<unknown>) => {
   return { statusCode: res.statusCode, code: (bodyOf(res) as { code?: string } | null)?.code };
 };
 
+afterEach(() => expectAllCommandsSafe(ddb));
+
 beforeEach(() => {
   ddb.reset();
   cognito.reset();
@@ -61,7 +65,23 @@ beforeEach(() => {
   cognito.on(AdminUserGlobalSignOutCommand).resolves({});
 });
 
+const securityNotification = () =>
+  ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems![0]!.Put!.Item!);
+
 describe('postSignOutAll', () => {
+  it('[FR-010] [FR-100] writes a security_signed_out_all in-app notification, and a failure does not fail the route', async () => {
+    expect(asStructured(await call()).statusCode).toBe(204);
+    expect(securityNotification()).toEqual([
+      expect.objectContaining({
+        type: 'security_signed_out_all',
+        titleKey: 'notifications.security.signedOutAll',
+        params: {},
+      }),
+    ]);
+    ddb.on(TransactWriteCommand).rejects(new Error('boom'));
+    expect(asStructured(await call()).statusCode).toBe(204);
+  });
+
   it('[US-005] [FR-010] revokes refresh tokens, bumps tokensValidAfter, audits and answers 204', async () => {
     const res = asStructured(await call());
     expect(res.statusCode).toBe(204);

@@ -2,7 +2,7 @@
 // async-invoked by `POST /v1/me/exports` (2 retries, SQS on-failure destination). Failure throws so Lambda retries;
 // the daily job marks a stuck `pending` export `failed`. Correlation id = exportId. No PII in logs.
 import { AdminGetUserCommand } from '@aws-sdk/client-cognito-identity-provider';
-import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { createHash } from 'node:crypto';
 import { PassThrough, type Readable } from 'node:stream';
 import { ExportIdSchema } from '@truffe-pet-health/shared/api/account';
@@ -16,7 +16,6 @@ import { ACCOUNT_CONSTANTS } from '@truffe-pet-health/shared/account/limits';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
 import {
   ATTR,
-  TTL_SECONDS,
   keys,
   ttlFrom,
   type EntityType,
@@ -28,6 +27,7 @@ import { getMailer, type Mailer } from '../identity/mail/mailer.ts';
 import { writeAudit } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
+import { writeNotification } from '../notifications/write.ts';
 import { emailDateTime } from './email-date.ts';
 import { s3OpenFile, s3ZipWriter } from './export-s3.ts';
 import { exportPlan, type ExportPlanEntry } from './registry.ts';
@@ -106,12 +106,17 @@ This archive contains the data of your Truffe account (GDPR article 20).
 Internal technical identifiers are not included. The archive stays available for 7 days in the app.
 `;
 
+const compareSetValues = (a: string | number, b: string | number): number =>
+  typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
+
 /** Removes the internal attributes from an item (exported shape). */
 export const stripInternal = (item: Item): Item => {
   const out: Item = {};
   const stripped: ReadonlySet<string> = new Set(EXPORT_STRIPPED_ATTRIBUTES);
   for (const [k, v] of Object.entries(item)) {
-    if (!stripped.has(k) && !k.startsWith('GSI') && !k.startsWith('LSI')) out[k] = v;
+    if (stripped.has(k) || k.startsWith('GSI') || k.startsWith('LSI')) continue;
+    // DynamoDB sets come back as JS Sets, which JSON.stringify writes as `{}` (DM-2): export sorted arrays.
+    out[k] = v instanceof Set ? ([...v] as (string | number)[]).sort(compareSetValues) : v;
   }
   return out;
 };
@@ -476,28 +481,17 @@ export async function runExport(
     if (!isConditionFailed(error)) throw error;
   }
 
-  try {
-    await client.send(
-      new PutCommand({
-        TableName,
-        Item: {
-          ...keys.notification(sub, exportId),
-          [ATTR.ENTITY_TYPE]: 'Notification',
-          type: 'export-ready',
-          channel: 'inapp',
-          titleKey: 'notif.export.ready',
-          params: { exportId },
-          link: `/app/settings/privacy?export=${exportId}`,
-          [ATTR.CREATED_AT]: readyIso,
-          [ATTR.TTL]: ttlFrom(readyAt, TTL_SECONDS.notification),
-          [ATTR.VERSION]: 1,
-        },
-        ConditionExpression: 'attribute_not_exists(PK)',
-      }),
-    );
-  } catch (error) {
-    if (!isConditionFailed(error)) throw error;
-  }
+  // D12 / F-03: deterministic id from `readyAt` (written once by the conditional transition), counter in the same
+  // transaction; a repeat is a no-op. The legacy 002 item (`NOTIF#<exportId>`, type `export-ready`) stays readable.
+  await writeNotification({
+    sub,
+    type: 'export_ready',
+    at: readyIso,
+    dedupeKey: `export#${exportId}`,
+    titleKey: 'notifications.export.ready',
+    params: { exportId },
+    link: `/app/settings/privacy?export=${exportId}`,
+  });
 
   if (email !== '') {
     const base = (deps.appBaseUrl ?? (() => requireEnv('APP_BASE_URL')))();

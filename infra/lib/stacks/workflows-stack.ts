@@ -22,6 +22,7 @@ import { Account } from '../constructs/account.ts';
 import { BUCKET_NAMES } from '../constructs/buckets.ts';
 import { EnvScopedRule } from '../constructs/env-scoped-rule.ts';
 import { Pets } from '../constructs/pets.ts';
+import { Reminders } from '../constructs/reminders.ts';
 import { bucketName, logGroupName, resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
@@ -102,6 +103,8 @@ export class WorkflowsStack extends AppStack {
   public readonly accountFlows: Account;
   /** doc-processor, pet-purge, pets-failed (003 T030). */
   public readonly petFlows: Pets;
+  /** notification-sweep, ses-events, notifications-failed (004 T029). */
+  public readonly reminderFlows: Reminders;
 
   public constructor(scope: Construct, id: string, props: WorkflowsStackProps) {
     super(scope, id, props);
@@ -203,6 +206,34 @@ export class WorkflowsStack extends AppStack {
     new CfnOutput(this, 'ExportWorkerFunctionName', {
       value: this.accountFlows.exportWorker.functionName,
       description: 'Name of the export-worker function (async invoke from api-account).',
+    });
+
+    // --- Reminders: sweep, schedule, ses-events (004 T029) ----------------------------------------
+    this.reminderFlows = new Reminders(this, 'Reminders', {
+      config,
+      mainTable: tables.main,
+      userPool: props.auth.userPool,
+      sesIdentityArn: props.messaging.emailIdentity?.emailIdentityArn,
+      configurationSetName: props.messaging.configurationSetName,
+      webBaseUrl: web.webOrigin,
+      // Fallback mode: the execute-api URL lives in the Api stack, which depends on this one.
+      apiBaseUrl: config.domainMode && config.apiHost ? `https://${config.apiHost}` : undefined,
+    });
+    new CfnOutput(this, 'NotificationSweepFunctionName', {
+      value: this.reminderFlows.sweep.functionName,
+      description: 'Name of the notification-sweep function (smoke probe, runbook, acceptance).',
+    });
+    new CfnOutput(this, 'SesEventsFunctionName', {
+      value: this.reminderFlows.sesEvents.functionName,
+      description: 'Name of the ses-events function (smoke, acceptance).',
+    });
+    new CfnOutput(this, 'NotificationsFailedQueueUrl', {
+      value: this.reminderFlows.failedQueue.queueUrl,
+      description: 'URL of the notifications-failed queue (no consumer; triage by the operator).',
+    });
+    new CfnOutput(this, 'NotificationSweepScheduleName', {
+      value: this.reminderFlows.schedule.scheduleName,
+      description: 'Name of the notification-sweep schedule (pause, resume, smoke).',
     });
   }
 }

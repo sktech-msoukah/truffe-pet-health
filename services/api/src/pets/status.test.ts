@@ -1,7 +1,8 @@
 // Tests of the pet status change [US-022] [FR-054] [FR-057] [FR-099] [NFR-034] (CL-11, plan D10, D15, 003-E).
 import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { resetAppLimitsCache } from '../platform/app-config.ts';
 import { getDocClient } from '../platform/ddb.ts';
 import { registerPetStatusListener, onPetStatusChanged } from './hooks.ts';
@@ -14,6 +15,9 @@ vi.mock('./pets.ts', () => ({
 }));
 
 const ddb = mockClient(getDocClient());
+
+// Reserved-word guard (NFR-006): every command a test sent must keep names in ExpressionAttributeNames.
+afterEach(() => expectAllCommandsSafe(ddb));
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
 const OTHER = '0b5e7c2d-9a1f-0c3e-c4d5-6e7f8a9b0c1d';
 const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';

@@ -1,0 +1,48 @@
+{
+  "title": "Notifications",
+  "intro": "Les rappels, la disponibilité de vos exports et les événements de sécurité de votre compte.",
+  "loading": "Chargement des notifications…",
+  "error": "Les notifications n’ont pas pu être chargées. Vérifiez votre connexion et réessayez.",
+  "retry": "Réessayer",
+  "loadMore": "Afficher plus",
+  "empty": {
+    "title": "Aucune notification pour le moment",
+    "body": "Vos rappels et alertes apparaîtront ici."
+  },
+  "unreadCount": "{count, plural, =0 {Aucune notification non lue} one {# notification non lue} other {# notifications non lues}}",
+  "status": {
+    "unread": "Non lue",
+    "read": "Lue"
+  },
+  "markRead": "Marquer comme lue",
+  "markAllRead": "Tout marquer comme lu",
+  "markFailed": "Impossible de mettre à jour les notifications. Réessayez.",
+  "allMarked": "Toutes les notifications sont marquées comme lues.",
+  "open": "Ouvrir",
+  "reminder": {
+    "lead": "{petName} : « {title} » arrive à échéance le {dueDate}",
+    "due": "{petName} : « {title} » est à faire aujourd’hui",
+    "followup": "{petName} : « {title} » est en retard (échéance le {dueDate})",
+    "snooze": "{petName} : « {title} » attend toujours votre action"
+  },
+  "export": {
+    "ready": "Votre export de données est prêt à être téléchargé"
+  },
+  "security": {
+    "passwordChanged": "Votre mot de passe a été modifié",
+    "emailChanged": "L’adresse e-mail de votre compte a été modifiée",
+    "mfaChanged": "L’authentification à deux facteurs a été modifiée",
+    "signedOutAll": "Vous avez été déconnecté de tous vos appareils"
+  },
+  "unknown": "Nouvelle notification",
+  "unsubscribe": {
+    "title": "Désabonnement des rappels par e-mail",
+    "working": "Désabonnement en cours…",
+    "success": "Vous ne recevrez plus de rappels par e-mail. Les rappels restent visibles dans l’application, et les e-mails liés à la sécurité de votre compte continuent d’être envoyés.",
+    "manage": "Gérer mes préférences de notification",
+    "invalid": "Ce lien de désabonnement n’est pas valide. Ouvrez vos préférences de notification pour désactiver les rappels par e-mail.",
+    "failed": "Le désabonnement n’a pas abouti. Réessayez ou utilisez vos préférences de notification.",
+    "retry": "Réessayer",
+    "home": "Aller à l’accueil"
+  }
+}

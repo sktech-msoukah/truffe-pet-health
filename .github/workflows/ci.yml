@@ -75,6 +75,13 @@ jobs:
           CDK_DOCKER: 'false'
         run: npm run synth:all
 
+      # T031 (lesson of 003): import every synthesized NodejsFunction bundle in pure Node ESM, in a child
+      # process per bundle (stub env, fake credentials, AWS endpoints redirected to a closed port, 60 s
+      # each). Fails on an init-time crash such as `__dirname is not defined`. Uses infra/cdk.out.
+      - name: Bundle import check (every Lambda asset loads in Node 22 ESM)
+        timeout-minutes: 10
+        run: node infra/scripts/check-bundles.mjs
+
       # Production dependencies only: dev tooling advisories do not ship to users.
       - name: npm audit (high and above, production dependencies)
         run: npm audit --audit-level=high --omit=dev

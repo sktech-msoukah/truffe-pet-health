@@ -57,9 +57,15 @@
         "sqs:ListMessageMoveTasks",
         "sqs:CancelMessageMoveTask"
       ],
+      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-dlq"
+    },
+    {
+      "Sid": "FailureQueueTriageBothEnvs",
+      "Effect": "Allow",
+      "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
       "Resource": [
-        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-dlq",
-        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-pets-failed"
+        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-pets-failed",
+        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-notifications-failed"
       ]
     },
     {
@@ -92,8 +98,22 @@
       "Action": "lambda:InvokeFunction",
       "Resource": [
         "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-*-av-definitions-updater",
-        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-account-jobs"
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-dev-account-jobs",
+        "arn:aws:lambda:eu-west-1:<AWS_ACCOUNT_ID>:function:truffe-pet-health-*-notification-sweep"
       ]
+    },
+    {
+      "Sid": "PauseResumeNotificationSweep",
+      "Effect": "Allow",
+      "Action": ["scheduler:GetSchedule", "scheduler:UpdateSchedule"],
+      "Resource": "arn:aws:scheduler:eu-west-1:<AWS_ACCOUNT_ID>:schedule/truffe-pet-health-*-jobs/truffe-pet-health-*-notification-sweep"
+    },
+    {
+      "Sid": "PassNotificationSweepScheduleRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::<AWS_ACCOUNT_ID>:role/truffe-pet-health-*-notification-sweep-schedule-role",
+      "Condition": { "StringEquals": { "iam:PassedToService": "scheduler.amazonaws.com" } }
     },
     {
       "Sid": "SesSuppressionManagement",

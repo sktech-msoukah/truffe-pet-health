@@ -15,10 +15,12 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import { setDefaultRateLimitDeps } from '../platform/middleware/rate-limit.ts';
 import { clearSessionCache } from '../platform/middleware/session-guard.ts';
@@ -85,6 +87,8 @@ const setCognitoUser = (totp: boolean) =>
   });
 const auditItems = () => ddb.commandCalls(PutCommand).map((c) => c.args[0].input.Item!);
 
+afterEach(() => expectAllCommandsSafe(ddb));
+
 beforeEach(() => {
   ddb.reset();
   cognito.reset();
@@ -103,6 +107,9 @@ beforeEach(() => {
   ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
   ddb.on(PutCommand).resolves({});
 });
+
+const securityNotification = () =>
+  ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems![0]!.Put!.Item!);
 
 describe('POST /v1/me/mfa/setup', () => {
   const happy = () => {
@@ -239,6 +246,12 @@ describe('POST /v1/me/mfa/enable', () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ to: 'jane@example.org', template: 'mfaEnabled', lang: 'en' }),
     );
+    expect(securityNotification()).toEqual([
+      expect.objectContaining({
+        type: 'security_mfa_changed',
+        titleKey: 'notifications.security.mfaEnabled',
+      }),
+    ]);
   });
 
   it('[NFR-014] [FR-015] a failing profile write after Cognito changed still audits, emails and answers 200 (n2)', async () => {
@@ -395,6 +408,12 @@ describe('POST /v1/me/mfa/disable', () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ template: 'mfaDisabled', to: 'jane@example.org' }),
     );
+    expect(securityNotification()).toEqual([
+      expect.objectContaining({
+        type: 'security_mfa_changed',
+        titleKey: 'notifications.security.mfaDisabled',
+      }),
+    ]);
   });
 
   it('[NFR-014] [FR-015] a failing profile write after Cognito disabled MFA still audits, emails and answers 200 (n2)', async () => {

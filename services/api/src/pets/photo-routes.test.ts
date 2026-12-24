@@ -9,7 +9,8 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   SUB,
   accessClaims,
@@ -30,6 +31,9 @@ const BUCKET = 'truffe-pet-health-dev-documents-123456789012';
 const NOW = new Date('2026-12-23T10:00:00.000Z');
 
 const ddb = mockClient(DynamoDBDocumentClient);
+
+// Reserved-word guard (NFR-006): every command a test sent must keep names in ExpressionAttributeNames.
+afterEach(() => expectAllCommandsSafe(ddb));
 const s3 = mockClient(S3Client);
 const lambdaMock = mockClient(LambdaClient);
 const handler = withPlatform(httpRouter(photoRoutes));

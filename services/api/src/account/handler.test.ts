@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   asStructured,
   bodyOf,
@@ -11,7 +11,15 @@ import {
   publicEvent,
 } from '../platform/middleware/fixtures.test-helpers.ts';
 import { clearSessionCache } from '../platform/middleware/session-guard.ts';
+import type * as materialise from '../notifications/materialise.ts';
 import { handler, routes } from './handler.ts';
+import { onNotifyPreferencesChanged } from './registry.ts';
+
+const replan = vi.hoisted(() => vi.fn());
+vi.mock('../notifications/materialise.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof materialise>()),
+  replanUser: replan,
+}));
 
 const ddb = mockClient(DynamoDBDocumentClient);
 
@@ -41,6 +49,12 @@ beforeEach(() => {
 });
 
 describe('account router', () => {
+  it('[FR-098] importing the router registers the re-plan listener of 004', async () => {
+    replan.mockReset().mockResolvedValue(undefined);
+    await onNotifyPreferencesChanged({ sub: 's', changed: ['timeZone'] });
+    expect(replan).toHaveBeenCalledWith('s', expect.any(Date));
+  });
+
   it('[NFR-009] declares exactly the 10 /v1/me routes of the 002 contract (minus the 001 session route)', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`).sort();
     expect(table).toHaveLength(10);

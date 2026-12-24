@@ -128,6 +128,7 @@ export function sessionBody(user: MockUser): Record<string, unknown> {
     staffRoles: user.staffRoles,
     pendingAcceptances: user.pendingAcceptances,
     mfaResetPending: user.mfaResetPending,
+    emailDeliveryIssue: false, // 004 FR-105: always present
     ...(user.exportReady ? { exportReady: user.exportReady } : {}),
   };
 }
@@ -445,6 +446,11 @@ export class MockBackend {
       json(status, { code, message: `errors.${key}` });
     const caller = this.userFromAccessToken(request.headers().authorization);
     const input = (body ?? {}) as RestRequestBody;
+
+    // 004: the shell bell polls this on every page; reminders-api overrides it with real state.
+    if (method === 'GET' && path === '/v1/notifications/unread-count') {
+      return json(200, { unread: 0 });
+    }
 
     if (method === 'POST' && path === '/v1/auth/sign-up') {
       const email = String(input.email ?? '').toLowerCase();

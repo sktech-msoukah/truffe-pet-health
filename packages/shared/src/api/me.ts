@@ -27,6 +27,8 @@ export const SessionResponseSchema = z.strictObject({
     .optional(),
   /** Support reset MFA and the user has not set it up again (002 CL-18). */
   mfaResetPending: z.boolean(),
+  /** 004 FR-105: reminder emails to the current address are suppressed (bounce or complaint). Always present (false when delivering). */
+  emailDeliveryIssue: z.boolean(),
 });
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 

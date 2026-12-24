@@ -1,7 +1,8 @@
 import { QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { DATA_REGISTRY } from '@truffe-pet-health/shared/model/keys';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { getDocClient } from '../platform/ddb.ts';
 import {
   PURGE_UNITS,
@@ -14,6 +15,7 @@ import {
 
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
 const ddb = mockClient(getDocClient());
+afterEach(() => expectAllCommandsSafe(ddb));
 
 beforeEach(() => {
   process.env.MAIN_TABLE_NAME = 'main-table';
@@ -109,6 +111,37 @@ describe('registry hooks', () => {
     ]);
     expect(updates[0]!.UpdateExpression).toBe('REMOVE #g1, #g2');
     expect(updates[0]!.ExpressionAttributeNames).toEqual({ '#g1': 'GSI2PK', '#g2': 'GSI2SK' });
+  });
+
+  it('[FR-024] [FR-099] 004 registry: series, occurrences, notifications and the filter are exported; entries and markers are not; all are purged', () => {
+    const exported = exportPlan().map((e) => e.entityType);
+    for (const t of ['ReminderSeries', 'ReminderOccurrence', 'Notification', 'CalendarFilter'])
+      expect(exported).toContain(t);
+    for (const t of ['NotificationEntry', 'SentMarker']) expect(exported).not.toContain(t);
+    const purged = Object.values(purgePlan()).flat();
+    for (const t of [
+      'ReminderSeries',
+      'ReminderOccurrence',
+      'Notification',
+      'CalendarFilter',
+      'NotificationEntry',
+      'SentMarker',
+    ])
+      expect(purged).toContain(t);
+  });
+
+  it('[FR-024] [FR-099] cancelUserNotifications cancels only pending 004 entries (GSI2PK present), never markers or digests of others', async () => {
+    ddb.on(QueryCommand).resolves({
+      Items: [{ PK: `USER#${SUB}`, SK: 'NE#01JFA2B3C4D5E6F7G8H9J0K1N3#S1#00000001#7' }],
+    });
+    ddb.on(UpdateCommand).resolves({});
+    expect(await cancelUserNotifications(SUB)).toBe(1);
+    const q = ddb.commandCalls(QueryCommand)[0]!.args[0].input;
+    expect(q.FilterExpression).toBe('attribute_exists(#g)');
+    expect(q.ExpressionAttributeValues).toEqual({ ':pk': `USER#${SUB}`, ':p': 'NE#' });
+    expect(ddb.commandCalls(UpdateCommand)[0]!.args[0].input.UpdateExpression).toBe(
+      'REMOVE #g1, #g2',
+    );
   });
 
   it('[FR-024] cancelUserNotifications is a no-op before 004 (no entries)', async () => {

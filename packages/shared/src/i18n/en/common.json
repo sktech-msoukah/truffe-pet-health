@@ -17,7 +17,9 @@
     "signUp": "Create account",
     "security": "Security",
     "settings": "Settings",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "calendar": "Calendar",
+    "notifications": "Notifications"
   },
   "language": {
     "switcherLabel": "Choose language",
@@ -74,5 +76,17 @@
     "title": "Something went wrong",
     "body": "This page could not be displayed. Reload the page or go back to home.",
     "reload": "Reload the page"
+  },
+  "bell": {
+    "label": "Notifications",
+    "labelUnread": "Notifications, {count, plural, one {# unread} other {# unread}}",
+    "unreadWord": "{count, plural, one {unread} other {unread}}",
+    "open": "Open notifications",
+    "badgeOverflow": "{max}+"
+  },
+  "emailBanner": {
+    "title": "We cannot reach your email address",
+    "body": "A message could not be delivered to your address: reminder emails are paused. Check your address or change it to resume them.",
+    "action": "Check my email address"
   }
 }
