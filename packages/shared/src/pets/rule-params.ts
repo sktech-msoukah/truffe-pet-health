@@ -18,4 +18,4 @@ export const PETS_RULE_PARAMS = {
  * then confirmed by the owner.
  */
 export const SERVICE_PUBLIC_DOG_CATEGORY_URL =
-  'https://www.service-public.fr/particuliers/vosdroits/F32351';
+  'https://www.service-public.gouv.fr/particuliers/vosdroits/F1839';
