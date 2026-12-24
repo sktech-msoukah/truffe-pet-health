@@ -127,7 +127,8 @@ async function suppress(
   }
 }
 
-export const handler = async (event: unknown, now: Date = new Date()): Promise<SesEventsResult> => {
+/** Testable core: `now` is injected. The Lambda `handler` below must not expose it (Lambda passes the context 2nd). */
+export const processSesEvent = async (event: unknown, now: Date): Promise<SesEventsResult> => {
   const parsed = SesEventSchema.safeParse(event);
   if (!parsed.success) {
     logger.warn('SesEventIgnored', { reason: 'invalid_event' });
@@ -168,3 +169,7 @@ export const handler = async (event: unknown, now: Date = new Date()): Promise<S
   if (failures > 0) throw new Error('SES_EVENT_PROCESSING_FAILED');
   return { ...(suppressed > 0 ? { suppressed } : {}), ignored };
 };
+
+/** Lambda entry point: one parameter only, because the runtime passes its context object as the 2nd argument. */
+export const handler = (event: unknown): Promise<SesEventsResult> =>
+  processSesEvent(event, new Date());

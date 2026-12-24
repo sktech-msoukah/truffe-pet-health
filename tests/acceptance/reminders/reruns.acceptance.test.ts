@@ -112,7 +112,8 @@ describe.skipIf(!enabled)('re-runs of 002 and 003 scenarios (dev)', { timeout: 1
       ['L000', due],
     ] as const) {
       const e = entries.find((x) => leadOfEntry(x) === lead);
-      expect(e?.localTime, lead).toBe('07:30');
+      // `localTime` is stored only for a timed lead 0 (data-model 2.4); here the profile send time applies.
+      expect(e?.localDate, lead).toBe(date);
       expect(e?.slot, lead).toBe(slotOf(date, '07:30', 'Europe/Dublin'));
     }
     await resetNotify(s);

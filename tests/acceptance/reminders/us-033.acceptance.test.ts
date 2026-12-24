@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { isAcceptanceEnabled } from '../../support/env.ts';
 import {
+  addDays,
   cleanupMain,
   createReminder,
   getCalendar,
@@ -66,12 +67,16 @@ describe.skipIf(!enabled)('US-033 acceptance (dev)', { timeout: 240_000 }, () =>
       recurrence: { type: 'every', every: 1, unit: 'month', ends: { type: 'never' } },
       repeatFrom: 'due',
     });
-    expect(await seriesDates(s, created.series.seriesId, '2027-01-01', '2027-04-30')).toEqual([
-      '2027-01-31',
-      '2027-02-28',
-      '2027-03-31',
-      '2027-04-30',
-    ]);
+    // The calendar window is capped at 92 days (CL-14): read the four months one by one.
+    const dates: string[] = [];
+    for (const [from, to] of [
+      ['2027-01-01', '2027-01-31'],
+      ['2027-02-01', '2027-02-28'],
+      ['2027-03-01', '2027-03-31'],
+      ['2027-04-01', '2027-04-30'],
+    ] as const)
+      dates.push(...(await seriesDates(s, created.series.seriesId, from, to)));
+    expect(dates).toEqual(['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
   });
 
   it('[FR-091] ends after N: exactly 3 occurrences exist', async () => {
@@ -111,7 +116,10 @@ describe.skipIf(!enabled)('US-033 acceptance (dev)', { timeout: 240_000 }, () =>
       ['2031-02-01', '2031-02-28'],
       ['2032-02-01', '2032-02-29'],
     ];
-    for (const [from, date] of expected) {
+    // Occurrences are projected within 24 months of today (OQ-12): only the years inside that horizon can be read
+    // on dev. The later leap-day dates are asserted by the expandSeries unit tests (packages/shared recurrence).
+    const horizon = addDays(todayOf(), 730);
+    for (const [from, date] of expected.filter(([from]) => from < horizon)) {
       const to = `${from.slice(0, 4)}-03-05`;
       expect(await seriesDates(s, id, from, to)).toEqual([date]);
     }

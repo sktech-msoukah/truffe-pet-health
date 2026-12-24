@@ -36,7 +36,7 @@ export const toSessionResponse = (
 ): SessionResponse =>
   parseResponseBody(SessionResponseSchema, {
     sub,
-    status: profile.status === ACCOUNT_STATUS_ACTIVE ? profile.status : undefined,
+    status: ACCOUNT_STATUS_ACTIVE, // callers go through `loadSession`, which rejects a non-active profile
     language: profile.language,
     timeZone: profile.timeZone,
     mfaEnabled: profile.mfaEnabled,
@@ -66,6 +66,14 @@ export const loadSession = async (
     throw new UnauthorizedError({
       messageKey: SESSION_EXPIRED_KEY,
       cause: new Error('profile not found'),
+    });
+  }
+  // Same answer as the session guard for a profile that is no longer `active` (deleting: the guard's cache can be stale
+  // for a few seconds after the deletion transaction): 401 `SESSION_EXPIRED`, never a 500 from the response schema.
+  if (profile.status !== ACCOUNT_STATUS_ACTIVE) {
+    throw new UnauthorizedError({
+      messageKey: SESSION_EXPIRED_KEY,
+      cause: new Error('profile is not active'),
     });
   }
   return toSessionResponse(sub, profile, staffRoles);

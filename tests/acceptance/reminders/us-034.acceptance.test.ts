@@ -21,7 +21,7 @@ import {
   setNotify,
   shiftDate,
   slotOf,
-  startMain,
+  startIsolated,
   subOf,
   sweepTest,
   todayOf,
@@ -48,7 +48,7 @@ describe.skipIf(!enabled)('US-034 acceptance (dev)', { timeout: 300_000 }, () =>
   const quarterly = { type: 'every', every: 3, unit: 'month', ends: { type: 'never' } } as const;
 
   beforeAll(async () => {
-    s = await startMain('r34');
+    s = await startIsolated('r34');
     await resetNotify(s);
     rexId = await newPet(s, 'Rex', 'dog');
   });

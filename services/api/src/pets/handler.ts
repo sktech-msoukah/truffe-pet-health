@@ -10,7 +10,7 @@ import { initRateLimitDeps } from '../platform/rate-limit-deps.ts';
 import { json, ok } from '../platform/http.ts';
 import { route, withPlatform } from '../platform/middleware/index.ts';
 import { httpRouter, type HttpRoute } from '../platform/router.ts';
-import '../reminders/listeners/pet-status.ts'; // FR-099: registers the reminder cancellation (plan D15)
+import { registerPetStatusReminderListener } from '../reminders/listeners/pet-status.ts'; // FR-099: registers the reminder cancellation (plan D15)
 import { deletePet } from './deletion.ts';
 import { checkIdentification, deleteIdentification, putIdentification } from './identification.ts';
 import { deletePassport, putPassport } from './passport.ts';
@@ -23,6 +23,7 @@ import { WEIGHT_ROUTES } from './weights.ts';
 
 initRateLimitDeps();
 registerPetPhotoUrls();
+registerPetStatusReminderListener();
 
 /** POST /v1/pets/{petId}/status: `If-Match` required, 200 `PetDetail` (an unchanged status is a 200 no-op). */
 export const postPetStatus = route<

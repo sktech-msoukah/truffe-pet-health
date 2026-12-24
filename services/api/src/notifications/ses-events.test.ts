@@ -13,7 +13,7 @@ const info = vi.fn();
 const error = vi.fn();
 vi.mock('../platform/logger.ts', () => ({ logger: { warn, info, error } }));
 
-const { handler } = await import('./ses-events.ts');
+const { handler, processSesEvent } = await import('./ses-events.ts');
 
 const ddb = mockClient(DynamoDBDocumentClient);
 const CONFIG_SET = 'truffe-pet-health-dev-default';
@@ -60,7 +60,7 @@ afterEach(() => {
 describe('ses-events', () => {
   it('[FR-105] [US-039] a permanent bounce suppresses the user found through GSI2 EMAIL#', async () => {
     knownUser();
-    const out = await handler(
+    const out = await processSesEvent(
       bounce('Permanent', ['Jane@Example.org']),
       new Date('2026-12-24T08:00:00Z'),
     );
@@ -76,6 +76,20 @@ describe('ses-events', () => {
       ':at': '2026-12-24T08:00:00.000Z',
     });
     expect(update.ConditionExpression).toContain('attribute_exists(PK)');
+  });
+
+  it('[FR-105] the Lambda handler works when the runtime passes its context as 2nd argument', async () => {
+    knownUser();
+    const fakeLambdaContext = { awsRequestId: 'req-1', functionName: 'ses-events' };
+    const lambda = handler as unknown as (
+      event: unknown,
+      context: unknown,
+    ) => ReturnType<typeof handler>;
+    const out = await lambda(bounce('Permanent', ['jane@example.org']), fakeLambdaContext);
+    expect(out).toEqual({ suppressed: 1, ignored: 0 });
+    const at = ddb.commandCalls(UpdateCommand)[0]!.args[0].input.ExpressionAttributeValues?.[':at'];
+    expect(typeof at).toBe('string');
+    expect(Number.isNaN(Date.parse(at as string))).toBe(false);
   });
 
   it('[FR-105] a complaint suppresses with reason complaint', async () => {

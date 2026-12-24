@@ -19,7 +19,7 @@ import {
   setNotify,
   sleep,
   slotOf,
-  startMain,
+  startIsolated,
   subOf,
   sweepProbe,
   sweepTest,
@@ -49,7 +49,7 @@ describe.skipIf(!enabled)('US-037 acceptance (dev)', { timeout: 420_000 }, () =>
   const monthly = { type: 'every', every: 1, unit: 'month', ends: { type: 'never' } } as const;
 
   beforeAll(async () => {
-    s = await startMain('r37');
+    s = await startIsolated('r37');
     await resetNotify(s);
     rexId = await newPet(s, 'Rex', 'dog');
     minaId = await newPet(s, 'Mina', 'cat');
@@ -60,7 +60,8 @@ describe.skipIf(!enabled)('US-037 acceptance (dev)', { timeout: 420_000 }, () =>
   });
 
   it('[FR-101] lead-time and due-day emails: entries at 09:00 Paris for 60, 30, 7 and 0 days before', async () => {
-    const due = plus(today, 70);
+    // Due +100: its first lead (60 days) falls on +40, a slot no other test of the file sweeps (one marker per user and slot).
+    const due = plus(today, 100);
     const c = await mustCreate(s, {
       petId: rexId,
       title: 'Rabies booster',
@@ -243,7 +244,7 @@ describe.skipIf(!enabled)('US-037 acceptance (dev)', { timeout: 420_000 }, () =>
       dueDate: '2027-03-31',
       recurrence: monthly,
       repeatFrom: 'due',
-      leadDays: [1],
+      leadDays: [1, 0],
     });
     const done = await markDone(s, c.current?.occurrenceId ?? '', today);
     expect(done.status).toBe(200);

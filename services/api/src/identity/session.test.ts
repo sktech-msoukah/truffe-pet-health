@@ -137,6 +137,14 @@ describe('getSession', () => {
     expect(bodyOf(res)).toMatchObject({ code: 'UNAUTHORIZED' });
   });
 
+  it('[NFR-015] [FR-007] answers 401 SESSION_EXPIRED (not 500) for a profile that is deleting', async () => {
+    ddb.on(GetCommand).resolves({ Item: { ...profile, status: 'deleting' } });
+    const res = asStructured(await handler(jwtEvent({ path: PATH }), lambdaContext()));
+    expect(res.statusCode).toBe(401);
+    expect(bodyOf(res)).toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(JSON.stringify(bodyOf(res))).not.toContain('Europe');
+  });
+
   it('[NFR-015] answers 401 with an ID token (before any read)', async () => {
     const res = asStructured(
       await handler(
