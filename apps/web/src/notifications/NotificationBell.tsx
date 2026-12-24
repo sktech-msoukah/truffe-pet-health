@@ -40,12 +40,23 @@ export function NotificationBell(): ReactElement {
     <>
       <Link to="/app/notifications" className="shell-bell">
         <span>{t('bell.label')}</span>
+        {/* The badge slot is always reserved (hidden when 0): the bell never changes width when the
+            unread count arrives, so the header does not re-wrap and the page does not shift [NFR-002]. */}{' '}
+        <span
+          className={
+            unread > 0 ? 'shell-bell__badge' : 'shell-bell__badge shell-bell__badge--empty'
+          }
+          aria-hidden={unread === 0}
+        >
+          {unread === 0
+            ? ''
+            : unread > BADGE_MAX
+              ? t('bell.badgeOverflow', { max: BADGE_MAX })
+              : unread}
+        </span>
         {unread > 0 ? (
           <>
             {' '}
-            <span className="shell-bell__badge">
-              {unread > BADGE_MAX ? t('bell.badgeOverflow', { max: BADGE_MAX }) : unread}
-            </span>{' '}
             <span className="visually-hidden">{t('bell.unreadWord', { count: unread })}</span>
           </>
         ) : null}

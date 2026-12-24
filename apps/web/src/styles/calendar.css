@@ -5,6 +5,9 @@
 
 .calendar {
   display: grid;
+  /* One track capped at the container: with an auto track the page took the min-content of the month grid
+     (7 cells of 46.7 px in a wide font = 6.8 px past the container at 320 px: horizontal scroll). */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
 }

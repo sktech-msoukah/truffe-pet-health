@@ -10,13 +10,21 @@
 }
 
 .shell-bell__badge {
-  min-width: 1.5rem;
-  padding: 0 var(--space-2);
+  /* Fixed slot (fits "99+"): the bell keeps its width whatever the count, so the header never re-wraps. */
+  box-sizing: border-box;
+  width: 2.5rem;
+  padding: 0;
   border-radius: 999px;
   background: var(--color-accent);
   color: var(--color-accent-contrast);
   font-weight: 700;
   text-align: center;
+}
+
+/* Space kept while the count is 0 or the bell chunk loads (layout stability, NFR-002). */
+.shell-bell--placeholder,
+.shell-bell__badge--empty {
+  visibility: hidden;
 }
 
 .notif-toolbar {
