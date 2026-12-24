@@ -156,6 +156,30 @@ describe('[FR-056] processScanned', () => {
     expect(deleted().filter((k) => k?.startsWith('photos/'))).toHaveLength(3);
     expect(deleted()).toContain(STAGING);
   });
+
+  it('[FR-056] crash recovery (CR-03): the retry deletes the previous folder recorded on the upload', async () => {
+    s3.on(GetObjectCommand).resolves({ Body: body('plain.png') });
+    ddb.on(GetCommand).resolves({
+      Item: upload({ previousPhotoId: '01JEAAAA000000000000000000', previousPhotoRev: 3 }),
+    });
+    ddb
+      .on(UpdateCommand, { Key: { PK: `PET#${PET}`, SK: 'META' } })
+      .rejects(condFail({ ownerId: SUB, status: 'active', photoId: PHOTO }));
+    expect(await processScanned(ref, 'clean')).toBe('ready');
+    const old = deleted().filter((k) => k?.includes('01JEAAAA000000000000000000/'));
+    expect(old.length).toBeGreaterThan(0);
+    expect(old.some((k) => k?.endsWith('display-3.webp'))).toBe(true);
+    expect(deleted()).toContain(STAGING);
+  });
+
+  it('[FR-056] crash recovery (CR-03): nothing is deleted when no previous photo is recorded', async () => {
+    s3.on(GetObjectCommand).resolves({ Body: body('plain.png') });
+    ddb
+      .on(UpdateCommand, { Key: { PK: `PET#${PET}`, SK: 'META' } })
+      .rejects(condFail({ ownerId: SUB, status: 'active', photoId: PHOTO }));
+    expect(await processScanned(ref, 'clean')).toBe('ready');
+    expect(deleted()).toEqual([STAGING]);
+  });
 });
 
 describe('[FR-056] cropPhoto', () => {

@@ -195,6 +195,7 @@ for (const env of ['dev', 'prod'] as const) {
         's3:DeleteObject',
         's3:DeleteObjectVersion',
         's3:GetObject',
+        's3:GetObjectVersion',
       ]);
       expect(text(staging.Resource)).toContain('uploads/*/photos/*');
       const renditions = statements.find(
@@ -261,14 +262,11 @@ for (const env of ['dev', 'prod'] as const) {
       expect(lambdaTasks).toHaveLength(12);
       for (const task of lambdaTasks) {
         expect(task.Catch).toEqual([
-          { ErrorEquals: ['States.ALL'], ResultPath: '$.error', Next: 'Notify failure' },
+          { ErrorEquals: ['States.ALL'], ResultPath: '$.error', Next: 'Pet purge failed' },
         ]);
       }
-      const notify = parsed.States['Notify failure']!;
-      expect(text(notify)).toContain('sqs:sendMessage');
-      expect(text(notify.Parameters)).toContain('executionArn');
-      expect(text(notify.Parameters)).toContain('petId');
-      expect(notify.Next).toBe('Pet purge failed');
+      // CR2-03: no separate notification state; the FAILED status rule is the single path to pets-failed.
+      expect(parsed.States['Notify failure']).toBeUndefined();
       expect(parsed.States['Pet purge failed']!.Type).toBe('Fail');
       // Loop cap: 200 iterations, then the failure notice.
       const check = parsed.States['s3 finished?'] as { Choices: Json[]; Default: string };
@@ -277,11 +275,11 @@ for (const env of ['dev', 'prod'] as const) {
       expect(check.Choices[1]).toMatchObject({
         Variable: '$.iter.count',
         NumericGreaterThanEquals: 200,
-        Next: 'Notify failure',
+        Next: 'Pet purge failed',
       });
     });
 
-    it('[FR-055] [NFR-013] state machine role: invoke pet-purge-worker only, SendMessage on pets-failed only', () => {
+    it('[FR-055] [NFR-013] state machine role: invoke pet-purge-worker only, no SendMessage (CR2-03)', () => {
       const petsStatements = resourcesOf(template, 'AWS::IAM::Policy').filter(([id]) =>
         id.startsWith('PetsPurgeStateMachineRole'),
       );
@@ -292,9 +290,7 @@ for (const env of ['dev', 'prod'] as const) {
       const invoke = all.filter((st) => actionsOf(st).includes('lambda:InvokeFunction'));
       expect(invoke).toHaveLength(1);
       expect(text(invoke[0]!.Resource)).toContain('PetsPurgeWorker');
-      const send = all.filter((st) => actionsOf(st).includes('sqs:SendMessage'));
-      expect(send).toHaveLength(1);
-      expect(text(send[0]!.Resource)).toContain('PetsFailedQueue');
+      expect(all.some((st) => actionsOf(st).includes('sqs:SendMessage'))).toBe(false);
     });
 
     it('[FR-055] account-jobs: PET_PURGE_STATE_MACHINE_ARN, StartExecution and DescribeExecution on pet-purge', () => {

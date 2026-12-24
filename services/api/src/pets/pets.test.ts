@@ -365,6 +365,20 @@ describe('GET /v1/pets', () => {
     expect(body.limits).toEqual({ activePets: 2, maxActivePets: 20 });
   });
 
+  it('[FR-057] [CR-09] the list limits come from a fresh read, never a stale cached max', async () => {
+    ddb.on(QueryCommand).resolves({ Items: pets });
+    configReads = [{ maxActivePets: 5 }];
+    const first = bodyOf(asStructured(await call(list, { path: '/v1/pets' }))) as {
+      limits: Record<string, number>;
+    };
+    expect(first.limits.maxActivePets).toBe(5);
+    configReads = [{ maxActivePets: 8 }]; // operator raised it within the 60 s cache window
+    const second = bodyOf(asStructured(await call(list, { path: '/v1/pets' }))) as {
+      limits: Record<string, number>;
+    };
+    expect(second.limits.maxActivePets).toBe(8);
+  });
+
   it('[FR-054] pages archived pets with a signed cursor that holds no name', async () => {
     const archived = ['a', 'b', 'c'].map((n, i) =>
       petMeta({

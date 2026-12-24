@@ -374,7 +374,9 @@ export const updateWeight = async (
     }),
   );
   logger.info('weight updated', { correlationId, petId, weightId });
-  return toWeightEntry(out.Item ?? {});
+  // Deleted between the write and the read: the entry no longer exists (404), never a malformed 200.
+  if (out.Item === undefined) throw new NotFoundError();
+  return toWeightEntry(out.Item);
 };
 
 export const updateWeightRoute = route(

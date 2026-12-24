@@ -124,7 +124,8 @@ export const listPets = route<undefined, ListPetsQuery>(
   },
   async ({ auth, query, correlationId }) => {
     const sub = auth.sub;
-    const limits = await getAppLimits();
+    // Fresh read (CR-09): the list never reports a stale max after a deny or an operator change.
+    const limits = await getAppLimits({ fresh: true });
     if (query.view === 'active') {
       const active = (await queryOwnerPets(sub, GSI1_PREFIX.activePet)).sort(comparePets);
       return json(

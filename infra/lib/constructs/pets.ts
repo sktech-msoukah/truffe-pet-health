@@ -8,7 +8,7 @@
 // - `pets-failed`: SQS (SSE-SQS, 14 days), NO consumer (no polling cost, ADR-0003 amendment).
 // - `pet-purge-worker` (512 MB / 60 s) and the `pet-purge` Standard state machine: units in order, each looping
 //   on a cursor through a `Choice` (at most 200 iterations), retry on throttling and task failure, `Catch` ->
-//   `sqs:SendMessage` to `pets-failed` (ids only) -> `Fail`, 1 h timeout, log level ERROR without execution data,
+//   `Fail` (the FAILED status event reaches `pets-failed` through a rule, one message), 1 h timeout, log level ERROR without execution data,
 //   X-Ray. Execution name = petId (exactly-once start, `<petId>-r<n>` for a restart).
 // - account-jobs (002) gets `states:StartExecution` / `DescribeExecution` on `pet-purge` and its ARN.
 // Permissions only through explicit statements on literal ARNs; the env boundary caps them (no change).
@@ -35,7 +35,7 @@ import {
   StateMachineType,
   TaskInput,
 } from 'aws-cdk-lib/aws-stepfunctions';
-import { LambdaInvoke, SqsSendMessage } from 'aws-cdk-lib/aws-stepfunctions-tasks';
+import { LambdaInvoke } from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import { Construct } from 'constructs';
 import {
@@ -161,7 +161,7 @@ export class Pets extends Construct {
     // Staging read and cleanup (the scan gate of the bucket policy still requires scan-status=clean to read).
     allow(
       docFn,
-      ['s3:GetObject', 's3:DeleteObject', 's3:DeleteObjectVersion'],
+      ['s3:GetObject', 's3:GetObjectVersion', 's3:DeleteObject', 's3:DeleteObjectVersion'],
       [documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/photos/*`)],
     );
     // Renditions: written clean, the only tag key allowed on the put is `scan-status`.
@@ -254,24 +254,13 @@ export class Pets extends Construct {
       removalPolicy: config.removalPolicy,
     });
 
-    // Failure path shared by every Catch and by the iteration cap: message {kind, petId, executionArn}
-    // (ids only, no personal data), then Fail.
+    // Failure path shared by every Catch and by the iteration cap: Fail only. The FAILED status change is
+    // what reaches pets-failed (rule below, ids only), so one failure = exactly one message (CR2-03).
     const failed = new Fail(this, 'PetPurgeFailed', {
       stateName: 'Pet purge failed',
       error: 'PetPurgeFailed',
       cause: 'A pet-purge unit failed or exceeded its iteration cap; see pets-failed.',
     });
-    const notify = new SqsSendMessage(this, 'NotifyFailure', {
-      stateName: 'Notify failure',
-      queue: this.failedQueue,
-      messageBody: TaskInput.fromObject({
-        kind: 'pet-purge',
-        petId: JsonPath.stringAt('$.petId'),
-        executionArn: JsonPath.stringAt('$$.Execution.Id'),
-      }),
-      resultPath: JsonPath.DISCARD,
-    });
-    notify.next(failed);
 
     /** One unit: an iteration counter, a first call, then a cursor loop through a Choice (cap 200). */
     const unitChain = (unit: (typeof PET_PURGE_UNIT_NAMES)[number]): Chain => {
@@ -294,7 +283,7 @@ export class Pets extends Construct {
           maxAttempts: 3,
           backoffRate: 2,
         });
-        task.addCatch(notify, { resultPath: '$.error' });
+        task.addCatch(failed, { resultPath: '$.error' });
         return task;
       };
       const label = unit.charAt(0).toUpperCase() + unit.slice(1);
@@ -320,7 +309,7 @@ export class Pets extends Construct {
       first.next(check);
       check
         .when(Condition.booleanEquals('$.step.done', true), done)
-        .when(Condition.numberGreaterThanEquals('$.iter.count', MAX_UNIT_ITERATIONS), notify)
+        .when(Condition.numberGreaterThanEquals('$.iter.count', MAX_UNIT_ITERATIONS), failed)
         .otherwise(count);
       count.next(next);
       next.next(check);

@@ -360,6 +360,15 @@ describe('PUT weights', () => {
     expect(res(await put({ date: '2026-11-25', kg: 24 })).status).toBe(404);
   });
 
+  it('[NFR-010] [CR2-05] an entry deleted between the write and the read gives 404, not a malformed 200', async () => {
+    ddb.on(GetCommand).callsFake((input: { Key: { PK: string; SK: string } }) => {
+      if (input.Key.SK === 'PROFILE') return { Item: { ...profile, ...owner } };
+      if (input.Key.SK === 'META') return { Item: pet };
+      return {};
+    });
+    expect(res(await put({ date: '2026-11-25', kg: 24 })).status).toBe(404);
+  });
+
   it('[FR-059] deceased pet gives 409 and future date 400', async () => {
     expect(res(await put({ date: '2999-01-01', kg: 24 })).status).toBe(400);
     pet.status = 'rehomed';

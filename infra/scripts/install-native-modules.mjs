@@ -5,8 +5,9 @@
 //
 // `npm ci` (the CDK default for `nodeModules`) cannot take `--os/--cpu`, and the root lockfile does not
 // match a one-dependency package.json, so the modules are installed here with
-// `npm install --os=linux --cpu=arm64 --libc=glibc --omit=dev --ignore-scripts` (exact versions taken from
-// the root lockfile by the construct). The install is cached in the OS temp folder per spec set, then
+// `npm ci --os=linux --cpu=arm64 --libc=glibc --omit=dev --ignore-scripts` against a lockfile SUBSET cut from
+// the root package-lock.json (the module and its whole dependency closure, same versions, integrity and
+// paths as the tree the tests and the audit ran on; CR2-02). The install is cached in the OS temp folder per spec set, then
 // copied into the bundle, so repeated synths are fast and work offline after the first run.
 // The script fails (so `cdk synth` fails) when the arm64 binary is missing or a foreign one is present.
 import { spawnSync } from 'node:child_process';
@@ -100,6 +101,62 @@ export function verifyIntegrity(nodeModulesDir, rootLockFile) {
 
 const ROOT_LOCK = fileURLToPath(new URL('../../package-lock.json', import.meta.url));
 
+/**
+ * Cuts a lockfile subset (lockfileVersion 3) holding `names` and their dependency closure, with the paths,
+ * versions and integrity of the root lockfile. Resolution follows node: nested `node_modules` first, then
+ * the parent levels. Throws when a required dependency is missing from the root lockfile.
+ */
+export function lockSubset(rootLock, names) {
+  const all = rootLock.packages ?? {};
+  const packages = {};
+  const resolve = (fromPath, dep) => {
+    let base = fromPath;
+    for (;;) {
+      const candidate = `${base}${base === '' ? '' : '/'}node_modules/${dep}`;
+      if (all[candidate]) return candidate;
+      if (base === '') return undefined;
+      const at = base.lastIndexOf('/node_modules/');
+      base = at === -1 ? '' : base.slice(0, at);
+    }
+  };
+  const visit = (key) => {
+    if (packages[key]) return;
+    const entry = { ...all[key] };
+    // The subset is a production install: drop the dev/peer flags of the root lock.
+    delete entry.dev;
+    delete entry.devOptional;
+    delete entry.peer;
+    packages[key] = entry;
+    const deps = {
+      ...entry.dependencies,
+      ...entry.optionalDependencies,
+      ...entry.peerDependencies,
+    };
+    for (const dep of Object.keys(deps)) {
+      const found = resolve(key, dep);
+      if (found) visit(found);
+      else if (
+        !(entry.optionalDependencies && dep in entry.optionalDependencies) &&
+        !entry.peerDependenciesMeta?.[dep]?.optional
+      )
+        throw new Error(`lock subset: "${dep}" required by ${key} is not in the root lockfile`);
+    }
+  };
+  const rootDeps = {};
+  for (const name of names) {
+    const key = `node_modules/${name}`;
+    if (!all[key]) throw new Error(`lock subset: ${name} is not in the root lockfile`);
+    rootDeps[name] = all[key].version;
+    visit(key);
+  }
+  return {
+    name: 'native-modules',
+    lockfileVersion: 3,
+    requires: true,
+    packages: { '': { name: 'native-modules', dependencies: rootDeps }, ...packages },
+  };
+}
+
 function main() {
   const [outputDir, ...specs] = process.argv.slice(2);
   if (!outputDir || specs.length === 0)
@@ -118,13 +175,19 @@ function main() {
     const dependencies = Object.fromEntries(
       specs.map((s) => [s.slice(0, s.lastIndexOf('@')), s.slice(s.lastIndexOf('@') + 1)]),
     );
+    const subset = lockSubset(JSON.parse(readFileSync(ROOT_LOCK, 'utf8')), names);
+    for (const [name, spec] of Object.entries(dependencies)) {
+      if (subset.packages[`node_modules/${name}`]?.version !== spec)
+        throw new Error(`${name}@${spec} differs from the root lockfile version`);
+    }
     writeFileSync(
       path.join(work, 'package.json'),
       JSON.stringify({ name: 'native-modules', private: true, dependencies }),
     );
+    writeFileSync(path.join(work, 'package-lock.json'), JSON.stringify(subset));
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const args = [
-      'install',
+      'ci',
       '--os=linux',
       '--cpu=arm64',
       '--libc=glibc',
@@ -132,7 +195,6 @@ function main() {
       '--ignore-scripts',
       '--no-audit',
       '--no-fund',
-      '--no-package-lock',
       '--loglevel=error',
     ];
     const result = spawnSync(npm, args, {
@@ -142,9 +204,7 @@ function main() {
       timeout: 300_000,
     });
     if (result.status !== 0)
-      throw new Error(
-        `npm install failed (status ${String(result.status)}) for ${specs.join(', ')}`,
-      );
+      throw new Error(`npm ci failed (status ${String(result.status)}) for ${specs.join(', ')}`);
     rmSync(cache, { recursive: true, force: true });
     renameSync(work, cache);
   }
