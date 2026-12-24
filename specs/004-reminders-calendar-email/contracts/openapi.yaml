@@ -1,0 +1,1149 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 004 reminders, calendar, notifications, email
+  version: 0.4.0
+  description: |
+    Slice 004 (F-019, F-020, F-021; FR-083 to FR-107). Conventions of 000 to 003 apply:
+    - Every route except `POST /v1/email/unsubscribe` uses the Cognito JWT authorizer, then the
+      in-handler session guard (terms acceptance, account status) and `loadOwnedPet` (404 for a
+      missing pet, another owner, or a pet in `deleting`; NFR-010).
+    - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]`
+      with `path` and `code`, where `code` is the refine `params.code` or the Zod issue code.
+    - Writes on a pet that is not active answer 409 `RESOURCE_READ_ONLY` with `details.reason`.
+    - Updates and deletes need `If-Match: "v<version>"`. Creates and "done" need `Idempotency-Key`.
+    - Ids are `Id26` (26 Crockford characters, not necessarily a ULID). Occurrence ids are
+      `<petId>.<seriesId>.<seq6>`.
+    - Local dates are `YYYY-MM-DD` in the owner's time zone (`PROFILE.timeZone`).
+    Zod mirrors: `packages/shared/src/api/reminders.ts`, `packages/shared/src/api/notifications.ts`,
+    changes in `packages/shared/src/api/account.ts` and `packages/shared/src/api/me.ts`.
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: calendar
+  - name: reminders
+  - name: occurrences
+  - name: notifications
+  - name: email
+  - name: me
+paths:
+  /calendar:
+    get:
+      tags: [calendar]
+      operationId: getCalendar
+      summary: Calendar items in a local date range (FR-083, FR-084, FR-085, FR-089; CL-14)
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/LocalDate' }
+        - name: to
+          in: query
+          required: true
+          description: Inclusive. `to - from` is at most 92 days (issue `range_too_large`); `to >= from` (issue `range_inverted`).
+          schema: { $ref: '#/components/schemas/LocalDate' }
+        - name: petIds
+          in: query
+          required: false
+          description: Comma-separated active pet ids (at most 20). Unknown or archived ids are ignored.
+          schema: { type: string, maxLength: 600 }
+        - name: categories
+          in: query
+          required: false
+          description: Comma-separated categories.
+          schema: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: Items, ordered by due date then due time then pet.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /calendar/filter:
+    get:
+      tags: [calendar]
+      operationId: getCalendarFilter
+      summary: Saved calendar filter (FR-085; CL-14, OQ-3)
+      responses:
+        '200':
+          description: The filter, or empty arrays when none is saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarFilter' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [calendar]
+      operationId: putCalendarFilter
+      summary: Save the calendar filter (last write wins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CalendarFilterInput' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarFilter' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /reminders:
+    get:
+      tags: [reminders]
+      operationId: listReminders
+      summary: Reminder series, of one pet or of all active pets (AP-16)
+      parameters:
+        - name: petId
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/Id26' }
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, ended, cancelled, all]
+            default: active
+      responses:
+        '200':
+          description: Series list (at most 200).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ReminderSeries' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [reminders]
+      operationId: createReminder
+      summary: Create a reminder or appointment (FR-087, FR-090, FR-091; CL-02, CL-03)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReminderCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderSeriesDetail' }
+        '200':
+          description: Idempotent replay (same Idempotency-Key).
+          headers:
+            Idempotent-Replay:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderSeriesDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /reminders/{seriesId}:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    get:
+      tags: [reminders]
+      operationId: getReminder
+      summary: One series with its current occurrence and history
+      responses:
+        '200':
+          description: Series.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderSeriesDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [reminders]
+      operationId: deleteReminder
+      summary: Delete a series with its history and planned notifications (FR-097; CL-11)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204': { description: Deleted. }
+        '202':
+          description: Very large series; deletion continues on retry.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [deleting] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /reminders/{seriesId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SeriesId'
+    post:
+      tags: [reminders]
+      operationId: cancelReminder
+      summary: Cancel a series; history is kept, no further notification (FR-097; CL-11)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Cancelled (also when already cancelled).
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderSeriesDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /occurrences/{occurrenceId}:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+    get:
+      tags: [occurrences]
+      operationId: getOccurrence
+      summary: One occurrence, materialised or projected (FR-086; CL-04, CL-16)
+      responses:
+        '200':
+          description: Occurrence.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccurrenceDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [occurrences]
+      operationId: editOccurrence
+      summary: Edit this occurrence or this and following (FR-096; CL-09)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OccurrenceEdit' }
+      responses:
+        '200':
+          description: Edited. For `following`, `series` is the new series.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccurrenceActionResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /occurrences/{occurrenceId}/done:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [occurrences]
+      operationId: markOccurrenceDone
+      summary: Mark the current occurrence done (FR-093; CL-06, NFR-034)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DoneInput' }
+      responses:
+        '200':
+          description: 'Done (or idempotent replay with `Idempotent-Replay: true`).'
+          headers:
+            Idempotent-Replay:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoneResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /occurrences/{occurrenceId}/snooze:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [occurrences]
+      operationId: snoozeOccurrence
+      summary: Snooze notifications; due date and state unchanged (FR-094; CL-07)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SnoozeInput' }
+      responses:
+        '200':
+          description: Snoozed.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccurrenceActionResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [occurrences]
+      operationId: unsnoozeOccurrence
+      summary: End a snooze and re-plan the normal notifications (CL-07)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Snooze ended (also when there was none).
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccurrenceActionResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /occurrences/{occurrenceId}/skip:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [occurrences]
+      operationId: skipOccurrence
+      summary: Skip one occurrence, next one scheduled (FR-095; CL-08)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkipInput' }
+      responses:
+        '200':
+          description: Skipped.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoneResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /occurrences/{occurrenceId}/reschedule:
+    parameters:
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [occurrences]
+      operationId: rescheduleOccurrence
+      summary: Move an occurrence; its notifications follow (FR-088; CL-10)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RescheduleInput' }
+      responses:
+        '200':
+          description: Rescheduled.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccurrenceActionResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: Notification centre, newest first (FR-100; CL-17)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          required: false
+          description: Signed opaque cursor (`INVALID_CURSOR` when tampered or foreign).
+          schema: { type: string, maxLength: 1024 }
+      responses:
+        '200':
+          description: Page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /notifications/unread-count:
+    get:
+      tags: [notifications]
+      operationId: getUnreadCount
+      summary: Unread counter for the bell (FR-100)
+      responses:
+        '200':
+          description: Count, clamped at 0.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [unread]
+                properties:
+                  unread: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /notifications/read:
+    post:
+      tags: [notifications]
+      operationId: markNotificationsRead
+      summary: Mark some or all notifications read (FR-100)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MarkReadInput' }
+      responses:
+        '200':
+          description: Marked. Unknown ids are ignored.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [unread]
+                properties:
+                  unread: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /email/unsubscribe:
+    post:
+      tags: [email]
+      operationId: unsubscribeReminderEmails
+      summary: One-click unsubscribe from reminder emails (public; FR-103; RFC 8058; CL-20)
+      description: |
+        Public route (listed in `PUBLIC_ROUTES`). No JWT. The token is in the query (mail-client
+        header) or is posted by the web page from its URL fragment. GET is not routed. The answer is
+        the same for an already-unsubscribed, unknown or deleted account (no oracle).
+      security: []
+      parameters:
+        - name: t
+          in: query
+          required: true
+          schema: { type: string, minLength: 20, maxLength: 512, pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' }
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                List-Unsubscribe: { type: string, enum: [One-Click] }
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+      responses:
+        '200':
+          description: Unsubscribed (or nothing to do).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [unsubscribed] }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /me/session:
+    get:
+      tags: [me]
+      operationId: getSession
+      summary: Session (001/002), extended with emailDeliveryIssue (FR-105; CL-22)
+      description: Only the 004 addition is described here; the full schema is in the 001/002 contracts.
+      responses:
+        '200':
+          description: Session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [emailDeliveryIssue]
+                properties:
+                  emailDeliveryIssue:
+                    type: boolean
+                    description: true when reminder emails to the current address are suppressed (bounce or complaint).
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/preferences:
+    put:
+      tags: [me]
+      operationId: putPreferences
+      summary: Preferences (002), extended with notify.overdueFollowUps (FR-098; CL-12)
+      description: Only the 004 addition is described here; the full schema is in the 002 contract.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notify:
+                  type: object
+                  properties:
+                    overdueFollowUps:
+                      type: boolean
+                      default: true
+      responses:
+        '200': { description: Saved (002 schema). }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito access token (HTTP API JWT authorizer).
+  headers:
+    CorrelationId:
+      schema: { type: string }
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '`"v<version>"`'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    SeriesId:
+      name: seriesId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    OccurrenceId:
+      name: occurrenceId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/OccurrenceId' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token (gateway or handler).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` or `INVALID_CURSOR`, with `details.issues[]`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: '`NOT_FOUND` (also for resources of another user).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: |
+        `VERSION_CONFLICT` (details.current holds the current resource) or `RESOURCE_READ_ONLY`
+        (details.reason: pet_not_active, occurrence_closed, occurrence_not_current).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED`.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsAcceptanceRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED` or `FORBIDDEN` (account not active).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Throttled:
+      description: Gateway throttling.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE` after bounded retries of a transaction conflict or throttle.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    InternalError:
+      description: '`INTERNAL_ERROR`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    OccurrenceId:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}\.[0-9A-HJKMNP-TV-Z]{26}\.[0-9]{6}$'
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    LocalTime:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    Instant:
+      type: string
+      format: date-time
+    Category:
+      type: string
+      enum: [vaccination, antiparasitic, medication, appointment, travel, weight, other]
+    LeadDays:
+      type: integer
+      enum: [0, 1, 3, 7, 14, 30, 60]
+    Channel:
+      type: string
+      enum: [inapp, email]
+    OccurrenceState:
+      description: Computed in the owner's zone (CL-05).
+      type: string
+      enum: [scheduled, due_soon, due_today, overdue, done, skipped, cancelled]
+    Recurrence:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { const: none }
+        - type: object
+          additionalProperties: false
+          required: [type, every, unit, ends]
+          description: |
+            every: 1-366 days, 1-52 weeks, 1-24 months, 1-10 years (issue `out_of_range`).
+            Every lead day must be shorter than the interval (issue `lead_exceeds_interval`, OQ-2).
+          properties:
+            type: { const: every }
+            every: { type: integer, minimum: 1, maximum: 366 }
+            unit: { type: string, enum: [day, week, month, year] }
+            ends: { $ref: '#/components/schemas/RecurrenceEnd' }
+    RecurrenceEnd:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { const: never }
+        - type: object
+          additionalProperties: false
+          required: [type, count]
+          properties:
+            type: { const: after }
+            count: { type: integer, minimum: 1, maximum: 999 }
+        - type: object
+          additionalProperties: false
+          required: [type, date]
+          description: date >= dueDate (issue `ends_before_start`).
+          properties:
+            type: { const: 'on' }
+            date: { $ref: '#/components/schemas/LocalDate' }
+    ReminderCreate:
+      type: object
+      additionalProperties: false
+      required: [petId, title, category, dueDate, recurrence, leadDays]
+      description: |
+        Issue codes: `required` (title), `too_long`, `invalid_characters`, `out_of_range` (dueDate
+        window today-5y..today+10y), `duplicate_lead`, `lead_exceeds_interval`, `ends_before_start`,
+        `inapp_required` (channels).
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        title: { type: string, minLength: 1, maxLength: 120 }
+        category: { $ref: '#/components/schemas/Category' }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime: { $ref: '#/components/schemas/LocalTime' }
+        recurrence: { $ref: '#/components/schemas/Recurrence' }
+        repeatFrom: { type: string, enum: [completion, due], default: completion }
+        leadDays:
+          type: array
+          maxItems: 7
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/LeadDays' }
+        channels:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Channel' }
+          default: [inapp, email]
+        notes: { type: string, maxLength: 2000 }
+        sourceRecordId: { $ref: '#/components/schemas/Id26' }
+    ReminderSeries:
+      type: object
+      additionalProperties: false
+      required: [seriesId, petId, title, category, anchorDate, recurrence, repeatFrom, leadDays, channels, state, recurring, version, createdAt, updatedAt]
+      properties:
+        seriesId: { $ref: '#/components/schemas/Id26' }
+        petId: { $ref: '#/components/schemas/Id26' }
+        kind: { type: string, enum: [reminder] }
+        title: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        anchorDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime: { oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }] }
+        recurrence: { $ref: '#/components/schemas/Recurrence' }
+        repeatFrom: { type: string, enum: [completion, due] }
+        leadDays: { type: array, items: { $ref: '#/components/schemas/LeadDays' } }
+        channels: { type: array, items: { $ref: '#/components/schemas/Channel' } }
+        notes: { oneOf: [{ type: string }, { type: 'null' }] }
+        sourceRecordId: { oneOf: [{ $ref: '#/components/schemas/Id26' }, { type: 'null' }] }
+        state: { type: string, enum: [active, ended, cancelled] }
+        recurring: { type: boolean }
+        splitFrom:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [seriesId, seq]
+              properties:
+                seriesId: { $ref: '#/components/schemas/Id26' }
+                seq: { type: integer, minimum: 1 }
+        version: { type: integer, minimum: 1 }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        updatedAt: { $ref: '#/components/schemas/Instant' }
+    ReminderSeriesDetail:
+      type: object
+      additionalProperties: false
+      required: [series, current, history]
+      properties:
+        series: { $ref: '#/components/schemas/ReminderSeries' }
+        current: { oneOf: [{ $ref: '#/components/schemas/Occurrence' }, { type: 'null' }] }
+        history:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Occurrence' }
+    Occurrence:
+      type: object
+      additionalProperties: false
+      required: [occurrenceId, seriesId, petId, seq, title, category, dueDate, state, snoozed, projected, version]
+      properties:
+        occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+        seriesId: { $ref: '#/components/schemas/Id26' }
+        petId: { $ref: '#/components/schemas/Id26' }
+        seq: { type: integer, minimum: 1 }
+        title: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime: { oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }] }
+        state: { $ref: '#/components/schemas/OccurrenceState' }
+        snoozed: { type: boolean }
+        snoozedUntil: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+        completedOn: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+        skipReason: { oneOf: [{ type: string, maxLength: 200 }, { type: 'null' }] }
+        notes: { oneOf: [{ type: string }, { type: 'null' }] }
+        overrides:
+          type: array
+          items: { type: string, enum: [dueDate, dueTime, title, notes] }
+        projected:
+          type: boolean
+          description: true when computed from the series and not stored yet (CL-04).
+        version:
+          type: integer
+          minimum: 0
+          description: 0 for a projected occurrence (If-Match then uses the series version, CL-09).
+    OccurrenceDetail:
+      type: object
+      additionalProperties: false
+      required: [occurrence, series, current, actions]
+      properties:
+        occurrence: { $ref: '#/components/schemas/Occurrence' }
+        series: { $ref: '#/components/schemas/ReminderSeries' }
+        current:
+          type: boolean
+          description: true when this is the series' current pending occurrence.
+        actions:
+          type: array
+          description: Actions that apply to the state (CL-16).
+          items:
+            type: string
+            enum: [done, snooze, unsnooze, skip, reschedule, edit, open_record, cancel_series, delete_series]
+    OccurrenceEdit:
+      type: object
+      additionalProperties: false
+      required: [scope, changes]
+      description: |
+        `this` accepts dueDate, dueTime, title, notes. `following` accepts every ReminderCreate field
+        except petId (issue `field_not_allowed_for_scope`). Empty changes: issue `no_changes`.
+      properties:
+        scope: { type: string, enum: [this, following] }
+        changes:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            title: { type: string, minLength: 1, maxLength: 120 }
+            category: { $ref: '#/components/schemas/Category' }
+            dueDate: { $ref: '#/components/schemas/LocalDate' }
+            dueTime: { oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }] }
+            recurrence: { $ref: '#/components/schemas/Recurrence' }
+            repeatFrom: { type: string, enum: [completion, due] }
+            leadDays:
+              type: array
+              maxItems: 7
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/LeadDays' }
+            channels:
+              type: array
+              minItems: 1
+              maxItems: 2
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/Channel' }
+            notes: { oneOf: [{ type: string, maxLength: 2000 }, { type: 'null' }] }
+    OccurrenceActionResult:
+      type: object
+      additionalProperties: false
+      required: [occurrence, series]
+      properties:
+        occurrence: { $ref: '#/components/schemas/Occurrence' }
+        series: { $ref: '#/components/schemas/ReminderSeries' }
+    DoneInput:
+      type: object
+      additionalProperties: false
+      description: Issue codes `date_in_future`, `out_of_range`.
+      properties:
+        completedOn: { $ref: '#/components/schemas/LocalDate' }
+    SkipInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string, maxLength: 200 }
+    SnoozeInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [preset]
+          properties:
+            preset: { type: string, enum: [1d, 3d, 1w] }
+        - type: object
+          additionalProperties: false
+          required: [until]
+          description: after today, at most today + 365 days (issue `out_of_range`).
+          properties:
+            until: { $ref: '#/components/schemas/LocalDate' }
+    RescheduleInput:
+      type: object
+      additionalProperties: false
+      required: [dueDate]
+      properties:
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime: { oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }] }
+    RecordPrefill:
+      type: object
+      additionalProperties: false
+      required: [petId, category, date, title]
+      description: Passed to the 005 record form (OQ-5).
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        category: { type: string, enum: [vaccination, antiparasitic] }
+        date: { $ref: '#/components/schemas/LocalDate' }
+        title: { type: string }
+        reminderSeriesId: { $ref: '#/components/schemas/Id26' }
+    DoneResult:
+      type: object
+      additionalProperties: false
+      required: [occurrence, series, next]
+      properties:
+        occurrence: { $ref: '#/components/schemas/Occurrence' }
+        series: { $ref: '#/components/schemas/ReminderSeries' }
+        next: { oneOf: [{ $ref: '#/components/schemas/Occurrence' }, { type: 'null' }] }
+        recordPrefill: { oneOf: [{ $ref: '#/components/schemas/RecordPrefill' }, { type: 'null' }] }
+    CalendarItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, petId, petName, petColour, category, title, dueDate, state, projected, recurring]
+      properties:
+        id:
+          type: string
+          description: Stable item id (the occurrence id for reminders).
+        kind:
+          type: string
+          description: Open enum. 004 emits `reminder`; 005 adds `appointment` and `dose`; 010 adds `trip` and `travel_deadline`.
+        occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+        seriesId: { $ref: '#/components/schemas/Id26' }
+        petId: { $ref: '#/components/schemas/Id26' }
+        petName: { type: string }
+        petColour: { type: integer, minimum: 0, maximum: 7 }
+        category: { $ref: '#/components/schemas/Category' }
+        title: { type: string }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime: { oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }] }
+        state: { $ref: '#/components/schemas/OccurrenceState' }
+        snoozedUntil: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+        projected: { type: boolean }
+        recurring: { type: boolean }
+        sourceRecordId: { oneOf: [{ $ref: '#/components/schemas/Id26' }, { type: 'null' }] }
+        version: { type: integer, minimum: 0 }
+    CalendarPet:
+      type: object
+      additionalProperties: false
+      required: [petId, name, colour]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        name: { type: string }
+        colour: { type: integer, minimum: 0, maximum: 7 }
+    CalendarResponse:
+      type: object
+      additionalProperties: false
+      required: [from, to, today, timeZone, items, pets, truncated]
+      properties:
+        from: { $ref: '#/components/schemas/LocalDate' }
+        to: { $ref: '#/components/schemas/LocalDate' }
+        today: { $ref: '#/components/schemas/LocalDate' }
+        timeZone: { type: string }
+        items:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/CalendarItem' }
+        pets:
+          type: array
+          items: { $ref: '#/components/schemas/CalendarPet' }
+        truncated: { type: boolean }
+    CalendarFilterInput:
+      type: object
+      additionalProperties: false
+      required: [petIds, categories]
+      properties:
+        petIds:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id26' }
+        categories:
+          type: array
+          maxItems: 7
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Category' }
+    CalendarFilter:
+      allOf:
+        - $ref: '#/components/schemas/CalendarFilterInput'
+        - type: object
+          properties:
+            updatedAt: { oneOf: [{ $ref: '#/components/schemas/Instant' }, { type: 'null' }] }
+    NotificationType:
+      type: string
+      description: Open enum; 007 and 010 add their types.
+      enum:
+        - reminder
+        - reminder_followup
+        - reminder_snooze
+        - export_ready
+        - security_password_changed
+        - security_email_changed
+        - security_mfa_changed
+        - security_signed_out_all
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [notificationId, type, titleKey, params, read, createdAt]
+      properties:
+        notificationId: { $ref: '#/components/schemas/Id26' }
+        type: { $ref: '#/components/schemas/NotificationType' }
+        titleKey: { type: string, maxLength: 120 }
+        params:
+          type: object
+          additionalProperties:
+            oneOf: [{ type: string, maxLength: 200 }, { type: number }, { type: boolean }]
+        link: { oneOf: [{ type: string, pattern: '^/app/' }, { type: 'null' }] }
+        read: { type: boolean }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+    NotificationPage:
+      type: object
+      additionalProperties: false
+      required: [items, unread]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Notification' }
+        nextCursor: { oneOf: [{ type: string }, { type: 'null' }] }
+        unread: { type: integer, minimum: 0 }
+    MarkReadInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [ids]
+          properties:
+            ids:
+              type: array
+              minItems: 1
+              maxItems: 50
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/Id26' }
+        - type: object
+          additionalProperties: false
+          required: [all]
+          properties:
+            all: { const: true }
+    ErrorCode:
+      type: string
+      description: Unchanged from 003 (no new code in 004).
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path: { type: string }
+        code:
+          type: string
+          description: |
+            Refine `params.code` or Zod code. 004 codes: required, too_long, invalid_characters,
+            out_of_range, duplicate_lead, lead_exceeds_interval, ends_before_start, inapp_required,
+            date_in_future, range_too_large, range_inverted, no_changes, field_not_allowed_for_scope,
+            invalid_token.
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              enum: [pet_not_active, occurrence_closed, occurrence_not_current]
+            current:
+              description: Current resource on VERSION_CONFLICT.
+              type: object
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
