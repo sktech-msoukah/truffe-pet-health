@@ -87,7 +87,8 @@ describe('ses-events', () => {
     ) => ReturnType<typeof handler>;
     const out = await lambda(bounce('Permanent', ['jane@example.org']), fakeLambdaContext);
     expect(out).toEqual({ suppressed: 1, ignored: 0 });
-    const at = ddb.commandCalls(UpdateCommand)[0]!.args[0].input.ExpressionAttributeValues?.[':at'];
+    const at: unknown =
+      ddb.commandCalls(UpdateCommand)[0]!.args[0].input.ExpressionAttributeValues?.[':at'];
     expect(typeof at).toBe('string');
     expect(Number.isNaN(Date.parse(at as string))).toBe(false);
   });
