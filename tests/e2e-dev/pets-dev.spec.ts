@@ -114,11 +114,7 @@ async function newQaUser(tag: string): Promise<SessionUser> {
     '/v1/me/preferences',
     { token: tokens.accessToken },
   );
-  const {
-    version,
-    pendingEmailChange: _p,
-    ...rest
-  } = prefs.body;
+  const { version, pendingEmailChange: _p, ...rest } = prefs.body;
   const put = await api(rt, 'PUT', '/v1/me/preferences', {
     token: tokens.accessToken,
     body: { ...rest, language: 'en' },
