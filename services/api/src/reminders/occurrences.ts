@@ -616,6 +616,33 @@ async function markDose(p: DoseMarkParams, ctx: Ctx, attempt: 0 | 1): Promise<Do
     assertVersion(ctx, p.expectedVersion);
   }
   const cls = classifyDose(ctx.series, ctx.ref.seq, ctx.today);
+  if (cls === 'later_today' && attempt === 0) {
+    // CL-09: a dose mark re-seeds a chain whose current dose lies before now (after a sweep outage the missed doses
+    // sit after the stale current one). Bounded to the first future slot; best effort, then classify afresh.
+    let moved = false;
+    try {
+      const outcome = await reseedDoseChain({
+        sub: ctx.sub,
+        petId: ctx.ref.petId,
+        seriesId: ctx.ref.seriesId,
+        now: p.now,
+        series: ctx.series,
+        profile: ctx.profile,
+      });
+      moved = outcome !== 'current' && outcome !== 'inactive';
+    } catch (err) {
+      logger.warn('dose chain re-seed failed', {
+        event: 'DoseChainReseeded',
+        outcome: 'error',
+        petId: ctx.ref.petId,
+        seriesId: ctx.ref.seriesId,
+        error: err instanceof Error ? err.name : 'unknown',
+      });
+    }
+    if (moved) {
+      return markDose(p, await loadContext(p.sub, p.ref, p.now), 1);
+    }
+  }
   if (cls === 'missing') throw new NotFoundError();
   if (cls === 'future_day') {
     throw new ResourceReadOnlyError({ details: { reason: 'dose_in_future' } });

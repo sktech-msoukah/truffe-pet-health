@@ -449,7 +449,7 @@ describe('[FR-071] [NFR-034] a user marking races the chain (data-model 10.7)', 
   it('[FR-071] a dose of a later day cannot be marked (dose_in_future), nor one of today after the current (dose_not_current)', async () => {
     await course('k-race5-0123456789abcdef0');
     const sid = seriesId();
-    const same = new Date('2027-06-10T06:01:00.000Z');
+    const same = new Date('2027-06-10T05:30:00.000Z'); // before 08:00 Paris: the current dose is still ahead
     // current dose = 1 (08:00); dose 2 (20:00) is later today; dose 3 is tomorrow
     await expect(
       doneOccurrence({

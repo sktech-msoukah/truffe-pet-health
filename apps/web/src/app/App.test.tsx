@@ -82,6 +82,19 @@ beforeEach(() => {
   api.apiRequest.mockImplementation(
     (_path: string, options?: { method?: string; body?: { language?: SupportedLang } }) => {
       if (options?.method === 'PUT' && options.body?.language) accountLang = options.body.language;
+      // The dashboard of `/app` (T020) and the pet list it joins with: empty answers.
+      if (_path === '/v1/dashboard') {
+        return Promise.resolve({
+          today: '2027-03-01',
+          pets: [],
+          hasArchivedPets: false,
+          needsAttention: [],
+          upcoming: [],
+        });
+      }
+      if (_path.startsWith('/v1/pets')) {
+        return Promise.resolve({ items: [], limits: { activePets: 0, maxActivePets: 5 } });
+      }
       return Promise.resolve({
         sub: '0b0f2f4a-1d57-4b6a-9d1e-6f1f3a7a9c11',
         status: 'ACTIVE',

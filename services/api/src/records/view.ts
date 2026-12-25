@@ -247,6 +247,22 @@ export function titledOf(item: PlainItem): TitledRecord {
   };
 }
 
+/** Stored attributes that `titledOf` reads (the timeline projects them, T016). */
+export const TITLED_ATTRIBUTES = [
+  'category',
+  'valences',
+  'otherLabel',
+  'product',
+  'medication',
+  'type',
+  'visitType',
+  'reason',
+  'name',
+  'conditionType',
+  'vetName',
+  'clinic',
+] as const;
+
 /** Plain-string title of a stored record in the account language (timeline item `title`). */
 export const recordTitleText = (item: PlainItem, lang: SupportedLang): string =>
   renderTextRef(recordTitle(titledOf(item)), lang);

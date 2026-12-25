@@ -1,0 +1,90 @@
+/* Record forms [US-024..US-029] [NFR-022] [NFR-024]: tokens only, no inline style, one column at 320 px. */
+.record-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.record-form__form,
+.record-form__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.record-form__form {
+  gap: var(--space-6);
+}
+
+.record-form__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.record-form__legend {
+  padding: 0 var(--space-2);
+  font-weight: 600;
+}
+
+.record-form__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+@media (min-width: 40rem) {
+  .record-form__row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.record-form__time-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.record-form__checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.record-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.record-form__textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.record-form__verbatim {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.record-form__hint {
+  margin: 0;
+}
+
+.record-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}

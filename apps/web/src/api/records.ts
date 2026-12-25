@@ -52,6 +52,8 @@ export interface TimelineFilters {
   to?: string;
   /** Search text, 1 to 100 characters. Sent to the server only, never stored or logged. */
   q?: string;
+  /** Page size (1 to 100, server default 50): the pet profile asks for 5. */
+  limit?: number;
 }
 
 export const recordKeys = {
@@ -66,6 +68,7 @@ export const recordKeys = {
       filters.from ?? null,
       filters.to ?? null,
       filters.q ?? null,
+      filters.limit ?? null,
     ] as const,
   detail: (petId: string, recordId: string) => ['records', petId, 'detail', recordId] as const,
   doses: (petId: string, recordId: string, from: string, to: string) =>
@@ -184,6 +187,7 @@ export function useTimeline(
       if (filters.from) query.set('from', filters.from);
       if (filters.to) query.set('to', filters.to);
       if (filters.q) query.set('q', filters.q);
+      if (filters.limit) query.set('limit', String(filters.limit));
       if (pageParam) query.set('cursor', pageParam);
       const qs = query.toString();
       return apiRequest(`${recordsPath(petId)}${qs ? `?${qs}` : ''}`, {

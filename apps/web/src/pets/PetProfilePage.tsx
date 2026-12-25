@@ -28,8 +28,12 @@ import {
   type DescriptionItem,
 } from '../components/ui/index.ts';
 import { useOfflineAwareSubmit } from '../forms/useOfflineAwareSubmit.ts';
+import { ActiveConditions } from './components/ActiveConditions.tsx';
+import { ActiveCourses } from './components/ActiveCourses.tsx';
 import { DeletePetDialog } from './components/DeletePetDialog.tsx';
+import { LatestRecords } from './components/LatestRecords.tsx';
 import { OfflineNote } from './components/OfflineNote.tsx';
+import { VaccinationStatus } from './components/VaccinationStatus.tsx';
 import '../styles/pets.css';
 
 type TFn = TFunction<'pets'>;
@@ -562,6 +566,7 @@ function ProfileBody({
       <div className="pets-toast" role="status">
         {notice ? <p className="pets-toast__text">{notice}</p> : null}
       </div>
+      <ActiveConditions petId={pet.petId} />
       <p className="pets-page__switch">
         <Link to="/app/pets">{t('profile.backToList')}</Link>
       </p>
@@ -602,6 +607,9 @@ function ProfileBody({
       </section>
       <IdentificationSection detail={detail} t={t} format={format} />
       <PassportSection detail={detail} t={t} format={format} />
+      <VaccinationStatus petId={pet.petId} />
+      <ActiveCourses petId={pet.petId} />
+      <LatestRecords petId={pet.petId} readOnly={derived.readOnly} />
       <div className="page-actions">
         {derived.readOnly ? null : (
           <Link to={`/app/pets/${encodeURIComponent(pet.petId)}/edit`} className="button">

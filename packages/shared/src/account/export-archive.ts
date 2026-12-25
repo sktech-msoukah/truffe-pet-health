@@ -20,6 +20,8 @@ export const EXPORT_STRIPPED_ATTRIBUTES = [
   'materialisedSeqs',
   'expiresAt',
   's3Key',
+  // 005 (CL-12): normalised search copy of the record texts; derived data, the texts themselves are exported.
+  'searchText',
 ] as const;
 
 const entityTypeNames: ReadonlySet<string> = new Set(ENTITY_TYPES);

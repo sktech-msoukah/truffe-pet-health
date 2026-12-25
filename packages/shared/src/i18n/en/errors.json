@@ -41,6 +41,7 @@
     "booster_without_valid_until": "A booster reminder needs a “valid until” date.",
     "type_not_for_species": "This type of treatment is not available for this species.",
     "date_in_past": "The date must be in the future.",
+    "end_before_start": "The end date of the course must be on or after its start date.",
     "times_too_close": "Dose times must be at least 30 minutes apart.",
     "too_many_doses_per_day": "No more than 12 doses a day.",
     "stop_before_recorded_dose": "The stop date cannot be before a dose that is already recorded.",

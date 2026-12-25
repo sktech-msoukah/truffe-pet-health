@@ -211,9 +211,18 @@
 }
 
 .calendar-item__meta,
-.calendar-item__state {
+.calendar-item__state,
+.calendar-item__kind,
+.calendar-item__dosage {
   font-size: 0.875rem;
   color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Managed items (dose, appointment): a dashed border says "not draggable" without relying on colour. */
+.calendar-item--dose,
+.calendar-item--appointment {
+  border-style: dashed;
 }
 
 .calendar-item.is-closed .calendar-item__title {
@@ -284,6 +293,8 @@
   }
 
   .calendar-grid--month .calendar-item__meta,
+  .calendar-grid--month .calendar-item__kind,
+  .calendar-grid--month .calendar-item__dosage,
   .calendar-grid--month .calendar-item__state,
   .calendar-grid--month .calendar-item__category {
     position: absolute;

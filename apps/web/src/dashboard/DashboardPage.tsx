@@ -1,21 +1,152 @@
-import { type ReactElement } from 'react';
+// Signed-in home `/app` [US-018] [US-019] [FR-042..FR-045] [NFR-002] (CL-16, CL-17): needs attention, pet cards and the
+// next 30 days from `GET /v1/dashboard`, names and photos from `GET /v1/pets` (both fetched in parallel). The h1 stays
+// "My space" (R-11). Every async block reserves its final size.
+import { type DashboardResponse } from '@truffe-pet-health/shared/api/dashboard';
+import { type PetSummary } from '@truffe-pet-health/shared/api/pets';
+import { type ReactElement, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { useDashboard } from '../api/dashboard.ts';
+import { useActivePets } from '../api/pets.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
+import { Alert, Button, Skeleton } from '../components/ui/index.ts';
+import '../styles/dashboard.css';
+import { DashboardSection } from './components/DashboardSection.tsx';
+import { EmptyState } from './components/EmptyState.tsx';
+import { NeedsAttentionList } from './components/NeedsAttentionList.tsx';
+import { PetCard } from './components/PetCard.tsx';
+import { UpcomingWeeks } from './components/UpcomingWeeks.tsx';
 
-/** Signed-in home `/app` [US-003]. Interim page of T015, replaced by the real dashboard of T020. */
+/** Final-size placeholders for needs attention, the cards and the weeks: the page does not move when data arrives. */
+function DashboardSkeleton({ label }: { label: string }): ReactElement {
+  return (
+    <div className="dashboard-skeleton">
+      <Skeleton size="list" count={2} label={label} />
+      <div className="dashboard-cards" aria-hidden="true">
+        <div className="ui-skeleton ui-skeleton--card">
+          <div className="ui-skeleton__block" />
+        </div>
+        <div className="ui-skeleton ui-skeleton--card">
+          <div className="ui-skeleton__block" />
+        </div>
+      </div>
+      <div className="ui-skeleton ui-skeleton--list" aria-hidden="true">
+        <div className="ui-skeleton__block" />
+        <div className="ui-skeleton__block" />
+      </div>
+    </div>
+  );
+}
+
+function Content({
+  data,
+  pets,
+  dataUpdatedAt,
+  isFetching,
+}: {
+  data: DashboardResponse;
+  pets: readonly PetSummary[];
+  dataUpdatedAt: number;
+  isFetching: boolean;
+}): ReactElement {
+  const { t } = useTranslation('dashboard');
+  const attentionHeading = useRef<HTMLHeadingElement>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const petsById = useMemo(() => new Map(pets.map((p) => [p.petId, p])), [pets]);
+  const petNames = useMemo(() => new Map(pets.map((p) => [p.petId, p.name])), [pets]);
+  const live = (
+    <p role="status" aria-live="polite" className="visually-hidden">
+      {announcement}
+    </p>
+  );
+  if (data.pets.length === 0) {
+    return (
+      <>
+        {live}
+        <EmptyState hasArchivedPets={data.hasArchivedPets} />
+      </>
+    );
+  }
+  return (
+    <>
+      {live}
+      <DashboardSection
+        id="needs-attention"
+        title={t('sections.needsAttention')}
+        items={data.needsAttention}
+        hideWhenEmpty
+        headingRef={attentionHeading}
+      >
+        <NeedsAttentionList
+          items={data.needsAttention}
+          petNames={petNames}
+          dataUpdatedAt={dataUpdatedAt}
+          isFetching={isFetching}
+          headingRef={attentionHeading}
+          onAnnounce={setAnnouncement}
+        />
+      </DashboardSection>
+      <DashboardSection id="pets" title={t('sections.pets')}>
+        <div className="dashboard-cards">
+          {data.pets.map((summary) => {
+            const pet = petsById.get(summary.petId);
+            return pet ? <PetCard key={summary.petId} pet={pet} summary={summary} /> : null;
+          })}
+        </div>
+      </DashboardSection>
+      <DashboardSection
+        id="upcoming"
+        title={t('sections.upcoming')}
+        items={data.upcoming}
+        hideWhenEmpty
+      >
+        <UpcomingWeeks weeks={data.upcoming} petNames={petNames} />
+      </DashboardSection>
+      {/* Reserved slots: 010 fills `trips` (FR-046), 007 fills `imports` (FR-047). They render nothing while absent. */}
+      <DashboardSection id="trips" title={t('sections.trips')} items={data.trips} hideWhenEmpty />
+      <DashboardSection
+        id="imports"
+        title={t('sections.imports')}
+        items={data.imports}
+        hideWhenEmpty
+      />
+    </>
+  );
+}
+
+/** Signed-in home `/app` [US-003] [US-018] [US-019]. */
 export function DashboardPage(): ReactElement {
   const { t } = useTranslation();
+  const { t: tDash } = useTranslation('dashboard');
+  const dashboard = useDashboard();
+  const petsQuery = useActivePets();
+  const failed = dashboard.isError || petsQuery.isError;
   return (
-    <section className="page">
+    <section className="page dashboard">
       <PageHeading>{t('placeholders.app.title')}</PageHeading>
-      <p>{t('placeholders.app.body')}</p>
-      <p>
-        <Link to="/app/pets">{t('nav.pets')}</Link>
-      </p>
-      <p>
-        <Link to="/app/settings/security">{t('placeholders.app.securityLink')}</Link>
-      </p>
+      <p className="dashboard__intro">{tDash('intro')}</p>
+      {failed ? (
+        <Alert tone="danger">
+          <p>{tDash('error')}</p>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              void dashboard.refetch();
+              void petsQuery.refetch();
+            }}
+          >
+            {tDash('retry')}
+          </Button>
+        </Alert>
+      ) : dashboard.data && petsQuery.data ? (
+        <Content
+          data={dashboard.data}
+          pets={petsQuery.data.items}
+          dataUpdatedAt={dashboard.dataUpdatedAt}
+          isFetching={dashboard.isFetching}
+        />
+      ) : (
+        <DashboardSkeleton label={tDash('loading')} />
+      )}
     </section>
   );
 }

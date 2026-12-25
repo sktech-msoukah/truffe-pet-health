@@ -41,6 +41,7 @@
     "booster_without_valid_until": "Un rappel de vaccin nécessite une date de fin de validité.",
     "type_not_for_species": "Ce type de traitement n’est pas proposé pour cette espèce.",
     "date_in_past": "La date doit être dans le futur.",
+    "end_before_start": "La date de fin du traitement doit être identique ou postérieure à sa date de début.",
     "times_too_close": "Les heures de prise doivent être espacées d’au moins 30 minutes.",
     "too_many_doses_per_day": "Pas plus de 12 prises par jour.",
     "stop_before_recorded_dose": "La date d’arrêt ne peut pas précéder une prise déjà enregistrée.",

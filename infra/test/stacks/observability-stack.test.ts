@@ -177,6 +177,17 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     }
   });
 
+  it('[NFR-029] dashboard widgets of api-records: errors, invocations, duration (005)', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'api-records errors',
+      'api-records invocations',
+      'api-records duration',
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
+  });
+
   it('[NFR-029] dashboard widgets of 003: api-pets, doc-processor, pet-purge, pets-failed', () => {
     const body = JSON.stringify(template.toJSON());
     for (const needle of [

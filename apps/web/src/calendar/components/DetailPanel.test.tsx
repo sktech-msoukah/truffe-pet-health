@@ -50,11 +50,32 @@ function detail(
 let current = detail();
 let calls: { path: string; opts?: Record<string, unknown> }[] = [];
 let failWith: Error | null = null;
+const REC = '01JCCCCCCCCCCCCCCCCCCCCCCC';
+const record = {
+  recordId: REC,
+  petId: PET,
+  category: 'visit',
+  date: '2027-03-03',
+  visitType: 'check_up',
+  origin: 'manual',
+  documents: [],
+  linkedReminders: [],
+  warnings: [],
+  createdAt: '2027-01-01T00:00:00Z',
+  updatedAt: '2027-01-01T00:00:00Z',
+  version: 3,
+};
 
 function route(path: string, opts?: Record<string, unknown>): Promise<unknown> {
   calls.push({ path, ...(opts ? { opts } : {}) });
   if (path === `/v1/occurrences/${encodeURIComponent(OCC)}` && !opts?.method)
     return Promise.resolve(current);
+  if (path.startsWith(`/v1/pets/${PET}/records/`)) {
+    if (path.endsWith('/complete') || path.endsWith('/cancel')) {
+      return Promise.resolve({ ...record, status: 'completed', version: 4 });
+    }
+    return Promise.resolve(record);
+  }
   if (path.startsWith('/v1/pets/')) return Promise.resolve({ pet: { petId: PET, name: 'Rex' } });
   if (path === '/v1/me/session') return Promise.reject(new Error('no session'));
   if (failWith) return Promise.reject(failWith);
@@ -93,7 +114,7 @@ async function show(onClose = vi.fn()) {
       </QueryClientProvider>
     </I18nextProvider>,
   );
-  await screen.findByText('Rabies booster');
+  await screen.findByRole('group', { name: 'Actions on this item' });
   return { ...view, onClose };
 }
 
@@ -269,5 +290,87 @@ describe('DetailPanel', () => {
     const { onClose } = await show();
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('DetailPanel by kind [CL-18]', () => {
+  it('[FR-076] [DISC-5] dose: dosage verbatim, DISC-5, Given, Skipped, Open course; axe clean', async () => {
+    current = {
+      ...detail({ category: 'medication', title: 'Metacam' }, ['done', 'skip', 'open_course'], {
+        kind: 'dose',
+        sourceRecordId: REC,
+      }),
+      record: {
+        recordId: REC,
+        category: 'medication',
+        title: 'Metacam',
+        dosageText: '0,5 ml / 12 h',
+      },
+    } as typeof current;
+    const user = userEvent.setup();
+    const { container } = await show();
+    const dialog = screen.getByRole('dialog', { name: 'Item details' });
+    expect(within(dialog).getByText('0,5 ml / 12 h')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        'Dosage as prescribed by your vet. Truffe does not check or calculate doses.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Managed by a medication course')).toBeInTheDocument();
+    for (const name of ['Given', 'Skipped', 'Open course'])
+      expect(within(dialog).getByRole('button', { name })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Reschedule' })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(within(dialog).getByRole('button', { name: 'Skipped' }));
+    await waitFor(() => {
+      expect(post('/skip')).toBeDefined();
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Open course' }));
+    expect(screen.getByTestId('loc')).toHaveTextContent(`/app/pets/${PET}/records/${REC}`);
+  });
+
+  it('[FR-071] appointment before its day: Open appointment and Snooze, no Took place', async () => {
+    current = detail(
+      { category: 'appointment', title: 'Vet visit' },
+      ['snooze', 'cancel_appointment', 'open_record'],
+      {
+        kind: 'appointment',
+        sourceRecordId: REC,
+      },
+    );
+    const user = userEvent.setup();
+    const { container } = await show();
+    const dialog = screen.getByRole('dialog', { name: 'Item details' });
+    expect(within(dialog).getByRole('button', { name: 'Snooze reminders' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Took place' })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(within(dialog).getByRole('button', { name: 'Open appointment' }));
+    expect(screen.getByTestId('loc')).toHaveTextContent(`/records/${REC}`);
+  });
+
+  it('[FR-071] appointment once past: Took place opens the prefilled completion form (R-18), Cancelled asks first', async () => {
+    current = detail(
+      { category: 'appointment', title: 'Vet visit' },
+      ['complete_appointment', 'cancel_appointment', 'open_record'],
+      { kind: 'appointment', sourceRecordId: REC },
+    );
+    const user = userEvent.setup();
+    await show();
+    const took = await screen.findByRole('button', { name: 'Took place' });
+    await user.click(took);
+    expect(screen.getByTestId('loc')).toHaveTextContent(`/records/${REC}`);
+    expect(post('/complete')).toBeUndefined();
+
+    await user.click(screen.getByRole('button', { name: 'Cancelled' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel the appointment' }));
+    await waitFor(() => {
+      expect(post('/cancel')).toBeDefined();
+    });
+  });
+
+  it('[FR-084] a reminder with a source record offers Open record', async () => {
+    current = detail({}, ['open_record'], { sourceRecordId: REC });
+    await show();
+    expect(screen.getByRole('button', { name: 'Open record' })).toBeInTheDocument();
   });
 });

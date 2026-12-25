@@ -471,6 +471,127 @@ describe('export worker', () => {
     ]);
   });
 
+  it('[FR-024] [NFR-019] [NFR-020] 005: exports every record category, dose and appointment series and occurrences; drops searchText and index keys', async () => {
+    wire();
+    const REC = (n: number, category: string, extra: Record<string, unknown>) => ({
+      PK: `PET#${PET}`,
+      SK: `REC#01JFA2B3C4D5E6F7G8H9J0K1R${String(n)}`,
+      entityType: 'HealthRecord',
+      category,
+      date: '2026-12-01',
+      searchText: `secret normalised ${category}`,
+      LSI1SK: `REC#2026-12-01#R${String(n)}`,
+      LSI2SK: `REC#${category}#2026-12-01#R${String(n)}`,
+      GSI1PK: `USER#${SUB}`,
+      GSI1SK: `REC#x${String(n)}`,
+      version: 3,
+      ...extra,
+    });
+    const records = [
+      REC(1, 'vaccination', { product: 'Nobivac' }),
+      REC(2, 'antiparasitic', { product: 'Frontline', reminderSeriesId: 'S1' }),
+      REC(3, 'medication', {
+        product: 'Amoxicilline',
+        dosageText: '1 comprimé matin et soir',
+        doseSeriesId: 'DS1',
+        courseStart: '2026-12-20',
+        courseEnd: '2026-12-31',
+      }),
+      REC(4, 'visit', { status: 'planned', vetName: 'Dr Martin', reminderSeriesId: 'AS1' }),
+      REC(5, 'condition', { status: 'active', title: 'Allergie' }),
+    ];
+    const doseSeries = {
+      PK: `PET#${PET}`,
+      SK: 'RSER#DS1',
+      entityType: 'ReminderSeries',
+      kind: 'dose',
+      managedBy: 'record',
+      title: 'Amoxicilline',
+      dosageText: '1 comprimé matin et soir',
+      doseSchedule: { kind: 'times', times: ['08:00', '20:00'] },
+      courseStart: '2026-12-20',
+      courseEnd: '2026-12-31',
+      materialisedSeqs: new Set([1, 2]),
+      GSI1PK: `USER#${SUB}`,
+      GSI1SK: 'RSER#x',
+    };
+    const apptSeries = {
+      PK: `PET#${PET}`,
+      SK: 'RSER#AS1',
+      entityType: 'ReminderSeries',
+      kind: 'appointment',
+      managedBy: 'record',
+      title: 'Bilan annuel',
+    };
+    const doseOcc = {
+      PK: `PET#${PET}`,
+      SK: 'OCC#DS1#00000001',
+      entityType: 'ReminderOccurrence',
+      state: 'completed',
+      dueDate: '2026-12-20',
+      dueTime: '08:00',
+      completedAt: '2026-12-20T08:05:00.000Z',
+      LSI1SK: 'x',
+    };
+    ddb
+      .on(QueryCommand)
+      .callsFake(
+        (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+          if (input.IndexName === 'GSI1') return { Items: [{ PK: `PET#${PET}` }] };
+          return input.ExpressionAttributeValues[':pk']!.startsWith('PET#')
+            ? {
+                Items: [
+                  { ...pet, SK: 'META', status: 'active' },
+                  ...records,
+                  doseSeries,
+                  apptSeries,
+                  doseOcc,
+                ],
+              }
+            : { Items: [profile] };
+        },
+      );
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+    const raw = c.entries.get('data.json')!.toString();
+    const data = ExportArchiveSchema.parse(JSON.parse(raw));
+    const exported = data.entities.HealthRecord!;
+    expect(exported.map((r) => r.category)).toEqual([
+      'vaccination',
+      'antiparasitic',
+      'medication',
+      'visit',
+      'condition',
+    ]);
+    expect(exported[2]).toMatchObject({
+      dosageText: '1 comprimé matin et soir',
+      courseStart: '2026-12-20',
+      courseEnd: '2026-12-31',
+      doseSeriesId: 'DS1',
+    });
+    expect(data.entities.ReminderSeries).toEqual([
+      {
+        kind: 'dose',
+        managedBy: 'record',
+        title: 'Amoxicilline',
+        dosageText: '1 comprimé matin et soir',
+        doseSchedule: { kind: 'times', times: ['08:00', '20:00'] },
+        courseStart: '2026-12-20',
+        courseEnd: '2026-12-31',
+      },
+      { kind: 'appointment', managedBy: 'record', title: 'Bilan annuel' },
+    ]);
+    expect(data.entities.ReminderOccurrence).toEqual([
+      {
+        state: 'completed',
+        dueDate: '2026-12-20',
+        dueTime: '08:00',
+        completedAt: '2026-12-20T08:05:00.000Z',
+      },
+    ]);
+    expect(raw).not.toMatch(/searchText|secret normalised|LSI|GSI|materialisedSeqs|"version"/);
+  });
+
   it('[FR-024] aborts and cancels when the account is deleting', async () => {
     wire({ profile: { ...profile, status: 'deleting' } });
     const zip = vi.fn();
@@ -543,6 +664,19 @@ describe('export worker', () => {
         name: 'n',
       }),
     ).toEqual({ name: 'n' });
+  });
+
+  it('[NFR-019] [FR-080] 005: stripInternal drops searchText (and the LSI keys) but keeps the record texts', () => {
+    expect(
+      stripInternal({
+        searchText: 'nobivac msd',
+        LSI1SK: 'REC#x',
+        LSI2SK: 'REC#y',
+        product: 'Nobivac',
+        notes: 'RAS',
+        completedAt: '2026-12-20T08:05:00.000Z',
+      }),
+    ).toEqual({ product: 'Nobivac', notes: 'RAS', completedAt: '2026-12-20T08:05:00.000Z' });
   });
 
   it('[NFR-019] [DM-2] stripInternal converts DynamoDB sets to sorted arrays and drops materialisedSeqs', () => {

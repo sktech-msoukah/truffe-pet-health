@@ -65,7 +65,14 @@
     "allergy": "Allergie active : {name}",
     "intolerance": "Intolérance active : {name}",
     "chronic": "Maladie chronique active : {name}",
-    "other": "Problème de santé actif : {name}"
+    "other": "Problème de santé actif : {name}",
+    "region": "Affections actives",
+    "prefix": {
+      "allergy": "Allergie active",
+      "intolerance": "Intolérance active",
+      "chronic": "Maladie chronique active",
+      "other": "Affection active"
+    }
   },
   "since": {
     "year": "depuis {date}",
@@ -199,7 +206,61 @@
     "noReminder": "Aucun rappel",
     "nextDue": "Prochaine échéance le {date}",
     "openReminder": "Ouvrir dans le calendrier",
-    "documents": "Documents"
+    "documents": "Documents",
+    "linkedKind": {
+      "reminder": "Rappel",
+      "dose": "Rappels de prises",
+      "appointment": "Rappel de rendez-vous"
+    },
+    "linkedState": {
+      "active": "Actif",
+      "ended": "Terminé",
+      "cancelled": "Annulé"
+    },
+    "managedNote": "Géré par cette entrée : il est supprimé avec elle.",
+    "readOnlyPet": "Cet animal est archivé : ses entrées sont en lecture seule.",
+    "deletedNotice": "Entrée supprimée.",
+    "field": {
+      "valences": "Maladies couvertes",
+      "product": "Produit",
+      "manufacturer": "Fabricant",
+      "batch": "Numéro de lot",
+      "validFrom": "Valable à partir du",
+      "validUntil": "Valable jusqu'au",
+      "vetName": "Vétérinaire",
+      "clinic": "Clinique",
+      "otherLabel": "Autre maladie",
+      "rabiesClassification": "Classification de la rage",
+      "type": "Type de traitement",
+      "administeredBy": "Administré par",
+      "medication": "Médicament",
+      "dosageText": "Posologie prescrite",
+      "route": "Voie",
+      "start": "Premier jour",
+      "end": "Fin du traitement",
+      "prescriber": "Prescrit par",
+      "status": "Statut",
+      "visitType": "Type de visite",
+      "reason": "Motif",
+      "name": "Nom",
+      "conditionType": "Type",
+      "since": "Depuis",
+      "resolvedOn": "Résolu le",
+      "date": "Date",
+      "time": "Heure",
+      "notes": "Notes",
+      "schedule": "Horaires",
+      "doseEmails": "E-mails de prise",
+      "recurrence": "Répétition",
+      "reminder": "Rappel",
+      "stoppedOn": "Dernier jour de traitement",
+      "stopReason": "Motif"
+    },
+    "end": {
+      "until": "Jusqu'au {date}",
+      "days": "{count, plural, one {Pendant # jour} other {Pendant # jours}}",
+      "ongoing": "Sans date de fin"
+    }
   },
   "form": {
     "titleNew": "Ajouter une entrée",
@@ -291,7 +352,8 @@
       "since": "Depuis (facultatif)",
       "sinceHint": "Une année, un mois ou une date complète.",
       "status": "Statut",
-      "resolvedOn": "Résolu le (facultatif)"
+      "resolvedOn": "Résolu le (facultatif)",
+      "sincePlaceholder": "AAAA, AAAA-MM, AAAA-MM-JJ"
     },
     "futureDate": {
       "title": "Cette date est dans le futur",
@@ -302,7 +364,9 @@
     "prefill": {
       "hint": "Préparé à partir de votre rappel « {title} ». Vérifiez, puis enregistrez.",
       "reminderExists": "Le rappel existe déjà : aucun nouveau rappel n’est proposé."
-    }
+    },
+    "choose": "Choisir…",
+    "timePlaceholder": "HH:mm"
   },
   "course": {
     "title": "Traitements en cours",
@@ -348,7 +412,19 @@
       "markedSkipped": "Prise enregistrée comme ignorée.",
       "inFuture": "Une prise d’un jour à venir ne peut pas encore être enregistrée.",
       "notCurrent": "Enregistrez d’abord les prises précédentes d’aujourd’hui.",
-      "line": "{medication}, {dosageText}, {date} à {time}"
+      "line": "{medication}, {dosageText}, {date} à {time}",
+      "markGivenLabel": "Marquer la prise du {date} à {time} comme donnée",
+      "markSkippedLabel": "Marquer la prise du {date} à {time} comme ignorée"
+    },
+    "keep": "Garder le traitement",
+    "reasonLabel": "Motif",
+    "doseFailed": "La prise n’a pas pu être enregistrée. Réessayez.",
+    "doseConflict": "Cette prise a changé sur un autre appareil. La liste a été actualisée.",
+    "stopErrors": {
+      "stop_before_recorded_dose": "Le dernier jour ne peut pas précéder une prise déjà enregistrée.",
+      "out_of_range": "Choisissez une date entre le premier jour du traitement et aujourd’hui.",
+      "failed": "Le traitement n’a pas pu être arrêté. Réessayez.",
+      "readOnly": "Cet animal est archivé : le traitement ne peut pas être modifié."
     }
   },
   "appointment": {
@@ -366,7 +442,12 @@
     "cancelConfirm": "Annuler le rendez-vous",
     "keep": "Le garder",
     "cancelled": "Rendez-vous annulé.",
-    "reschedule": "Changer la date ou l’heure"
+    "reschedule": "Changer la date ou l’heure",
+    "dateInFuture": "La date de la visite ne peut pas être postérieure à aujourd’hui.",
+    "notDue": "Le rendez-vous peut être confirmé à partir de son jour.",
+    "failed": "La visite n’a pas pu être enregistrée. Réessayez.",
+    "cancelFailed": "Le rendez-vous n’a pas pu être annulé. Réessayez.",
+    "conflict": "Ce rendez-vous a changé sur un autre appareil. La page a été actualisée."
   },
   "conflict": {
     "title": "Cette entrée a été modifiée sur un autre appareil",
@@ -393,11 +474,16 @@
     "deleting": "Suppression…",
     "success": "Entrée supprimée.",
     "partial": "La suppression est encore en cours. Réessayez dans un instant.",
-    "failed": "L’entrée n’a pas pu être supprimée. Réessayez."
+    "failed": "L’entrée n’a pas pu être supprimée. Réessayez.",
+    "conflict": "Cette entrée a été modifiée sur un autre appareil. Rechargez-la, puis supprimez-la de nouveau si vous le souhaitez toujours."
   },
   "readOnly": {
     "managedByRecord": "Cet élément est géré par le carnet de santé. Modifiez-le depuis l’entrée."
   },
   "actionFailed": "L’action a échoué. Réessayez.",
-  "offline": "Vous êtes hors ligne : l’entrée s’affiche telle que chargée en dernier et les modifications sont désactivées."
+  "offline": "Vous êtes hors ligne : l’entrée s’affiche telle que chargée en dernier et les modifications sont désactivées.",
+  "profile": {
+    "healthRecord": "Carnet de santé",
+    "latestEmpty": "Aucun enregistrement de santé pour le moment."
+  }
 }

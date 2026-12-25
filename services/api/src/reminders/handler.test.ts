@@ -80,10 +80,10 @@ beforeEach(() => {
 });
 
 describe('reminders router', () => {
-  it('[NFR-010] routes exactly the 19 operations of the 004 contract (method + path)', () => {
+  it('[NFR-010] routes exactly the 19 operations of the 004 contract (method + path) plus GET /v1/dashboard (005)', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`).sort();
-    expect(table).toHaveLength(19);
-    expect(table).toEqual(contractRoutes());
+    expect(table).toHaveLength(20);
+    expect(table).toEqual([...contractRoutes(), 'GET /v1/dashboard'].sort());
   });
 
   it('[NFR-011] the calendar filter write and the notification read share the reminder-write limit', async () => {
@@ -152,6 +152,18 @@ describe('reminders router', () => {
 });
 
 describe('reminders router: one smoke call per module', () => {
+  it('[FR-042] dashboard module: GET /v1/dashboard answers 200 with the contract shape', async () => {
+    ddb.on(GetCommand).resolves({ Item: { timeZone: 'Europe/Paris' } });
+    const res = await call(jwtEvent({ path: '/v1/dashboard' }));
+    expect(res.statusCode).toBe(200);
+    expect(bodyOf(res)).toMatchObject({
+      pets: [],
+      needsAttention: [],
+      upcoming: [],
+      hasArchivedPets: false,
+    });
+  });
+
   it('[FR-083] calendar module: GET /v1/calendar/filter answers 200', async () => {
     const res = await call(jwtEvent({ path: '/v1/calendar/filter' }));
     expect(res.statusCode).toBe(200);

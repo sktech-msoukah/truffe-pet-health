@@ -91,6 +91,7 @@
     "notFound": "Cet élément n’existe plus.",
     "projectedHint": "Cette échéance est calculée d’après la répétition du rappel.",
     "dosage": "Posologie",
+    "kindLabel": "Type",
     "record": "Carnet de santé"
   },
   "quickAdd": {

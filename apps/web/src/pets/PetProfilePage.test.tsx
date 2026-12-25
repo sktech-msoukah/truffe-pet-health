@@ -7,10 +7,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { initI18n } from '../i18n/index.ts';
 
-const api = vi.hoisted(() => ({ apiRequest: vi.fn() }));
+// The health sections (005, CL-19) read their own routes: they are answered here so the older tests keep their
+// call order on `api.apiRequest` (pet detail and writes only). `health` and `timeline` can be replaced per test.
+const api = vi.hoisted(() => ({
+  apiRequest: vi.fn(),
+  health: { current: undefined as object | undefined },
+  timeline: { current: undefined as object | undefined },
+  healthCalls: { current: [] as string[] },
+  recordCalls: { current: [] as string[] },
+}));
 vi.mock('../api/client.ts', async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
-  apiRequest: api.apiRequest,
+  apiRequest: (path: string, options?: unknown) => {
+    if (path.includes('/health-status')) {
+      api.healthCalls.current.push(path);
+      return api.health.current instanceof Error
+        ? Promise.reject(api.health.current)
+        : Promise.resolve(api.health.current);
+    }
+    if (path.includes('/records')) {
+      api.recordCalls.current.push(path);
+      return api.timeline.current instanceof Error
+        ? Promise.reject(api.timeline.current)
+        : Promise.resolve(api.timeline.current);
+    }
+    return (api.apiRequest as (p: string, o?: unknown) => unknown)(path, options);
+  },
 }));
 
 import { ApiClientError } from '../api/client.ts';
@@ -88,7 +110,21 @@ async function show(lng: 'en' | 'fr' = 'en', state?: unknown) {
   );
 }
 
-beforeEach(() => api.apiRequest.mockReset());
+const EMPTY_HEALTH = {
+  today: '2026-12-25',
+  vaccinations: [],
+  conditions: [],
+  courses: [],
+  rabies: { status: 'unknown' },
+};
+
+beforeEach(() => {
+  api.apiRequest.mockReset();
+  api.health.current = EMPTY_HEALTH;
+  api.timeline.current = { items: [] };
+  api.healthCalls.current = [];
+  api.recordCalls.current = [];
+});
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -283,6 +319,95 @@ describe('PetProfilePage', () => {
     await show();
     expect(await screen.findByText(/The transitional acceptance has ended\./)).toBeInTheDocument();
     expect(screen.queryByText(/Rule being verified/)).toBeNull();
+  });
+
+  describe('PetProfilePage health sections', () => {
+    const REC = '01JAAAAAAAAAAAAAAAAAAAAA01';
+
+    it('[US-029] [FR-078] [FR-066] [FR-071] [FR-080] shows condition badges, vaccination status, treatments and the latest records; axe clean', async () => {
+      api.apiRequest.mockResolvedValue(detail());
+      api.health.current = {
+        ...EMPTY_HEALTH,
+        vaccinations: [
+          { valence: 'rabies', status: 'up_to_date', validUntil: '2027-06-01', recordId: REC },
+        ],
+        conditions: [{ recordId: REC, name: 'Chicken', conditionType: 'allergy' }],
+        courses: [
+          {
+            recordId: REC,
+            medication: 'Amoxicillin',
+            dosageText: '1 tablet',
+            course: { state: 'active' },
+          },
+        ],
+      };
+      api.timeline.current = {
+        items: [
+          {
+            recordId: REC,
+            category: 'visit',
+            date: '2026-12-01',
+            title: 'Check-up',
+            status: 'completed',
+            origin: 'manual',
+            hasReminder: false,
+            updatedAt: '2026-12-01T10:00:00Z',
+            version: 1,
+          },
+        ],
+      };
+      const { container } = await show();
+      await screen.findByRole('heading', { level: 1, name: 'Rex' });
+      expect(await screen.findByText('Active allergy:')).toBeInTheDocument();
+      expect(
+        await screen.findByRole('heading', { name: 'Vaccination status' }),
+      ).toBeInTheDocument();
+      expect(await screen.findByText('Rabies')).toBeInTheDocument();
+      expect(await screen.findByText('Amoxicillin')).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Health record' })).toBeInTheDocument();
+      expect(await screen.findByText('Check-up')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'See all' })).toHaveAttribute(
+        'href',
+        `/app/pets/${PET_ID}/records`,
+      );
+      expect(screen.getByRole('link', { name: 'Add a record' })).toHaveAttribute(
+        'href',
+        `/app/pets/${PET_ID}/records/new`,
+      );
+      expect(api.recordCalls.current[0]).toContain('limit=5');
+      expect(api.healthCalls.current).toHaveLength(1);
+      expect(await axe(container)).toHaveNoViolations();
+    }, 20_000);
+
+    it('[US-030] [FR-080] an archived pet keeps "See all" but has no "Add a record"', async () => {
+      api.apiRequest.mockResolvedValue(
+        detail({ derived: { ...detail().derived, readOnly: true } }, { status: 'deceased' }),
+      );
+      await show();
+      await screen.findByRole('heading', { name: 'Health record' });
+      expect(await screen.findByText('No health record yet.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'See all' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Add a record' })).toBeNull();
+    });
+
+    it('[NFR-002] a failing health route never blanks the profile: the sections explain and offer a retry', async () => {
+      api.apiRequest.mockResolvedValue(detail());
+      api.health.current = new Error('boom');
+      api.timeline.current = new Error('boom');
+      await show();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Rex' })).toBeInTheDocument();
+      expect(
+        await screen.findByText('The vaccination status could not be loaded. Try again.'),
+      ).toBeInTheDocument();
+      expect(
+        await screen.findByText('The treatments could not be loaded. Try again.'),
+      ).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          'The health record could not be loaded. Check your connection and try again.',
+        ),
+      ).toBeInTheDocument();
+    });
   });
 
   describe('[FR-039] [CL-22] offline: write actions are disabled and nothing is sent', () => {

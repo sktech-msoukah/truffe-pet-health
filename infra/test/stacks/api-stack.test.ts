@@ -21,6 +21,8 @@ import {
   ACCOUNT_SENSITIVE_THROTTLE,
   PETS_ROUTES,
   PETS_TABLE_ACTIONS,
+  RECORDS_ROUTES,
+  RECORDS_TABLE_ACTIONS,
   REMINDERS_ROUTES,
   REMINDERS_TABLE_ACTIONS,
   UNSUBSCRIBE_ROUTE_KEY,
@@ -107,6 +109,8 @@ function commonSuite(template: Template, env: Env): void {
         ...ADMIN_ROUTES.map((r) => r.method + ' ' + r.path),
         ...PETS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...REMINDERS_ROUTES.map((r) => r.method + ' ' + r.path),
+        'GET /v1/dashboard',
+        ...RECORDS_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [
@@ -765,6 +769,83 @@ function commonSuite(template: Template, env: Env): void {
     expect(ssm).toContain('api/cursor-hmac-key');
     expect(ssm).toContain('api/email-hmac-key');
     expect(json).not.toMatch(/s3:|kms:|ses:|cognito-idp:|lambda:InvokeFunction|states:/);
+  });
+
+  it('[NFR-001] [NFR-013] 005: GET /v1/dashboard on api-reminders (JWT), 10 api-records routes on the JWT authorizer', () => {
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as Json,
+    );
+    expect(RECORDS_ROUTES).toHaveLength(10);
+    for (const key of [
+      'GET /v1/dashboard',
+      ...RECORDS_ROUTES.map((r) => r.method + ' ' + r.path),
+    ]) {
+      const found = routes.filter((r) => r.RouteKey === key);
+      expect(found, key).toHaveLength(1);
+      expect(found[0]!.AuthorizationType, key).toBe('JWT');
+      expect(found[0]!.AuthorizerId, key).toBeDefined();
+    }
+    // Every route except the 4 public ones (health, sign-up, resend-code, unsubscribe) is on the JWT authorizer.
+    for (const r of routes) {
+      if (
+        [
+          HEALTH_ROUTE_KEY,
+          SIGN_UP_ROUTE_KEY,
+          RESEND_CODE_ROUTE_KEY,
+          UNSUBSCRIBE_ROUTE_KEY,
+        ].includes(r.RouteKey as string)
+      )
+        continue;
+      expect(r.AuthorizationType, String(r.RouteKey)).toBe('JWT');
+    }
+    template.hasOutput('RecordsApiFunctionName', {});
+  });
+
+  it('[NFR-001] api-records: 512 MB / 10 s, arm64, Node 22, X-Ray, MAIN_TABLE_NAME', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'truffe-pet-health-' + env + '-api-records',
+      Runtime: 'nodejs22.x',
+      Architectures: ['arm64'],
+      MemorySize: 512,
+      Timeout: 10,
+      TracingConfig: { Mode: 'Active' },
+      Environment: {
+        Variables: Match.objectLike({
+          MAIN_TABLE_NAME: Match.anyValue(),
+          APP_ENV: env,
+          POWERTOOLS_SERVICE_NAME: 'api-records',
+        }),
+      },
+    });
+  });
+
+  it('[NFR-013] api-records grants exact: table + LSI1 + LSI2 + GSI1 (R-1/A11), BatchGetItem, both HMAC keys; no Scan, no TransactWriteItems, no audit, no S3/KMS/SES/Cognito; api-reminders gains nothing', () => {
+    const statements = statementsOfFunction('RecordsFunction');
+    const json = JSON.stringify(statements);
+    const byAction = (action: string): typeof statements =>
+      statements.filter((st) => [st.Action].flat().includes(action));
+    const main = byAction('dynamodb:GetItem');
+    expect(main).toHaveLength(1);
+    expect([main[0]!.Action].flat().sort()).toEqual([...RECORDS_TABLE_ACTIONS].sort());
+    expect([main[0]!.Action].flat()).toContain('dynamodb:BatchGetItem');
+    const resources = JSON.stringify(main[0]!.Resource);
+    for (const idx of ['/index/GSI1', '/index/LSI1', '/index/LSI2'])
+      expect(resources).toContain(idx);
+    expect(resources).not.toContain('GSI2');
+    expect(resources).not.toContain('/index/*');
+    expect((main[0]!.Resource as unknown[]).length).toBe(4);
+    // Query applies to the GSI1 ARN through that single statement.
+    expect([main[0]!.Action].flat()).toContain('dynamodb:Query');
+    expect(byAction('dynamodb:PutItem')).toHaveLength(1);
+    const ssm = JSON.stringify(byAction('ssm:GetParameter').map((st) => st.Resource));
+    expect(ssm).toContain('api/cursor-hmac-key');
+    expect(ssm).toContain('api/email-hmac-key');
+    expect(json).not.toMatch(
+      /dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*|TransactWriteItems|s3:|kms:|ses:|cognito-idp:|lambda:InvokeFunction|states:/,
+    );
+    // api-reminders: unchanged (table + GSI1 only, no S3/KMS).
+    const rem = JSON.stringify(statementsOfFunction('RemindersFunction'));
+    expect(rem).not.toMatch(/s3:|kms:|LSI2/);
   });
 
   it('[FR-099] [FR-098] [FR-100] changed 001-003 grants: BatchWriteItem on api-pets and api-account; api-identity unchanged (Put/Update cover writeNotification)', () => {

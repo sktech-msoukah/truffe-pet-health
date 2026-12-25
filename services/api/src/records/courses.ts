@@ -475,6 +475,15 @@ export async function updateCourse(
 
   if (!replace && Object.keys(patch).length === 0) {
     const updated = await updateRecordItem(recordUpdate);
+    // CL-09: every course write re-seeds a stale chain, also a notes-only edit (best effort).
+    await reseedQuietly({
+      sub,
+      petId,
+      seriesId,
+      series: await getSeriesItem(petId, seriesId),
+      now: ctx.now,
+      correlationId: ctx.correlationId,
+    });
     return { item: updated, course: await courseStatusFor(updated, today) };
   }
 

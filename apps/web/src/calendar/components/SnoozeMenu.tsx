@@ -11,9 +11,11 @@ import { Button, Dialog, Menu, TextField, type MenuItem } from '../../components
 
 export interface SnoozeMenuProps {
   onSnooze: (snooze: SnoozeInput) => void;
+  /** Visible and accessible name of the trigger (default: the reminders catalogue title). */
+  label?: string;
 }
 
-export function SnoozeMenu({ onSnooze }: SnoozeMenuProps): ReactElement {
+export function SnoozeMenu({ onSnooze, label }: SnoozeMenuProps): ReactElement {
   const { t } = useTranslation('reminders');
   const [custom, setCustom] = useState(false);
   const [until, setUntil] = useState('');
@@ -46,7 +48,7 @@ export function SnoozeMenu({ onSnooze }: SnoozeMenuProps): ReactElement {
   };
   return (
     <>
-      <Menu label={t('snooze.title')} items={items} />
+      <Menu label={label ?? t('snooze.title')} items={items} />
       <Dialog
         open={custom}
         onClose={() => {

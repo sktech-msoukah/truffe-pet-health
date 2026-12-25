@@ -91,6 +91,7 @@
     "notFound": "This item no longer exists.",
     "projectedHint": "This occurrence is calculated from the reminder’s repetition.",
     "dosage": "Dosage",
+    "kindLabel": "Type",
     "record": "Health record"
   },
   "quickAdd": {

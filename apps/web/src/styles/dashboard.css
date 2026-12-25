@@ -1,0 +1,232 @@
+/*
+ * Dashboard `/app` [US-018] [US-019] [NFR-002] [NFR-022] [NFR-024] (CL-17).
+ * Single column at 320 px, cards in an auto-fill grid; every track is `minmax(0, 1fr)` so long names never overflow.
+ * Skeletons use the final block heights of the design system, so nothing shifts when data arrives (CLS <= 0.1).
+ * No inline style anywhere: strict CSP.
+ */
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  align-content: start;
+}
+
+.dashboard__intro {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.dashboard-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.dashboard-section__title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.dashboard-section__count {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.dashboard-skeleton {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+.dashboard-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-4);
+}
+
+.dashboard-cards > * {
+  min-width: 0;
+}
+
+.dashboard-list,
+.dashboard-week__list,
+.dashboard-card__next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  min-width: 0;
+}
+
+.dashboard-item p {
+  margin: 0;
+}
+
+.dashboard-item__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 650;
+}
+
+.dashboard-item__name,
+.dashboard-item__meta,
+.dashboard-item__dose {
+  overflow-wrap: anywhere;
+}
+
+.dashboard-item__meta {
+  color: var(--color-text-muted);
+}
+
+.dashboard-item__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.dashboard-item__question {
+  margin-top: var(--space-2);
+  font-weight: 600;
+}
+
+.dashboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.dashboard-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 9rem;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.dashboard-card p {
+  margin: 0;
+}
+
+.dashboard-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.dashboard-card__id {
+  min-width: 0;
+}
+
+.dashboard-card__name {
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-card__meta,
+.dashboard-card__rabies,
+.dashboard-card__empty {
+  color: var(--color-text-muted);
+}
+
+.dashboard-card__next-title {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-base);
+}
+
+.dashboard-card__next-item {
+  overflow-wrap: anywhere;
+}
+
+.dashboard-card__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-weeks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.dashboard-week {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dashboard-week .ui-week {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.dashboard-week__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dashboard-week__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-week__meta {
+  color: var(--color-text-muted);
+}
+
+.dashboard-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  max-width: 40rem;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.dashboard-empty h2,
+.dashboard-empty p {
+  margin: 0;
+}
+
+.dashboard-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+@media (min-width: 48rem) {
+  .dashboard-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}

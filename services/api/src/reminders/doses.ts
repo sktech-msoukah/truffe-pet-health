@@ -951,6 +951,19 @@ export async function updateDoseSeries(input: UpdateDoseSeriesInput): Promise<Co
               post: async () => {
                 const item = buildDoseEntryItem({ sub, series: after, seq: k, profile, now });
                 await replaceEntries(sub, refOf(series, k), item === null ? [] : [item]);
+                // A chain step may have committed between the read and this edit: the entry of the CURRENT dose
+                // (built before the edit) must carry the new channels too. Pending entries only (sent ones stay).
+                const fresh = await getSeriesItem(petId, seriesId);
+                const cur = fresh?.currentSeq;
+                if (
+                  fresh?.state === 'active' &&
+                  fresh.ownerId === sub &&
+                  typeof cur === 'number' &&
+                  cur !== k
+                ) {
+                  const entry = buildDoseEntryItem({ sub, series: fresh, seq: cur, profile, now });
+                  await replaceEntries(sub, refOf(fresh, cur), entry === null ? [] : [entry]);
+                }
               },
             }
           : {}),

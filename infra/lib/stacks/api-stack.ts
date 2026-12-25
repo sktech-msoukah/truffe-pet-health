@@ -186,6 +186,26 @@ export const REMINDERS_ROUTES: readonly { method: HttpMethod; path: string }[] =
   { method: HttpMethod.POST, path: '/v1/email/unsubscribe' },
 ];
 
+/** `GET /v1/dashboard` (005, AP-18): served by the existing `api-reminders` function, JWT authorizer, no new grant. */
+export const DASHBOARD_ROUTE: { method: HttpMethod; path: string } = {
+  method: HttpMethod.GET,
+  path: '/v1/dashboard',
+};
+
+/** The 10 routes of `api-records` (contracts/openapi.yaml of 005), all on the JWT authorizer. */
+export const RECORDS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}/records' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/records' },
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}/records/{recordId}' },
+  { method: HttpMethod.PATCH, path: '/v1/pets/{petId}/records/{recordId}' },
+  { method: HttpMethod.DELETE, path: '/v1/pets/{petId}/records/{recordId}' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/records/{recordId}/stop' },
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}/records/{recordId}/doses' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/records/{recordId}/complete' },
+  { method: HttpMethod.POST, path: '/v1/pets/{petId}/records/{recordId}/cancel' },
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}/health-status' },
+];
+
 /** Main table actions of `api-reminders` (plan 004, D17); no Scan, no PartiQL. `TransactWriteItems` has no IAM action of its own. */
 export const REMINDERS_TABLE_ACTIONS = [
   'dynamodb:GetItem',
@@ -197,6 +217,12 @@ export const REMINDERS_TABLE_ACTIONS = [
   'dynamodb:Query',
   'dynamodb:ConditionCheckItem',
 ] as const;
+
+/**
+ * Main table actions of `api-records` (005, R-1/R-9/A10/A11). BatchWriteItem: the reused 004 `deleteSeries`
+ * loop. No Scan, no PartiQL, and no `TransactWriteItems` (not an IAM action).
+ */
+export const RECORDS_TABLE_ACTIONS = REMINDERS_TABLE_ACTIONS;
 
 /** Cognito admin actions of `api-account` (pool ARN only). No `AdminDeleteUser` (001 D19). */
 export const ACCOUNT_COGNITO_ACTIONS = [
@@ -275,6 +301,7 @@ export class ApiStack extends AppStack {
   public readonly petsFunction: AppFunction;
   /** Calendar, reminders, occurrences, notification centre, public unsubscribe (004). */
   public readonly remindersFunction: AppFunction;
+  public readonly recordsFunction: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -920,10 +947,49 @@ export class ApiStack extends AppStack {
       }),
     );
     const remindersIntegration = new HttpLambdaIntegration('RemindersIntegration', remindersFn);
-    for (const { method, path } of REMINDERS_ROUTES) {
+    for (const { method, path } of [...REMINDERS_ROUTES, DASHBOARD_ROUTE]) {
       const route = this.routes.addRoute({ method, path, integration: remindersIntegration });
       // RouteSettings name the throttled and public routes by key only: order the stage after them.
       this.httpApi.defaultStage?.node.addDependency(route);
+    }
+
+    // --- api-records (005): 10 JWT routes, one function ---------------------------------------------
+    this.recordsFunction = new AppFunction(this, 'RecordsFunction', {
+      config,
+      name: 'api-records',
+      metricsContext: 'Records',
+      entry: 'services/api/src/records/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(10),
+      description: 'Health records, courses, dose chain, appointments, health status (005).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+      },
+    });
+    const recordsFn = this.recordsFunction.fn;
+    // Table + LSI1/LSI2 (pet partition reads) + GSI1 (reused 004 cancelSeries/deleteSeries -> ownerPetIds): literal ARNs.
+    recordsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...RECORDS_TABLE_ACTIONS],
+        resources: [
+          mainTable.tableArn,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.LSI1}`,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.LSI2}`,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.GSI1}`,
+        ],
+      }),
+    );
+    recordsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        resources: hmacKeyArns,
+      }),
+    );
+    const recordsIntegration = new HttpLambdaIntegration('RecordsIntegration', recordsFn);
+    for (const { method, path } of RECORDS_ROUTES) {
+      this.routes.addRoute({ method, path, integration: recordsIntegration });
     }
 
     // --- Alias record (domain mode) ----------------------------------------------------------
@@ -948,6 +1014,10 @@ export class ApiStack extends AppStack {
       value: this.apiUrl,
       description:
         'Base URL of the HTTP API, with a trailing slash (web runtime config, smoke test).',
+    });
+    new CfnOutput(this, 'RecordsApiFunctionName', {
+      value: this.recordsFunction.fn.functionName,
+      description: 'Name of the api-records Lambda function (smoke test, runbooks).',
     });
     new CfnOutput(this, 'ApiExecuteUrl', {
       value: this.httpApi.url ?? '',

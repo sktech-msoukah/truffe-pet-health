@@ -782,20 +782,22 @@ describe('[FR-071] doses: reads and actions (CL-09)', () => {
   });
 
   it('[FR-071] a dose of a later day answers dose_in_future, one of today after the current dose dose_not_current', async () => {
+    // the current dose (9, 08:00) is still ahead of `EARLY`: a stale chain is re-seeded first (CL-09), see below
+    const EARLY = new Date('2026-12-24T04:00:00.000Z');
     seedDose(db, { currentSeq: 9 });
     db.occurrences[`${DOSE_SERIES}#9`] = makeDoseOcc(9, '2026-12-24', '08:00');
     delete db.occurrences[`${DOSE_SERIES}#10`];
     await expect(
-      doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: NOW }),
+      doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: EARLY }),
     ).rejects.toMatchObject({
       constructor: ResourceReadOnlyError,
       details: { reason: 'dose_not_current' },
     });
     await expect(
-      doneOccurrence({ sub: SUB, ref: doseRef(11), idempotencyKey: KEY, now: NOW }),
+      doneOccurrence({ sub: SUB, ref: doseRef(11), idempotencyKey: KEY, now: EARLY }),
     ).rejects.toMatchObject({ details: { reason: 'dose_in_future' } });
     await expect(
-      skipOccurrence({ sub: SUB, ref: doseRef(11), expectedVersion: 0, now: NOW }),
+      skipOccurrence({ sub: SUB, ref: doseRef(11), expectedVersion: 0, now: EARLY }),
     ).rejects.toMatchObject({ details: { reason: 'dose_in_future' } });
     expect(tx()).toHaveLength(0);
   });
