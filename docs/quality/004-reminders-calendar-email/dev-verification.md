@@ -1,4 +1,79 @@
-# 004 dev verification (T043), 2026-12-24 and 2026-12-25
+# 004 dev verification (T043)
+
+## Run 2 (after PR #43), 2026-12-25
+
+Target: AWS dev (eu-west-1), deploy run 51690531405 (PR #43, commit 4910987; Lambdas modified 2026-12-25 00:11 UTC). Same API and web URLs as run 1, users plus-addressed `qa@example.com`, admin-confirm. SES stayed off (OQ-1). Nothing was installed, nothing under `*-prod-*` was touched.
+
+**Verdict: PASSED, no product bug left.** The 3 run 1 product bugs are fixed on dev (listeners registered, `ses-events` handler, session 401 on a non-active profile). Run 2 produced 12 failing tests: 11 were TEST problems (F1 to F3, in 4 files, fixed in `tests/` and re-run green), 1 is ENV-BLOCKED by design (SES off). Remaining open item for the owner: the US-013 inactivity warning cannot be proven on dev until a sender exists (OQ-1).
+
+### Per-suite results
+
+| # | Suite | Command | Result |
+|---|---|---|---|
+| 1 | Smoke | `npm run test:smoke -w tests` | 54/54 passed |
+| 2 | Reminders acceptance, full | `acceptance/reminders --no-file-parallelism` (333 s) | 74 tests: 72 passed, 2 failed (TEST, see F1 and F2). After the test fixes, us-034 + us-037 re-run: 25/25 passed. Effective: 74/74 |
+| 3 | Cross-account, real foreign resources | stock suite (registry valid) + temporary harness with 2 users and the real resources of user A (pet, weight, photo slot, export, series, occurrence; harness deleted) | registry valid; 30/30 routes answered 404 to user B (2 export, 16 id-bearing 003, 12 foreign-id 004) |
+| 4a | Regression pets | `acceptance/pets` | 42 passed, 1 skipped (HEIC fixture `it.skipIf(!hasHeic)`), 0 failed |
+| 4b | Regression account | `acceptance/account` | 20 passed, 1 failed (E1, ENV-BLOCKED: SES off) |
+| 4c | Regression identity | `identity.acceptance` | first run 14 passed, 6 failed (F3, TEST); after the fix 20/20 |
+| 4d | Regression identity | `scope-down` + `consent-recovery` | first run 5 passed, 3 failed (F3, TEST); `scope-down` after the fix 6/6, `consent-recovery` 2/2 |
+| 4e | Regression platform | `acceptance/platform` (api, av-scan-gate with `AV_SELFTEST_FUNCTION_NAME=truffe-pet-health-dev-av-selftest`) | api 10/10, av-scan-gate 1/1 |
+| 4f | Regression admin | `acceptance/admin` | skipped by design (needs `ACCEPTANCE_STAFF_BOOTSTRAP=1`, no staff account on dev) |
+
+### Failures
+
+| # | Failure | Class | Cause | Fix | Owner |
+|---|---|---|---|---|---|
+| F1 | US-034 snooze wake-up (GSI2 never lists the entry) | **TEST** (fixed) | Not a product bug. The notification was created by the first sweep; the entry is then `sent` and leaves GSI2, so the second sweep (idempotence check) waited 10 s for an entry that no longer exists. The run 1 theory (shared user, slot already swept) was wrong: this failed on an isolated user too. A diagnostic dump showed the S001 entry present in `SLOT#2026-12-28T08:00#n` right after the snooze. | `sweepTest(..., { waitGsi: false })` for the second pass, and an explicit `expect(snooze.status).toBe(200)`. Re-run green. | test-writer |
+| F2 | US-037 grouping and content ("no address or phone in it") | **TEST** (fixed, was latent flake) | The phone-like regex `\+?\d[\d .-]{8,}\d` matched the random ULID plus sequence of the calendar links (`...X448.000001`). Depends on the random ULID digits, so intermittent. | URLs are stripped before the regex check. Re-run green. | test-writer |
+| F3 | identity.acceptance (6 password and MFA tests) and scope-down (3) | **TEST** (fixed) | The two files sign up through the API and call `/v1/me/password` and `/v1/me/mfa/*` without acknowledging the pending documents. The session guard answers 409 `TERMS_ACCEPTANCE_REQUIRED` (`acceptance_pending`), which is the intended behaviour. The other suites already call `acknowledgePending`. | `acknowledgePending(rt, token)` after the first sign-in in both files. Re-run green (20/20 and 6/6). | test-writer |
+| E1 | account: "US-013 warn phase with asOf = now + 37 months writes the warning on the profile" | **ENV-BLOCKED** | `account-jobs` logged `SecurityEmailSkipped template=inactivityWarning reason=NO_SENDER` and the phase answered `retry: 2`. By design (`services/api/src/account/jobs.ts:265-266`) a skipped send is not a delivered notice, so `inactivityWarnedAt` is not written. SES is off (OQ-1). Not a regression of 004. | Prove it when a verified sender exists, or run it with a sender configured. No code change. | owner (OQ-1), then qa-acceptance-tester |
+
+No product bug, no flaky test left. Side effect to know: the `identity-errors` alarm went to ALARM at about 12:01 UTC and back to OK later, caused by the deliberate negative test "direct Cognito SignUp is rejected" (pre-signup trigger throws `Sign-up not allowed`, `pre-signup.ts:27`). Not a defect.
+
+### Product bugs
+
+None open. Run 1 bugs, status on dev:
+
+- Bug 1 (listeners tree-shaken): fixed. `api-account` bundle contains `reminders.preferences-listener`, `NE#DIGEST` and `TOO_LATE`, and the source map lists `reminders/listeners/preferences.ts`. `api-pets` bundle contains `reminders.pet-status-listener` and `NE#DIGEST`, and the map lists `reminders/listeners/pet-status.ts`. The US-038 digest tests, US-022 deceased and US-035 replan scenarios pass.
+- Bug 2 (`ses-events` second argument): fixed. US-039 hard bounce, complaint and banner pass; no `SesEventRecipientFailed` after the deploy.
+- Session 500 on a non-active profile: now 401; the deletion tests (account suite) pass.
+
+### Read-only AWS checks (window 09:00 to 13:30 UTC)
+
+- Bundles: see above (GetFunction code zip, CodeSha256 `j5qbuIrO...` for api-account and `8PGwcInaK...` for api-pets).
+- Sweep: scheduled `rate(5 minutes)` runs, all `SweepRun` with `senderErrors: 0`, `halted: false`, no ERROR or WARN line; test-mode invocations from the suites ran with `capture` (no SES call).
+- DLQs: `notifications-failed`, `pets-failed`, `export-failed`, `av-scan-dlq`, `av-scan`: all 0.
+- Alarms: 12 `truffe-pet-health-dev-*` alarms, all OK at the end (see the `identity-errors` note above).
+- "Rate limit check failed": 0 lines in api-reminders, api-pets, api-account, api-identity.
+- Step Functions executions started since 09:00 UTC: `truffe-pet-health-dev-pet-purge` 73 (all SUCCEEDED), `truffe-pet-health-dev-account-purge` 2 (all SUCCEEDED), 0 running. Estimated about 1,800 state transitions (about USD 0.05), within the approved USD 0.10. Every suite ran once, except us-034 and us-037 (re-run after the test fix), scope-down and identity (re-run after the test fix).
+
+### Cognito sign-up pacing
+
+The per-IP limit is a fixed hour-aligned window (`rate-limit.ts:62`, `windowStart = floor(now / windowSec) * windowSec`), so it resets at the top of the UTC hour. Run 2 hit the limit once (429 at 09:18 UTC, the window was spent by the first reminders run and two diagnostics) and waited for 10:00, 11:00 and 13:00 UTC. No retry loop.
+
+### Cleanup
+
+- Pool check after the run: 1 user (the owner's account, untouched). All QA users were deleted by the suite teardowns and `cleanupSuite`. No pet-purge or account-purge left running.
+- Temporary harness files (`zz-tmp-diag`, `zz-tmp-real`), the isolated-user state file and the run logs in `.tmp/` were removed. No background job left.
+- Nothing committed.
+
+### Test files changed (test-only, typecheck and eslint clean, not committed)
+
+- `tests/acceptance/reminders/us-034.acceptance.test.ts` (F1)
+- `tests/acceptance/reminders/us-037.acceptance.test.ts` (F2)
+- `tests/acceptance/identity/identity.acceptance.test.ts` (F3)
+- `tests/acceptance/identity/scope-down.acceptance.test.ts` (F3)
+
+### Next steps
+
+1. Owner: decide OQ-1 (a verified SES sender on dev) to close E1, or accept E1 as covered by the unit tests.
+2. Commit the 4 test fixes (a small PR), then the 004 verify-and-mark of T043.
+3. Optional: add the cross-account real-resources harness as a permanent file (it needs 2 sign-ups), so the check does not depend on a temporary script.
+
+---
+
+## Run 1 (history), 2026-12-24 and 2026-12-25
 
 Target: AWS dev (eu-west-1), deploy run 51678019895, version da8bbd3. API https://q45q0d0j7l.execute-api.eu-west-1.amazonaws.com, web https://d2u0zjodu9vryo.cloudfront.net. Users: plus-addressed `qa@example.com`, admin-confirm.
 Verdict: **BLOCKED by 3 product bugs** (two preference/pet-status listeners never registered in the deployed bundles, and `ses-events` throws on every matching bounce or complaint). SES stayed off (OQ-1). The regression suites could not run (environment, see section 3).

@@ -100,7 +100,10 @@ describe.skipIf(!enabled)('US-037 acceptance (dev)', { timeout: 420_000 }, () =>
     for (const needle of ['Group one', 'Group two', 'Group three', 'Rex', 'Mina'])
       expect(mail.text, needle).toContain(needle);
     expect(mail.text + mail.html).not.toContain(s.user.user.email);
-    expect(mail.text + mail.html).not.toMatch(/\+?\d[\d .-]{8,}\d/);
+    // Links carry random ULIDs and tokens: strip URLs before looking for a phone-like digit run.
+    expect((mail.text + mail.html).replace(/https?:\/\/[^\s"<>\\]+/g, '')).not.toMatch(
+      /\+?\d[\d .-]{8,}\d/,
+    );
     expect(mail.html).toContain('/email/unsubscribe');
     expect(unsubscribeToken(mail)).toBeDefined();
   });

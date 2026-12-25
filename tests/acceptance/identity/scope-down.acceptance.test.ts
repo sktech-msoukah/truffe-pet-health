@@ -31,6 +31,7 @@ import {
   type AcceptanceUser,
   type IdentityRuntime,
 } from './helpers.ts';
+import { acknowledgePending } from '../account/helpers.ts';
 
 /**
  * [US-002] [US-005] [US-006] [FR-003] [FR-012] [FR-013] [FR-015] [NFR-009] Scope-down acceptance (T084, A7, CL-20).
@@ -63,6 +64,8 @@ describe.skipIf(!enabled)('scope-down acceptance (dev)', { timeout: 180_000 }, (
     const tokens = expectTokens(await srpSignIn(rt, user.email, user.password));
     access = tokens.accessToken;
     refresh = tokens.refreshToken;
+    // The web client always acknowledges the pending documents (DISC-1) first: the guard answers 409 until then.
+    await acknowledgePending(rt, access);
   });
 
   afterAll(async () => {

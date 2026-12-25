@@ -136,10 +136,41 @@
     {
       "id": "004-reminders-calendar-email",
       "release": "MVP",
-      "status": "pending",
-      "reviewIteration": 0,
-      "pr": null,
-      "reports": []
+      "status": "done-dev",
+      "reviewIteration": 3,
+      "pr": 42,
+      "reports": [
+        "docs/quality/004-reminders-calendar-email/orchestrator-notes.md",
+        "docs/quality/004-reminders-calendar-email/code-review.md",
+        "docs/quality/004-reminders-calendar-email/spec-compliance.md",
+        "docs/quality/004-reminders-calendar-email/security-review.md",
+        "docs/quality/004-reminders-calendar-email/iam-precheck.md",
+        "docs/quality/004-reminders-calendar-email/dev-verification.md",
+        "docs/quality/004-reminders-calendar-email/qa-report.md",
+        "docs/quality/traceability-matrix.md"
+      ],
+      "fixPrs": [
+        43
+      ],
+      "branch": "004-reminders-calendar-email",
+      "deployedDevAt": "2026-12-25",
+      "acceptedDevAt": "2026-12-25",
+      "progress": "Done on dev 2026-12-25: reviews APPROVED (code r2, spec r2, security r3); dev run 2 PASSED (reminders 74/74, cross-account 30/30, regression green); QA APPROVED WITH ENV-BLOCKED (59 PASS, 8 ENV-BLOCKED by SES off, 1 MANUAL). Checklist 54/70, the rest ENV-BLOCKED/MANUAL or p95/cost not measured.",
+      "next": [
+        "Owner manual M1 (US-039): reminders off, request password reset, Cognito email arrives and code works",
+        "Owner manual M2a-g once SES is enabled (OQ-1): inbox rendering FR/EN, one-click unsubscribe from a mail client, US-013 warning, SES simulator bounce + banner, security emails, Monday digest, SPF/DKIM/DMARC",
+        "Owner decision M3 / R-18: unsubscribe page POSTs on load vs confirm button (spec change)"
+      ],
+      "followUps": [
+        "FU4-01 flaky e2e: auth.spec.ts:293 expired session (AuthProvider race, chromium/webkit), shell.a11y.spec.ts:201 focus to heading (lazy route), webkit pwa/pets intermittent",
+        "FU4-02 acceptance suites delete ~170 test pets per run = ~4,000 Step Functions transitions (whole free tier); lighten teardown or consider Express for purge workflows (5-min limit)",
+        "FU4-03 NFR-001 p95 and NFR-031 monthly cost not measured on dev (CHK039, CHK054)",
+        "FU4-04 make the cross-account real-resources harness permanent (dev run used a temporary one)",
+        "FU4-05 S-5 unsubscribe per-IP limit; S-8/R-17 record of processing (slice 011) and export-failed triage",
+        "FU4-06 review nits CR-12, CR-13, CR-14; R-11, R-12, R-15",
+        "FU4-07 no staff account on dev, admin acceptance skipped",
+        "FU4-08 checklist header says ENV-BLOCKED items are checked once the dev part passes; T046 left them open with E/M notes"
+      ]
     },
     {
       "id": "005-health-records-dashboard",
@@ -246,7 +277,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-24",
+  "updatedAt": "2026-12-25",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",

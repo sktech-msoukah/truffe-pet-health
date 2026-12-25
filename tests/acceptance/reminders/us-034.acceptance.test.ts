@@ -126,7 +126,10 @@ describe.skipIf(!enabled)('US-034 acceptance (dev)', { timeout: 300_000 }, () =>
       leadDays: [],
     });
     const occId = created.current?.occurrenceId ?? '';
-    await occurrenceAction(s, occId, 'POST', '/snooze', { preset: '3d' });
+    const snoozed = await occurrenceAction<ActionBody & ErrBody>(s, occId, 'POST', '/snooze', {
+      preset: '3d',
+    });
+    expect(snoozed.status, JSON.stringify(snoozed.body)).toBe(200);
     const slot = slotOf(plus(today, 3), '09:00');
     const asOf = asOfSlot(slot);
     await sweepTest(s, [slot], asOf);
@@ -135,7 +138,8 @@ describe.skipIf(!enabled)('US-034 acceptance (dev)', { timeout: 300_000 }, () =>
       (list) => list.some((n) => n.type === 'reminder_snooze' && n.params.occurrenceId === occId),
       'wake-up notification in the centre',
     );
-    await sweepTest(s, [slot], asOf);
+    // The woken entry is `sent` and leaves the GSI2: the second pass has nothing to wait for (replay stays idempotent).
+    await sweepTest(s, [slot], asOf, { waitGsi: false });
     const again = await waitForNotifications(s, () => true, 'centre read');
     expect(
       again.filter((n) => n.type === 'reminder_snooze' && n.params.occurrenceId === occId),
