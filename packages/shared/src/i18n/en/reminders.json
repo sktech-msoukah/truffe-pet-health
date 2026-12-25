@@ -154,5 +154,30 @@
     "success": "Reminder deleted."
   },
   "actionFailed": "The action failed. Try again.",
-  "actionConflict": "This item changed in the meantime. The calendar was refreshed: check it and try again."
+  "actionConflict": "This item changed in the meantime. The calendar was refreshed: check it and try again.",
+  "kind": {
+    "reminder": "Reminder",
+    "dose": "Dose",
+    "appointment": "Appointment"
+  },
+  "managed": {
+    "title": "Managed by the health record",
+    "dose": "This dose reminder follows the medication course. Change the course to change it.",
+    "appointment": "This appointment reminder follows the visit. Change the visit to change it.",
+    "openRecord": "Open the record"
+  },
+  "dose": {
+    "given": "Given",
+    "skipped": "Skipped",
+    "markGiven": "Mark as given",
+    "markSkipped": "Mark as skipped",
+    "success": "Dose recorded.",
+    "dosage": "Dosage: {dosageText}",
+    "givenAt": "Given at {time}"
+  },
+  "appointment": {
+    "question": "Did this appointment take place?",
+    "tookPlace": "Took place",
+    "cancelled": "Cancelled"
+  }
 }

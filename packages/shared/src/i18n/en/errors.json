@@ -31,7 +31,24 @@
     "duplicate_channel": "Each channel can only be chosen once.",
     "too_many_overrides": "This repeating reminder has too many individually changed dates. Edit the whole series instead.",
     "invalid_date": "Enter a valid date.",
-    "invalid_time": "Enter a valid time (HH:MM)."
+    "invalid_time": "Enter a valid time (HH:MM).",
+    "valence_not_for_species": "This disease is not available for this species.",
+    "duplicate_valence": "Each disease can only be chosen once.",
+    "valid_from_before_date": "The start of validity cannot be before the vaccination date.",
+    "valid_until_not_after_date": "The end of validity must be after the vaccination date.",
+    "valid_until_not_after_valid_from": "The end of validity must be after its start.",
+    "classification_not_rabies": "A rabies classification only applies to a rabies vaccination.",
+    "booster_without_valid_until": "A booster reminder needs a “valid until” date.",
+    "type_not_for_species": "This type of treatment is not available for this species.",
+    "date_in_past": "The date must be in the future.",
+    "times_too_close": "Dose times must be at least 30 minutes apart.",
+    "too_many_doses_per_day": "No more than 12 doses a day.",
+    "stop_before_recorded_dose": "The stop date cannot be before a dose that is already recorded.",
+    "use_stop": "To end the course in the past, use “Stop the course”.",
+    "reminders_choice_required": "Choose what happens to the linked reminder.",
+    "invalid_category": "This category is not valid.",
+    "duplicate_category": "Each category can only be chosen once.",
+    "unrecognized_keys": "This record contains a field that is not accepted."
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
@@ -75,6 +92,14 @@
     "mfaCodeRequired": "Enter the code from your authenticator app.",
     "petNotActive": "This pet is archived: its reminders are read-only.",
     "occurrenceClosed": "This occurrence is done, skipped or cancelled and can no longer be changed.",
-    "occurrenceNotCurrent": "This action only applies to the reminder’s current occurrence."
+    "occurrenceNotCurrent": "This action only applies to the reminder’s current occurrence.",
+    "managedByRecord": "This item is managed by a health record. Change it from the record.",
+    "doseInFuture": "A dose of a later day cannot be recorded yet.",
+    "doseNotCurrent": "Record the earlier doses of today first.",
+    "courseHasRecordedDoses": "The schedule cannot change once a dose is recorded. Stop the course and record a new one.",
+    "appointmentNotPlanned": "This appointment is no longer planned.",
+    "appointmentNotDue": "This appointment cannot be confirmed before its day.",
+    "notACourse": "This record is not a medication course.",
+    "notAnAppointment": "This record is not an appointment."
   }
 }

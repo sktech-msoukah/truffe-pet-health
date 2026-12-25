@@ -154,5 +154,30 @@
     "success": "Rappel supprimé."
   },
   "actionFailed": "L’action a échoué. Réessayez.",
-  "actionConflict": "Cet élément a changé entre-temps. Le calendrier a été actualisé : vérifiez puis recommencez."
+  "actionConflict": "Cet élément a changé entre-temps. Le calendrier a été actualisé : vérifiez puis recommencez.",
+  "kind": {
+    "reminder": "Rappel",
+    "dose": "Prise",
+    "appointment": "Rendez-vous"
+  },
+  "managed": {
+    "title": "Géré par le carnet de santé",
+    "dose": "Ce rappel de prise suit le traitement. Modifiez le traitement pour le changer.",
+    "appointment": "Ce rappel de rendez-vous suit la visite. Modifiez la visite pour le changer.",
+    "openRecord": "Ouvrir l’entrée"
+  },
+  "dose": {
+    "given": "Donnée",
+    "skipped": "Ignorée",
+    "markGiven": "Marquer comme donnée",
+    "markSkipped": "Marquer comme ignorée",
+    "success": "Prise enregistrée.",
+    "dosage": "Posologie : {dosageText}",
+    "givenAt": "Donnée à {time}"
+  },
+  "appointment": {
+    "question": "Ce rendez-vous a-t-il eu lieu ?",
+    "tookPlace": "A eu lieu",
+    "cancelled": "Annulé"
+  }
 }

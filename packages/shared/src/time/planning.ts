@@ -5,6 +5,8 @@ import { addDays, isValidLocalTime, localToUtc } from './zone.ts';
 
 export type PlanLead = 0 | 1 | 3 | 7 | 14 | 30 | 60 | 'F1' | 'F7' | 'SNOOZE';
 export type PlanKind = 'reminder' | 'followup' | 'snooze';
+/** Kind of the owning series: `dose` and `appointment` are record-managed (005 CL-09). */
+export type PlanSeriesKind = 'reminder' | 'dose' | 'appointment';
 
 export interface PlanOccurrence {
   dueDate: string;
@@ -22,6 +24,8 @@ export interface PlanInput {
   /** notify.sendTime 'HH:MM'. */
   sendTime: string;
   now: Date;
+  /** Default 'reminder'. dose: lead 0 at the dose time only; dose and appointment: no F1/F7 (005). */
+  seriesKind?: PlanSeriesKind | undefined;
 }
 
 export interface PlannedEntry {
@@ -76,6 +80,10 @@ export function planEntries(input: PlanInput): PlannedEntry[] {
   const snoozedUntil = occurrence.snoozedUntil ?? null;
   const currentSlot = slotFloor(now);
 
+  const seriesKind = input.seriesKind ?? 'reminder';
+  const isDose = seriesKind === 'dose';
+  if (isDose && dueTime === null) throw new RangeError('a dose needs a due time');
+
   const candidates: {
     lead: PlanLead;
     kind: PlanKind;
@@ -83,7 +91,7 @@ export function planEntries(input: PlanInput): PlannedEntry[] {
     localTime: string;
     timed: boolean;
   }[] = [];
-  for (const d of [...new Set(input.leadDays)]) {
+  for (const d of isDose ? [0] : [...new Set(input.leadDays)]) {
     if (!LEADS.includes(d)) throw new RangeError(`invalid lead: ${d}`);
     const timed = d === 0 && dueTime !== null;
     candidates.push({
@@ -94,22 +102,23 @@ export function planEntries(input: PlanInput): PlannedEntry[] {
       timed,
     });
   }
-  candidates.push(
-    {
-      lead: 'F1',
-      kind: 'followup',
-      localDate: addDays(occurrence.dueDate, 1),
-      localTime: sendTime,
-      timed: false,
-    },
-    {
-      lead: 'F7',
-      kind: 'followup',
-      localDate: addDays(occurrence.dueDate, 7),
-      localTime: sendTime,
-      timed: false,
-    },
-  );
+  if (seriesKind === 'reminder')
+    candidates.push(
+      {
+        lead: 'F1',
+        kind: 'followup',
+        localDate: addDays(occurrence.dueDate, 1),
+        localTime: sendTime,
+        timed: false,
+      },
+      {
+        lead: 'F7',
+        kind: 'followup',
+        localDate: addDays(occurrence.dueDate, 7),
+        localTime: sendTime,
+        timed: false,
+      },
+    );
   if (snoozedUntil !== null && snoozedUntil !== '') {
     candidates.push({
       lead: 'SNOOZE',

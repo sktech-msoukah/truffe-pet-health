@@ -31,7 +31,24 @@
     "duplicate_channel": "Chaque canal ne peut être choisi qu’une fois.",
     "too_many_overrides": "Ce rappel récurrent a trop de dates modifiées une à une. Modifiez plutôt toute la série.",
     "invalid_date": "Saisissez une date valide.",
-    "invalid_time": "Saisissez une heure valide (HH:MM)."
+    "invalid_time": "Saisissez une heure valide (HH:MM).",
+    "valence_not_for_species": "Cette maladie n’est pas proposée pour cette espèce.",
+    "duplicate_valence": "Chaque maladie ne peut être choisie qu’une fois.",
+    "valid_from_before_date": "Le début de validité ne peut pas précéder la date de vaccination.",
+    "valid_until_not_after_date": "La fin de validité doit être postérieure à la date de vaccination.",
+    "valid_until_not_after_valid_from": "La fin de validité doit être postérieure à son début.",
+    "classification_not_rabies": "Une classification antirabique ne s’applique qu’à une vaccination contre la rage.",
+    "booster_without_valid_until": "Un rappel de vaccin nécessite une date de fin de validité.",
+    "type_not_for_species": "Ce type de traitement n’est pas proposé pour cette espèce.",
+    "date_in_past": "La date doit être dans le futur.",
+    "times_too_close": "Les heures de prise doivent être espacées d’au moins 30 minutes.",
+    "too_many_doses_per_day": "Pas plus de 12 prises par jour.",
+    "stop_before_recorded_dose": "La date d’arrêt ne peut pas précéder une prise déjà enregistrée.",
+    "use_stop": "Pour terminer le traitement dans le passé, utilisez « Arrêter le traitement ».",
+    "reminders_choice_required": "Choisissez ce qu’il advient du rappel lié.",
+    "invalid_category": "Cette catégorie n’est pas valide.",
+    "duplicate_category": "Chaque catégorie ne peut être choisie qu’une fois.",
+    "unrecognized_keys": "Cette entrée contient un champ qui n’est pas accepté."
   },
   "termsAcceptanceRequired": "Avant de continuer, vous devez accepter les conditions d’utilisation et la politique de confidentialité.",
   "rateLimited": "Trop de demandes. Réessayez dans quelques instants.",
@@ -75,6 +92,14 @@
     "mfaCodeRequired": "Saisissez le code de votre application d’authentification.",
     "petNotActive": "Cet animal est archivé : ses rappels sont en lecture seule.",
     "occurrenceClosed": "Cette échéance est terminée, ignorée ou annulée : elle ne peut plus être modifiée.",
-    "occurrenceNotCurrent": "Cette action ne s’applique qu’à l’échéance en cours du rappel."
+    "occurrenceNotCurrent": "Cette action ne s’applique qu’à l’échéance en cours du rappel.",
+    "managedByRecord": "Cet élément est géré par une entrée du carnet de santé. Modifiez-le depuis l’entrée.",
+    "doseInFuture": "Une prise d’un jour à venir ne peut pas encore être enregistrée.",
+    "doseNotCurrent": "Enregistrez d’abord les prises précédentes d’aujourd’hui.",
+    "courseHasRecordedDoses": "Les horaires ne peuvent plus changer dès qu’une prise est enregistrée. Arrêtez le traitement et enregistrez-en un nouveau.",
+    "appointmentNotPlanned": "Ce rendez-vous n’est plus prévu.",
+    "appointmentNotDue": "Ce rendez-vous ne peut pas être confirmé avant le jour prévu.",
+    "notACourse": "Cette entrée n’est pas un traitement médicamenteux.",
+    "notAnAppointment": "Cette entrée n’est pas un rendez-vous."
   }
 }

@@ -15,6 +15,8 @@ import enAuth from './en/auth.json';
 import enCalendar from './en/calendar.json';
 import enReminders from './en/reminders.json';
 import enNotifications from './en/notifications.json';
+import enRecords from './en/records.json';
+import enDashboard from './en/dashboard.json';
 import enCommon from './en/common.json';
 import enEmail from './en/email.json';
 import enLegal from './en/legal.json';
@@ -29,6 +31,8 @@ import frAuth from './fr/auth.json';
 import frCalendar from './fr/calendar.json';
 import frReminders from './fr/reminders.json';
 import frNotifications from './fr/notifications.json';
+import frRecords from './fr/records.json';
+import frDashboard from './fr/dashboard.json';
 import frCommon from './fr/common.json';
 import frEmail from './fr/email.json';
 import frLegal from './fr/legal.json';
@@ -61,6 +65,8 @@ export const NAMESPACES = [
   'calendar',
   'reminders',
   'notifications',
+  'records',
+  'dashboard',
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
@@ -84,6 +90,8 @@ export interface NamespaceMessages {
   calendar: typeof frCalendar;
   reminders: typeof frReminders;
   notifications: typeof frNotifications;
+  records: typeof frRecords;
+  dashboard: typeof frDashboard;
 }
 
 /** Messages of every namespace for one language. */
@@ -111,6 +119,8 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     calendar: frCalendar,
     reminders: frReminders,
     notifications: frNotifications,
+    records: frRecords,
+    dashboard: frDashboard,
   },
   en: {
     common: enCommon,
@@ -126,6 +136,8 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     calendar: enCalendar,
     reminders: enReminders,
     notifications: enNotifications,
+    records: enRecords,
+    dashboard: enDashboard,
   },
 };
 

@@ -44,5 +44,9 @@
     "failed": "Le désabonnement n’a pas abouti. Réessayez ou utilisez vos préférences de notification.",
     "retry": "Réessayer",
     "home": "Aller à l’accueil"
+  },
+  "dose": {
+    "due": "{petName} : {title}, {dosageText}, à donner le {dueDate} à {dueTime}",
+    "disc5": "« Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses. »"
   }
 }

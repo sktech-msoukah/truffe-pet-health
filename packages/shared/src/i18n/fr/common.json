@@ -19,13 +19,14 @@
     "settings": "Paramètres",
     "signOut": "Se déconnecter",
     "calendar": "Calendrier",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "dashboard": "Accueil"
   },
   "language": {
     "switcherLabel": "Choisir la langue",
     "fr": "Français",
     "en": "English",
-    "changed": "Langue modifiée\u00a0: {language}",
+    "changed": "Langue modifiée : {language}",
     "saveFailed": "Impossible d’enregistrer la langue de votre compte. Le choix précédent est rétabli."
   },
   "status": {
@@ -44,7 +45,7 @@
   "placeholders": {
     "home": {
       "title": "Bienvenue sur Truffe",
-      "body": "Vaccins, traitements, rendez-vous vétérinaires et voyages\u00a0: bientôt tout au même endroit.",
+      "body": "Vaccins, traitements, rendez-vous vétérinaires et voyages : bientôt tout au même endroit.",
       "signIn": "Se connecter",
       "signUp": "Créer un compte"
     },
@@ -86,7 +87,7 @@
   },
   "emailBanner": {
     "title": "Nous ne pouvons pas joindre votre adresse e-mail",
-    "body": "Un message n’a pas pu être remis à votre adresse\u00a0: les rappels par e-mail sont suspendus. Vérifiez votre adresse ou changez-la pour les reprendre.",
+    "body": "Un message n’a pas pu être remis à votre adresse : les rappels par e-mail sont suspendus. Vérifiez votre adresse ou changez-la pour les reprendre.",
     "action": "Vérifier mon adresse e-mail"
   }
 }

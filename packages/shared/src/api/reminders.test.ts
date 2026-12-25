@@ -380,3 +380,87 @@ describe('[FR-090] ids and list query', () => {
     expect(ListRemindersQuerySchema.safeParse({ state: 'x' }).success).toBe(false);
   });
 });
+
+describe('[FR-070] [FR-077] 005 additions leave 004 payloads valid', () => {
+  it('[FR-070] a 004 series without the new fields still parses; managed kinds and dose fields are accepted', async () => {
+    const { ReminderSeriesSchema, OccurrenceSchema, OccurrenceDetailSchema, CalendarItemSchema } =
+      await import('./reminders.ts');
+    const series = {
+      seriesId: SERIES,
+      petId: PET,
+      title: 'T',
+      category: 'other',
+      anchorDate: '2026-12-01',
+      recurrence: { type: 'none' },
+      repeatFrom: 'completion',
+      leadDays: [],
+      channels: ['inapp'],
+      state: 'active',
+      recurring: false,
+      version: 1,
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    };
+    expect(ReminderSeriesSchema.safeParse(series).success).toBe(true);
+    expect(ReminderSeriesSchema.safeParse({ ...series, kind: 'reminder' }).success).toBe(true);
+    expect(
+      ReminderSeriesSchema.safeParse({
+        ...series,
+        kind: 'dose',
+        managed: true,
+        doseSchedule: { kind: 'times', times: ['08:00'] },
+        courseStart: '2026-12-01',
+        courseEnd: null,
+        dosageText: ' 1 ',
+      }).success,
+    ).toBe(true);
+    expect(ReminderSeriesSchema.safeParse({ ...series, kind: 'bogus' }).success).toBe(false);
+    const occ = {
+      occurrenceId: `${SERIES}.${SERIES}.000001`,
+      seriesId: SERIES,
+      petId: PET,
+      seq: 1,
+      title: 'T',
+      category: 'other',
+      dueDate: '2026-12-01',
+      state: 'scheduled',
+      snoozed: false,
+      projected: false,
+      version: 0,
+    };
+    expect(OccurrenceSchema.safeParse(occ).success).toBe(true);
+    expect(
+      OccurrenceSchema.safeParse({ ...occ, completedAt: '2026-12-01T10:00:00.000Z' }).success,
+    ).toBe(true);
+    const detail = {
+      occurrence: occ,
+      series,
+      current: true,
+      actions: ['open_course', 'complete_appointment', 'cancel_appointment'],
+    };
+    expect(OccurrenceDetailSchema.safeParse(detail).success).toBe(true);
+    expect(
+      OccurrenceDetailSchema.safeParse({
+        ...detail,
+        record: { recordId: PET, category: 'medication', title: 'M', dosageText: 'x' },
+      }).success,
+    ).toBe(true);
+    const cal = {
+      id: 'a',
+      kind: 'dose',
+      petId: PET,
+      petName: 'Rex',
+      petColour: 0,
+      category: 'medication',
+      title: 'M',
+      dueDate: '2026-12-01',
+      state: 'scheduled',
+      projected: true,
+      recurring: true,
+    };
+    expect(CalendarItemSchema.safeParse(cal).success).toBe(true);
+    expect(CalendarItemSchema.safeParse({ ...cal, recordId: PET, dosageText: ' 1 ' }).success).toBe(
+      true,
+    );
+  });
+});

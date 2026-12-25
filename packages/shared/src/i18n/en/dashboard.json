@@ -1,0 +1,95 @@
+{
+  "title": "Home",
+  "intro": "What needs your attention today, and what is coming up.",
+  "loading": "Loading your home…",
+  "error": "Your home could not be loaded. Check your connection and try again.",
+  "retry": "Try again",
+  "offline": "You are offline. Your home shows the last loaded data and actions are disabled.",
+  "sections": {
+    "needsAttention": "Needs attention",
+    "pets": "My pets",
+    "upcoming": "Next 30 days",
+    "trips": "Trips",
+    "imports": "Documents to review"
+  },
+  "needsAttention": {
+    "count": "{count, plural, one {# item needs attention} other {# items need attention}}",
+    "snoozedUntil": "Snoozed until {date}",
+    "overdueSince": "Overdue since {date}",
+    "dueToday": "Due today",
+    "dueTodayAt": "Due today at {time}"
+  },
+  "pet": {
+    "link": "See {name}’s profile",
+    "species": "Species: {species}",
+    "overdue": "{count, plural, =0 {Nothing overdue} one {# overdue} other {# overdue}}",
+    "nextTitle": "Next up",
+    "nextEmpty": "Nothing planned for now.",
+    "rabiesUnknown": "Rabies validity: not computed yet",
+    "rabiesLabel": "Rabies"
+  },
+  "upcoming": {
+    "week": "Week of {date}",
+    "empty": "Nothing planned in the next 30 days.",
+    "courseDoses": "{medication}: {count, plural, one {# dose this week} other {# doses this week}}",
+    "courseNext": "{medication}: next dose {date} at {time}"
+  },
+  "item": {
+    "label": "{title}, {petName}, {date}",
+    "at": "at {time}",
+    "kind": {
+      "reminder": "Reminder",
+      "appointment": "Appointment",
+      "dose": "Dose",
+      "course": "Treatment"
+    }
+  },
+  "actions": {
+    "label": "Actions for {title}",
+    "done": "Done",
+    "snooze": "Snooze",
+    "open": "Open",
+    "given": "Given",
+    "skipped": "Skipped",
+    "openCourse": "Open course",
+    "yes": "Yes",
+    "no": "No",
+    "doneSuccess": "Marked as done.",
+    "snoozeSuccess": "Snoozed.",
+    "givenSuccess": "Dose recorded as given.",
+    "skippedSuccess": "Dose recorded as skipped.",
+    "appointmentCancelled": "Appointment cancelled.",
+    "failed": "The action failed. Try again.",
+    "conflict": "This item changed in the meantime. Your home was refreshed.",
+    "snoozeOptions": {
+      "label": "Snooze for",
+      "1d": "1 day",
+      "3d": "3 days",
+      "1w": "1 week",
+      "custom": "Until a date"
+    }
+  },
+  "appointment": {
+    "question": "Did this appointment take place?",
+    "details": "{title}, {date} at {time}"
+  },
+  "dose": {
+    "line": "{medication}: {dosageText}"
+  },
+  "empty": {
+    "title": "Welcome to Truffe",
+    "body": "Add your first pet to start tracking care, reminders and health records.",
+    "addPet": "Add a pet",
+    "import": "Import from a passport or document",
+    "seeArchived": "See archived pets"
+  },
+  "announce": {
+    "itemDone": "Item done. {count, plural, =0 {Nothing else needs attention.} one {# item needs attention.} other {# items need attention.}}",
+    "focusMoved": "Focus moved to the next item."
+  },
+  "importSoon": {
+    "title": "Import is coming soon",
+    "body": "Importing a passport or a vet document will arrive in a later version. You can already add your pets and their records by hand.",
+    "back": "Back to home"
+  }
+}

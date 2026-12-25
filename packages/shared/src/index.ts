@@ -32,3 +32,5 @@ export * from './time/index.ts';
 export * from './reminders/limits.ts';
 export * from './api/reminders.ts';
 export * from './api/notifications.ts';
+export * from './api/records.ts';
+export * from './api/dashboard.ts';

@@ -44,5 +44,9 @@
     "failed": "Unsubscribing did not work. Try again or use your notification preferences.",
     "retry": "Try again",
     "home": "Go to the home page"
+  },
+  "dose": {
+    "due": "{petName}: {title}, {dosageText}, due on {dueDate} at {dueTime}",
+    "disc5": "Dosage as prescribed by your vet. Truffe does not check or calculate doses."
   }
 }
