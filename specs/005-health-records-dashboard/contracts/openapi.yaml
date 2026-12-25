@@ -1,0 +1,1161 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 005 health records and dashboard
+  version: 0.5.0
+  description: |
+    Slice 005 (F-010 FR-042 to FR-045, F-013 to F-018 FR-062 to FR-082, FR-213). Conventions of 000 to 004 apply:
+    - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance,
+      account status) and, on pet-scoped routes, `loadOwnedPet` (404 for a missing pet, another owner,
+      or a pet in `deleting`; NFR-010). A `recordId` that is not in the addressed pet answers 404.
+    - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]`
+      with `path` and `code`, where `code` is the refine `params.code` or the Zod issue code.
+    - Writes on a pet that is not active answer 409 `RESOURCE_READ_ONLY` with `details.reason`.
+    - Updates, deletes and record actions need `If-Match: "v<version>"`. Creates need `Idempotency-Key`.
+    - Ids are `Id26` (26 Crockford characters, not necessarily a ULID).
+    - Local dates are `YYYY-MM-DD` in the owner's time zone (`PROFILE.timeZone`).
+    - No new `ErrorCode`. New `RESOURCE_READ_ONLY` reasons and validation issue codes are listed below.
+    Zod mirrors: `packages/shared/src/api/records.ts`, `packages/shared/src/api/dashboard.ts`, and the
+    additive changes in `packages/shared/src/api/reminders.ts` (section "Changes to 004 schemas").
+    Changes to 004 operations (no new path): `POST /v1/occurrences/{occurrenceId}/done|skip` accept dose
+    occurrences (current or past dose, CL-09); `PATCH /v1/occurrences/{id}`, `/reschedule`, `/snooze` (doses),
+    `POST /v1/reminders/{seriesId}/cancel` and `DELETE /v1/reminders/{seriesId}` answer 409 `RESOURCE_READ_ONLY`
+    `{ reason: managed_by_record }` on dose and appointment series; `/done` and `/skip` answer the same on
+    appointment occurrences (they are completed or cancelled through the record).
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: dashboard
+  - name: records
+  - name: courses
+  - name: appointments
+paths:
+  /dashboard:
+    get:
+      tags: [dashboard]
+      operationId: getDashboard
+      summary: Dashboard of the signed-in owner (FR-042, FR-043, FR-044, FR-045; CL-16). Lambda api-reminders.
+      responses:
+        '200':
+          description: Active pets with their summary, needs attention, next 30 days.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /pets/{petId}/records:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+    get:
+      tags: [records]
+      operationId: listRecords
+      summary: Health timeline of a pet, newest first (FR-080; CL-12)
+      parameters:
+        - name: categories
+          in: query
+          required: false
+          description: Comma-separated subset of the record categories (issue `invalid_category`, `duplicate_category`).
+          schema: { type: string, maxLength: 80 }
+        - name: from
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/LocalDate' }
+        - name: to
+          in: query
+          required: false
+          description: Inclusive; `to >= from` (issue `range_inverted`).
+          schema: { $ref: '#/components/schemas/LocalDate' }
+        - name: q
+          in: query
+          required: false
+          description: Search text, 1-100 characters, accent and case insensitive, every word must match. Never logged.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          required: false
+          description: Signed cursor from `nextCursor` (bound to the pet, the filters and the caller).
+          schema: { type: string, maxLength: 2048 }
+      responses:
+        '200':
+          description: One page of timeline items.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimelinePage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [records]
+      operationId: createRecord
+      summary: Create a health record, with its optional linked reminder (FR-062 to FR-078; CL-02 to CL-11)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordView' }
+        '200':
+          description: 'Replay of the same `Idempotency-Key` (header `Idempotent-Replay: true`).'
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Idempotent-Replay: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /pets/{petId}/records/{recordId}:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+      - $ref: '#/components/parameters/RecordId'
+    get:
+      tags: [records]
+      operationId: getRecord
+      summary: One record with origin, computed values and linked reminders (FR-081, FR-063, FR-066; CL-13, CL-14)
+      responses:
+        '200':
+          description: The record.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [records]
+      operationId: updateRecord
+      summary: Edit a record with optimistic locking (FR-082, FR-213; CL-14, CL-15)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordPatch' }
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      tags: [records]
+      operationId: deleteRecord
+      summary: Delete a record; choose what happens to its user-managed reminder (FR-082; CL-14)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - name: reminders
+          in: query
+          required: false
+          description: Required when the record has an active user-managed linked series (issue `reminders_choice_required`).
+          schema: { type: string, enum: [cancel, keep] }
+      responses:
+        '204': { description: Deleted. }
+        '202':
+          description: A large course is still being removed; retry the same request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deleting' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /pets/{petId}/records/{recordId}/stop:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+      - $ref: '#/components/parameters/RecordId'
+    post:
+      tags: [courses]
+      operationId: stopCourse
+      summary: Stop a medication course early (FR-074; CL-08)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StopCourseInput' }
+      responses:
+        '200':
+          description: Stopped.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /pets/{petId}/records/{recordId}/doses:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+      - $ref: '#/components/parameters/RecordId'
+    get:
+      tags: [courses]
+      operationId: listDoses
+      summary: Doses of a course in a local date range, stored and projected (FR-071; AP-15)
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/LocalDate' }
+        - name: to
+          in: query
+          required: true
+          description: Inclusive; `to - from` at most 92 days (issue `range_too_large`).
+          schema: { $ref: '#/components/schemas/LocalDate' }
+      responses:
+        '200':
+          description: Doses in order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DoseList' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`RESOURCE_READ_ONLY` `{ reason: not_a_course }` when the record is not a medication course.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /pets/{petId}/records/{recordId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+      - $ref: '#/components/parameters/RecordId'
+    post:
+      tags: [appointments]
+      operationId: completeAppointment
+      summary: Convert a planned appointment into a visit record (FR-077; CL-10)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteAppointmentInput' }
+      responses:
+        '200':
+          description: Completed.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /pets/{petId}/records/{recordId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+      - $ref: '#/components/parameters/RecordId'
+    post:
+      tags: [appointments]
+      operationId: cancelAppointment
+      summary: Mark a planned appointment as cancelled (FR-077; CL-10)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {}
+      responses:
+        '200':
+          description: Cancelled.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /pets/{petId}/health-status:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+    get:
+      tags: [records]
+      operationId: getHealthStatus
+      summary: Vaccination status per valence, active conditions, courses in progress (FR-066, FR-078; CL-06, CL-19)
+      responses:
+        '200':
+          description: Status of the pet.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    CorrelationId:
+      schema: { type: string }
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '`"v<version>"`'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    RecordId:
+      name: recordId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token (gateway or handler).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` or `INVALID_CURSOR`, with `details.issues[]`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: '`NOT_FOUND` (also for resources of another user, and for a record of another pet).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: |
+        `VERSION_CONFLICT` (details.current holds the current RecordView, FR-213) or `RESOURCE_READ_ONLY`
+        (details.reason: pet_not_active, course_has_recorded_doses, appointment_not_planned,
+        appointment_not_due, not_a_course, not_an_appointment).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED` (scope `health-write-sub`).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsAcceptanceRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED` or `FORBIDDEN` (account not active).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Throttled:
+      description: Gateway throttling.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE` after bounded retries of a transaction conflict or throttle.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    InternalError:
+      description: '`INTERNAL_ERROR`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    OccurrenceId:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}\.[0-9A-HJKMNP-TV-Z]{26}\.[0-9]{6}$'
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    PartialDate:
+      description: '`YYYY`, `YYYY-MM` or `YYYY-MM-DD` (condition "since", CL-11).'
+      type: string
+      pattern: '^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$'
+    LocalTime:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    Instant:
+      type: string
+      format: date-time
+    LeadDays:
+      type: integer
+      enum: [0, 1, 3, 7, 14, 30, 60]
+    LeadDaysList:
+      type: array
+      maxItems: 7
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/LeadDays' }
+    ReminderTitle:
+      type: string
+      minLength: 1
+      maxLength: 120
+    ShortText:
+      type: string
+      maxLength: 120
+    Notes:
+      type: string
+      maxLength: 2000
+    RecordCategory:
+      type: string
+      enum: [vaccination, antiparasitic, medication, visit, condition]
+    Valence:
+      type: string
+      description: Species list of FR-062 (`packages/shared/src/records/valences.ts`); issue `valence_not_for_species`.
+      enum:
+        - rabies
+        - distemper
+        - hepatitis
+        - parvovirus
+        - leptospirosis
+        - parainfluenza
+        - kennel_cough
+        - lyme
+        - leishmaniasis
+        - panleukopenia
+        - calicivirus
+        - herpesvirus
+        - feline_leukaemia
+        - chlamydia
+        - other
+    RabiesClassificationValue:
+      type: string
+      enum: [primary_single, primary_dose_1, primary_dose_2, booster]
+    BoosterInput:
+      description: Booster proposal (FR-065, CL-05). Only with `validUntil` (issue `booster_without_valid_until`).
+      type: object
+      additionalProperties: false
+      required: [title, dueDate, leadDays]
+      properties:
+        title: { $ref: '#/components/schemas/ReminderTitle' }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        leadDays: { $ref: '#/components/schemas/LeadDaysList' }
+    RecurrenceInput:
+      description: Owner-defined recurrence (FR-068, CL-07). No default. days 1-366, weeks 1-52, months 1-24.
+      type: object
+      additionalProperties: false
+      required: [every, unit]
+      properties:
+        every: { type: integer, minimum: 1, maximum: 366 }
+        unit: { type: string, enum: [days, weeks, months] }
+    RecurrenceReminderInput:
+      description: Required with `recurrence`; 004 rule `lead_exceeds_interval` applies.
+      type: object
+      additionalProperties: false
+      required: [title, leadDays]
+      properties:
+        title: { $ref: '#/components/schemas/ReminderTitle' }
+        leadDays: { $ref: '#/components/schemas/LeadDaysList' }
+    AppointmentReminderInput:
+      description: Default leadDays [1] (FR-076); may be empty.
+      type: object
+      additionalProperties: false
+      required: [leadDays]
+      properties:
+        leadDays: { $ref: '#/components/schemas/LeadDaysList' }
+    DoseSchedule:
+      description: CL-08. Times at least 30 minutes apart (`times_too_close`), at most 12 doses per day (`too_many_doses_per_day`).
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, times]
+          properties:
+            kind: { const: times }
+            times:
+              type: array
+              minItems: 1
+              maxItems: 12
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/LocalTime' }
+        - type: object
+          additionalProperties: false
+          required: [kind, every, firstTime]
+          properties:
+            kind: { const: every_hours }
+            every: { type: integer, minimum: 2, maximum: 72 }
+            firstTime: { $ref: '#/components/schemas/LocalTime' }
+        - type: object
+          additionalProperties: false
+          required: [kind, days, times]
+          properties:
+            kind: { const: weekdays }
+            days:
+              type: array
+              minItems: 1
+              maxItems: 7
+              uniqueItems: true
+              items: { type: integer, minimum: 1, maximum: 7, description: 'ISO weekday (1 = Monday)' }
+            times:
+              type: array
+              minItems: 1
+              maxItems: 12
+              uniqueItems: true
+              items: { $ref: '#/components/schemas/LocalTime' }
+      discriminator:
+        propertyName: kind
+    CourseEnd:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, date]
+          properties:
+            type: { const: until }
+            date: { $ref: '#/components/schemas/LocalDate' }
+        - type: object
+          additionalProperties: false
+          required: [type, count]
+          properties:
+            type: { const: days }
+            count: { type: integer, minimum: 1, maximum: 365 }
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { const: ongoing }
+      discriminator:
+        propertyName: type
+    VaccinationFields:
+      type: object
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        valences:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Valence' }
+        otherLabel: { type: string, maxLength: 60 }
+        product: { $ref: '#/components/schemas/ShortText' }
+        manufacturer: { $ref: '#/components/schemas/ShortText' }
+        batch: { type: string, maxLength: 40 }
+        vetName: { $ref: '#/components/schemas/ShortText' }
+        clinic: { $ref: '#/components/schemas/ShortText' }
+        validFrom: { $ref: '#/components/schemas/LocalDate' }
+        validUntil: { $ref: '#/components/schemas/LocalDate' }
+        rabiesClassification:
+          oneOf:
+            - $ref: '#/components/schemas/RabiesClassificationValue'
+            - type: 'null'
+        notes: { $ref: '#/components/schemas/Notes' }
+    AntiparasiticFields:
+      type: object
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        type: { type: string, enum: [internal, external, combined, echinococcus] }
+        product: { $ref: '#/components/schemas/ShortText' }
+        time: { $ref: '#/components/schemas/LocalTime' }
+        administeredBy: { type: string, enum: [owner, vet] }
+        vetName: { $ref: '#/components/schemas/ShortText' }
+        clinic: { $ref: '#/components/schemas/ShortText' }
+        notes: { $ref: '#/components/schemas/Notes' }
+    MedicationFields:
+      type: object
+      properties:
+        medication: { $ref: '#/components/schemas/ShortText' }
+        dosageText:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Stored and returned byte for byte (no trim, no normalisation, never parsed; FR-073).
+        route: { type: string, enum: [oral, topical, injection, eye, ear, other] }
+        schedule: { $ref: '#/components/schemas/DoseSchedule' }
+        start: { $ref: '#/components/schemas/LocalDate' }
+        end: { $ref: '#/components/schemas/CourseEnd' }
+        prescriber: { $ref: '#/components/schemas/ShortText' }
+        doseEmails: { type: boolean, default: false }
+        notes: { $ref: '#/components/schemas/Notes' }
+    VisitFields:
+      type: object
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        time: { $ref: '#/components/schemas/LocalTime' }
+        visitType: { type: string, enum: [check_up, consultation, emergency, surgery, dental, test, other] }
+        reason: { type: string, maxLength: 500 }
+        vetName: { $ref: '#/components/schemas/ShortText' }
+        clinic: { $ref: '#/components/schemas/ShortText' }
+        notes: { $ref: '#/components/schemas/Notes' }
+    ConditionFields:
+      type: object
+      properties:
+        name: { $ref: '#/components/schemas/ShortText' }
+        conditionType: { type: string, enum: [allergy, intolerance, chronic, other] }
+        since: { $ref: '#/components/schemas/PartialDate' }
+        status: { type: string, enum: [active, resolved], default: active }
+        resolvedOn: { $ref: '#/components/schemas/LocalDate' }
+        notes: { $ref: '#/components/schemas/Notes' }
+    RecordCreate:
+      description: |
+        Discriminated by `category`. Unknown keys are refused (`vetContactId` and document links arrive in 006).
+        Issue codes: required, too_long, invalid_characters, out_of_range, date_in_future, date_in_past,
+        valence_not_for_species, duplicate_valence, valid_from_before_date, valid_until_not_after_date,
+        valid_until_not_after_valid_from, classification_not_rabies, booster_without_valid_until,
+        type_not_for_species, lead_exceeds_interval, duplicate_lead, end_before_start, times_too_close,
+        too_many_doses_per_day, unrecognized_keys.
+      oneOf:
+        - allOf:
+            - $ref: '#/components/schemas/VaccinationFields'
+            - type: object
+              required: [category, date, valences]
+              properties:
+                category: { const: vaccination }
+                booster:
+                  oneOf:
+                    - $ref: '#/components/schemas/BoosterInput'
+                    - type: 'null'
+        - allOf:
+            - $ref: '#/components/schemas/AntiparasiticFields'
+            - type: object
+              required: [category, date, type, administeredBy]
+              description: echinococcus requires time, vetName and clinic (one `required` issue per field).
+              properties:
+                category: { const: antiparasitic }
+                recurrence: { $ref: '#/components/schemas/RecurrenceInput' }
+                reminder: { $ref: '#/components/schemas/RecurrenceReminderInput' }
+        - allOf:
+            - $ref: '#/components/schemas/MedicationFields'
+            - type: object
+              required: [category, medication, dosageText, schedule, start, end]
+              properties:
+                category: { const: medication }
+        - allOf:
+            - $ref: '#/components/schemas/VisitFields'
+            - type: object
+              required: [category, status, date, visitType]
+              description: status completed → date ≤ today (`date_in_future`); planned → time required and date-time after now (`date_in_past`).
+              properties:
+                category: { const: visit }
+                status: { type: string, enum: [completed, planned] }
+                reminder: { $ref: '#/components/schemas/AppointmentReminderInput' }
+        - allOf:
+            - $ref: '#/components/schemas/ConditionFields'
+            - type: object
+              required: [category, name, conditionType]
+              properties:
+                category: { const: condition }
+      discriminator:
+        propertyName: category
+    RecordPatch:
+      description: |
+        Discriminated by `category` (must equal the stored one). At least one field (`no_changes`). Not editable:
+        category, origin, linked series. Courses: `schedule` and `start` only while no dose is recorded
+        (409 `course_has_recorded_doses`); `end` not before the latest recorded dose, a shortening into the past
+        answers `use_stop`. Planned visits: a date or time change reschedules the appointment reminder.
+        Conditions: `status: resolved` sets `resolvedOn` (default today).
+      oneOf:
+        - allOf:
+            - $ref: '#/components/schemas/VaccinationFields'
+            - type: object
+              required: [category]
+              properties:
+                category: { const: vaccination }
+        - allOf:
+            - $ref: '#/components/schemas/AntiparasiticFields'
+            - type: object
+              required: [category]
+              properties:
+                category: { const: antiparasitic }
+        - allOf:
+            - $ref: '#/components/schemas/MedicationFields'
+            - type: object
+              required: [category]
+              properties:
+                category: { const: medication }
+        - allOf:
+            - $ref: '#/components/schemas/VisitFields'
+            - type: object
+              required: [category]
+              properties:
+                category: { const: visit }
+        - allOf:
+            - $ref: '#/components/schemas/ConditionFields'
+            - type: object
+              required: [category]
+              properties:
+                category: { const: condition }
+      discriminator:
+        propertyName: category
+    StopCourseInput:
+      type: object
+      additionalProperties: false
+      required: [stoppedOn]
+      properties:
+        stoppedOn:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: From `start` to today; not before the latest recorded dose (`stop_before_recorded_dose`).
+        reason: { type: string, maxLength: 200 }
+    CompleteAppointmentInput:
+      description: Visit fields prefilled by the UI from the appointment; `date` ≤ today; allowed from the appointment day (409 `appointment_not_due` before).
+      type: object
+      additionalProperties: false
+      required: [date, visitType]
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        time: { $ref: '#/components/schemas/LocalTime' }
+        visitType: { type: string, enum: [check_up, consultation, emergency, surgery, dental, test, other] }
+        reason: { type: string, maxLength: 500 }
+        vetName: { $ref: '#/components/schemas/ShortText' }
+        clinic: { $ref: '#/components/schemas/ShortText' }
+        notes: { $ref: '#/components/schemas/Notes' }
+    Origin:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, enum: [manual, ai-import] }
+        importId: { $ref: '#/components/schemas/Id26' }
+        confirmedAt: { $ref: '#/components/schemas/Instant' }
+        sourceDocumentId: { $ref: '#/components/schemas/Id26' }
+    RabiesClassificationView:
+      type: object
+      additionalProperties: false
+      required: [value, source, provisional]
+      properties:
+        value: { type: string, enum: [primary_single, primary_dose_1, primary_dose_2, booster, primary, unknown] }
+        source: { type: string, enum: [user, computed] }
+        provisional: { type: boolean, description: true until 009 replaces the classifier (CL-04) }
+    LinkedReminder:
+      type: object
+      additionalProperties: false
+      required: [seriesId, kind, state, managed]
+      properties:
+        seriesId: { $ref: '#/components/schemas/Id26' }
+        kind: { type: string, enum: [reminder, dose, appointment] }
+        state: { type: string, enum: [active, ended, cancelled] }
+        managed: { type: boolean, description: true for dose and appointment series (deleted with the record) }
+        nextDueDate: { $ref: '#/components/schemas/LocalDate' }
+    DocumentLink:
+      description: Filled by 006 (always an empty array in 005).
+      type: object
+      additionalProperties: true
+      required: [docId]
+      properties:
+        docId: { $ref: '#/components/schemas/Id26' }
+    CourseStatus:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: { type: string, enum: [active, ended, stopped] }
+        stoppedOn: { $ref: '#/components/schemas/LocalDate' }
+        stopReason: { type: string }
+        lastDay: { $ref: '#/components/schemas/LocalDate' }
+        nextDose:
+          type: object
+          additionalProperties: false
+          required: [occurrenceId, dueDate, dueTime]
+          properties:
+            occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+            dueDate: { $ref: '#/components/schemas/LocalDate' }
+            dueTime: { $ref: '#/components/schemas/LocalTime' }
+        hasRecordedDoses: { type: boolean }
+        doseSeriesId: { $ref: '#/components/schemas/Id26' }
+    RecordView:
+      description: |
+        Every stored field of the category (same names as RecordCreate, `dosageText` byte for byte) plus the
+        common and computed fields below. `documents`, `linkedReminders` and `warnings` are always present.
+      type: object
+      additionalProperties: true
+      required: [recordId, petId, category, date, origin, documents, linkedReminders, warnings, createdAt, updatedAt, version]
+      properties:
+        recordId: { $ref: '#/components/schemas/Id26' }
+        petId: { $ref: '#/components/schemas/Id26' }
+        category: { $ref: '#/components/schemas/RecordCategory' }
+        date: { $ref: '#/components/schemas/LocalDate' }
+        origin: { $ref: '#/components/schemas/Origin' }
+        documents:
+          type: array
+          items: { $ref: '#/components/schemas/DocumentLink' }
+        linkedReminders:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/LinkedReminder' }
+        warnings:
+          type: array
+          items: { type: string, enum: [echinococcus_owner_not_counted] }
+        rabiesClassification: { $ref: '#/components/schemas/RabiesClassificationView' }
+        countsForTravel:
+          type: boolean
+          description: Antiparasitic echinococcus only, `echinococcusCountsForTravel` (FR-069; read by 010).
+        course: { $ref: '#/components/schemas/CourseStatus' }
+        status:
+          type: string
+          description: visit planned|completed|cancelled; condition active|resolved.
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        updatedAt: { $ref: '#/components/schemas/Instant' }
+        version: { type: integer, minimum: 1 }
+    TimelineItem:
+      type: object
+      additionalProperties: false
+      required: [recordId, category, date, title, origin, hasReminder, updatedAt, version]
+      properties:
+        recordId: { $ref: '#/components/schemas/Id26' }
+        category: { $ref: '#/components/schemas/RecordCategory' }
+        date: { $ref: '#/components/schemas/LocalDate' }
+        time: { $ref: '#/components/schemas/LocalTime' }
+        title: { type: string, description: 'product or valences, type + product, medication, visit type + reason, condition name' }
+        subtitle: { type: string }
+        status: { type: string }
+        origin: { type: string, enum: [manual, ai-import] }
+        hasReminder: { type: boolean }
+        updatedAt: { $ref: '#/components/schemas/Instant' }
+        version: { type: integer, minimum: 1 }
+    TimelinePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/TimelineItem' }
+        nextCursor: { type: string }
+    Dose:
+      type: object
+      additionalProperties: false
+      required: [occurrenceId, seq, dueDate, dueTime, state, projected]
+      properties:
+        occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+        seq: { type: integer, minimum: 1 }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime: { $ref: '#/components/schemas/LocalTime' }
+        state: { type: string, enum: [given, skipped, due, upcoming, not_recorded, cancelled] }
+        completedAt: { $ref: '#/components/schemas/Instant' }
+        skipReason: { type: string }
+        current: { type: boolean }
+        projected: { type: boolean }
+        version: { type: integer, minimum: 0 }
+    DoseList:
+      type: object
+      additionalProperties: false
+      required: [recordId, medication, dosageText, items, today]
+      properties:
+        recordId: { $ref: '#/components/schemas/Id26' }
+        medication: { type: string }
+        dosageText: { type: string }
+        today: { $ref: '#/components/schemas/LocalDate' }
+        items:
+          type: array
+          maxItems: 1104
+          items: { $ref: '#/components/schemas/Dose' }
+    ValenceStatus:
+      type: object
+      additionalProperties: false
+      required: [valence, status, recordId]
+      properties:
+        valence: { $ref: '#/components/schemas/Valence' }
+        otherLabel: { type: string }
+        status: { type: string, enum: [up_to_date, expiring, expired, no_end_date] }
+        validUntil: { $ref: '#/components/schemas/LocalDate' }
+        daysLeft: { type: integer }
+        recordId: { $ref: '#/components/schemas/Id26' }
+    ActiveCondition:
+      type: object
+      additionalProperties: false
+      required: [recordId, name, conditionType]
+      properties:
+        recordId: { $ref: '#/components/schemas/Id26' }
+        name: { type: string }
+        conditionType: { type: string, enum: [allergy, intolerance, chronic, other] }
+        since: { $ref: '#/components/schemas/PartialDate' }
+    ActiveCourse:
+      type: object
+      additionalProperties: false
+      required: [recordId, medication, dosageText, course]
+      properties:
+        recordId: { $ref: '#/components/schemas/Id26' }
+        medication: { type: string }
+        dosageText: { type: string }
+        course: { $ref: '#/components/schemas/CourseStatus' }
+    RabiesSlot:
+      description: Status slot of FR-042 / FR-154. Always `unknown` in 005; 009 adds values and fields.
+      type: object
+      additionalProperties: true
+      required: [status]
+      properties:
+        status: { type: string, enum: [unknown] }
+    HealthStatus:
+      type: object
+      additionalProperties: false
+      required: [today, vaccinations, conditions, courses, rabies]
+      properties:
+        today: { $ref: '#/components/schemas/LocalDate' }
+        vaccinations:
+          type: array
+          items: { $ref: '#/components/schemas/ValenceStatus' }
+        conditions:
+          type: array
+          items: { $ref: '#/components/schemas/ActiveCondition' }
+        courses:
+          type: array
+          items: { $ref: '#/components/schemas/ActiveCourse' }
+        rabies: { $ref: '#/components/schemas/RabiesSlot' }
+    DashboardItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, seriesId, petId, category, title, dueDate, state, actions]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [reminder, appointment, dose, course] }
+        occurrenceId: { $ref: '#/components/schemas/OccurrenceId' }
+        seriesId: { $ref: '#/components/schemas/Id26' }
+        petId: { $ref: '#/components/schemas/Id26' }
+        category:
+          type: string
+          enum: [vaccination, antiparasitic, medication, appointment, travel, weight, other]
+        title: { type: string }
+        dosageText: { type: string }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime: { $ref: '#/components/schemas/LocalTime' }
+        state: { type: string, enum: [scheduled, due_soon, due_today, overdue] }
+        snoozedUntil: { $ref: '#/components/schemas/LocalDate' }
+        recordId: { $ref: '#/components/schemas/Id26' }
+        doseCount: { type: integer, minimum: 1, description: kind course in a week group }
+        projected: { type: boolean }
+        version: { type: integer, minimum: 0 }
+        actions:
+          type: array
+          items:
+            type: string
+            enum: [done, snooze, open, given, skipped, open_course, complete_appointment, cancel_appointment]
+    DashboardPet:
+      type: object
+      additionalProperties: false
+      required: [petId, rabies, overdueCount, next]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        rabies: { $ref: '#/components/schemas/RabiesSlot' }
+        overdueCount: { type: integer, minimum: 0 }
+        next:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/DashboardItem' }
+    DashboardWeek:
+      type: object
+      additionalProperties: false
+      required: [weekStart, items]
+      properties:
+        weekStart: { $ref: '#/components/schemas/LocalDate' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DashboardItem' }
+    DashboardResponse:
+      description: |
+        Names, photos and species come from `GET /v1/pets` (003). `trips` (010, FR-046) and `imports`
+        (007, FR-047) are reserved optional fields, absent in 005; their item schemas are defined by those slices.
+      type: object
+      additionalProperties: false
+      required: [today, pets, needsAttention, upcoming, hasArchivedPets]
+      properties:
+        today: { $ref: '#/components/schemas/LocalDate' }
+        pets:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/DashboardPet' }
+        hasArchivedPets: { type: boolean }
+        needsAttention:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/DashboardItem' }
+        upcoming:
+          type: array
+          maxItems: 6
+          items: { $ref: '#/components/schemas/DashboardWeek' }
+        truncated: { type: boolean }
+        trips:
+          type: array
+          description: Reserved for 010 (FR-046).
+          items: { type: object }
+        imports:
+          type: array
+          description: Reserved for 007 (FR-047).
+          items: { type: object }
+    Deleting:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { const: deleting }
+    ChangesTo004Schemas:
+      description: |
+        Documentation only (mirrored in `packages/shared/src/api/reminders.ts`; every addition is optional):
+        - ReminderSeries.kind: enum [reminder, dose, appointment] (was literal reminder); new optional
+          `managed` (boolean), `doseSchedule` (DoseSchedule), `courseStart`, `courseEnd` (LocalDate), `dosageText`.
+        - Occurrence: optional `completedAt` (Instant).
+        - OccurrenceDetail: optional `record { recordId, category, title, dosageText?, status? }`; the actions enum
+          gains `complete_appointment`, `cancel_appointment`, `open_course`.
+        - CalendarItem.kind emits `appointment` and `dose` (open string already); optional `recordId`, `dosageText`.
+        - RESOURCE_READ_ONLY reasons gain `managed_by_record`, `dose_in_future`, `dose_not_current`.
+      type: object
+    ErrorCode:
+      type: string
+      description: Unchanged from 004 (no new code in 005).
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path: { type: string }
+        code:
+          type: string
+          description: |
+            Refine `params.code` or Zod code. 005 codes: valence_not_for_species, duplicate_valence,
+            valid_from_before_date, valid_until_not_after_date, valid_until_not_after_valid_from,
+            classification_not_rabies, booster_without_valid_until, type_not_for_species, date_in_past,
+            end_before_start, times_too_close, too_many_doses_per_day, stop_before_recorded_dose, use_stop,
+            reminders_choice_required, invalid_category, duplicate_category; reused from 004: required, too_long,
+            invalid_characters, out_of_range, date_in_future, lead_exceeds_interval, duplicate_lead, range_inverted,
+            range_too_large, no_changes.
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              enum:
+                - pet_not_active
+                - occurrence_closed
+                - occurrence_not_current
+                - managed_by_record
+                - dose_in_future
+                - dose_not_current
+                - course_has_recorded_doses
+                - appointment_not_planned
+                - appointment_not_due
+                - not_a_course
+                - not_an_appointment
+            current:
+              description: Current resource on VERSION_CONFLICT (RecordView for record routes).
+              type: object
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
