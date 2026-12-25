@@ -29,6 +29,7 @@ import {
   type CodeSource,
   type IdentityRuntime,
 } from './helpers.ts';
+import { acknowledgePending } from '../account/helpers.ts';
 
 /**
  * [US-001] [US-002] [US-003] [US-005] [US-006] [US-015] [FR-001] [FR-003] [FR-004] [FR-005] [FR-007] [FR-008]
@@ -157,6 +158,8 @@ describe.skipIf(!enabled)('identity acceptance (dev)', { timeout: 180_000 }, () 
         'privacy',
         'terms',
       ]);
+      // The web client acknowledges the pending documents (DISC-1) first; the guard answers 409 until then (MFA, password).
+      await acknowledgePending(rt, tokenA);
     });
 
     it('[FR-005] existing email: same status and body as a new sign-up, >= 1 s, no second account', async () => {
