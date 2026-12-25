@@ -319,12 +319,14 @@ export interface UpdateRecordInput {
   now: string;
 }
 
-/**
- * `UpdateItem ... ConditionExpression #version = :expected AND #ownerId = :sub`,
- * `SET ..., #version = #version + :one, #updatedAt`, `ReturnValues: ALL_NEW`.
- * Throws `NotFoundError` or `RecordVersionConflict`.
- */
-export async function updateRecordItem(input: UpdateRecordInput): Promise<RecordItem> {
+interface UpdateParts {
+  UpdateExpression: string;
+  ExpressionAttributeNames: Record<string, string>;
+  ExpressionAttributeValues: Record<string, unknown>;
+}
+
+/** `SET ..., #version = #version + :one, #updatedAt` (+ `REMOVE`) of an update of a record. */
+function updateParts(input: UpdateRecordInput): UpdateParts {
   const names: Record<string, string> = {
     '#ownerId': 'ownerId',
     '#version': 'version',
@@ -351,15 +353,26 @@ export async function updateRecordItem(input: UpdateRecordInput): Promise<Record
     removes.push(`#f${n}`);
     n += 1;
   }
+  return {
+    UpdateExpression: `SET ${sets.join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`,
+    ExpressionAttributeNames: names,
+    ExpressionAttributeValues: values,
+  };
+}
+
+/**
+ * `UpdateItem ... ConditionExpression #version = :expected AND #ownerId = :sub`,
+ * `SET ..., #version = #version + :one, #updatedAt`, `ReturnValues: ALL_NEW`.
+ * Throws `NotFoundError` or `RecordVersionConflict`.
+ */
+export async function updateRecordItem(input: UpdateRecordInput): Promise<RecordItem> {
   try {
     const out = await getDocClient().send(
       new UpdateCommand({
         TableName: mainTableName(),
         Key: keys.healthRecord(input.petId, input.recordId),
-        UpdateExpression: `SET ${sets.join(', ')}${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`,
+        ...updateParts(input),
         ConditionExpression: RECORD_CONDITION,
-        ExpressionAttributeNames: names,
-        ExpressionAttributeValues: values,
         ReturnValues: 'ALL_NEW',
         ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       }),
@@ -368,6 +381,62 @@ export async function updateRecordItem(input: UpdateRecordInput): Promise<Record
   } catch (err) {
     return mapConditionFailure(err, input.sub);
   }
+}
+
+type TransactItem = NonNullable<Parameters<typeof transact>[0]>[number];
+
+/**
+ * The same update as a `TransactWriteItems` item (T014: the record and its dose or appointment series change together).
+ * `requireStatus` adds `#status = :requiredStatus` (complete and cancel need a `planned` visit). A failed condition is
+ * mapped by the caller with `recordFailureOf` (first reasons of the cancellation).
+ */
+export function recordUpdateTransactItem(
+  input: UpdateRecordInput & { requireStatus?: string },
+): TransactItem {
+  const parts = updateParts(input);
+  const names = { ...parts.ExpressionAttributeNames };
+  const values = { ...parts.ExpressionAttributeValues };
+  let condition = RECORD_CONDITION;
+  if (input.requireStatus !== undefined) {
+    names['#reqStatus'] = 'status';
+    values[':requiredStatus'] = input.requireStatus;
+    condition += ' AND #reqStatus = :requiredStatus';
+  }
+  return {
+    Update: {
+      TableName: mainTableName(),
+      Key: keys.healthRecord(input.petId, input.recordId),
+      UpdateExpression: parts.UpdateExpression,
+      ConditionExpression: condition,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+      ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+    },
+  };
+}
+
+/** The record as it is after an `UpdateItem` (a transaction does not return it): same set, remove and version bump. */
+export function applyRecordUpdate(
+  stored: RecordItem,
+  set: Record<string, unknown>,
+  remove: readonly string[],
+  nowIso: string,
+): RecordItem {
+  const out: RecordItem = {
+    ...stored,
+    ...set,
+    updatedAt: nowIso,
+    version: Number(stored.version) + 1,
+  };
+  for (const name of remove) delete out[name];
+  return out;
+}
+
+/** A failed record item of a transaction: no item or another owner is 404, else `RecordVersionConflict` with the item. */
+export function recordFailureOf(reason: { item?: RecordItem | undefined }, sub: string): never {
+  const current = reason.item;
+  if (current?.ownerId !== sub) throw new NotFoundError();
+  throw new RecordVersionConflict(current);
 }
 
 /** `DeleteItem` conditioned on the owner and the version (the record is deleted LAST, CL-14). */

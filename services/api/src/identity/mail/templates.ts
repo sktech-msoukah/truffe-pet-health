@@ -11,7 +11,13 @@ import { IntlMessageFormat } from 'intl-messageformat';
 const catalogue = resources.fr.email;
 
 /** Groups of the `email` namespace rendered by 004 `notifications/templates.ts`, not by this mailer. */
-const NOTIFICATION_EMAIL_GROUPS = ['reminderState', 'reminder', 'digest', 'unsubscribe'] as const;
+const NOTIFICATION_EMAIL_GROUPS = [
+  'reminderState',
+  'reminder',
+  'digest',
+  'unsubscribe',
+  'dose',
+] as const;
 type NotificationEmailGroup = (typeof NOTIFICATION_EMAIL_GROUPS)[number];
 
 /** Template names of the `email` namespace (everything but `common` and the 004 notification groups). */

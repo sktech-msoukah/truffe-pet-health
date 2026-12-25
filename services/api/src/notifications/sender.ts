@@ -23,6 +23,13 @@
 // `parkFailedGroup` (10.2 A) is the sweep's way to move a group that THREW aside (`groupFailures`, retry 10 minutes
 // later, `SENDER_ERROR` after 3 or after 24 h): the sender owns every entry write.
 //
+// Dose chain (005 CL-09, A8): when the entry of dose k is processed, the sender calls the registered hook
+// (`registerDoseChain()`, `advanceDoseChain` of the dose engine) so that `currentSeq` moves to the next dose. The hook
+// runs after a successful `finalise` (sent or skipped, whatever the reason except `NOT_PENDING`, `PET_NOT_ACTIVE`,
+// `USER_NOT_ACTIVE`, which are never registered), and as soon as the in-app outcome is stored when the email is
+// re-queued, moved aside or deferred (dose emails are not retried: accepted, SES is off). A failing hook is logged
+// (`DoseChainAdvanced`, outcome `error`) and never fails the batch; `reseedDoseChain` heals a stale chain.
+//
 // Degraded paths: NO_SENDER and NOT_ALLOW_LISTED mark the marker and the entries `skipped` (no retry); the in-app
 // notifications are kept. The address comes from Cognito `AdminGetUser` at send time (OQ-9, D14): never stored,
 // never logged. Logs carry counts and ids only.
@@ -53,8 +60,13 @@ import { conditionFailedItem } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { DEFAULT_TIME_ZONE } from '../platform/owner-context.ts';
 import { logger, metrics } from '../platform/logger.ts';
+import {
+  advanceDoseChain,
+  type AdvanceDoseChainInput,
+  type AdvanceDoseChainResult,
+} from '../reminders/doses.ts';
 import { computeDigest, isDigestEmpty, scheduleNextDigest } from './digest.ts';
-import { DEFAULT_SEND_TIME } from './materialise.ts';
+import { DEFAULT_SEND_TIME, DOSE_SERIES_PROJECTION, doseSendOf } from './materialise.ts';
 import {
   renderReminderEmail,
   type DigestSection,
@@ -73,6 +85,28 @@ export const GROUP_RETRY_DELAY_MS = 600_000;
 const CATCH_UP_MS = 24 * 3_600_000;
 const SLOT_MS = 5 * 60_000;
 const BATCH_GET_MAX = 100;
+
+// ---------------------------------------------------------------------------
+// Dose chain hook (registered explicitly: `sideEffects: false` bundles drop bare imports, check-bundles asserts it)
+// ---------------------------------------------------------------------------
+
+export type DoseChainHook = (input: AdvanceDoseChainInput) => Promise<AdvanceDoseChainResult>;
+
+/** Marker string of the registration (asserted in the notification-sweep bundle by `check-bundles`). */
+export const DOSE_CHAIN_MARKER = 'notifications.dose-chain-hook';
+
+let doseChainHook: DoseChainHook | undefined;
+
+/** Registers the dose-chain hook (`advanceDoseChain` by default). Call at module load of the sweep handler. */
+export function registerDoseChain(hook: DoseChainHook = advanceDoseChain): string {
+  doseChainHook = hook;
+  return DOSE_CHAIN_MARKER;
+}
+
+/** Tests: removes the hook. */
+export function resetDoseChain(): void {
+  doseChainHook = undefined;
+}
 
 // ---------------------------------------------------------------------------
 // Dependencies and pacing
@@ -235,6 +269,8 @@ interface Deliverable {
     dueDate: string;
     dueTime?: string;
     snoozedUntil: string | null;
+    /** Dose of a medication course: the dosage text is shown verbatim (DISC-5). */
+    dosageText?: string;
   };
 }
 
@@ -355,6 +391,35 @@ interface Ctx {
   result: GroupResult;
   account?: AccountEmail | undefined;
   accountRead: boolean;
+  /** Dose entries (by sort key) whose chain may advance once they are processed; never `NOT_PENDING` ones. */
+  doses: Map<string, DoseRef>;
+  /** Entries whose chain step already ran in this group. */
+  chained: Set<string>;
+}
+
+interface DoseRef {
+  petId: string;
+  seriesId: string;
+  seq: number;
+}
+
+/** Runs the dose-chain step of a processed dose entry (A8). Never throws: the batch must not fail on it. */
+async function advanceChain(ctx: Ctx, e: Entry): Promise<void> {
+  const ref = ctx.doses.get(e.sk);
+  if (ref === undefined || doseChainHook === undefined || ctx.chained.has(e.sk)) return;
+  ctx.chained.add(e.sk);
+  try {
+    await doseChainHook({ sub: ctx.sub, ...ref, now: ctx.now });
+  } catch (error) {
+    logger.error('dose chain step failed', {
+      event: 'DoseChainAdvanced',
+      outcome: 'error',
+      petId: ref.petId,
+      seriesId: ref.seriesId,
+      seq: ref.seq,
+      errorName: error instanceof Error ? error.name : 'unknown',
+    });
+  }
 }
 
 const GUARD = '#status = :pending AND #slot = :slot';
@@ -400,12 +465,13 @@ async function finalise(
     );
     if (sent) ctx.result.entries += 1;
     else ctx.result.skipped += 1;
-    return true;
   } catch (error) {
     if (!isConditionFailed(error)) throw error;
     ctx.result.replanned += 1;
     return false;
   }
+  await advanceChain(ctx, e);
+  return true;
 }
 
 /** Re-queues a failed-email entry in a later slot through GSI2 only; `slot` is unchanged (F-05). */
@@ -442,7 +508,9 @@ async function requeue(ctx: Ctx, e: Entry, attempts: number): Promise<void> {
   } catch (error) {
     if (!isConditionFailed(error)) throw error;
     ctx.result.replanned += 1;
+    return;
   }
+  await advanceChain(ctx, e);
 }
 
 /** Lazy re-plan move (5.3): the new slot is in the future. */
@@ -636,6 +704,8 @@ const leadDaysOf = (e: Entry): number | undefined => {
   return typeof lead === 'number' ? lead : undefined;
 };
 
+const DOSE_TITLE_KEY = 'notifications.dose.due';
+
 const NOTIF_TYPE: Record<string, { type: string; titleKey: string }> = {
   reminder: { type: 'reminder', titleKey: 'notifications.reminder.lead' },
   followup: { type: 'reminder_followup', titleKey: 'notifications.reminder.followup' },
@@ -706,6 +776,8 @@ export async function processUserGroup(
     profile: profile ?? fallback,
     result,
     accountRead: false,
+    doses: new Map(),
+    chained: new Set(),
   };
 
   // 1. user not active (deleting, disabled, missing): skip everything, write nothing else (FR-024, US-011).
@@ -717,22 +789,55 @@ export async function processUserGroup(
 
   // 2. lazy re-plan (5.3, F-02)
   const live: Entry[] = [];
+  const isStale = (e: Entry): boolean =>
+    e.computedWith !== undefined &&
+    (e.computedWith.timeZone !== profile.timeZone || e.computedWith.sendTime !== profile.sendTime);
+  // A stale dose entry is re-planned with the dose engine's `doseSendSlot` (A3), never with plain `localToUtc`: the
+  // series of the stale lead-0 entries are read first.
+  const staleSeries = await batchGet(
+    entries.flatMap((e) =>
+      isStale(e) && e.occurrenceId !== undefined && e.sk.endsWith('#L000')
+        ? [
+            keys.reminderSeries(
+              decodeOccurrenceRef(e.occurrenceId).petId,
+              decodeOccurrenceRef(e.occurrenceId).seriesId,
+            ),
+          ]
+        : [],
+    ),
+    DOSE_SERIES_PROJECTION,
+    { '#kind': 'kind' },
+  );
+  const resend = (e: Entry) => {
+    if (e.occurrenceId !== undefined && e.sk.endsWith('#L000')) {
+      const ref = decodeOccurrenceRef(e.occurrenceId);
+      const key = keys.reminderSeries(ref.petId, ref.seriesId);
+      const series = staleSeries.get(`${key.PK}|${key.SK}`);
+      if (series?.kind === 'dose') {
+        const dose = doseSendOf(sub, series, ref.seq, profile);
+        if (dose !== null) return { send: dose, dose: ref };
+      }
+    }
+    return {
+      send: computeSend(e.localDate, e.localTime ?? profile.sendTime, profile.timeZone),
+      dose: undefined,
+    };
+  };
   for (const e of entries) {
-    const stale =
-      e.computedWith !== undefined &&
-      (e.computedWith.timeZone !== profile.timeZone ||
-        e.computedWith.sendTime !== profile.sendTime);
-    if (!stale) {
+    if (!isStale(e)) {
       live.push(e);
       continue;
     }
-    const send = computeSend(e.localDate, e.localTime ?? profile.sendTime, profile.timeZone);
+    const { send, dose } = resend(e);
     if (send.slot === e.slot) live.push(e);
     else if (send.slot > currentSlot) await moveEntry(ctx, e, send);
     else if (slotToDate(send.slot).getTime() >= now.getTime() - CATCH_UP_MS) {
       e.eff = send.slot;
       live.push(e);
-    } else await finalise(ctx, e, skipAll(e, 'TOO_LATE'), 'TOO_LATE');
+    } else {
+      if (dose !== undefined) ctx.doses.set(e.sk, dose);
+      await finalise(ctx, e, skipAll(e, 'TOO_LATE'), 'TOO_LATE');
+    }
   }
   if (live.length === 0) return result;
 
@@ -747,8 +852,8 @@ export async function processUserGroup(
       keys.reminderSeries(ref.petId, ref.seriesId),
       keys.pet(ref.petId),
     ]),
-    'PK, SK, #state, #status, #name, title, dueDate, dueTime, snoozedUntil, ownerId',
-    { '#state': 'state', '#status': 'status', '#name': 'name' },
+    'PK, SK, #state, #status, #name, title, dueDate, dueTime, snoozedUntil, ownerId, #kind, dosageText',
+    { '#state': 'state', '#status': 'status', '#name': 'name', '#kind': 'kind' },
   );
 
   const deliverable: Deliverable[] = [];
@@ -788,12 +893,23 @@ export async function processUserGroup(
           dueDate: view.dueDate,
           ...(str(occ.dueTime) === undefined ? {} : { dueTime: str(occ.dueTime)! }),
           snoozedUntil: view.snoozedUntil,
+          ...(series.kind === 'dose' && str(series.dosageText) !== undefined
+            ? { dosageText: str(series.dosageText)! }
+            : {}),
         },
+        dose:
+          series.kind === 'dose'
+            ? { petId: ref.petId, seriesId: ref.seriesId, seq: ref.seq }
+            : undefined,
       };
     })();
     if (reason.reason !== undefined)
       await finalise(ctx, e, skipAll(e, reason.reason), reason.reason);
-    else if (reason.data !== undefined) deliverable.push({ entry: e, data: reason.data });
+    else if (reason.data !== undefined) {
+      // NOT_PENDING and PET_NOT_ACTIVE never reach here: their entries are not registered, so the chain stays put.
+      if (reason.dose !== undefined) ctx.doses.set(e.sk, reason.dose);
+      deliverable.push({ entry: e, data: reason.data });
+    }
   }
 
   // 4 to 6 per planned slot, oldest first (a retried entry keeps its own slot, never merged with another)
@@ -878,16 +994,20 @@ async function processSlot(
     const e = d.entry;
     const meta = NOTIF_TYPE[e.kind] ?? NOTIF_TYPE.reminder!;
     const lead = leadDaysOf(e);
+    const dosage = d.data!.dosageText;
+    // A dose (CL-09): its own title key; the dosage travels as a param, byte for byte (DISC-5 is in the catalogue).
+    const dose = dosage !== undefined && d.data!.dueTime !== undefined;
     return {
       sub,
       type: meta.type,
       at: slotToDate(slot).toISOString(),
       dedupeKey: `${e.sk}#${slot}`,
-      titleKey: meta.titleKey,
+      titleKey: dose ? DOSE_TITLE_KEY : meta.titleKey,
       params: {
         occurrenceId: e.occurrenceId ?? '',
         dueDate: d.data!.dueDate,
-        ...(lead === undefined ? {} : { leadDays: lead }),
+        ...(dose ? { dueTime: d.data!.dueTime!, dosageText: dosage } : {}),
+        ...(lead === undefined || dose ? {} : { leadDays: lead }),
         petName: d.data!.petName,
         title: d.data!.title,
       },
@@ -954,6 +1074,7 @@ async function processSlot(
       title: d.data!.title,
       dueDate: d.data!.dueDate,
       ...(d.data!.dueTime === undefined ? {} : { dueTime: d.data!.dueTime }),
+      ...(d.data!.dosageText === undefined ? {} : { dosageText: d.data!.dosageText }),
       state: stateLabel(d, today),
     }));
   const content = renderReminderEmail({
@@ -1091,7 +1212,9 @@ async function moveAside(ctx: Ctx, e: Entry, retrySlot: string): Promise<void> {
   } catch (error) {
     if (!isConditionFailed(error)) throw error;
     ctx.result.replanned += 1;
+    return;
   }
+  await advanceChain(ctx, e);
 }
 
 /**
@@ -1131,7 +1254,9 @@ async function deferEntry(ctx: Ctx, e: Entry): Promise<void> {
   } catch (error) {
     if (!isConditionFailed(error)) throw error;
     ctx.result.replanned += 1;
+    return;
   }
+  await advanceChain(ctx, e);
 }
 
 /**

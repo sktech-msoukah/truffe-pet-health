@@ -5,7 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDocClient } from '../platform/ddb.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { FakeTable } from './fake-table.ts';
+import type * as Doses from '../reminders/doses.ts';
+import { DOSE_SERIES } from '../reminders/test-helpers.ts';
+import { CLOCK, SUB, seedDose, seedPet, seedProfile } from './scenario.ts';
 import { createSweepDeps, handler, parseSweepEvent } from './sweep-handler.ts';
+import { DOSE_CHAIN_MARKER, processUserGroup, type SenderDeps } from './sender.ts';
+
+const advanceDoseChain = vi.hoisted(() => vi.fn());
+vi.mock('../reminders/doses.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof Doses>()),
+  advanceDoseChain,
+}));
 
 const ddb = mockClient(DynamoDBDocumentClient);
 let table: FakeTable;
@@ -65,5 +75,27 @@ describe('sweep handler', () => {
     await expect(
       handler({ mode: 'test', onlySub: 'u', slots: ['2026-11-24T08:00'] }, { awsRequestId: 'r1' }),
     ).rejects.toThrow(/disabled/);
+  });
+});
+
+describe('[FR-071] dose chain registration (T013)', () => {
+  it('[FR-071] loading the sweep handler registers the dose chain: the sender advances it after a dose', async () => {
+    advanceDoseChain.mockReset().mockResolvedValue({ outcome: 'ended' });
+    seedProfile(table);
+    seedPet(table);
+    const e = seedDose(table);
+    const deps: SenderDeps = {
+      mailer: { deliver: vi.fn() },
+      getEmail: () => Promise.resolve(undefined),
+      now: () => CLOCK,
+      config: { webBase: '', apiBase: '', env: 'dev' },
+      groupPace: () => Promise.resolve(),
+      sendPace: () => Promise.resolve(),
+    };
+    await processUserGroup(SUB, [e.SK], deps);
+    expect(advanceDoseChain).toHaveBeenCalledWith(
+      expect.objectContaining({ sub: SUB, seriesId: DOSE_SERIES, seq: 1 }),
+    );
+    expect(DOSE_CHAIN_MARKER).toBe('notifications.dose-chain-hook');
   });
 });

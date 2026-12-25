@@ -2,6 +2,8 @@
 // pet, with an optional "this week" digest section, in FR or EN, as accessible HTML plus a text part with the same
 // content, and the RFC 8058 one-click headers. Texts come from the shared `email` catalogue (groups
 // `reminderState`, `reminder`, `digest`, `unsubscribe`, ICU MessageFormat).
+// A dose (005 CL-09, `dosageText` set) shows the dosage verbatim, escaped and never reformatted, followed by the DISC-5
+// disclaimer (`email.dose.disc5`) once per email; the subject names the medication when the email holds one dose.
 // The email never carries notes, address, phone, vet contact or document content: the input type has no such field.
 // Dates arrive as ISO strings and are formatted per locale and time zone here, never interpolated raw.
 import {
@@ -27,6 +29,8 @@ export interface ReminderEmailItem {
   /** Local `HH:mm`, when the occurrence has a time. */
   readonly dueTime?: string | undefined;
   readonly state: ReminderEmailState;
+  /** Dose of a medication course: the dosage text exactly as the owner typed it (DISC-5 follows). */
+  readonly dosageText?: string | undefined;
 }
 
 export interface DigestSection {
@@ -97,6 +101,8 @@ interface Line {
   readonly when: string;
   readonly state: string;
   readonly href: string;
+  /** `Dosage: <text>` of a dose line, else undefined. */
+  readonly dosage?: string;
 }
 
 /** Renders the reminder (and optional digest section) email of one user and slot. */
@@ -118,15 +124,22 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
 
   const line = (item: ReminderEmailItem): Line => {
     const due = formatDue(item.dueDate, item.dueTime, lang, input.timeZone);
+    const isDose = item.dosageText !== undefined;
     const when =
       due.time === undefined
         ? ICU(messages.reminder.dueOn, lang, { date: due.date })
-        : ICU(messages.reminder.dueOnAt, lang, { date: due.date, time: due.time });
+        : ICU(isDose ? messages.dose.dueAt : messages.reminder.dueOnAt, lang, {
+            date: due.date,
+            time: due.time,
+          });
     return {
       title: item.title,
       when,
       state: messages.reminderState[item.state],
       href: `${web}/app/calendar?occurrence=${encodeURIComponent(item.occurrenceId)}`,
+      ...(item.dosageText === undefined
+        ? {}
+        : { dosage: ICU(messages.dose.dosage, lang, { dosageText: item.dosageText }) }),
     };
   };
 
@@ -143,10 +156,16 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     }));
   };
 
+  const allDoses = items.length > 0 && items.every((i) => i.dosageText !== undefined);
+  const anyDose = items.some((i) => i.dosageText !== undefined);
+  const onePet = new Set(items.map((i) => i.petId)).size === 1;
+  const single = items.length === 1 ? items[0] : undefined;
   const subject =
-    kind === 'reminder'
-      ? ICU(messages.reminder.subject, lang, { count: items.length })
-      : messages.digest.subject;
+    kind === 'digest'
+      ? messages.digest.subject
+      : single?.dosageText !== undefined
+        ? ICU(messages.dose.subject, lang, { title: single.title, petName: single.petName })
+        : ICU(messages.reminder.subject, lang, { count: items.length });
 
   // Sections in display order. `level` is the heading level (h1 title, h2 pet or digest, h3 under the digest).
   interface Section {
@@ -157,7 +176,14 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
   }
   const sections: Section[] = [];
   if (items.length > 0) {
-    sections.push({ level: 1, heading: messages.reminder.title, intro: messages.reminder.intro });
+    sections.push({
+      level: 1,
+      heading: allDoses ? messages.dose.title : messages.reminder.title,
+      intro:
+        allDoses && onePet
+          ? ICU(messages.dose.intro, lang, { petName: items[0]!.petName })
+          : messages.reminder.intro,
+    });
     for (const g of groupByPet(items))
       sections.push({ level: 2, heading: g.heading, lines: g.lines });
   }
@@ -191,11 +217,13 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
       ...(s.intro === undefined ? [] : [s.intro]),
       ...(s.lines ?? []).flatMap((l) => [
         `- ${l.title}: ${l.when} (${l.state})`,
+        ...(l.dosage === undefined ? [] : [`  ${l.dosage}`]),
         `  ${messages.reminder.openItem}: ${l.href}`,
       ]),
       '',
     ]),
     ...(digestCount > 0 ? [`${messages.digest.openCalendar}: ${calendarUrl}`, ''] : []),
+    ...(anyDose ? [messages.dose.disc5, ''] : []),
     `${messages.reminder.manage}: ${manageUrl}`,
     ...(unsubscribeUrl === undefined ? [] : [`${messages.unsubscribe.link}: ${unsubscribeUrl}`]),
     '',
@@ -219,7 +247,7 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
         : `<ul style="padding-left:20px">${s.lines
             .map(
               (l) =>
-                `<li style="margin-bottom:8px"><strong>${escapeHtml(l.title)}</strong><br>${escapeHtml(l.when)} (${escapeHtml(l.state)})<br>${link(l.href, messages.reminder.openItem)}</li>`,
+                `<li style="margin-bottom:8px"><strong>${escapeHtml(l.title)}</strong><br>${escapeHtml(l.when)} (${escapeHtml(l.state)})${l.dosage === undefined ? '' : `<br>${escapeHtml(l.dosage)}`}<br>${link(l.href, messages.reminder.openItem)}</li>`,
             )
             .join('')}</ul>`;
     return head + intro + list;
@@ -232,6 +260,9 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     `<p>${escapeHtml(messages.common.greeting)}</p>`,
     ...htmlSections,
     ...(digestCount > 0 ? [`<p>${link(calendarUrl, messages.digest.openCalendar)}</p>`] : []),
+    ...(anyDose
+      ? [`<p style="color:#444;font-size:13px">${escapeHtml(messages.dose.disc5)}</p>`]
+      : []),
     `<p>${link(manageUrl, messages.reminder.manage)}</p>`,
     `<p style="color:#444;font-size:13px">${footerLines.map(escapeHtml).join(' ')}${unsubscribeUrl === undefined ? '' : `<br>${link(unsubscribeUrl, messages.unsubscribe.link)}`}</p>`,
     `<p>${escapeHtml(messages.common.signature)}</p>`,

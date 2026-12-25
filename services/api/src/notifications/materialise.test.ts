@@ -424,3 +424,26 @@ describe('replanUser (AP-21, 5.3)', () => {
     });
   });
 });
+
+describe('[FR-076] [FR-071] series kinds (CL-09, CL-10)', () => {
+  const plan = (seriesKind?: 'reminder' | 'appointment'): string[] =>
+    buildEntryItems({
+      sub: SUB,
+      ...REF,
+      occurrence: { dueDate: '2026-12-30', dueTime: '10:00' },
+      leadDays: [1, 0],
+      channels: ['inapp'],
+      profile: PROFILE,
+      now: NOW,
+      ...(seriesKind === undefined ? {} : { seriesKind }),
+    }).map((e) => e.SK.slice(e.SK.lastIndexOf('#') + 1));
+
+  it('[FR-076] an appointment gets its leads and no F1/F7 follow-ups', () => {
+    expect(plan('appointment')).toEqual(['L001', 'L000']);
+  });
+
+  it('[FR-098] a plain reminder keeps its follow-ups', () => {
+    expect(plan()).toEqual(['L001', 'L000', 'F001', 'F007']);
+    expect(plan('reminder')).toEqual(['L001', 'L000', 'F001', 'F007']);
+  });
+});

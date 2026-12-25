@@ -15,8 +15,17 @@
 // CD-2 alarm. A failed user group is moved aside (`parkGroup`) and does not stop the other users (T038, 10.2).
 import { z } from 'zod';
 import { logger, metrics } from '../platform/logger.ts';
-import { createSenderDeps, parkFailedGroup, processUserGroup } from './sender.ts';
+import {
+  createSenderDeps,
+  parkFailedGroup,
+  processUserGroup,
+  registerDoseChain,
+} from './sender.ts';
 import { handleSweepEvent, type SweepDeps, type SweepEvent } from './sweep.ts';
+
+// Explicit registration (never a bare side-effect import: `sideEffects: false` bundles drop it); the marker
+// `notifications.dose-chain-hook` is asserted in the bundle by `check-bundles` (T026).
+registerDoseChain();
 
 const SLOT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
