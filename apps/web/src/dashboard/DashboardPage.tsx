@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { PageHeading } from '../app/PageHeading.tsx';
 
-/** Signed-in home `/app` [US-003]: minimal for now, later features fill it. */
-export function AppPlaceholder(): ReactElement {
+/** Signed-in home `/app` [US-003]. Interim page of T015, replaced by the real dashboard of T020. */
+export function DashboardPage(): ReactElement {
   const { t } = useTranslation();
   return (
     <section className="page">

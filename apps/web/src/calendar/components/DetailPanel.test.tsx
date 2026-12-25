@@ -144,18 +144,16 @@ describe('DetailPanel', () => {
     expect(screen.queryByRole('button', { name: 'Open record' })).toBeNull();
   });
 
-  it('[FR-093] done sends an idempotency key, announces the next date; the record offer is hidden without the flag', async () => {
+  it('[FR-093] done sends an idempotency key and announces the next date', async () => {
     const user = userEvent.setup();
     await show();
     await user.click(screen.getByRole('button', { name: 'Mark as done' }));
     expect(await screen.findByText(/Marked as done\./)).toBeInTheDocument();
     const done = post('/done');
     expect((done?.opts?.headers as Record<string, string>)['idempotency-key']).toMatch(/.{16,}/);
-    expect(screen.queryByText('Save to the health record?')).toBeNull();
   });
 
-  it('[FR-093] [OQ-5] shows the record prefill offer behind the records flag', async () => {
-    vi.stubEnv('VITE_FEATURE_RECORDS', 'true');
+  it('[FR-093] [OQ-5] shows the record prefill offer (flag removed by 005)', async () => {
     const user = userEvent.setup();
     await show();
     await user.click(screen.getByRole('button', { name: 'Mark as done' }));

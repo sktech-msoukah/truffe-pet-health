@@ -30,8 +30,11 @@ import {
   OK,
   OTHER_SUB,
   PET,
+  RECORD_ID,
   SERIES,
   SUB,
+  doseRef,
+  seedDose,
   cancelled,
   conditionFailed,
   installDb,
@@ -716,5 +719,111 @@ describe('editOccurrence scope following: the split (004-E, CL-09)', () => {
       .resolves({});
     await expect(split({ title: 'x' })).resolves.toBeDefined();
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(2);
+  });
+});
+
+describe('[FR-071] [FR-076] managed series refuse the 004 edits (CL-09, CL-10)', () => {
+  const guard = { constructor: ResourceReadOnlyError, details: { reason: 'managed_by_record' } };
+  const seedAppointment = (): void => {
+    db.series[SERIES] = makeSeries({
+      kind: 'appointment',
+      managedBy: 'record',
+      category: 'appointment',
+      anchorDate: '2026-12-24',
+      dueTime: '15:00',
+      recurrence: { type: 'none' },
+      leadDays: [1],
+      sourceRecordId: RECORD_ID,
+      currentSeq: 1,
+    });
+    db.occurrences[`${SERIES}#1`] = makeOcc(1, {
+      category: 'appointment',
+      dueDate: '2026-12-24',
+      dueTime: '15:00',
+    });
+  };
+
+  it('[FR-071] snooze and unsnooze answer managed_by_record on a dose', async () => {
+    seedDose(db);
+    await expect(
+      snoozeOccurrence({
+        sub: SUB,
+        ref: doseRef(10),
+        expectedVersion: 1,
+        snooze: { preset: '1d' },
+        now: NOW,
+      }),
+    ).rejects.toMatchObject(guard);
+    await expect(
+      unsnoozeOccurrence({ sub: SUB, ref: doseRef(10), expectedVersion: 1, now: NOW }),
+    ).rejects.toMatchObject(guard);
+  });
+
+  it('[FR-071] reschedule, edit this and edit following answer managed_by_record on a dose', async () => {
+    seedDose(db);
+    await expect(
+      rescheduleOccurrence({
+        sub: SUB,
+        ref: doseRef(10),
+        expectedVersion: 1,
+        body: { dueDate: '2026-12-26' },
+        now: NOW,
+      }),
+    ).rejects.toMatchObject(guard);
+    await expect(
+      editOccurrence({
+        sub: SUB,
+        ref: doseRef(10),
+        expectedVersion: 1,
+        body: { scope: 'this', changes: { title: 'x' } },
+        now: NOW,
+      }),
+    ).rejects.toMatchObject(guard);
+    await expect(
+      editOccurrence({
+        sub: SUB,
+        ref: doseRef(10),
+        expectedVersion: 1,
+        body: { scope: 'following', changes: { title: 'x' } },
+        now: NOW,
+      }),
+    ).rejects.toMatchObject(guard);
+    expect(tx()).toHaveLength(0);
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  it('[FR-076] reschedule and edit answer managed_by_record on an appointment (it moves through its record)', async () => {
+    seedAppointment();
+    await expect(
+      rescheduleOccurrence({
+        sub: SUB,
+        ref: ref(1),
+        expectedVersion: 1,
+        body: { dueDate: '2026-12-26' },
+        now: NOW,
+      }),
+    ).rejects.toMatchObject(guard);
+    await expect(
+      editOccurrence({
+        sub: SUB,
+        ref: ref(1),
+        expectedVersion: 1,
+        body: { scope: 'this', changes: { dueTime: '16:00' } },
+        now: NOW,
+      }),
+    ).rejects.toMatchObject(guard);
+  });
+
+  it('[FR-077] an appointment can be snoozed and un-snoozed (it stays pending, no follow-up)', async () => {
+    seedAppointment();
+    const out = await snoozeOccurrence({
+      sub: SUB,
+      ref: ref(1),
+      expectedVersion: 1,
+      snooze: { preset: '1d' },
+      now: NOW,
+    });
+    expect(out.occurrence.snoozed).toBe(true);
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(1);
   });
 });

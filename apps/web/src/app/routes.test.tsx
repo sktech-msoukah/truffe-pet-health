@@ -6,7 +6,9 @@ import {
   createCalendarRoutes,
   createUnsubscribeRoute,
 } from '../calendar/routes.ts';
+import { createDashboardIndexRoute, createDashboardRoutes } from '../dashboard/routes.ts';
 import { createPetRoutes, PET_PATHS } from '../pets/routes.ts';
+import { createRecordRoutes, RECORD_PATHS } from '../records/routes.ts';
 import { createRoutes } from './routes.tsx';
 import routesSource from './routes.tsx?raw';
 
@@ -79,6 +81,28 @@ describe('calendar, reminders and notifications routes', () => {
       ).Component()),
     ).toBe('function');
   });
+  it('[US-018] [NFR-002] the /app index is the lazy dashboard and the records and import routes are lazy chunks', async () => {
+    const children = find(createRoutes(), 'app')?.children ?? [];
+    const index = children.find((child) => child.index === true);
+    expect(index?.Component).toBeUndefined();
+    expect(typeof (index?.lazy as { Component?: unknown } | undefined)?.Component).toBe('function');
+    for (const path of [...Object.values(RECORD_PATHS), 'imports/new']) {
+      const route = children.find((child) => child.path === path);
+      expect(route, path).toBeDefined();
+      expect(route?.Component, path).toBeUndefined();
+      expect(typeof (route?.lazy as { Component?: unknown } | undefined)?.Component, path).toBe(
+        'function',
+      );
+    }
+    for (const route of [
+      createDashboardIndexRoute(),
+      ...createRecordRoutes(),
+      ...createDashboardRoutes(),
+    ]) {
+      const lazy = route.lazy as { Component: () => Promise<unknown> };
+      expect(typeof (await lazy.Component())).toBe('function');
+    }
+  });
 
   it('[NFR-002] the route table never statically imports a page of the pet, calendar, reminder or notification chunks', () => {
     const statics = routesSource.split('\n').filter((line) => /^import\s(?!type\s)/.test(line));
@@ -88,6 +112,12 @@ describe('calendar, reminders and notifications routes', () => {
       'calendar/Calendar',
       'reminders/',
       'notifications/',
+      'dashboard/Dashboard',
+      'records/components',
+      'records/TimelinePage',
+      'records/RecordDetailPage',
+      'records/RecordFormPage',
+      'ImportComingSoon',
     ]) {
       expect(
         statics.filter((line) => line.includes(forbidden)),

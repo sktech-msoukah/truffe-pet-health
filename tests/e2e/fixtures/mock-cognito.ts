@@ -452,6 +452,17 @@ export class MockBackend {
       return json(200, { unread: 0 });
     }
 
+    // 005: the /app dashboard of specs that do not install the overlay (dashboard-api.ts overrides it): empty.
+    if (method === 'GET' && path === '/v1/dashboard') {
+      return json(200, {
+        today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels' }).format(new Date()),
+        pets: [],
+        hasArchivedPets: false,
+        needsAttention: [],
+        upcoming: [],
+      });
+    }
+
     if (method === 'POST' && path === '/v1/auth/sign-up') {
       const email = String(input.email ?? '').toLowerCase();
       // Neutral answer (FR-005): a new e-mail creates a pending account, an existing one changes nothing.

@@ -1,0 +1,260 @@
+// Record views (CL-04, CL-06, CL-13, CL-14; plan D6, D13; contract `RecordView`) [FR-063] [FR-069] [FR-081] [FR-082].
+// Computed values (rabies classification, warnings, `countsForTravel`, course status) are derived at READ time and
+// never stored (D6). `documents` is always `[]` until 006, `origin` is an object, `linkedReminders` and `warnings`
+// are always present (D13). Title and subtitle of the timeline are plain strings rendered here from the shared
+// `recordTitle` / `recordSubtitle` references with the shared i18n catalogues in the account language (R-4).
+import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import type { HealthRecordCategory } from '@truffe-pet-health/shared/model/keys';
+import type { CourseStatus, RecordView } from '@truffe-pet-health/shared/api/records';
+import { echinococcusCountsForTravel } from '@truffe-pet-health/shared/records/echinococcus';
+import { classifyRabies } from '@truffe-pet-health/shared/records/rabies-classification';
+import {
+  recordSubtitle,
+  recordTitle,
+  type TextRef,
+  type TitledRecord,
+} from '@truffe-pet-health/shared/records/titles';
+import type { PlainItem } from '../platform/ddb-errors.ts';
+import { describeLinkedReminders, type LinkedReminderRow } from './linked-series.ts';
+import { listRabiesVaccinations, type RabiesVaccinationRow } from './repository.ts';
+
+/** Attributes of the item that never reach the client (keys, owner, derived search text, 007 internals). */
+const HIDDEN_ATTRIBUTES = new Set([
+  'PK',
+  'SK',
+  'LSI1SK',
+  'LSI2SK',
+  'GSI1PK',
+  'GSI1SK',
+  'GSI2PK',
+  'GSI2SK',
+  'entityType',
+  'ownerId',
+  'searchText',
+  'origin',
+  'importId',
+  'proposalId',
+  'confirmedBy',
+  'confirmedAt',
+  'editedFields',
+]);
+
+export interface ViewContext {
+  /** The owner's local date (course status). */
+  today: string;
+  linkedReminders: readonly LinkedReminderRow[];
+  /** Rabies vaccinations of the pet (computed classification of a rabies vaccination without an owner value). */
+  rabiesHistory?: readonly RabiesVaccinationRow[] | undefined;
+  /** Full course status of a medication (T014 `courses.ts`: next dose, recorded doses); else a derived one. */
+  course?: CourseStatus | undefined;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+
+/** Minimal course status from the stored fields only (no read): `stopped`, `ended` (last day passed) or `active`. */
+export function deriveCourse(item: PlainItem, today: string): CourseStatus {
+  const stoppedOn = str(item.stoppedOn);
+  const lastDay = str(item.lastDay);
+  const doseSeriesId = str(item.doseSeriesId);
+  const state: CourseStatus['state'] =
+    stoppedOn !== undefined
+      ? 'stopped'
+      : lastDay !== undefined && lastDay < today
+        ? 'ended'
+        : 'active';
+  return {
+    state,
+    ...(stoppedOn === undefined ? {} : { stoppedOn }),
+    ...(str(item.stopReason) === undefined ? {} : { stopReason: String(item.stopReason) }),
+    ...(lastDay === undefined ? {} : { lastDay }),
+    ...(doseSeriesId === undefined ? {} : { doseSeriesId }),
+  };
+}
+
+/** `origin` object of CL-13 from the stored `origin` and the 007 attributes. */
+function originOf(item: PlainItem): RecordView['origin'] {
+  if (item.origin === 'ai-import') {
+    return {
+      type: 'ai-import',
+      ...(str(item.importId) === undefined ? {} : { importId: String(item.importId) }),
+      ...(str(item.confirmedAt) === undefined ? {} : { confirmedAt: String(item.confirmedAt) }),
+    };
+  }
+  return { type: 'manual' };
+}
+
+function rabiesViewOf(
+  item: PlainItem,
+  history: readonly RabiesVaccinationRow[] | undefined,
+): RecordView['rabiesClassification'] {
+  if (item.category !== 'vaccination' || item.isRabies !== true) return undefined;
+  const owner = str(item.rabiesClassification);
+  if (owner !== undefined) {
+    return { value: owner as 'booster', source: 'user', provisional: true };
+  }
+  const value = classifyRabies(history ?? [], {
+    recordId: String(item.recordId),
+    date: String(item.date),
+    validUntil: str(item.validUntil),
+  });
+  return { value, source: 'computed', provisional: true };
+}
+
+/** Pure mapping of a stored record to its view (`RecordView`, strict about what leaves the service). */
+export function toRecordView(item: PlainItem, ctx: ViewContext): RecordView {
+  const view: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(item)) {
+    if (!HIDDEN_ATTRIBUTES.has(key) && value !== undefined) view[key] = value;
+  }
+  view.origin = originOf(item);
+  view.documents = [];
+  view.linkedReminders = ctx.linkedReminders.map((row) => ({ ...row }));
+  view.warnings =
+    item.category === 'antiparasitic' &&
+    item.type === 'echinococcus' &&
+    item.administeredBy === 'owner'
+      ? ['echinococcus_owner_not_counted']
+      : [];
+  const rabies = rabiesViewOf(item, ctx.rabiesHistory);
+  if (rabies !== undefined) view.rabiesClassification = rabies;
+  if (item.category === 'antiparasitic' && item.type === 'echinococcus') {
+    view.countsForTravel = echinococcusCountsForTravel({
+      type: str(item.type),
+      administeredBy: str(item.administeredBy),
+      time: str(item.time),
+      vetName: str(item.vetName),
+      clinic: str(item.clinic),
+    });
+  }
+  if (item.category === 'medication') view.course = ctx.course ?? deriveCourse(item, ctx.today);
+  return view as RecordView;
+}
+
+/**
+ * The view with its reads: the linked series (GetItem each, <= 3 rows) and, for a rabies vaccination without an
+ * owner value, the rabies history (LSI2). `knownLinked` skips the series reads (create response).
+ */
+export async function loadRecordView(
+  item: PlainItem,
+  options: {
+    today: string;
+    knownLinked?: readonly LinkedReminderRow[] | undefined;
+    course?: CourseStatus | undefined;
+  },
+): Promise<RecordView> {
+  const petId = String(item.petId);
+  const linkedReminders = options.knownLinked ?? (await describeLinkedReminders(petId, item));
+  const needsHistory =
+    item.category === 'vaccination' &&
+    item.isRabies === true &&
+    str(item.rabiesClassification) === undefined;
+  const rabiesHistory = needsHistory ? await listRabiesVaccinations(petId) : undefined;
+  return toRecordView(item, {
+    today: options.today,
+    linkedReminders,
+    rabiesHistory,
+    course: options.course,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Title and subtitle (R-4): plain strings in the account language
+// ---------------------------------------------------------------------------
+
+/** Value of a dotted catalogue path (`records.valence.rabies`) in a language, or undefined. */
+function catalogue(lang: SupportedLang, path: string): string | undefined {
+  let node: unknown = resources[lang];
+  for (const part of path.split('.')) {
+    if (typeof node !== 'object' || node === null) return undefined;
+    node = (node as Record<string, unknown>)[part];
+  }
+  return typeof node === 'string' ? node : undefined;
+}
+
+/** Replaces `{name}` placeholders (user texts are inserted as they are, never interpreted). */
+const fill = (template: string, params: Readonly<Record<string, string>>): string =>
+  template.replace(/\{(\w+)\}/g, (whole, name: string) => params[name] ?? whole);
+
+const label = (lang: SupportedLang, path: string, code: string | undefined): string =>
+  code === undefined ? '' : (catalogue(lang, `${path}.${code}`) ?? code);
+
+const valenceLabels = (lang: SupportedLang, csv: string | undefined): string =>
+  (csv ?? '')
+    .split(',')
+    .filter((v) => v !== '')
+    .map((v) => label(lang, 'records.valence', v))
+    .join(', ');
+
+/**
+ * Renders a `TextRef` of `records/titles.ts` in `lang`. The shared catalogues hold the labels (categories, valences,
+ * types, visit and condition types); the user texts travel as params and are never translated. Valence codes are
+ * language neutral and mapped to labels here.
+ */
+export function renderTextRef(ref: TextRef, lang: SupportedLang): string {
+  const p = ref.params ?? {};
+  switch (ref.key) {
+    case 'records.title.vaccination.product':
+      return p.product ?? '';
+    case 'records.title.vaccination.valences':
+    case 'records.subtitle.valences':
+      return valenceLabels(lang, p.valences);
+    case 'records.title.antiparasitic.product': {
+      const template = catalogue(lang, 'records.antiparasitic.titleLine') ?? '{type}: {product}';
+      return fill(template, {
+        type: label(lang, 'records.antiparasitic.type', p.type),
+        product: p.product ?? '',
+      });
+    }
+    case 'records.title.antiparasitic.type':
+    case 'records.subtitle.type':
+      return label(lang, 'records.antiparasitic.type', p.type);
+    case 'records.title.medication':
+      return p.medication ?? '';
+    case 'records.title.visit.reason':
+      return `${label(lang, 'records.visitType', p.visitType)}: ${p.reason ?? ''}`;
+    case 'records.title.visit.type':
+      return label(lang, 'records.visitType', p.visitType);
+    case 'records.title.condition':
+      return p.name ?? '';
+    case 'records.subtitle.conditionType':
+      return label(lang, 'records.conditionType', p.conditionType);
+    case 'records.subtitle.vetClinic':
+      return `${p.vetName ?? ''} · ${p.clinic ?? ''}`;
+    case 'records.subtitle.vet':
+      return p.vetName ?? '';
+    case 'records.subtitle.clinic':
+      return p.clinic ?? '';
+    default:
+      return ref.key;
+  }
+}
+
+/** The fields of a stored record that `recordTitle` / `recordSubtitle` read. */
+export function titledOf(item: PlainItem): TitledRecord {
+  return {
+    category: item.category as HealthRecordCategory,
+    valences: Array.isArray(item.valences) ? (item.valences as string[]) : undefined,
+    otherLabel: str(item.otherLabel),
+    product: str(item.product),
+    medication: str(item.medication),
+    antiparasiticType: str(item.type),
+    visitType: str(item.visitType),
+    reason: str(item.reason),
+    name: str(item.name),
+    conditionType: str(item.conditionType),
+    vetName: str(item.vetName),
+    clinic: str(item.clinic),
+  };
+}
+
+/** Plain-string title of a stored record in the account language (timeline item `title`). */
+export const recordTitleText = (item: PlainItem, lang: SupportedLang): string =>
+  renderTextRef(recordTitle(titledOf(item)), lang);
+
+/** Plain-string subtitle, or undefined when the category has none for this record. */
+export function recordSubtitleText(item: PlainItem, lang: SupportedLang): string | undefined {
+  const ref = recordSubtitle(titledOf(item));
+  if (ref === undefined) return undefined;
+  const text = renderTextRef(ref, lang);
+  return text === '' ? undefined : text;
+}

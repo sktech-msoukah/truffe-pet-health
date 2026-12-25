@@ -37,14 +37,6 @@ export interface DetailPanelProps {
   onClose: () => void;
 }
 
-/**
- * OQ-5: the record-prefill offer (FR-093) stays hidden until feature 005 ships the record form. Build-time flag
- * `VITE_FEATURE_RECORDS=true` turns it on (flag `records`).
- */
-export function recordsAvailable(): boolean {
-  return import.meta.env.VITE_FEATURE_RECORDS === 'true';
-}
-
 type Sub = 'reschedule' | 'skip' | 'scope' | 'cancel' | 'delete' | null;
 
 function OfferAlert({
@@ -216,8 +208,7 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
                           ? `${tr('done.success')} ${tr('done.next', { date: format.formatDate(result.next.dueDate) })}`
                           : `${tr('done.success')} ${tr('done.ended')}`,
                       );
-                      if (result.recordPrefill && recordsAvailable())
-                        setOffer(result.recordPrefill);
+                      if (result.recordPrefill) setOffer(result.recordPrefill);
                     },
                     onError: (e) => {
                       setError(failure(e));

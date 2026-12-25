@@ -56,9 +56,11 @@ import {
   replaceEntries,
   readPlanningProfile,
   writeEntries,
+  type OccurrenceEntryInput,
   type PlanningProfile,
 } from '../notifications/materialise.ts';
-import { asArray, seriesIdOf, toOccurrenceView, toSeriesView } from './view.ts';
+import type { PlanSeriesKind } from '@truffe-pet-health/shared/time/index';
+import { asArray, isManagedSeries, seriesIdOf, toOccurrenceView, toSeriesView } from './view.ts';
 
 /** CL-09: at most this many pending overrides per series (the split transaction always fits in 100 items). */
 export const OVERRIDE_CAP = 50;
@@ -127,6 +129,8 @@ export interface SeriesFields {
   notes?: string | undefined;
   sourceRecordId?: string | undefined;
   sourceTripId?: string | undefined;
+  /** `record`: the series belongs to a health record (dose, appointment): 004 routes answer `managed_by_record`. */
+  managedBy?: 'record' | undefined;
   splitFrom?: { seriesId: string; seq: number } | undefined;
   now: string;
 }
@@ -152,6 +156,7 @@ export function buildSeriesItem(f: SeriesFields): PlainItem {
     ...(f.notes === undefined ? {} : { notes: f.notes }),
     ...(f.sourceRecordId === undefined ? {} : { sourceRecordId: f.sourceRecordId }),
     ...(f.sourceTripId === undefined ? {} : { sourceTripId: f.sourceTripId }),
+    ...(f.managedBy === undefined ? {} : { managedBy: f.managedBy }),
     currentSeq: 1,
     state: 'active',
     ...(f.splitFrom === undefined ? {} : { splitFrom: f.splitFrom }),
@@ -165,6 +170,13 @@ export function buildSeriesItem(f: SeriesFields): PlainItem {
 export function assertDueDateInWindow(dueDate: string, today: string, path: string[]): void {
   const { min, max } = dueDateWindow(today);
   if (dueDate < min || dueDate > max) throw validationFailed([{ path, code: 'out_of_range' }]);
+}
+
+/** 005 CL-09, CL-10: record-managed series (dose, appointment) answer 409 `managed_by_record` to the 004 routes. */
+export function assertNotManaged(series: PlainItem, internal: boolean | undefined): void {
+  if (internal !== true && isManagedSeries(series)) {
+    throw new ResourceReadOnlyError({ details: { reason: 'managed_by_record' } });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -321,22 +333,22 @@ export async function syncOccurrenceEntries(
     series.state === 'active' &&
     occurrence.state === 'pending' &&
     series.currentSeq === occurrence.seq;
-  const items = planned
-    ? buildEntryItems({
-        sub,
-        ...ref,
-        occurrence: {
-          dueDate: String(occurrence.dueDate),
-          dueTime: typeof occurrence.dueTime === 'string' ? occurrence.dueTime : null,
-          snoozedUntil:
-            typeof occurrence.snoozedUntil === 'string' ? occurrence.snoozedUntil : null,
-        },
-        leadDays: asArray<number>(series.leadDays),
-        channels: asArray(series.channels),
-        profile,
-        now,
-      })
-    : [];
+  const entryInput: OccurrenceEntryInput & { seriesKind?: PlanSeriesKind } = {
+    sub,
+    ...ref,
+    occurrence: {
+      dueDate: String(occurrence.dueDate),
+      dueTime: typeof occurrence.dueTime === 'string' ? occurrence.dueTime : null,
+      snoozedUntil: typeof occurrence.snoozedUntil === 'string' ? occurrence.snoozedUntil : null,
+    },
+    leadDays: asArray<number>(series.leadDays),
+    channels: asArray(series.channels),
+    profile,
+    now,
+    // Appointments plan no follow-ups (CL-10); `buildEntryItems` forwards the kind to `planEntries` (T013).
+    ...(series.kind === 'appointment' ? { seriesKind: 'appointment' as const } : {}),
+  };
+  const items = planned ? buildEntryItems(entryInput) : [];
   await replaceEntries(sub, ref, items);
 }
 
@@ -350,7 +362,7 @@ export interface CreateSeriesInput {
   idempotencyKey: string;
   /** Parsed `ReminderCreate` (`petId` included). */
   body: ReminderCreate;
-  /** `reminder` (default); 005 adds `dose`. */
+  /** `reminder` (default); 005 adds `appointment` (dose series come from `createDoseSeries`). */
   kind?: string;
   sourceTripId?: string;
   now?: Date;
@@ -411,6 +423,7 @@ export async function createSeries(input: CreateSeriesInput): Promise<CreateSeri
     petId,
     seriesId,
     kind: input.kind ?? 'reminder',
+    ...(input.kind === 'appointment' ? { managedBy: 'record' as const } : {}),
     title: body.title,
     category: body.category,
     anchorDate: body.dueDate,
@@ -476,19 +489,19 @@ export async function createSeries(input: CreateSeriesInput): Promise<CreateSeri
     throw err;
   }
 
-  await writeEntries(
-    buildEntryItems({
-      sub,
-      petId,
-      seriesId,
-      seq: 1,
-      occurrence: { dueDate: body.dueDate, dueTime: body.dueTime ?? null },
-      leadDays: body.leadDays,
-      channels: body.channels,
-      profile,
-      now,
-    }),
-  );
+  const entryInput: OccurrenceEntryInput & { seriesKind?: PlanSeriesKind } = {
+    sub,
+    petId,
+    seriesId,
+    seq: 1,
+    occurrence: { dueDate: body.dueDate, dueTime: body.dueTime ?? null },
+    leadDays: body.leadDays,
+    channels: body.channels,
+    profile,
+    now,
+    ...(input.kind === 'appointment' ? { seriesKind: 'appointment' as const } : {}),
+  };
+  await writeEntries(buildEntryItems(entryInput));
   logger.info('reminder series created', {
     event: 'ReminderSeriesCreated',
     correlationId: input.correlationId,
@@ -747,13 +760,17 @@ async function runCancel(
 export async function cancelSeries(input: {
   sub: string;
   seriesId: string;
-  expectedVersion: number;
+  /** Required for the routes; an `internal` call (the record layer) needs none. */
+  expectedVersion?: number;
+  /** 005: the record layer cancels its own linked series; the `managed_by_record` guard is bypassed. */
+  internal?: boolean;
   now?: Date;
   correlationId?: string;
 }): Promise<SeriesDetailResult & { version: number }> {
   const now = input.now ?? new Date();
   const series = await findOwnedSeries(input.sub, input.seriesId);
   await loadOwnedPet(input.sub, String(series.petId));
+  assertNotManaged(series, input.internal);
   const cancelled = await runCancel(input.sub, series, 'user', input.expectedVersion, now);
   const profile = await readPlanningProfile(input.sub);
   const fresh = (await getSeriesItem(String(cancelled.petId), input.seriesId)) ?? cancelled;
@@ -818,7 +835,10 @@ export type DeleteResult = { status: 'deleted' } | { status: 'deleting' };
 export async function deleteSeries(input: {
   sub: string;
   seriesId: string;
-  expectedVersion: number;
+  /** Required for the routes; an `internal` call (the record layer) needs none (a chain step bumps the version). */
+  expectedVersion?: number;
+  /** 005: the record layer deletes its own series; the `managed_by_record` guard is bypassed. */
+  internal?: boolean;
   maxItems?: number;
   budgetMs?: number;
   correlationId?: string;
@@ -828,7 +848,8 @@ export async function deleteSeries(input: {
   const series = await findOwnedSeries(sub, seriesId);
   const petId = String(series.petId);
   await loadOwnedPet(sub, petId);
-  if (input.expectedVersion !== Number(series.version)) {
+  assertNotManaged(series, input.internal);
+  if (input.expectedVersion !== undefined && input.expectedVersion !== Number(series.version)) {
     throw new ConflictError({ details: { current: toSeriesView(series) } });
   }
 

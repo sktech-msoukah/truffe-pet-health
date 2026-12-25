@@ -247,14 +247,14 @@ describe('Administration link is staff-only', () => {
     cleanup();
 
     await renderAt('/app', 'en', { signedIn: true });
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
     await within(nav).findByRole('link', { name: 'Settings' });
     expect(within(nav).queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
   });
 
   it('[NFR-022] [FR-190] staff have exactly one Administration link', async () => {
     await renderAt('/app', 'en', { signedIn: true, staff: true });
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
     await within(nav).findByRole('link', { name: 'Administration' });
     expect(within(nav).getAllByRole('link', { name: 'Administration' })).toHaveLength(1);
   });
@@ -328,7 +328,10 @@ describe('responsive shell (320 px) and banner slots', () => {
 
     await user.click(screen.getByRole('link', { name: 'My space' }));
     await screen.findByRole('heading', { level: 1, name: msg('en').placeholders.app.title });
-    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+    expect(await screen.findByRole('button', { name: 'Menu' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 
   it('[FR-037] the stylesheet collapses the menu below 48rem and avoids horizontal scroll', async () => {
@@ -434,7 +437,7 @@ describe('001 auth routes and shell integration (T044)', () => {
   it('[US-003] [US-015] signed in: the nav shows Settings and Sign out, and Sign out returns to the home page', async () => {
     const user = userEvent.setup();
     const { router } = await renderAt('/app', 'en', { signedIn: true });
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
     expect(await within(nav).findByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
       '/app/settings',

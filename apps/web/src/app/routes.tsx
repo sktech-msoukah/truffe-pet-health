@@ -1,19 +1,20 @@
 // Route table [PLT-03] [PFR-020] [US-001] [US-003] [US-015] (plan D14, react-router v8, data
 // mode). The CloudFront viewer-request function `spa-rewrite` serves index.html for every
 // extension-less path, so these deep links work on reload.
-// Chunks: `auth` (public auth screens), `settings` (security settings), `admin`.
+// Chunks: `auth` (public auth screens), `settings` (security settings), `admin`, `dashboard`, `records`.
 import { type ComponentType } from 'react';
 import { Outlet, type RouteObject } from 'react-router';
 import { RequireAuth } from '../auth/RequireAuth.tsx';
 import type * as AuthPagesModule from '../pages/auth/index.ts';
-import { AppPlaceholder } from '../pages/AppPlaceholder.tsx';
 import { AuthCallback } from '../pages/AuthCallback.tsx';
 import { Home } from '../pages/Home.tsx';
 import type { LegalSlug } from '../pages/legal/LegalPage.tsx';
 import { ShellLoading } from './Layout.tsx';
 import { NotFound } from './NotFound.tsx';
 import { createCalendarRoutes, createUnsubscribeRoute } from '../calendar/routes.ts';
+import { createDashboardIndexRoute, createDashboardRoutes } from '../dashboard/routes.ts';
 import { createPetRoutes } from '../pets/routes.ts';
+import { createRecordRoutes } from '../records/routes.ts';
 import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
 import { ShellRoute } from './ShellRoute.tsx';
@@ -134,8 +135,10 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               path: 'app',
               Component: ProtectedArea,
               children: [
-                { index: true, Component: AppPlaceholder, handle: handle('nav.app') },
+                createDashboardIndexRoute(),
                 ...createPetRoutes(),
+                ...createRecordRoutes(),
+                ...createDashboardRoutes(),
                 ...createCalendarRoutes(),
                 {
                   id: 'settings-hub',
