@@ -8,7 +8,13 @@ vi.mock('../../platform/logger.ts', () => ({
 }));
 
 import { onPetStatusChanged } from '../../pets/hooks.ts';
-import { cancelRemindersOfInactivePet } from './pet-status.ts';
+import {
+  PET_STATUS_LISTENER_ID,
+  cancelRemindersOfInactivePet,
+  registerPetStatusReminderListener,
+} from './pet-status.ts';
+
+registerPetStatusReminderListener();
 
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
 const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
@@ -20,8 +26,16 @@ beforeEach(() => {
 });
 
 describe('FR-099 pet-status listener', () => {
+  it('[FR-099] registration is idempotent: a second call adds no second listener', async () => {
+    registerPetStatusReminderListener();
+    registerPetStatusReminderListener();
+    expect(PET_STATUS_LISTENER_ID).toBe('reminders.pet-status-listener');
+    await onPetStatusChanged(change('active', 'deceased'));
+    expect(h.cancel).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['deceased', 'rehomed'])(
-    '[FR-099] [US-022] registered at import: active -> %s cancels the reminders of the pet',
+    '[FR-099] [US-022] registered by registerPetStatusReminderListener(): active -> %s cancels the reminders of the pet',
     async (to) => {
       await onPetStatusChanged(change('active', to));
       expect(h.cancel).toHaveBeenCalledWith(SUB, PET);

@@ -21,7 +21,13 @@ vi.mock('../../notifications/materialise.ts', () => ({
 }));
 
 import { onNotifyPreferencesChanged } from '../../account/registry.ts';
-import { replanOnPreferencesChange } from './preferences.ts';
+import {
+  PREFERENCES_LISTENER_ID,
+  registerPreferencesListener,
+  replanOnPreferencesChange,
+} from './preferences.ts';
+
+registerPreferencesListener();
 
 const ddb = mockClient(DynamoDBDocumentClient);
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
@@ -109,7 +115,16 @@ describe('preferences listener', () => {
     expect(h.cancelDigest).toHaveBeenCalledWith(SUB);
   });
 
-  it('[FR-098] is registered at import with the account registry hook', async () => {
+  it('[FR-098] registerPreferencesListener is idempotent: a second call adds no second listener', async () => {
+    registerPreferencesListener();
+    registerPreferencesListener();
+    expect(PREFERENCES_LISTENER_ID).toBe('reminders.preferences-listener');
+    h.replan.mockClear();
+    await onNotifyPreferencesChanged({ sub: SUB, changed: ['notify.sendTime'] });
+    expect(h.replan).toHaveBeenCalledTimes(1);
+  });
+
+  it('[FR-098] is registered by registerPreferencesListener() with the account registry hook', async () => {
     await onNotifyPreferencesChanged({ sub: SUB, changed: ['notify.sendTime'] });
     expect(h.replan).toHaveBeenCalledWith(SUB, expect.any(Date));
   });

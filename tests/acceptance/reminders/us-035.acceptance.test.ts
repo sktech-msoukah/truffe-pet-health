@@ -22,7 +22,7 @@ import {
   shiftDate,
   sleep,
   slotOf,
-  startMain,
+  startIsolated,
   subOf,
   sweepTest,
   todayOf,
@@ -45,10 +45,12 @@ describe.skipIf(!enabled)('US-035 acceptance (dev)', { timeout: 300_000 }, () =>
   let rexId = '';
   const today = todayOf();
   const due = plus(today, 3);
+  // Sweeping tests own distinct due days (one email marker per user and slot, FR-102): follow-ups +40, disabled +50, done early +60.
+  const followDue = plus(today, 40);
   const monthly = { type: 'every', every: 1, unit: 'month', ends: { type: 'never' } } as const;
 
   beforeAll(async () => {
-    s = await startMain('r35');
+    s = await startIsolated('r35');
     await resetNotify(s);
     rexId = await newPet(s, 'Rex', 'dog');
   });
@@ -141,16 +143,16 @@ describe.skipIf(!enabled)('US-035 acceptance (dev)', { timeout: 300_000 }, () =>
     const c = await mustCreate(s, {
       petId: rexId,
       title: 'Follow me',
-      dueDate: due,
+      dueDate: followDue,
       leadDays: [0],
     });
     const occId = c.current?.occurrenceId ?? '';
     const entries = await entriesOfOccurrence(s.rt, subOf(s), occId);
     expect(entries.map(leadOfEntry).sort()).toEqual(['F001', 'F007', 'L000']);
-    expect(entries.find((e) => leadOfEntry(e) === 'F001')?.localDate).toBe(plus(due, 1));
-    expect(entries.find((e) => leadOfEntry(e) === 'F007')?.localDate).toBe(plus(due, 7));
+    expect(entries.find((e) => leadOfEntry(e) === 'F001')?.localDate).toBe(plus(followDue, 1));
+    expect(entries.find((e) => leadOfEntry(e) === 'F007')?.localDate).toBe(plus(followDue, 7));
     for (const days of [1, 7]) {
-      const slot = slotOf(plus(due, days), '09:00');
+      const slot = slotOf(plus(followDue, days), '09:00');
       const out = await sweepTest(s, [slot], asOfSlot(slot));
       expect(mailsAbout(out.rendered, 'Follow me')).toHaveLength(1);
     }
@@ -169,15 +171,15 @@ describe.skipIf(!enabled)('US-035 acceptance (dev)', { timeout: 300_000 }, () =>
     const c = await mustCreate(s, {
       petId: rexId,
       title: 'No follow-up',
-      dueDate: plus(today, 4),
+      dueDate: plus(today, 50),
       leadDays: [0],
     });
     const occId = c.current?.occurrenceId ?? '';
-    const dueSlot = slotOf(plus(today, 4), '09:00');
+    const dueSlot = slotOf(plus(today, 50), '09:00');
     expect(
       mailsAbout((await sweepTest(s, [dueSlot], asOfSlot(dueSlot))).rendered, 'No follow-up'),
     ).toHaveLength(1);
-    const f1 = slotOf(plus(today, 5), '09:00');
+    const f1 = slotOf(plus(today, 51), '09:00');
     expect(
       mailsAbout((await sweepTest(s, [f1], asOfSlot(f1))).rendered, 'No follow-up'),
     ).toHaveLength(0);
@@ -193,12 +195,12 @@ describe.skipIf(!enabled)('US-035 acceptance (dev)', { timeout: 300_000 }, () =>
     const c = await mustCreate(s, {
       petId: rexId,
       title: 'Done early',
-      dueDate: plus(today, 2),
+      dueDate: plus(today, 60),
       leadDays: [],
     });
     const occId = c.current?.occurrenceId ?? '';
     expect((await markDone(s, occId, today)).status).toBe(200);
-    const slot = slotOf(plus(today, 3), '09:00');
+    const slot = slotOf(plus(today, 61), '09:00');
     expect(
       mailsAbout(
         (await sweepTest(s, [slot], asOfSlot(slot), { waitGsi: false })).rendered,

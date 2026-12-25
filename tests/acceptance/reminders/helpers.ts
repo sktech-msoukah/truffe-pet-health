@@ -242,6 +242,85 @@ export async function startMain(tag: string): Promise<PetsSuite> {
   return { rt, user, emailBase: env.emailBase, runId, petIds: [] };
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Isolated sweep users (one per sweeping suite file)
+// ---------------------------------------------------------------------------------------------------------
+
+interface IsolatedUserState {
+  email: string;
+  password: string;
+  sub: string;
+  runId: string;
+}
+
+/** `<repo>/.tmp/acceptance-004-isolated-users.json`: tag -> throw-away dev user, deleted by the global teardown. */
+export const ISOLATED_STATE_FILE = fileURLToPath(
+  new URL('../../../.tmp/acceptance-004-isolated-users.json', import.meta.url),
+);
+
+export function readIsolatedState(): Record<string, IsolatedUserState> {
+  if (!existsSync(ISOLATED_STATE_FILE)) return {};
+  try {
+    return JSON.parse(readFileSync(ISOLATED_STATE_FILE, 'utf8')) as Record<
+      string,
+      IsolatedUserState
+    >;
+  } catch {
+    return {};
+  }
+}
+
+export function removeIsolatedState(): void {
+  if (existsSync(ISOLATED_STATE_FILE)) unlinkSync(ISOLATED_STATE_FILE);
+}
+
+/**
+ * Suite context of a sweeping file that must not share the main user: the sender writes ONE email marker per user
+ * and local slot (FR-102), so a test that schedules an entry into a slot already swept for the user gets no mail.
+ * One user per file TAG (3 Cognito emails for the 3 sweeping files, not one per test), stored in the pool file,
+ * reused when it can still sign in (a rerun inside the same run) and deleted by the global teardown.
+ * Inside the file, every sweeping test still uses its own due day / slot.
+ */
+export async function startIsolated(tag: string): Promise<PetsSuite> {
+  const env = loadIdentityAcceptanceEnv();
+  const rt = await resolveRuntime(env);
+  const pool = readIsolatedState();
+  const saved = pool[tag];
+  if (saved !== undefined) {
+    const outcome = await srpSignIn(rt, saved.email, saved.password);
+    if (outcome.kind === 'tokens') {
+      return {
+        rt,
+        user: {
+          user: { email: saved.email, password: saved.password, sub: saved.sub },
+          tokens: outcome.tokens,
+        },
+        emailBase: env.emailBase,
+        runId: saved.runId,
+        petIds: [],
+      };
+    }
+  }
+  const runId = newRunId();
+  const user = await createConfirmedUser(rt, createCodeSource(env, rt), env.emailBase, runId, tag);
+  await acknowledgePending(rt, user.tokens.accessToken);
+  mkdirSync(dirname(ISOLATED_STATE_FILE), { recursive: true });
+  writeFileSync(
+    ISOLATED_STATE_FILE,
+    JSON.stringify({
+      ...readIsolatedState(),
+      [tag]: {
+        email: user.user.email,
+        password: user.user.password,
+        sub: user.user.sub ?? '',
+        runId,
+      },
+    }),
+    'utf8',
+  );
+  return { rt, user, emailBase: env.emailBase, runId, petIds: [] };
+}
+
 /** Second, throw-away user (the deletion re-run): 1 more Cognito email. */
 export async function startSecond(tag: string): Promise<PetsSuite> {
   const env = loadIdentityAcceptanceEnv();

@@ -1,6 +1,6 @@
 // Preferences listener (plan D15, CL-06, AP-21) [FR-098] [FR-101] [US-035] [US-037]: re-plans the notification entries
 // of a user when the time zone or the send time changes, and switches the weekly digest entry on or off.
-// Registered at module load in the `api-account` bundle (`account/handler.ts` imports this file). Called after the
+// Registered by `registerPreferencesListener()`, called explicitly by `account/handler.ts` (a bare side-effect import is tree-shaken by esbuild). Called after the
 // PROFILE update committed; a failure is logged by `updatePreferences` and never fails the request (the sender's
 // lazy re-plan, data-model 5.3, is the safety net). `emailReminders` is checked at send time, so it needs no work.
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
@@ -68,4 +68,21 @@ export async function replanOnPreferencesChange(
   }
 }
 
-registerNotifyPreferencesListener((change) => replanOnPreferencesChange(change));
+/** Marker string kept in the bundle; `infra/scripts/check-bundles.mjs` asserts it is in the api-account bundle. */
+export const PREFERENCES_LISTENER_ID = 'reminders.preferences-listener';
+
+let registered = false;
+
+/** Idempotent: a second call does nothing. */
+export function registerPreferencesListener(): void {
+  if (registered) return;
+  registered = true;
+  const listener = (change: NotifyPreferencesChange) => replanOnPreferencesChange(change);
+  Object.defineProperty(listener, 'name', { value: PREFERENCES_LISTENER_ID });
+  registerNotifyPreferencesListener(listener);
+}
+
+/** Test helper: lets a test register again after it removed the listener. */
+export function resetPreferencesListenerForTests(): void {
+  registered = false;
+}

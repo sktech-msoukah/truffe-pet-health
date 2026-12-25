@@ -14,6 +14,9 @@
 //   AWS endpoint redirected to a closed local port, so nothing can reach AWS. Literal function env values
 //   from the template are passed, unresolved references become "stub".
 // - The handler export is checked after the import (it must be a function).
+// - REQUIRED_MARKERS (T043 regression): a bare side-effect import is tree-shaken by esbuild when the package says
+//   `sideEffects: false`, so a listener can silently vanish from a bundle while its unit tests stay green. Each marker
+//   string is the listener id exported by the listener module; the bundle of the named function must contain it.
 //
 // Usage: node scripts/check-bundles.mjs [cdkOutDir]   (default: infra/cdk.out)
 import { spawn } from 'node:child_process';
@@ -25,6 +28,12 @@ const TIMEOUT_MS = 60_000;
 const CONCURRENCY = 4;
 const DEAD_ENDPOINT = 'http://127.0.0.1:9';
 
+/** Function name suffix -> marker strings that must be present in its bundle (FR-054, FR-098, FR-099, FR-104). */
+export const REQUIRED_MARKERS = {
+  '-api-account': ['reminders.preferences-listener'],
+  '-api-pets': ['reminders.pet-status-listener'],
+};
+
 async function child(file, handlerName) {
   const mod = await import(pathToFileURL(file).href);
   if (typeof mod[handlerName] !== 'function') {
@@ -32,6 +41,18 @@ async function child(file, handlerName) {
       `export "${handlerName}" is not a function (found: ${typeof mod[handlerName]})`,
     );
   }
+}
+
+const functionNames = new Map(); // asset dir -> literal function name
+
+/** Missing marker strings of one bundle file (empty when the function has no requirement). */
+export function missingMarkers(functionName, source) {
+  const missing = [];
+  for (const [suffix, markers] of Object.entries(REQUIRED_MARKERS)) {
+    if (!functionName?.endsWith(suffix)) continue;
+    for (const marker of markers) if (!source.includes(marker)) missing.push(marker);
+  }
+  return missing;
 }
 
 function collect(cdkOut) {
@@ -50,6 +71,7 @@ function collect(cdkOut) {
         env[k] = typeof v === 'string' ? v : 'stub';
       }
       const owner = `${name.replace(/\.template\.json$/, '')}/${id}`;
+      if (typeof props.FunctionName === 'string') functionNames.set(dir, props.FunctionName);
       const entry = found.get(dir) ?? {
         handler: props.Handler ?? 'index.handler',
         env,
@@ -100,6 +122,14 @@ function runChild(dir, entry) {
     POWERTOOLS_DEV: 'false',
     POWERTOOLS_METRICS_NAMESPACE: 'bundle-import-check',
   };
+  const missing = missingMarkers(functionNames.get(dir), readFileSync(file, 'utf8'));
+  if (missing.length > 0) {
+    return Promise.resolve({
+      label,
+      ok: false,
+      detail: `bundle lacks required marker(s) ${missing.join(', ')}: a listener was tree-shaken (bare side-effect import)`,
+    });
+  }
   const started = Date.now();
   return new Promise((resolve) => {
     const proc = spawn(process.execPath, [import.meta.filename, '--child', file, exportName], {

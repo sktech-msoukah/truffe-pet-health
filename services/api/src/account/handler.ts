@@ -4,7 +4,7 @@
 import { initRateLimitDeps } from '../platform/rate-limit-deps.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import { httpRouter, type HttpRoute } from '../platform/router.ts';
-import '../reminders/listeners/preferences.ts'; // re-plan on timeZone / sendTime, digest on/off (plan D15)
+import { registerPreferencesListener } from '../reminders/listeners/preferences.ts'; // re-plan on timeZone / sendTime, digest on/off (plan D15)
 import { postAcceptances } from './acceptances.ts';
 import { postDeletion } from './deletion-route.ts';
 import { postEmailChange, postEmailChangeVerify } from './email-change.ts';
@@ -12,6 +12,7 @@ import { getExportById, getExportDownload, getExports, postExport } from './expo
 import { getPreferences, putPreferences } from './preferences.ts';
 
 initRateLimitDeps();
+registerPreferencesListener();
 
 export const PREFERENCES_PATH = '/v1/me/preferences';
 export const EMAIL_CHANGE_PATH = '/v1/me/email-change';
