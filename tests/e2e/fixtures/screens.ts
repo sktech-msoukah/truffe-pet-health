@@ -6,6 +6,7 @@ import { installContactsApi } from './contacts-api.ts';
 import { installDashboardApi } from './dashboard-api.ts';
 import { installDocumentsApi } from './documents-api.ts';
 import { installHealthApi } from './health-api.ts';
+import { installImportsApi } from './imports-api.ts';
 import {
   analyzeAxe,
   expect,
@@ -68,6 +69,8 @@ export async function signInAs(
   // 006: empty vault and no contacts by default.
   await installDocumentsApi(page);
   await installContactsApi(page);
+  // 007: no import by default (list empty, every id unknown); the dashboard answers no pending import.
+  await installImportsApi(page);
   await signInViaUi(page, user.email);
   if (mfaEnabled !== undefined) user.mfaEnabled = mfaEnabled;
   return { api, user };

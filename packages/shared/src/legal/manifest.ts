@@ -10,11 +10,12 @@ export const LEGAL_DOC_TYPES = [
   'legal-notice',
   'accessibility',
   'disc1',
+  'disc2',
 ] as const;
 export type LegalDocType = (typeof LEGAL_DOC_TYPES)[number];
 
 /** Types a user accepts or acknowledges (PROFILE.consents keys). */
-export const ACCEPTABLE_DOC_TYPES = ['terms', 'privacy', 'disc1'] as const;
+export const ACCEPTABLE_DOC_TYPES = ['terms', 'privacy', 'disc1', 'disc2'] as const;
 export type AcceptableDocType = (typeof ACCEPTABLE_DOC_TYPES)[number];
 
 export type LegalLang = 'fr' | 'en';
@@ -34,10 +35,12 @@ export interface LegalManifestEntry {
   material: boolean;
   /** ISO instant from which the version is current. */
   effectiveAt: string;
-  /** Markdown files per language (absent for `disc1`). */
+  /** Markdown files per language (absent for `disc1` and `disc2`). */
   files?: Record<LegalLang, LegalFileRef>;
   /** i18n catalogue key holding the text (disc1 only). */
   catalogueKey?: string;
+  /** Parameters interpolated into the catalogue text (disc2: `{processor}`, 007 CL-03). */
+  params?: Record<string, string>;
 }
 
 const EFFECTIVE_SEQ1 = '2026-12-01T00:00:00Z';
@@ -48,7 +51,7 @@ const file = (lang: LegalLang, name: string, sha256: string): LegalFileRef => ({
 });
 
 const doc = (
-  docType: Exclude<LegalDocType, 'disc1'>,
+  docType: Exclude<LegalDocType, 'disc1' | 'disc2'>,
   hashes: Record<LegalLang, string>,
 ): LegalManifestEntry => ({
   docType,
@@ -87,6 +90,16 @@ export const LEGAL_MANIFEST: readonly LegalManifestEntry[] = [
     material: true,
     effectiveAt: EFFECTIVE_SEQ1,
     catalogueKey: 'legal.disc1',
+  },
+  // 007 CL-03 / D15: AI processing notice. Acknowledged on the first import only; never a gate (see resolve.ts).
+  {
+    docType: 'disc2',
+    seq: 1,
+    versionLabel: '1',
+    material: true,
+    effectiveAt: EFFECTIVE_SEQ1,
+    catalogueKey: 'legal.disc2',
+    params: { processor: 'Amazon Bedrock (Amazon Web Services)' },
   },
 ];
 

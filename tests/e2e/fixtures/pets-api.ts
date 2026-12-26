@@ -10,6 +10,7 @@ import { API_ORIGIN, type Lang, type MockBackend } from './mock-cognito.ts';
 import { signInAs, type SignedIn } from './screens.ts';
 import { installContactsApi } from './contacts-api.ts';
 import { installDocumentsApi } from './documents-api.ts';
+import { installImportsApi } from './imports-api.ts';
 import { installHealthApi } from './health-api.ts';
 
 export type PetSpecies = 'dog' | 'cat' | 'ferret';
@@ -623,5 +624,6 @@ export async function signInWithPets(
   await installHealthApi(page);
   await installDocumentsApi(page);
   await installContactsApi(page);
+  await installImportsApi(page);
   return { ...signedIn, pets };
 }

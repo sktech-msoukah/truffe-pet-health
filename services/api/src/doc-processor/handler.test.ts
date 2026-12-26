@@ -5,9 +5,14 @@ const h = vi.hoisted(() => ({
   processScanned: vi.fn(),
   cropPhoto: vi.fn(),
   processDocumentScanned: vi.fn(),
+  processImportScanned: vi.fn(),
 }));
 vi.mock('./photo.ts', () => ({ processScanned: h.processScanned, cropPhoto: h.cropPhoto }));
 vi.mock('./vault.ts', () => ({ processDocumentScanned: h.processDocumentScanned }));
+vi.mock('./imports.ts', () => ({
+  processImportScanned: h.processImportScanned,
+  registerDocProcessorBranches: () => 'doc-processor.branches-registered',
+}));
 import { handler } from './handler.ts';
 
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
@@ -35,6 +40,7 @@ beforeEach(() => {
   process.env.DOCUMENTS_BUCKET = BUCKET;
   h.processScanned.mockResolvedValue('ready');
   h.processDocumentScanned.mockResolvedValue('available');
+  h.processImportScanned.mockResolvedValue('prepared');
 });
 
 describe('[FR-056] doc-processor handler', () => {
@@ -62,7 +68,8 @@ describe('[FR-056] doc-processor handler', () => {
   it.each([
     `vault/${SUB}/x`,
     `uploads/${SUB}/docs/${PET}/${PHOTO}`,
-    `uploads/${SUB}/imports/${PET}/${PHOTO}`,
+    `uploads/${SUB}/imports/${PET}/${PHOTO}/extra`,
+    `uploads/${SUB}/imports/${PET}`,
     `uploads/${SUB}/photos/${PET}/${PHOTO}/extra`,
   ])('ignores key %s', async (key) => {
     expect(await handler(event({ key }))).toEqual({
@@ -153,5 +160,30 @@ describe('[FR-056] doc-processor handler', () => {
     await expect(handler(event({ key: `uploads/${SUB}/docs/${PHOTO}` }))).rejects.toMatchObject({
       name: 'DocumentInProgressError',
     });
+  });
+
+  it('[FR-123] [NFR-012] dispatches an import staging key to the imports branch only, with the signature', async () => {
+    const signature = 'Heuristics.Encrypted.PDF';
+    const key = `uploads/${SUB}/imports/${PET}/${PHOTO}`;
+    expect(await handler(event({ key, status: 'infected', versionId: 'v-9', signature }))).toEqual({
+      outcome: 'prepared',
+    });
+    expect(h.processImportScanned).toHaveBeenCalledWith(
+      { sub: SUB, importId: PET, fileId: PHOTO },
+      'infected',
+      'v-9',
+      signature,
+    );
+    expect(h.processDocumentScanned).not.toHaveBeenCalled();
+    expect(h.processScanned).not.toHaveBeenCalled();
+  });
+
+  it('[FR-123] [NFR-034] the import in-progress signal keeps its type for the async retry', async () => {
+    h.processImportScanned.mockRejectedValue(
+      Object.assign(new Error('busy'), { name: 'ImportFileInProgressError' }),
+    );
+    await expect(
+      handler(event({ key: `uploads/${SUB}/imports/${PET}/${PHOTO}` })),
+    ).rejects.toMatchObject({ name: 'ImportFileInProgressError' });
   });
 });

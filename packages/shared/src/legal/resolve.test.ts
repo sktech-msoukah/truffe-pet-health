@@ -84,4 +84,12 @@ describe('[FR-029] resolver with an overridden manifest', () => {
     ]);
     expect(pendingAcceptances({}, NOW)).toEqual([{ docType: 'disc1', seq: 1 }]);
   });
+
+  it('[FR-124] disc2 is current but never a pending gate item (CL-03, D15)', () => {
+    expect(currentVersion('disc2', NOW)?.seq).toBe(1);
+    expect(pendingAcceptances({}, NOW).map((p) => p.docType)).not.toContain('disc2');
+    expect(
+      pendingAcceptances({ terms: { seq: 1 }, privacy: { seq: 1 }, disc1: { seq: 1 } }, NOW),
+    ).toEqual([]);
+  });
 });

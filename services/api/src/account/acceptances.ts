@@ -1,5 +1,5 @@
 // POST /v1/me/acceptances [US-013] [US-014] [US-010] [FR-029] [FR-031] (spec CL-03): the caller accepts the CURRENT
-// version of Terms, Privacy or DISC-1. Each `seq` must equal the current version of its type, else 409
+// version of Terms, Privacy DISC-1 or DISC-2 (007, source `ai-notice`). Each `seq` must equal the current version of its type, else 409
 // `TERMS_ACCEPTANCE_REQUIRED` with the current `pending`. One transaction writes a ConsentRecord per item and sets
 // `PROFILE.consents.<type> = { seq, at }` (`ADD version :1`). Already accepted: no write, 200. Declining is client-side.
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
@@ -37,6 +37,10 @@ export const acceptancesRouteOptions = {
   schemas: { body: AcceptancesRequestSchema },
   rateLimit: [ACCEPTANCES_RATE_LIMIT],
 };
+
+/** Origin of the ConsentRecord: DISC-1 at first sign-in, DISC-2 from the AI notice (007 CL-03), else an update. */
+const consentSource = (docType: string): 'first-sign-in' | 'ai-notice' | 'update' =>
+  docType === 'disc1' ? 'first-sign-in' : docType === 'disc2' ? 'ai-notice' : 'update';
 
 export const acceptDocuments = async (
   sub: string,
@@ -85,7 +89,7 @@ export const acceptDocuments = async (
                 seq,
                 versionLabel: currentVersion(docType, now)?.versionLabel ?? String(seq),
                 lang: profile.language,
-                source: docType === 'disc1' ? 'first-sign-in' : 'update',
+                source: consentSource(docType),
                 acceptedAt: at,
               },
             },

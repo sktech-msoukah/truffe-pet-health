@@ -3,10 +3,18 @@
 // synchronous `{ kind: 'photo-crop' }` invoke from `api-pets`. Anything else (foreign env, bucket or key) is ignored
 // with a log: the EventBridge rule is a coarse filter, this is the real one. Keys are never logged.
 import { ScanCompletedEventSchema } from '@truffe-pet-health/shared/events/scan-completed';
-import { parseDocumentStagingKey } from '@truffe-pet-health/shared/model/keys';
+import {
+  parseDocumentStagingKey,
+  parseImportStagingKey,
+} from '@truffe-pet-health/shared/model/keys';
 import { CropSchema, parseStagingKey } from '@truffe-pet-health/shared/pets/photo';
 import { z } from 'zod';
 import { logger } from '../platform/logger.ts';
+import {
+  processImportScanned,
+  registerDocProcessorBranches,
+  type ImportFileOutcome,
+} from './imports.ts';
 import { cropPhoto, processScanned, type CropResult, type PhotoOutcome } from './photo.ts';
 import { processDocumentScanned, type VaultOutcome } from './vault.ts';
 
@@ -19,7 +27,9 @@ const CropInvokeSchema = z.strictObject({
 });
 
 export type DocProcessorResult =
-  { ignored: string } | { outcome: PhotoOutcome | VaultOutcome } | CropResult;
+  { ignored: string } | { outcome: PhotoOutcome | VaultOutcome | ImportFileOutcome } | CropResult;
+
+registerDocProcessorBranches();
 
 const SAFE_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
 
@@ -32,7 +42,8 @@ async function sanitisedFailures<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
-    if ((err as { name?: unknown }).name === 'DocumentInProgressError') {
+    const errName = (err as { name?: unknown }).name;
+    if (errName === 'DocumentInProgressError' || errName === 'ImportFileInProgressError') {
       logger.warn('DocumentInProgress');
       throw err;
     }
@@ -91,6 +102,17 @@ export const handler = async (event: unknown): Promise<DocProcessorResult> => {
     return sanitisedFailures(async () => ({
       outcome: await processDocumentScanned(
         document,
+        detail.status,
+        detail.versionId,
+        detail.signature,
+      ),
+    }));
+  }
+  const importFile = parseImportStagingKey(detail.key);
+  if (importFile !== undefined) {
+    return sanitisedFailures(async () => ({
+      outcome: await processImportScanned(
+        importFile,
         detail.status,
         detail.versionId,
         detail.signature,
