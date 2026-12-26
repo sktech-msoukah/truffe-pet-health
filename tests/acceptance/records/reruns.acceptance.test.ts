@@ -174,7 +174,7 @@ describe.skipIf(!enabled)(
       });
       const cal = await getCalendar(s, dueDate, dueDate);
       const item = cal.body.items.find((i) => i.seriesId === rec.linkedReminders[0]?.seriesId);
-      const recordId = (item as { recordId?: string } | undefined)?.recordId;
+      const recordId = (item as { sourceRecordId?: string } | undefined)?.sourceRecordId;
       expect(recordId).toBe(rec.recordId);
       const opened = await getRecord(s, rexId, recordId ?? '');
       expect(opened.status).toBe(200);
