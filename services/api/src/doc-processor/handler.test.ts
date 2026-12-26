@@ -90,8 +90,29 @@ describe('[FR-056] doc-processor handler', () => {
   it('[FR-114] dispatches a document staging key to the vault branch only', async () => {
     const key = `uploads/${SUB}/docs/${PET}`;
     expect(await handler(event({ key, versionId: 'v-1' }))).toEqual({ outcome: 'available' });
-    expect(h.processDocumentScanned).toHaveBeenCalledWith({ sub: SUB, docId: PET }, 'clean', 'v-1');
+    expect(h.processDocumentScanned).toHaveBeenCalledWith(
+      { sub: SUB, docId: PET },
+      'clean',
+      'v-1',
+      undefined,
+    );
     expect(h.processScanned).not.toHaveBeenCalled();
+  });
+  it('[US-042] [FR-119] the document dispatch passes detail.signature; a photo key keeps 3 arguments', async () => {
+    const signature = 'Heuristics.Encrypted.PDF';
+    await handler(event({ key: `uploads/${SUB}/docs/${PET}`, status: 'infected', signature }));
+    expect(h.processDocumentScanned).toHaveBeenCalledWith(
+      { sub: SUB, docId: PET },
+      'infected',
+      undefined,
+      signature,
+    );
+    await handler(event({ status: 'infected', signature }));
+    expect(h.processScanned).toHaveBeenCalledWith(
+      { sub: SUB, petId: PET, photoId: PHOTO },
+      'infected',
+      undefined,
+    );
   });
   it('[FR-114] a photo key never reaches the vault branch', async () => {
     await handler(event());

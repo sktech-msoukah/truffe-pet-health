@@ -202,12 +202,16 @@ describe('[FR-114] available', () => {
 
 describe('[FR-119] [NFR-012] rejections', () => {
   it.each([
-    ['infected', 'infected'],
-    ['error', 'scan_error'],
+    ['infected', undefined, 'infected'],
+    ['error', undefined, 'scan_error'],
+    ['infected', 'Heuristics.Encrypted.PDF', 'password_protected'],
+    ['infected', 'Heuristics.Encrypted.Zip', 'unsupported_format'],
+    ['infected', 'Eicar-Test-Signature', 'infected'],
+    ['error', 'Heuristics.Limits.ExceededObjectSize', 'scan_error'],
   ] as const)(
-    '%s: staging version deleted permanently, rejected, notified once, nothing read or written',
-    async (status, reason) => {
-      expect(await processDocumentScanned(ref, status, 'v-9')).toBe(reason);
+    '%s (%s): staging version deleted permanently, rejected %s, notified once, nothing read or written',
+    async (status, signature, reason) => {
+      expect(await processDocumentScanned(ref, status, 'v-9', signature)).toBe(reason);
       expect(s3.commandCalls(GetObjectCommand)).toHaveLength(0);
       expect(puts()).toHaveLength(0);
       expect(deletedVersions()[0]).toMatchObject({ Key: STAGING, VersionId: 'v-9' });

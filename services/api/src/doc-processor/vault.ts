@@ -4,7 +4,9 @@
 // sanitises, renders the pages, writes the vault objects (single `PutObject` each, tagged `scan-status=clean` in the
 // same call: the scan gate denies an untagged vault put, so no multipart and no `lib-storage`), commits the document
 // (006-G) and deletes the staging version permanently. Logs carry ids, outcomes, sizes, page counts and durations only
-// (CL-21): never a title, a note, a file name, a key or a URL.
+// (CL-21): never a title, a note, a file name, a key or a URL, and never the scan signature. R-17 / D26: clamd reports a
+// password-protected file as `infected` (`Heuristics.Encrypted.*`, PFR-009 gate stays closed); the event signature only
+// picks the user-facing reason (`password_protected` for a PDF, `unsupported_format` for other encrypted files).
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -18,7 +20,11 @@ import {
   type DocumentStoredMime,
 } from '@truffe-pet-health/shared/documents/limits';
 import type { DocumentStoredReason } from '@truffe-pet-health/shared/documents/reasons';
-import { ScanStatus } from '@truffe-pet-health/shared/events/scan-completed';
+import {
+  scanRejectionKind,
+  type ScanRejectionKind,
+  type ScanStatus,
+} from '@truffe-pet-health/shared/events/scan-completed';
 import { documentS3Keys, keys } from '@truffe-pet-health/shared/model/keys';
 import sharp from 'sharp';
 import {
@@ -86,6 +92,13 @@ let deps: VaultDeps = defaultDeps();
 export const setVaultDeps = (next: Partial<VaultDeps>): void => {
   deps = { ...defaultDeps(), ...next };
 };
+
+const REASON_BY_KIND = {
+  encrypted_pdf: 'password_protected',
+  encrypted_other: 'unsupported_format',
+  infected: 'infected',
+  error: 'scan_error',
+} as const satisfies Record<ScanRejectionKind, DocumentStoredReason>;
 
 /** Commit attempts on `TransactionConflict` (data-model section 4, T002): up to 10 commits of one upload share `COUNTERS`. */
 export const COMMIT_ATTEMPTS = 6;
@@ -421,6 +434,7 @@ export async function processDocumentScanned(
   ref: DocumentRef,
   scanStatus: ScanStatus,
   versionId?: string,
+  signature?: string,
 ): Promise<VaultOutcome> {
   if (versionId === undefined) logger.warn('DocumentStagingVersionMissing', { docId: ref.docId });
   const startedAt = Date.now();
@@ -505,9 +519,8 @@ export async function processDocumentScanned(
     return gone(current, written); // missing or deleting
   };
 
-  if (scanStatus !== ScanStatus.CLEAN) {
-    return rejectWith(scanStatus === ScanStatus.INFECTED ? 'infected' : 'scan_error');
-  }
+  const kind = scanRejectionKind(scanStatus, signature);
+  if (kind !== undefined) return rejectWith(REASON_BY_KIND[kind]);
 
   const input = await readStaging(ref, versionId);
   let rendered: Rendered;

@@ -1007,6 +1007,7 @@ export const scanEvent = (
   versionId: string | undefined,
   status: 'clean' | 'infected' | 'error' = 'clean',
   at: Date = START,
+  signature = 'Test-Signature',
 ): unknown => ({
   source: 'truffe.av',
   'detail-type': 'ScanCompleted',
@@ -1016,7 +1017,7 @@ export const scanEvent = (
     key: documentS3Keys.staging(SUB, docId),
     ...(versionId === undefined ? {} : { versionId }),
     status,
-    ...(status === 'clean' ? {} : { signature: 'Test-Signature' }),
+    ...(status === 'clean' ? {} : { signature }),
     engine: 'clamav-1.4.2',
     dbVersion: 'daily-27000',
     scannedAt: at.toISOString(),

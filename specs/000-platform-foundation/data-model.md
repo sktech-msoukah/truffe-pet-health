@@ -74,7 +74,7 @@ None is served in 000 (no business route). `GET /v1/health` and `GET /v1/platfor
 
 Constants: `SCAN_TAG.STATUS = 'scan-status'`, `SCAN_TAG.ENGINE = 'scan-engine'`, `SCAN_TAG.DB = 'scan-db'`, `ScanStatus = 'clean' | 'infected' | 'error'` in `packages/shared/src/events/scan-completed.ts`.
 
-Mapping of `clamd` results: `OK` → `clean`; `FOUND` with a signature → `infected` (signature in the event, e.g. `Eicar-Signature`, `Heuristics.Encrypted.PDF`); `FOUND` with `Heuristics.Limits.Exceeded*` → `error`; `ERROR` or timeout after the retries of the message → no tag, message to DLQ (alarm). A missing definitions set → no tag, message retried.
+Mapping of `clamd` results: `OK` → `clean`; `FOUND` with a signature → `infected` (signature in the event, e.g. `Eicar-Signature`, `Heuristics.Encrypted.PDF`); `FOUND` with `Heuristics.Limits.Exceeded*` → `error`; `ERROR` or timeout after the retries of the message → no tag, message to DLQ (alarm). A missing definitions set → no tag, message retried. (updated after dev run, 2026-12-26, 006 R-17) `Heuristics.Encrypted.*` stays `infected` in the tag and the event (the gate stays closed); consumers name the case from `signature` with `scanRejectionKind` (`packages/shared/src/events/scan-completed.ts`): documents reject it as `password_protected` (PDF) or `unsupported_format`. The scanner emits no scan metric for it (FU6-10), not `ScanResult{status=infected}`.
 
 An object larger than 25 MiB (`AV_MAX_OBJECT_BYTES`, in `packages/shared/src/events/av-metrics.ts`) is not scanned. It is tagged `scan-status=error`, and `ScanCompleted` is published with status `error` and signature `Heuristics.Limits.ExceededObjectSize` (code review CR-03).
 
