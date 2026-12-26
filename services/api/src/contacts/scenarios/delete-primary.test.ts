@@ -134,7 +134,7 @@ describe('[NFR-034] races and lag', () => {
     expect(primaryOf(PET)).toBeUndefined();
   });
 
-  it('a crash before or after every write, then the retried DELETE: contact gone, pets cleared, counter back', async () => {
+  it('a crash before or after every write, then the retried DELETE: contact gone, counter back, a leftover primary id is dangling (reads as none)', async () => {
     let points = 0;
     for (let k = 1; k < 20; k += 1) {
       for (const when of ['before', 'after'] as const) {
@@ -155,8 +155,11 @@ describe('[NFR-034] races and lag', () => {
           });
         }
         expect(await contactExists(SUB, contactId), label).toBe(false);
-        expect(primaryOf(PET), label).toBeUndefined();
-        expect(primaryOf(PET2), label).toBeUndefined();
+        // The conditional delete runs first (MINOR-4) and the pets are cleared best effort afterwards: a failed clean-up
+        // leaves a dangling id, which readers treat as none.
+        for (const petId of [PET, PET2]) {
+          expect([undefined, contactId], label).toContain(primaryOf(petId));
+        }
         expect(contactsCount(), label).toBe(0);
         points += 1;
         if (!crashed && writes < k) {

@@ -471,7 +471,7 @@ export type StartProcessingResult =
   | { outcome: 'not_started'; current: DocumentItem | undefined };
 
 /**
- * 006-F: `pending_upload -> processing`, or a takeover of a `processing` item older than 5 minutes
+ * 006-F: `pending_upload -> processing`, or a takeover of a `processing` item older than the takeover delay (150 s)
  * (`ReturnValuesOnConditionCheckFailure: ALL_OLD`: a fresh `processing`, `available` or `rejected` item comes back as `current`).
  */
 export async function startProcessing(
@@ -519,12 +519,17 @@ export type RejectResult =
   | { outcome: 'rejected'; item: DocumentItem }
   | { outcome: 'not_rejected'; current: DocumentItem | undefined };
 
-/** 006-H: `processing -> rejected` with `reason`, `rejectedAt` and the 7-day TTL (T002: `rejectedAt` feeds the notification id). */
+/**
+ * 006-H: `processing -> rejected` with `reason`, `rejectedAt` and the 7-day TTL (T002: `rejectedAt` feeds the notification id).
+ * `attemptStartedAt` fences the write on the attempt (`processingStartedAt = :mine`): a stale attempt that was taken over
+ * can never reject its successor's document.
+ */
 export async function rejectDocument(
   sub: string,
   docId: string,
   reason: DocumentStoredReason,
   now: Date,
+  attemptStartedAt?: string,
 ): Promise<RejectResult> {
   const nowIso = now.toISOString();
   try {
@@ -534,8 +539,11 @@ export async function rejectDocument(
         Key: keys.document(sub, docId),
         UpdateExpression:
           'SET #status = :rejected, #reason = :reason, #rejectedAt = :now, #updatedAt = :now, #expiresAt = :expires ADD #version :one',
-        ConditionExpression: 'attribute_exists(PK) AND #ownerId = :sub AND #status = :processing',
+        ConditionExpression:
+          'attribute_exists(PK) AND #ownerId = :sub AND #status = :processing' +
+          (attemptStartedAt === undefined ? '' : ' AND #started = :mine'),
         ExpressionAttributeNames: {
+          ...(attemptStartedAt === undefined ? {} : { '#started': 'processingStartedAt' }),
           '#status': 'status',
           '#reason': 'reason',
           '#rejectedAt': 'rejectedAt',
@@ -549,6 +557,7 @@ export async function rejectDocument(
           ':rejected': 'rejected',
           ':processing': 'processing',
           ':reason': reason,
+          ...(attemptStartedAt === undefined ? {} : { ':mine': attemptStartedAt }),
           ':now': nowIso,
           ':expires': Math.floor(now.getTime() / 1000) + DOCUMENT_TIMING.rejectedTtlSeconds,
           ':one': 1,

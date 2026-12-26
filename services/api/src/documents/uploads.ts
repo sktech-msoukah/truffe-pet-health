@@ -18,7 +18,12 @@ import { cancellationReasons } from '../platform/ddb-errors.ts';
 import { mainTableName } from '../platform/ddb.ts';
 import { withFreshLimit } from '../platform/app-config.ts';
 import { idFromKey } from '../platform/deterministic-id.ts';
-import { LimitReachedError, NotFoundError, ResourceReadOnlyError } from '../platform/errors.ts';
+import {
+  ConflictError,
+  LimitReachedError,
+  NotFoundError,
+  ResourceReadOnlyError,
+} from '../platform/errors.ts';
 import { logger } from '../platform/logger.ts';
 import { validationFailed } from '../platform/middleware/validate.ts';
 import { readOwnerContext } from '../platform/owner-context.ts';
@@ -39,6 +44,11 @@ export interface RequestUploadsInput {
   idempotencyKey: string;
   request: UploadRequest;
   correlationId?: string | undefined;
+  /**
+   * Called once a request is known NOT to be a replay and before any other decision (rate limits, 429): a replay of a
+   * stored key never consumes a rate-limit slot (003 F-10, review MINOR-3).
+   */
+  admit?: (() => Promise<void>) | undefined;
 }
 
 export interface RequestUploadsResult {
@@ -52,8 +62,9 @@ async function responseOf(
   sub: string,
   documents: readonly DocumentItem[],
   usage: UploadResponse['usage'],
+  now: Date,
 ): Promise<UploadResponse> {
-  const nowMs = documentsNow().getTime();
+  const nowMs = now.getTime();
   const out: UploadedDocument[] = await Promise.all(
     documents.map(async (doc) => {
       const state = displayState(doc, nowMs);
@@ -74,6 +85,32 @@ async function responseOf(
   return { documents: out, usage };
 }
 
+/**
+ * A reused `Idempotency-Key` must describe the same files. The stored items keep the declared type and size of the first
+ * request; a different count or a different type or size is a key reused with another body (409 `idempotency_key_reused`).
+ * (004/005 store no body fingerprint, so this mirrors their "same key = same answer" rule and only adds the check that
+ * the stored items can answer without a schema change.)
+ */
+function assertSameRequest(
+  request: UploadRequest,
+  docIds: readonly string[],
+  stored: readonly DocumentItem[],
+): void {
+  const byId = new Map(stored.map((doc) => [String(doc.docId), doc]));
+  const same = request.files.every((file, i) => {
+    const doc = byId.get(docIds[i]!);
+    if (doc === undefined) return true;
+    // Items written by older builds or rewritten by the processor may lack the declared fields: nothing to compare.
+    const mimeOk = doc.declaredMime === undefined || doc.declaredMime === file.mime;
+    const sizeOk = doc.declaredSize === undefined || doc.declaredSize === file.sizeBytes;
+    return mimeOk && sizeOk;
+  });
+  if (!same) throw idempotencyKeyReused();
+}
+
+const idempotencyKeyReused = (): ConflictError =>
+  new ConflictError({ details: { reason: 'idempotency_key_reused' } });
+
 const usageOf = async (sub: string): Promise<UploadResponse['usage']> => {
   const [usedBytes, decision] = await Promise.all([
     readStorageUsedBytes(sub, true),
@@ -92,8 +129,10 @@ export async function requestUploads(input: RequestUploadsInput): Promise<Reques
   // Replay first: a retried request never fails on the quota or on a pet that changed in between.
   const existing = await batchGetDocuments(sub, docIds, { consistent: true, now });
   if (existing.length === docIds.length) {
-    return { replay: true, response: await responseOf(sub, existing, await usageOf(sub)) };
+    assertSameRequest(request, docIds, existing);
+    return { replay: true, response: await responseOf(sub, existing, await usageOf(sub), now) };
   }
+  await input.admit?.();
 
   const today = todayInZone((await readOwnerContext(sub)).timeZone, now);
   const future = request.files.flatMap((file, i) =>
@@ -172,12 +211,20 @@ export async function requestUploads(input: RequestUploadsInput): Promise<Reques
       if (meta?.ownerId !== sub || meta.status === 'deleting') throw new NotFoundError();
       throw new ResourceReadOnlyError({ details: { reason: 'pet_not_active' } });
     }
-    const replayed = reasons
+    const replayedCount = reasons
       .slice(petIds.length)
-      .some((reason) => reason.code === 'ConditionalCheckFailed' && reason.item?.ownerId === sub);
-    if (!replayed) throw err;
-    const stored = await batchGetDocuments(sub, docIds, { consistent: true, now: new Date(0) });
-    return { replay: true, response: await responseOf(sub, stored, usage) };
+      .filter(
+        (reason) => reason.code === 'ConditionalCheckFailed' && reason.item?.ownerId === sub,
+      ).length;
+    if (replayedCount === 0) throw err;
+    // Some ids exist, others do not: the key was first used with fewer files (another body).
+    if (replayedCount < docIds.length) throw idempotencyKeyReused();
+    // Expired pending items count as absent (the real `now`): a fresh form for them would be discarded as `gone`.
+    const stored = await batchGetDocuments(sub, docIds, { consistent: true, now });
+    // All ids exist but some expired (TTL not yet applied): not a replay yet; the retry succeeds once they are removed.
+    if (stored.length < docIds.length) throw err;
+    assertSameRequest(request, docIds, stored);
+    return { replay: true, response: await responseOf(sub, stored, usage, now) };
   }
 
   logger.info('document uploads requested', {
@@ -187,5 +234,5 @@ export async function requestUploads(input: RequestUploadsInput): Promise<Reques
     pets: petIds.length,
     requestedBytes,
   });
-  return { replay: false, response: await responseOf(sub, items, usage) };
+  return { replay: false, response: await responseOf(sub, items, usage, now) };
 }

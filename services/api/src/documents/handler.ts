@@ -24,11 +24,17 @@ import {
   type ListDocumentsQuery,
   type UploadRequest,
 } from '@truffe-pet-health/shared/api/documents';
-import { ReminderIdempotencyKeySchema } from '@truffe-pet-health/shared/api/reminders';
+import { IdempotencyKeyHeaderSchema } from '@truffe-pet-health/shared/api/idempotency';
 import { etagHeaders, expectedVersion, optionalVersion } from '../pets/common.ts';
-import { ServiceUnavailableError } from '../platform/errors.ts';
+import { RateLimitedError, ServiceUnavailableError } from '../platform/errors.ts';
 import { errorResponse, json, noContent } from '../platform/http.ts';
-import { route, withPlatform } from '../platform/middleware/index.ts';
+import {
+  rateLimit,
+  route,
+  withPlatform,
+  type HttpEvent,
+  type PlatformContext,
+} from '../platform/middleware/index.ts';
 import { validationFailed } from '../platform/middleware/validate.ts';
 import { initRateLimitDeps } from '../platform/rate-limit-deps.ts';
 import { httpRouter, type HttpRoute } from '../platform/router.ts';
@@ -68,7 +74,7 @@ initRateLimitDeps();
 
 const idempotencyKeyOf = (headers: Record<string, string | undefined>): string => {
   const raw = headers['idempotency-key'] ?? headers['Idempotency-Key'];
-  const parsed = ReminderIdempotencyKeySchema.safeParse(raw);
+  const parsed = IdempotencyKeyHeaderSchema.safeParse(raw);
   if (!parsed.success) {
     throw validationFailed([
       {
@@ -98,18 +104,37 @@ export const getDocuments = route<Record<string, never>, ListDocumentsQuery>(
   },
 );
 
+/**
+ * The upload limits run AFTER the replay check (003 F-10): `requestUploads` calls `admit` only for a request that is not
+ * a replay, so a client retrying a timed-out upload with the same `Idempotency-Key` never burns a slot nor gets a 429.
+ */
+const admitUpload = (event: HttpEvent, context: PlatformContext) => async (): Promise<void> => {
+  const limiter = rateLimit([DOCUMENT_UPLOAD_SUB_RATE_LIMIT, DOCUMENT_UPLOAD_IP_RATE_LIMIT]);
+  await (limiter.before as (request: unknown) => Promise<void>)({ event, context });
+};
+
 export const postUploads = route<Record<string, never>, undefined, UploadRequest>(
-  {
-    schemas: { body: UploadRequestSchema },
-    rateLimit: [DOCUMENT_UPLOAD_SUB_RATE_LIMIT, DOCUMENT_UPLOAD_IP_RATE_LIMIT],
-  },
-  async ({ auth, body, event, correlationId }) => {
-    const result = await requestUploads({
-      sub: auth.sub,
-      idempotencyKey: idempotencyKeyOf(event.headers ?? {}),
-      request: body,
-      correlationId,
-    });
+  { schemas: { body: UploadRequestSchema } },
+  async ({ auth, body, event, context, correlationId }) => {
+    let result;
+    try {
+      result = await requestUploads({
+        sub: auth.sub,
+        idempotencyKey: idempotencyKeyOf(event.headers ?? {}),
+        request: body,
+        correlationId,
+        admit: admitUpload(event, context),
+      });
+    } catch (err) {
+      if (err instanceof RateLimitedError) {
+        const retryAfter = Number(err.details?.retryAfter);
+        return errorResponse(429, err.toApiError(), {
+          correlationId,
+          ...(Number.isFinite(retryAfter) && { headers: { 'retry-after': String(retryAfter) } }),
+        });
+      }
+      throw err;
+    }
     if (result.replay) {
       return json(200, result.response, {
         correlationId,

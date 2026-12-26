@@ -35,7 +35,7 @@ async function decodeOrThrow(bytes: Buffer): Promise<{ decoded: Decoded; mime: s
     if (err instanceof ImageError) {
       throw new DocFileError(err.code === 'too_many_pixels' ? 'image_too_large' : 'corrupted');
     }
-    throw new DocFileError('corrupted');
+    throw err; // memory pressure or another infrastructure fault: the async retry decides
   }
 }
 
@@ -65,35 +65,32 @@ export async function sanitiseImage(bytes: Buffer): Promise<SanitisedImage> {
   let original: Buffer;
   let outMime: SanitisedImage['mime'];
   let extension: SanitisedImage['extension'];
-  try {
-    if (mime === 'image/png') {
-      original = await src.png({ compressionLevel: 9 }).toBuffer();
-      outMime = 'image/png';
-      extension = 'png';
-    } else if (mime === 'image/webp') {
-      original = await src.webp({ quality: 90 }).toBuffer();
-      outMime = 'image/webp';
-      extension = 'webp';
-    } else {
-      // JPEG, and HEIC/HEIF converted to JPEG (browsers cannot show HEIC). No alpha in JPEG.
-      original = await src.flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer();
-      outMime = 'image/jpeg';
-      extension = 'jpg';
-    }
-    const [page, thumb] = await Promise.all([
-      webpEdge(decoded, PAGE_IMAGE_EDGE, 80),
-      webpEdge(decoded, THUMB_EDGE, 75),
-    ]);
-    return {
-      original,
-      mime: outMime,
-      extension,
-      width: decoded.width,
-      height: decoded.height,
-      page,
-      thumb,
-    };
-  } catch {
-    throw new DocFileError('corrupted');
+  // From here on sharp only sees our own raw RGBA: a failure is an infrastructure fault (rethrown, async retry).
+  if (mime === 'image/png') {
+    original = await src.png({ compressionLevel: 9 }).toBuffer();
+    outMime = 'image/png';
+    extension = 'png';
+  } else if (mime === 'image/webp') {
+    original = await src.webp({ quality: 90 }).toBuffer();
+    outMime = 'image/webp';
+    extension = 'webp';
+  } else {
+    // JPEG, and HEIC/HEIF converted to JPEG (browsers cannot show HEIC). No alpha in JPEG.
+    original = await src.flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer();
+    outMime = 'image/jpeg';
+    extension = 'jpg';
   }
+  const [page, thumb] = await Promise.all([
+    webpEdge(decoded, PAGE_IMAGE_EDGE, 80),
+    webpEdge(decoded, THUMB_EDGE, 75),
+  ]);
+  return {
+    original,
+    mime: outMime,
+    extension,
+    width: decoded.width,
+    height: decoded.height,
+    page,
+    thumb,
+  };
 }

@@ -348,6 +348,43 @@ describe('documents router: uploads', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers?.['idempotent-replay']).toBe('true');
   });
+
+  it('[NFR-011] [NFR-034] a replay consumes no rate-limit slot and is never a 429; a first request over the limit is', async () => {
+    const first = await call('POST', `${MANY}/uploads`, {
+      headers: { 'idempotency-key': KEY },
+      body: BODY,
+    });
+    expect(first.statusCode).toBe(201);
+    const docId = (bodyOf(first) as { documents: { docId: string }[] }).documents[0]!.docId;
+    ddb.on(UpdateCommand).resolves({ Attributes: { count: 100000 } });
+    ddb.resetHistory();
+    serve(ddb, [
+      profile(),
+      petMeta(),
+      counters(),
+      docItem({
+        docId,
+        SK: `DOC#${docId}`,
+        status: 'pending_upload',
+        declaredMime: 'application/pdf',
+        declaredSize: 1000,
+      }),
+    ]);
+    const replay = await call('POST', `${MANY}/uploads`, {
+      headers: { 'idempotency-key': KEY },
+      body: BODY,
+    });
+    expect(replay.statusCode).toBe(200);
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
+
+    serve(ddb, [profile(), petMeta(), counters()]);
+    const fresh = await call('POST', `${MANY}/uploads`, {
+      headers: { 'idempotency-key': 'other-key-0123456789' },
+      body: BODY,
+    });
+    expect(fresh.statusCode).toBe(429);
+    expect(fresh.headers?.['retry-after']).toBeDefined();
+  });
 });
 
 describe('documents router: writes', () => {

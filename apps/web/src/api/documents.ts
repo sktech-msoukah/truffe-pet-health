@@ -40,7 +40,7 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type z } from 'zod';
-import { apiRequest } from './client.ts';
+import { ApiClientError, apiRequest } from './client.ts';
 import { dashboardKeys } from './dashboard.ts';
 import { recordErrorState, recordKeys } from './records.ts';
 
@@ -159,6 +159,8 @@ export interface DocumentPolling {
   done: boolean;
   /** True when the 3-minute stop was reached with ids still pending: show "Still checking". */
   timedOut: boolean;
+  /** `done` or `timedOut`: the host can act on what is `available` (MINOR-6). */
+  ended: boolean;
   isError: boolean;
 }
 
@@ -217,11 +219,14 @@ export function useDocumentPolling(ids: readonly string[], enabled = true): Docu
     const item = byId.get(id);
     return item === undefined || !isSettledStatus(item.status);
   });
+  const done = active && pendingIds.length === 0;
+  const timedOut = timedOutKey === idsKey && pendingIds.length > 0;
   return {
     byId,
     pendingIds,
-    done: active && pendingIds.length === 0,
-    timedOut: timedOutKey === idsKey && pendingIds.length > 0,
+    done,
+    timedOut,
+    ended: done || (active && timedOut),
     isError: query.isError,
   };
 }
@@ -427,6 +432,10 @@ export function useUpdateDocument(): UseMutationResult<
   });
 }
 
+/** Automatic resumes of a delete answered 503 + Retry-After (MINOR-5), and the longest single wait honoured. */
+export const DELETE_MAX_RETRIES = 3;
+const DELETE_MAX_WAIT_S = 30;
+
 /**
  * Delete (CL-11). Resumable: pass `version` for a first attempt, omit it when the document is already `deleting`
  * (the retry then sends no `If-Match`).
@@ -438,11 +447,32 @@ export function useDeleteDocument(): UseMutationResult<
 > {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ docId, version }) =>
-      apiRequest<void>(docPath(docId), {
-        method: 'DELETE',
-        ...(version === undefined ? {} : { headers: { 'if-match': etagOf(version) } }),
-      }),
+    mutationFn: async ({ docId, version }) => {
+      // First attempt carries If-Match; a 503 with Retry-After means the delete stopped on its budget and is resumable
+      // (D9, 006-N): resend without If-Match, at most DELETE_MAX_RETRIES times, honouring the header.
+      let attempt = 0;
+      for (;;) {
+        try {
+          await apiRequest<void>(docPath(docId), {
+            method: 'DELETE',
+            ...(version === undefined || attempt > 0
+              ? {}
+              : { headers: { 'if-match': etagOf(version) } }),
+          });
+          return;
+        } catch (error) {
+          const wait =
+            error instanceof ApiClientError && error.status === 503
+              ? error.retryAfterSeconds
+              : undefined;
+          if (wait === undefined || attempt >= DELETE_MAX_RETRIES) throw error;
+          attempt += 1;
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, Math.min(wait, DELETE_MAX_WAIT_S) * 1000),
+          );
+        }
+      }
+    },
     onSuccess: (_void, vars) => {
       queryClient.removeQueries({ queryKey: documentKeys.detail(vars.docId) });
       queryClient.removeQueries({ queryKey: documentKeys.view(vars.docId) });

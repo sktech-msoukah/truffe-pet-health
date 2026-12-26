@@ -119,16 +119,41 @@ describe('006 design-system additions', () => {
     const { container, rerender } = render(
       <ZoomControls zoom={100} levelText="100 %" {...props} />,
     );
-    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Reset' })).toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
     expect(onZoomChange).toHaveBeenLastCalledWith(150);
     rerender(<ZoomControls zoom={300} levelText="300 %" {...props} />);
-    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    onZoomChange.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(onZoomChange).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
     expect(onZoomChange).toHaveBeenLastCalledWith(200);
     expect(zoomClass(150)).toBe('ui-zoom--150');
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[FR-118] [NFR-022] MINOR-8 ZoomControls keeps the focus on a button that reaches its limit (WCAG 2.4.3)', async () => {
+    const props = {
+      onZoomChange: vi.fn(),
+      groupLabel: 'Zoom',
+      zoomInLabel: 'Zoom in',
+      zoomOutLabel: 'Zoom out',
+      resetLabel: 'Reset',
+    };
+    const { rerender } = render(<ZoomControls zoom={150} levelText="150 %" {...props} />);
+    const out = screen.getByRole('button', { name: 'Zoom out' });
+    out.focus();
+    rerender(<ZoomControls zoom={100} levelText="100 %" {...props} />);
+    expect(out).toHaveFocus();
+    expect(out).not.toBeDisabled();
   });
 
   it('[FR-115] [NFR-022] AspectBox reserves the ratio without inline style', async () => {

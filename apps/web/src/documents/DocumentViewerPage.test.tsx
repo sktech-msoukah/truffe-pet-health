@@ -193,6 +193,29 @@ describe('DocumentViewerPage', () => {
     expect(await screen.findByText('The download could not start. Try again.')).toBeInTheDocument();
   });
 
+  it('[US-043] [FR-121] NIT-6 a failed refetch never downloads with the previous (stale) address', async () => {
+    route();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    await renderWithApp(<DocumentViewerPage />, { url: URL_, path: PATH });
+    await screen.findByRole('img', { name: /page 1 of 3/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Download original' }));
+    await waitFor(() => {
+      expect(click).toHaveBeenCalledTimes(1);
+    });
+    const base = api.apiRequest.getMockImplementation() as (...a: unknown[]) => unknown;
+    api.apiRequest.mockImplementation((path: string, o?: unknown) =>
+      path.endsWith('/download')
+        ? Promise.reject(new ApiClientError({ status: 500, code: 'UNKNOWN', messageKey: 'x' }))
+        : base(path, o),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Download original' }));
+    expect(await screen.findByText('The download could not start. Try again.')).toBeInTheDocument();
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+  });
+
   it('[US-043] [FR-115] [FR-213] [CL-26] a 409 on save opens the conflict dialog; Overwrite resends with the current version', async () => {
     let attempt = 0;
     route({

@@ -41,6 +41,11 @@ export function ZoomControls({
 }: ZoomControlsProps): ReactElement {
   const index = ZOOM_STEPS.indexOf(zoom);
   const out = ZOOM_STEPS[Math.max(index - 1, 0)] ?? ZOOM_STEPS[0];
+  // At a limit the button stays focusable with aria-disabled (a `disabled` button that has the focus drops it to the
+  // body, WCAG 2.4.3). The whole control is `disabled` only when the host says so.
+  const atMin = index <= 0;
+  const atMax = index >= ZOOM_STEPS.length - 1;
+  const atReset = zoom === 100;
   const into = ZOOM_STEPS[Math.min(index + 1, ZOOM_STEPS.length - 1)] ?? ZOOM_STEPS[0];
   return (
     <div role="group" aria-label={groupLabel} className="ui-zoom-controls">
@@ -48,9 +53,10 @@ export function ZoomControls({
         type="button"
         className="ui-zoom-controls__button"
         aria-keyshortcuts="-"
-        disabled={disabled || index <= 0}
+        disabled={disabled}
+        aria-disabled={atMin || undefined}
         onClick={() => {
-          onZoomChange(out);
+          if (!atMin) onZoomChange(out);
         }}
       >
         {zoomOutLabel}
@@ -59,9 +65,10 @@ export function ZoomControls({
         type="button"
         className="ui-zoom-controls__button"
         aria-keyshortcuts="0"
-        disabled={disabled || zoom === 100}
+        disabled={disabled}
+        aria-disabled={atReset || undefined}
         onClick={() => {
-          onZoomChange(100);
+          if (!atReset) onZoomChange(100);
         }}
       >
         {resetLabel}
@@ -70,9 +77,10 @@ export function ZoomControls({
         type="button"
         className="ui-zoom-controls__button"
         aria-keyshortcuts="+"
-        disabled={disabled || index >= ZOOM_STEPS.length - 1}
+        disabled={disabled}
+        aria-disabled={atMax || undefined}
         onClick={() => {
-          onZoomChange(into);
+          if (!atMax) onZoomChange(into);
         }}
       >
         {zoomInLabel}

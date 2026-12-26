@@ -14,6 +14,8 @@ export class ApiClientError extends Error {
   readonly messageKey: string;
   readonly details?: Record<string, unknown>;
   readonly correlationId?: string;
+  /** Seconds of the `Retry-After` header (503 / 429), when the server sent a valid one. */
+  readonly retryAfterSeconds?: number;
 
   constructor(init: {
     status: number;
@@ -21,6 +23,7 @@ export class ApiClientError extends Error {
     messageKey: string;
     details?: Record<string, unknown>;
     correlationId?: string;
+    retryAfterSeconds?: number;
   }) {
     super(init.code);
     this.name = 'ApiClientError';
@@ -29,6 +32,7 @@ export class ApiClientError extends Error {
     this.messageKey = init.messageKey;
     if (init.details !== undefined) this.details = init.details;
     if (init.correlationId !== undefined) this.correlationId = init.correlationId;
+    if (init.retryAfterSeconds !== undefined) this.retryAfterSeconds = init.retryAfterSeconds;
   }
 }
 
@@ -140,8 +144,17 @@ function toMessageKey(message: string): string {
   return message.startsWith('errors.') ? message.slice('errors.'.length) : message;
 }
 
+/** `Retry-After` as whole seconds (the delta-seconds form only); undefined when absent or invalid. */
+function retryAfterOf(response: Response): number | undefined {
+  const raw = response.headers.get('retry-after');
+  if (raw === null || !/^\d{1,5}$/.test(raw.trim())) return undefined;
+  return Number(raw.trim());
+}
+
 async function toError(response: Response, correlationId: string): Promise<ApiClientError> {
   const id = response.headers.get(CORRELATION_HEADER) ?? correlationId;
+  const retryAfter = retryAfterOf(response);
+  const retry = retryAfter === undefined ? {} : { retryAfterSeconds: retryAfter };
   let parsed: ReturnType<typeof ApiErrorSchema.safeParse> | undefined;
   try {
     parsed = ApiErrorSchema.safeParse(await response.json());
@@ -155,6 +168,7 @@ async function toError(response: Response, correlationId: string): Promise<ApiCl
       code,
       messageKey: toMessageKey(message),
       ...(details ? { details } : {}),
+      ...retry,
       correlationId: id,
     });
   }
@@ -169,6 +183,7 @@ async function toError(response: Response, correlationId: string): Promise<ApiCl
     status: response.status,
     code: fallback.code,
     messageKey: fallback.key,
+    ...retry,
     correlationId: id,
   });
 }

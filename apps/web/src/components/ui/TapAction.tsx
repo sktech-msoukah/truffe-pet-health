@@ -22,9 +22,13 @@ const ICON_PATHS: Record<TapActionIcon, string> = {
 
 const SAFE_SCHEMES = new Set(['tel:', 'mailto:', 'geo:', 'http:', 'https:', 'maps:']);
 
+/** A `mailto:` carries one bare address: no query (`?subject=`, `&body=`), fragment or whitespace [L-2]. */
+const BARE_MAILTO = /^mailto:[^\s@?&#]+@[^\s@?&#]+$/i;
+
 function isSafeHref(href: string): boolean {
   const match = /^([a-z][a-z0-9+.-]*:)/i.exec(href.trim());
-  return match !== null && SAFE_SCHEMES.has((match[1] ?? '').toLowerCase());
+  if (match === null || !SAFE_SCHEMES.has((match[1] ?? '').toLowerCase())) return false;
+  return (match[1] ?? '').toLowerCase() === 'mailto:' ? BARE_MAILTO.test(href.trim()) : true;
 }
 
 /**

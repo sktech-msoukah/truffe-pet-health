@@ -114,18 +114,20 @@ describe('[NFR-034] duplicate, takeover, TTL and processing_failed', () => {
     expect(world.s3.deletedVersions).toContain(second);
   });
 
-  it('a fresh processing item is not taken over (async retry later); after 5 minutes it is', async () => {
+  it('a fresh processing item is not taken over (async retry later); after the 150 s takeover it is', async () => {
     const { docId, versionId } = await uploadDocument(world, { bytes: jpeg });
     world.crashAt(3, 'before'); // start (1), puts (2..4): crash on the second put
-    await expect(deliver(scanEvent(docId, versionId))).rejects.toThrow('simulated crash');
+    await expect(deliver(scanEvent(docId, versionId))).rejects.toThrow(
+      'DocumentProcessingFailed:SimulatedCrash',
+    );
     world.resetCounts();
     expect(doc(world, docId)).toMatchObject({ status: 'processing' });
 
-    world.clock.advance(4 * MIN);
+    world.clock.advance(1 * MIN);
     await expect(deliver(scanEvent(docId, versionId))).rejects.toBeInstanceOf(
       DocumentInProgressError,
     );
-    world.clock.advance(2 * MIN);
+    world.clock.advance(2 * MIN); // the second async retry, 3 minutes after the first attempt
     await expect(deliver(scanEvent(docId, versionId))).resolves.toEqual({ outcome: 'available' });
     expect(violations(world)).toEqual([]);
     expect(counters(world).documents).toBe(1);

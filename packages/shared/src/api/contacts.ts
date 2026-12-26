@@ -38,7 +38,9 @@ const addIssue = (
 const HAS_CONTROL = /[\u0000-\u001f\u007f]/;
 // eslint-disable-next-line no-control-regex
 const HAS_CONTROL_EXCEPT_BREAKS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]{2,}$/;
+// `?`, `&`, `#` and `%` are refused as well: the address goes into a `mailto:` URL, where they would add headers
+// (`?subject=`, `&body=`) or percent-escapes (security review L-2).
+const EMAIL = /^[^\s@<>()[\]\\,;:"?&#%]+@[^\s@<>()[\]\\,;:"?&#%]+\.[^\s@<>()[\]\\,;:"?&#%]{2,}$/;
 
 const trimmed = (inner: z.ZodType<string, string>) =>
   z

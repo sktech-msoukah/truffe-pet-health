@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type * as PdfJsModule from 'pdfjs-dist/legacy/build/pdf.mjs';
 import sharp from 'sharp';
-import { DocFileError } from './errors.ts';
+import { DocFileError, isMemoryFault } from './errors.ts';
 
 /**
  * PDF rendering for the vault viewer (plan D4, R-1, R-2; FR-116, FR-119): `pdfjs-dist` legacy build,
@@ -102,27 +102,37 @@ export async function openPdf(bytes: Uint8Array): Promise<PdfDocument> {
       if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > doc.numPages) {
         throw new RangeError('page out of range');
       }
+      // Only the steps that interpret the user's bytes (page tree, content stream) map to `corrupted`. Our own canvas
+      // and WebP encoding, and memory pressure, are infrastructure faults: they propagate (async retry).
+      const fileFault = (err: unknown): unknown =>
+        isMemoryFault(err) ? err : new DocFileError('corrupted');
+      let page: Awaited<ReturnType<typeof doc.getPage>>;
+      let viewport: ReturnType<typeof page.getViewport>;
       try {
-        const page = await doc.getPage(pageNumber);
+        page = await doc.getPage(pageNumber);
         const base = page.getViewport({ scale: 1 });
         const scale = maxEdge / Math.max(base.width, base.height);
-        const viewport = page.getViewport({ scale });
-        const canvas = createCanvas(
-          Math.max(1, Math.round(viewport.width)),
-          Math.max(1, Math.round(viewport.height)),
-        );
+        viewport = page.getViewport({ scale });
+      } catch (err) {
+        throw fileFault(err);
+      }
+      const canvas = createCanvas(
+        Math.max(1, Math.round(viewport.width)),
+        Math.max(1, Math.round(viewport.height)),
+      );
+      try {
         await page.render({
           // @napi-rs/canvas is a DOM-compatible canvas; the DOM lib is not loaded in this package.
           canvas: canvas as never,
           viewport,
           background: '#ffffff',
         }).promise;
-        const png = canvas.toBuffer('image/png');
-        page.cleanup();
-        return await sharp(png).webp({ quality: WEBP_QUALITY }).toBuffer();
-      } catch {
-        throw new DocFileError('corrupted');
+      } catch (err) {
+        throw fileFault(err);
       }
+      const png = canvas.toBuffer('image/png');
+      page.cleanup();
+      return sharp(png).webp({ quality: WEBP_QUALITY }).toBuffer();
     },
     async destroy() {
       await task.destroy();

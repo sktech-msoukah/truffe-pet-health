@@ -795,7 +795,7 @@ components:
         clinicName: { type: string, maxLength: 120 }
         vetName: { type: string, maxLength: 120 }
         phone: { $ref: '#/components/schemas/PhoneText' }
-        email: { type: string, maxLength: 254, format: email, description: 'Issue `invalid_email`.' }
+        email: { type: string, maxLength: 254, format: email, description: 'Issue `invalid_email`. Also refused: `?`, `&`, `#` and `%` (they would alter a `mailto:` URL, security review L-2).' }
         address: { type: string, maxLength: 300 }
         website: { type: string, maxLength: 300, format: uri, description: 'http or https only (issue `invalid_url`).' }
         notes: { $ref: '#/components/schemas/Notes' }

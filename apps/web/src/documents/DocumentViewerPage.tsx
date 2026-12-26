@@ -162,8 +162,9 @@ export function DocumentViewerPage(): ReactElement {
   async function onDownload(): Promise<void> {
     setDownloadFailed(false);
     const result = await download.refetch();
-    if (result.data) startDownload(result.data.url);
-    else setDownloadFailed(true);
+    // A failed refetch keeps the previous (possibly expired) URL in `data`: never download with it.
+    if (result.isError || !result.data) setDownloadFailed(true);
+    else startDownload(result.data.url);
   }
 
   function runDelete(resume: boolean): void {

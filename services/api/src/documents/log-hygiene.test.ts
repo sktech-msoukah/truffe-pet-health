@@ -230,4 +230,40 @@ describe('[NFR-021] log hygiene: doc-processor vault branch', () => {
     expect(raw).not.toContain('vault/');
     expect(raw).not.toContain('uploads/');
   });
+
+  it('[NFR-021] [L-3] an escaping S3 AccessDenied is logged and rethrown without its message, ARN or key', async () => {
+    const { handler: processorHandler } = await import('../doc-processor/handler.ts');
+    process.env.APP_ENV = 'dev';
+    const bucket = 'truffe-pet-health-dev-documents-123456789012';
+    process.env.DOCUMENTS_BUCKET = bucket;
+    const arn = `arn:aws:s3:::${bucket}/uploads/${SUB}/docs/${DOC}`;
+    s3.on(GetObjectCommand).rejects(
+      Object.assign(new Error(`not authorized on ${arn}`), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 },
+      }),
+    );
+    const event = {
+      source: 'truffe.av',
+      'detail-type': 'ScanCompleted',
+      detail: {
+        env: 'dev',
+        bucket,
+        key: `uploads/${SUB}/docs/${DOC}`,
+        versionId: 'v-secret-version',
+        status: 'clean',
+        engine: 'clamav-1.4',
+        dbVersion: 'daily-27000',
+        scannedAt: '2026-12-23T10:00:00Z',
+      },
+    };
+    const err = await processorHandler(event).catch((e: unknown) => e as Error);
+    expect((err as Error).message).toBe('DocumentProcessingFailed:AccessDenied');
+    const raw = logs.raw();
+    for (const secret of ['ZEBRATITLE', 'v-secret-version', arn, SUB]) {
+      expect(raw, secret).not.toContain(secret);
+    }
+    expect(raw).not.toContain('uploads/');
+    expect(raw).toContain('DocProcessorFailed');
+  });
 });

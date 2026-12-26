@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DocFileError } from './errors';
 import { sanitiseImage, thumbnailOf } from './vault-image';
 import { fixture, fixturePath, makeJpegWithGps, makePdf, makeZip } from './test-docs';
@@ -104,6 +104,30 @@ describe('sanitiseImage', () => {
 
   it('[FR-119] a pixel bomb (> 50 MP) is image_too_large before decoding', async () => {
     expect(await code(sanitiseImage(bomb))).toBe('image_too_large');
+  });
+
+  it('[FR-119] a sharp pixel-limit error while decoding is image_too_large, not corrupted', async () => {
+    const jpeg = await makeJpegWithGps(32, 32);
+    const spy = vi
+      .spyOn(sharp.prototype, 'toBuffer')
+      .mockRejectedValue(new Error('Input image exceeds pixel limit'));
+    try {
+      expect(await code(sanitiseImage(jpeg))).toBe('image_too_large');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('[FR-119] an allocation-style RangeError while decoding is rethrown, never corrupted', async () => {
+    const jpeg = await makeJpegWithGps(32, 32);
+    const spy = vi
+      .spyOn(sharp.prototype, 'toBuffer')
+      .mockRejectedValue(new RangeError('Array buffer allocation failed'));
+    try {
+      expect(await code(sanitiseImage(jpeg))).toContain('other:RangeError');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('[FR-119] non-images (zip, PDF) are unsupported_format', async () => {

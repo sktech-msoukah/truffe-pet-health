@@ -145,7 +145,7 @@ NFR-031 still holds (architecture §14 with 004 and 005: dev ≈ USD 2.5-3.5, pr
 | D13 | **Phone numbers** through `libphonenumber-js` (possible-number check, default region = the owner's home country, E.164 for `tel:`), in `packages/shared` (web and API use the same rule). | library-first (constitution III); avoids a hand-written, country-blind regex |
 | D14 | **Maps link by platform** (`maps://`, `geo:`, OpenStreetMap web) opened only on tap; no embedded map, no third-party script. | NFR-021 (no third-party plugin), CSP unchanged |
 | D15 | **Viewer zoom by discrete CSS classes** (100/150/200/300 %) with keyboard shortcuts; native pinch zoom not blocked. | no inline styles (CSP), no zoom library, WCAG keyboard operation |
-| D16 | **Short-lived addresses** (5 min) fetched on demand and kept in memory only; thumbnails 15 min with quarter-hour rounded signing (cacheable). | FR-121; 003 D11 precedent |
+| D16 | **Short-lived addresses** (5 min) fetched on demand and kept in memory only; thumbnails 1,800 s with quarter-hour rounded signing (at least 15 min left, cacheable) (updated after review, 2026-12-26), R-08. | FR-121; 003 D11 precedent |
 | D17 | **Explicit registration** in `sideEffects: false` bundles: `documents/handler.ts` calls `registerDocumentHooks()` and `initRateLimitDeps()`; `contacts/handler.ts` calls `registerContactHooks()` and `initRateLimitDeps()`; `pets/pet-purge-worker.ts` calls `registerDocumentPurgeUnit()` (the 003 `registerPetPurgeUnit` API). `check-bundles` asserts a marker per registration. | 004/005 lesson (bare side-effect imports were tree-shaken) |
 | D18 | **Handlers take one argument** (or `(event, context)`); clocks injected through module setters (presign clock included). | 004 lesson |
 | D19 | **Reserved words**: `expectAllCommandsSafe(ddbMock)` in every 006 repository, handler and processor test. 006 attribute names that are or may be reserved: `status`, `reason`, `title`, `pages`, `size`, `name`, `type`, `version`, `count`, `ownerId` (by convention), `email`, `phone`, `address`, `notes`, `emergency`. Every expression uses `#placeholders`. | 003-005 lesson |
@@ -154,6 +154,7 @@ NFR-031 still holds (architecture §14 with 004 and 005: dev ≈ USD 2.5-3.5, pr
 | D22 | **New response fields on 003/005 schemas are optional** (`RecordView.vetContact`, `PetView.primaryVetContactId`, `RecordDocumentSummary` fields except `docId`); the shared e2e fixtures get default handlers for `/v1/documents*` and `/v1/contacts*` in the same task that adds the client calls (T014). | 004 lesson "required new fields break older fixtures" |
 | D23 | **Shell change** (nav "Documents", "Vets") runs the **full** Playwright suite locally before the PR (T028). | 004 lesson |
 | D24 | **Staging key family `uploads/<sub>/docs/<docId>`**; architecture §8.3 is amended so that 007 uses `uploads/<sub>/imports/<importId>/<fileId>` (its rule must not match `docs/` or `photos/`). | three disjoint key families, three disjoint `ScanCompleted` rules |
+| D25 | **Processing takeover about 150 s, writes fenced by `processingStartedAt`** (updated after review, 2026-12-26), code-review MAJOR-1 (replaces the 5-minute takeover of the edge cases). A second processor attempt takes over a `processing` item only once it is older than about 150 s. Every processor write is conditioned on the `processingStartedAt` the attempt wrote, so a superseded attempt cannot commit or delete. Implemented by another agent (doc-processor vault branch). | a stalled attempt is retried sooner, and two attempts never both commit the same document |
 
 ## Constitution Check
 
@@ -169,7 +170,7 @@ _GATE: must pass before Phase 0 research. Re-checked after Phase 1 design._
 - [x] Naming `truffe-pet-health-<env>-<name>` and mandatory tags: `api-documents`, `api-contacts`, `scan-completed-documents` and their log groups follow the 000 helpers.
 - [x] Accessibility (Principle XIV): keyboard viewer and zoom, focus-trapped dialogs (delete, conflict, upload), status and emergency badges with icon + text, usage as text + meter, 44 px tap actions, 320 px layouts, axe in component tests and Playwright, DISC-1.
 - [x] Prod only by owner dispatch: unchanged.
-- [x] Security baseline not weakened: no public route, no new secret, presigned URLs ≤ 5 min (thumbnails 15 min), scan gate kept and only widened for the clean-tag writer, no document or contact data in logs, PDFs never rendered by the browser from user content.
+- [x] Security baseline not weakened: no public route, no new secret, presigned URLs ≤ 5 min (thumbnails 1,800 s from the quarter hour, D16), scan gate kept and only widened for the clean-tag writer, no document or contact data in logs, PDFs never rendered by the browser from user content.
 
 Post-design re-check: PASS (no violation, Complexity Tracking empty).
 
@@ -211,7 +212,7 @@ services/api/src/
 ├── documents/handler.ts                   + router (10 routes), registerDocumentHooks(), initRateLimitDeps()
 ├── documents/repository.ts                + Document, PDOC, link items; keys, LSI1, versions, ddb-errors mapping
 ├── documents/uploads.ts                   + POST /uploads: limits, pets, quota fast refusal, pending items, presigned POSTs (D5)
-├── documents/presign.ts                   + presigned POST/GET builders with injected clock (5 min, 15 min rounded)
+├── documents/presign.ts                   + presigned POST/GET builders with injected clock (5 min; thumbnails 1,800 s from the quarter hour)
 ├── documents/list.ts                      + vault list, pet list, ids batch, signed cursor, thumbnails
 ├── documents/view.ts                      + metadata view, linkedRecords, derived processing_failed
 ├── documents/update.ts                    + PATCH (title, type, date, pets with unlink, notes)
@@ -281,7 +282,7 @@ docs/runbooks/documents.md                 + quota change, stuck processing, rej
 
 ### Configuration (`infra/config`)
 
-No new `EnvConfig` key. `api-documents` gets `MAIN_TABLE_NAME`, `DOCUMENTS_BUCKET`, `APP_ENV`, `CURSOR_HMAC_KEY_PARAM`, `EMAIL_HMAC_KEY_PARAM`, `POWERTOOLS_*`; `api-contacts` gets `MAIN_TABLE_NAME`, `APP_ENV`, `EMAIL_HMAC_KEY_PARAM`, `POWERTOOLS_*`. Constants in code: presigned POST 10 min, GET 5 min, thumbnails 15 min, upload polling 3 min, `processing` takeover 5 min, `processing_failed` display after 15 min, rejected TTL 7 days, pending TTL 1 day, page render 1,600 px, image display 2,048 px, thumbnail 256 px, WebP quality 80, list page 50 (max 100), 20 links per record and per document, 10 pets per document, 100 contacts.
+No new `EnvConfig` key. `api-documents` gets `MAIN_TABLE_NAME`, `DOCUMENTS_BUCKET`, `APP_ENV`, `CURSOR_HMAC_KEY_PARAM`, `EMAIL_HMAC_KEY_PARAM`, `POWERTOOLS_*`; `api-contacts` gets `MAIN_TABLE_NAME`, `APP_ENV`, `EMAIL_HMAC_KEY_PARAM`, `POWERTOOLS_*`. Constants in code: presigned POST 10 min, GET 5 min, thumbnails 1,800 s from the quarter hour, upload polling 3 min, `processing` takeover about 150 s with fenced writes (D25) (updated after review, 2026-12-26), `processing_failed` display after 15 min, rejected TTL 7 days, pending TTL 1 day, page render 1,600 px, image display 2,048 px, thumbnail 256 px, WebP quality 80, list page 50 (max 100), 20 links per record and per document, 10 pets per document, 100 contacts.
 
 ### Stack outputs
 
@@ -340,7 +341,7 @@ Empty: no constitution violation.
 - **OQ-8**: "Open in maps" opens Apple Maps on iOS, the default maps app on Android (`geo:`), and OpenStreetMap on computers.
 - **OQ-9**: phone numbers are accepted when they are "possible" numbers (lenient), with the home country as the default region; numbers are dialled in international format.
 - **OQ-10**: limits: 100 contacts per account, 10 pets per document, 20 linked documents per record and 20 linked records per document.
-- **OQ-11**: download and viewer addresses are valid 5 minutes; list thumbnails 15 minutes.
+- **OQ-11**: download and viewer addresses are valid 5 minutes; list thumbnails 1,800 s, signed at the quarter hour (D16) (updated after review, 2026-12-26).
 - **OQ-12**: a rejected or infected document gives an in-app notification only (no email).
 - **OQ-13**: deleting a contact keeps the vet and clinic names on records as text; the pets lose that primary vet.
 - **OQ-14**: medication courses can pick a contact as prescriber (in addition to vaccinations, antiparasitics, visits and appointments).

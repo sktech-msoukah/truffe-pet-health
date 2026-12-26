@@ -218,11 +218,16 @@ for (const env of ['dev', 'prod'] as const) {
       const del = statements.find((st) => actionsOf(st).includes('s3:DeleteObjectVersion'))!;
       expect(text(del.Resource)).toContain('/photos/*');
       expect(text(del.Resource)).toContain('/uploads/*/photos/*');
-      // 006 documents unit: vault files and unprocessed document staging, deterministic keys (still no listing there).
-      expect(text(del.Resource)).toContain('/vault/*');
-      expect(text(del.Resource)).toContain('/uploads/*/docs/*');
       expect(actionsOf(del).sort()).toEqual(['s3:DeleteObject', 's3:DeleteObjectVersion']);
       expect(del.Condition).toBeUndefined();
+      expect(text(del.Resource)).not.toContain('/vault/*');
+      expect(text(del.Resource)).not.toContain('/docs/*');
+      // 006 documents unit (L-1): vault + docs staging, DeleteObject only (no DeleteObjectVersion; F-4 30-day expiry).
+      const docDel = statements.find((st) => text(st.Resource).includes('/vault/*'))!;
+      expect(actionsOf(docDel)).toEqual(['s3:DeleteObject']);
+      expect(text(docDel.Resource)).toContain('/uploads/*/docs/*');
+      expect(text(docDel.Resource)).not.toContain('/photos/');
+      expect(docDel.Condition).toBeUndefined();
       expect(list.Resource).toBeDefined();
       expect(text(list.Resource)).not.toContain('vault');
     });

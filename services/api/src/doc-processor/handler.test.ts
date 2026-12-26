@@ -106,4 +106,31 @@ describe('[FR-056] doc-processor handler', () => {
     ).toEqual({ ignored: 'foreign_env' });
     expect(h.processDocumentScanned).not.toHaveBeenCalled();
   });
+
+  it('[NFR-014] [L-3] an escaping error is logged by name/status/code and rethrown without its message', async () => {
+    const arn = `arn:aws:s3:::${BUCKET}/vault/${SUB}/secret-doc/original`;
+    h.processDocumentScanned.mockRejectedValue(
+      Object.assign(new Error(`User is not authorized to perform s3:GetObject on ${arn}`), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 },
+      }),
+    );
+    const ev = event({ key: `uploads/${SUB}/docs/${PHOTO}` });
+    const err = await handler(ev).catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe('DocumentProcessingFailed:AccessDenied');
+    expect(JSON.stringify(err)).not.toContain(SUB);
+    expect((err as Error).stack ?? '').not.toContain(arn);
+  });
+
+  it('[NFR-034] the in-progress signal keeps its type for the async retry', async () => {
+    h.processDocumentScanned.mockRejectedValue(
+      Object.assign(new Error('document is being processed by another attempt'), {
+        name: 'DocumentInProgressError',
+      }),
+    );
+    await expect(handler(event({ key: `uploads/${SUB}/docs/${PHOTO}` }))).rejects.toMatchObject({
+      name: 'DocumentInProgressError',
+    });
+  });
 });

@@ -19,10 +19,17 @@ import {
   type ContactPatch,
   type PrimaryVetRequest,
 } from '@truffe-pet-health/shared/api/contacts';
-import { ReminderIdempotencyKeySchema } from '@truffe-pet-health/shared/api/reminders';
+import { IdempotencyKeyHeaderSchema } from '@truffe-pet-health/shared/api/idempotency';
 import { etagHeaders, expectedVersion } from '../pets/common.ts';
-import { json, noContent } from '../platform/http.ts';
-import { route, withPlatform } from '../platform/middleware/index.ts';
+import { RateLimitedError } from '../platform/errors.ts';
+import { errorResponse, json, noContent } from '../platform/http.ts';
+import {
+  rateLimit,
+  route,
+  withPlatform,
+  type HttpEvent,
+  type PlatformContext,
+} from '../platform/middleware/index.ts';
 import { validationFailed } from '../platform/middleware/validate.ts';
 import { initRateLimitDeps } from '../platform/rate-limit-deps.ts';
 import { httpRouter, type HttpRoute } from '../platform/router.ts';
@@ -52,7 +59,7 @@ initRateLimitDeps();
 
 const idempotencyKeyOf = (headers: Record<string, string | undefined>): string => {
   const raw = headers['idempotency-key'] ?? headers['Idempotency-Key'];
-  const parsed = ReminderIdempotencyKeySchema.safeParse(raw);
+  const parsed = IdempotencyKeyHeaderSchema.safeParse(raw);
   if (!parsed.success) {
     throw validationFailed([
       {
@@ -80,13 +87,35 @@ export const getContacts = route({ schemas: {} }, async ({ auth, correlationId }
   return json(200, { items }, { correlationId });
 });
 
+/**
+ * The write limit runs AFTER the replay check (003 F-10): `createContact` calls `admit` only when the contact of this
+ * `Idempotency-Key` does not exist yet, so a retried create never burns a slot nor gets a 429.
+ */
+const admitWrite = (event: HttpEvent, context: PlatformContext) => async (): Promise<void> => {
+  const limiter = rateLimit([CONTACT_WRITE_RATE_LIMIT]);
+  await (limiter.before as (request: unknown) => Promise<void>)({ event, context });
+};
+
 export const postContact = route<Record<string, never>, undefined, ContactCreate>(
-  { schemas: { body: ContactCreateSchema }, rateLimit: [CONTACT_WRITE_RATE_LIMIT] },
-  async ({ auth, body, event, correlationId }) => {
-    const result = await createContact(auth.sub, body, {
-      idempotencyKey: idempotencyKeyOf(event.headers ?? {}),
-      correlationId,
-    });
+  { schemas: { body: ContactCreateSchema } },
+  async ({ auth, body, event, context, correlationId }) => {
+    let result;
+    try {
+      result = await createContact(auth.sub, body, {
+        idempotencyKey: idempotencyKeyOf(event.headers ?? {}),
+        correlationId,
+        admit: admitWrite(event, context),
+      });
+    } catch (err) {
+      if (err instanceof RateLimitedError) {
+        const retryAfter = Number(err.details?.retryAfter);
+        return errorResponse(429, err.toApiError(), {
+          correlationId,
+          ...(Number.isFinite(retryAfter) && { headers: { 'retry-after': String(retryAfter) } }),
+        });
+      }
+      throw err;
+    }
     const headers = etagHeaders(result.contact.version);
     if (result.replay) {
       return json(200, result.contact, {

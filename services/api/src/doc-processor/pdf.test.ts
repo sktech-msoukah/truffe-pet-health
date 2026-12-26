@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DocFileError } from './errors';
 import { MAX_PDF_PAGES, openPdf } from './pdf';
 import { fixture, makePdf } from './test-docs';
@@ -92,4 +92,17 @@ describe('openPdf / renderPage', () => {
     }
     expect(ms).toBeLessThan(60_000);
   }, 90_000);
+
+  it('[FR-119] our own WebP encoding failing is not the file: the error propagates (async retry)', async () => {
+    const doc = await openPdf(await makePdf(1));
+    const spy = vi.spyOn(sharp.prototype, 'webp').mockImplementation(() => {
+      throw new RangeError('Array buffer allocation failed');
+    });
+    try {
+      await expect(doc.renderPage(1)).rejects.toThrow(RangeError);
+    } finally {
+      spy.mockRestore();
+      await doc.destroy();
+    }
+  });
 });

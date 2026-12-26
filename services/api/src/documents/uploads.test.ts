@@ -241,6 +241,8 @@ describe('[NFR-034] idempotent replay (CL-01, CL-26)', () => {
         docId: docId(1),
         status: 'processing',
         processingStartedAt: NOW.toISOString(),
+        declaredMime: 'application/pdf',
+        declaredSize: 1000,
       }),
     ]);
     const out = await run(request(file(), file()));
@@ -299,6 +301,74 @@ describe('[NFR-034] idempotent replay (CL-01, CL-26)', () => {
     );
     const out = await run(request(file()));
     expect(out.replay).toBe(true);
+  });
+
+  it('[NFR-034] a replay calls admit never; a first request calls it once before any write', async () => {
+    const admit = vi.fn(() => Promise.resolve());
+    seed([
+      docItem({
+        SK: `DOC#${docId(0)}`,
+        docId: docId(0),
+        status: 'pending_upload',
+        declaredMime: 'application/pdf',
+        declaredSize: 1000,
+      }),
+    ]);
+    await requestUploads({ sub: SUB, idempotencyKey: KEY, request: request(file()), admit });
+    expect(admit).not.toHaveBeenCalled();
+    seed();
+    await requestUploads({ sub: SUB, idempotencyKey: KEY, request: request(file()), admit });
+    expect(admit).toHaveBeenCalledTimes(1);
+  });
+
+  it('[NFR-034] a reused key with another file type or size is 409 idempotency_key_reused', async () => {
+    seed([
+      docItem({
+        SK: `DOC#${docId(0)}`,
+        docId: docId(0),
+        status: 'pending_upload',
+        declaredMime: 'application/pdf',
+        declaredSize: 1000,
+      }),
+    ]);
+    await expect(run(request(file({ sizeBytes: 2000 })))).rejects.toMatchObject({
+      statusCode: 409,
+      details: { reason: 'idempotency_key_reused' },
+    });
+    await expect(run(request(file({ mime: 'image/png' })))).rejects.toMatchObject({
+      statusCode: 409,
+    });
+  });
+
+  it('[NFR-034] a reused key with more files than the first request is 409 and writes nothing new', async () => {
+    ddb.on(TransactWriteCommand).rejects(
+      canceled([
+        { code: 'None' },
+        {
+          code: 'ConditionalCheckFailed',
+          item: docItem({ status: 'pending_upload', docId: docId(0), SK: `DOC#${docId(0)}` }),
+        },
+        { code: 'None' },
+      ]),
+    );
+    await expect(run(request(file(), file()))).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('[NFR-034] a racing replay on an expired pending item is not answered with fresh forms', async () => {
+    const expired = docItem({
+      status: 'pending_upload',
+      docId: docId(0),
+      SK: `DOC#${docId(0)}`,
+      declaredMime: 'application/pdf',
+      declaredSize: 1000,
+      expiresAt: Math.floor(NOW.getTime() / 1000) - 10,
+    });
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(canceled([{ code: 'None' }, { code: 'ConditionalCheckFailed', item: expired }]));
+    store.set(`USER#${SUB}|DOC#${docId(0)}`, expired);
+    await expect(run(request(file()))).rejects.toBeDefined();
+    expect(h.post).not.toHaveBeenCalled();
   });
 
   it('[NFR-010] another account with the same key gets other ids (ids are keyed by the sub)', () => {

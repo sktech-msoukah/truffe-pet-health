@@ -172,31 +172,6 @@ async function notifyRejected(ref: DocumentRef, doc: DocumentItem, reason: strin
   });
 }
 
-/**
- * 006-H then the idempotent notification. A `not_rejected` result that finds the document already `rejected` (a taken-over
- * attempt or a crash between the two writes) re-issues the same notification (same `rejectedAt`, same id).
- */
-async function rejectAndNotify(
-  ref: DocumentRef,
-  reason: DocumentStoredReason,
-  now: Date,
-): Promise<void> {
-  const result = await rejectDocument(ref.sub, ref.docId, reason, now);
-  if (result.outcome === 'rejected') {
-    await notifyRejected(ref, result.item, reason);
-    return;
-  }
-  const current = result.current;
-  if (current?.status === 'rejected') {
-    await notifyRejected(
-      ref,
-      current,
-      typeof current.reason === 'string' ? current.reason : reason,
-    );
-  }
-  // available, deleting or missing: the document moved on, nothing to reject
-}
-
 // ---------------------------------------------------------------------------
 // Rendering (pure pipeline of T009)
 // ---------------------------------------------------------------------------
@@ -214,41 +189,46 @@ async function sizeOf(webp: Buffer): Promise<[number, number]> {
   return [meta.width ?? 0, meta.height ?? 0];
 }
 
-/** @throws DocFileError for every user-fixable problem; other errors are infrastructure faults (async retry). */
+/**
+ * Wall-clock budget of `render()` (security review M-2): a crafted PDF within the size limits can still be expensive.
+ * Checked before each page; exceeded, the file is rejected `corrupted` (a stored reason that already exists, with its
+ * i18n text) instead of running into the 120 s function timeout and two async retries.
+ */
+export const RENDER_BUDGET_MS = 75_000;
+const BUDGET_MESSAGE = 'render_budget_exceeded';
+
+/**
+ * @throws DocFileError for every user-fixable problem. The sub-pipelines map only the steps that decode the user's bytes
+ * (`openPdf`, page interpretation, `decode`); anything else (our own encoding, memory pressure, I/O) is an infrastructure
+ * fault and propagates untouched for the async retry.
+ */
 async function render(bytes: Buffer): Promise<Rendered> {
+  const startedMs = deps.now().getTime();
+  const overBudget = (): boolean => deps.now().getTime() - startedMs > RENDER_BUDGET_MS;
   const sniffed = await sniffDocument(bytes);
-  try {
-    if (sniffed.kind === 'pdf') {
-      const pdf = await openPdf(bytes);
-      const pages: Buffer[] = [];
-      try {
-        for (let n = 1; n <= pdf.pageCount; n += 1) {
-          pages.push(await pdf.renderPage(n, DOCUMENT_RENDITIONS.pdfPageMaxEdge));
-        }
-      } finally {
-        await pdf.destroy().catch(() => undefined);
+  if (sniffed.kind === 'pdf') {
+    const pdf = await openPdf(bytes);
+    const pages: Buffer[] = [];
+    try {
+      for (let n = 1; n <= pdf.pageCount; n += 1) {
+        if (overBudget()) throw new DocFileError('corrupted', BUDGET_MESSAGE);
+        pages.push(await pdf.renderPage(n, DOCUMENT_RENDITIONS.pdfPageMaxEdge));
       }
-      const thumb = await thumbnailOf(pages[0]!);
-      const pageSizes = await Promise.all(pages.map(sizeOf));
-      return { mime: 'application/pdf', original: bytes, pages, pageSizes, thumb };
+    } finally {
+      await pdf.destroy().catch(() => undefined);
     }
-    const image = await sanitiseImage(bytes);
-    return {
-      mime: image.mime,
-      original: image.original,
-      pages: [image.page],
-      pageSizes: [await sizeOf(image.page)],
-      thumb: image.thumb,
-    };
-  } catch (err) {
-    if (err instanceof DocFileError) throw err;
-    if ((err as { name?: string }).name === 'RangeError') throw new DocFileError('corrupted');
-    // sharp failures on a rendition of an accepted file: the file is the problem
-    if (err instanceof Error && /sharp|Input|VipsJpeg|webp|image/i.test(err.message)) {
-      throw new DocFileError('corrupted');
-    }
-    throw err;
+    const thumb = await thumbnailOf(pages[0]!);
+    const pageSizes = await Promise.all(pages.map(sizeOf));
+    return { mime: 'application/pdf', original: bytes, pages, pageSizes, thumb };
   }
+  const image = await sanitiseImage(bytes);
+  return {
+    mime: image.mime,
+    original: image.original,
+    pages: [image.page],
+    pageSizes: [await sizeOf(image.page)],
+    thumb: image.thumb,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +243,8 @@ interface CommitInput {
   quota: number;
   versionId: string | undefined;
   now: Date;
+  /** `processingStartedAt` of this attempt: the commit is fenced on it (a taken-over attempt can never commit). */
+  attemptStartedAt: string;
 }
 
 type CommitResult =
@@ -291,8 +273,10 @@ function commitItems(
           (input.versionId === undefined ? '' : ', #stagingVersionId = :stagingVersionId') +
           (dropped ? ', #petIds = :remaining' : '') +
           ' REMOVE #expiresAt ADD #version :one',
-        ConditionExpression: 'attribute_exists(PK) AND #ownerId = :sub AND #status = :processing',
+        ConditionExpression:
+          'attribute_exists(PK) AND #ownerId = :sub AND #status = :processing AND #started = :mine',
         ExpressionAttributeNames: {
+          '#started': 'processingStartedAt',
           '#status': 'status',
           '#mime': 'mime',
           '#sizeBytes': 'sizeBytes',
@@ -319,6 +303,7 @@ function commitItems(
           ':now': nowIso,
           ':one': 1,
           ':sub': ref.sub,
+          ':mine': input.attemptStartedAt,
           ...(input.versionId === undefined ? {} : { ':stagingVersionId': input.versionId }),
           ...(dropped ? { ':remaining': [...petIds] } : {}),
         },
@@ -356,7 +341,7 @@ const backoffMs = (attempt: number): number =>
 
 /**
  * 006-G. A conflict is retried (6 attempts, jittered, 50 ms base, 1 s cap) then rethrown (the async retry takes the
- * document over after 5 minutes). Failed pet checks drop those pets and retry (`petIds` is rewritten); a quota failure
+ * document over once the 150 s takeover has passed). Failed pet checks drop those pets and retry (`petIds` is rewritten); a quota failure
  * re-reads `CONFIG#app` uncached once and retries when the quota was raised; a failed document condition is reported.
  */
 async function commit(input: CommitInput): Promise<CommitResult> {
@@ -440,11 +425,27 @@ export async function processDocumentScanned(
   if (versionId === undefined) logger.warn('DocumentStagingVersionMissing', { docId: ref.docId });
   const startedAt = Date.now();
   const now = deps.now();
+  /** Identity of this attempt: every write of it is fenced on `processingStartedAt = :mine`. */
+  const attemptStartedAt = now.toISOString();
 
-  /** Missing, expired or `deleting`: write nothing, remove the staging version and any leftover vault object. */
-  const gone = async (): Promise<VaultOutcome> => {
+  /**
+   * Missing, expired or `deleting`: write nothing, remove the staging version. A `deleting` item removes the keys it
+   * knows (original, thumbnail, its stored pages). A missing or expired item (indistinguishable here) can only own the
+   * leftovers of a crashed attempt, so only the original and the thumbnail go: never the 20 possible page keys of a
+   * document that mostly never existed (each delete adds a marker to the versioned bucket, NIT-3). Page renditions left
+   * by a crash on an expired PDF are removed by the account purge.
+   */
+  const gone = async (
+    item?: DocumentItem,
+    written: readonly string[] = [],
+  ): Promise<VaultOutcome> => {
     await deleteStaging(ref, versionId);
-    await deleteVaultQuietly(ref, vaultKeysOf(ref));
+    const known =
+      item?.status === 'deleting'
+        ? vaultKeysOf(ref, typeof item.pages === 'number' ? item.pages : 0)
+        : vaultKeysOf(ref, 0);
+    const toDelete = [...new Set([...written, ...known])];
+    await deleteVaultQuietly(ref, toDelete);
     logOutcome('gone', startedAt, ref);
     return 'gone';
   };
@@ -454,41 +455,54 @@ export async function processDocumentScanned(
     logOutcome('duplicate', startedAt, ref);
     return 'duplicate';
   };
+  /** The document is `rejected` already (a taken-over attempt or a crash between 006-H and the notification). */
+  const alreadyRejected = async (current: DocumentItem): Promise<VaultOutcome> => {
+    await notifyRejected(
+      ref,
+      current,
+      typeof current.reason === 'string' ? current.reason : 'unknown',
+    );
+    return duplicate();
+  };
 
   const existing = await getDocumentItem(ref.sub, ref.docId, { now });
-  if (existing === undefined || existing.status === 'deleting') return gone();
+  if (existing === undefined || existing.status === 'deleting') return gone(existing);
 
   const start = await startProcessing(ref.sub, ref.docId, now);
   if (start.outcome === 'not_started') {
     const current = start.current;
-    if (current === undefined || current.status === 'deleting') return gone();
+    if (current === undefined || current.status === 'deleting') return gone(current);
     if (current.status === 'processing') throw new DocumentInProgressError();
-    if (current.status === 'rejected') {
-      await notifyRejected(
-        ref,
-        current,
-        typeof current.reason === 'string' ? current.reason : 'unknown',
-      );
-    }
-    return duplicate(); // available (never touch its files) or rejected
+    if (current.status === 'rejected') return alreadyRejected(current);
+    return duplicate(); // available: never touch its files
   }
   const item = start.item;
 
-  /** Removes the staging version, rejects, notifies. `written` are vault keys of this attempt to remove first. */
+  /**
+   * Fenced reject (006-H) first, then the vault clean-up and the staging delete, then the notification. The fence
+   * makes this attempt's decision void once another attempt owns the document, so a clean-up never races a commit.
+   * `written` are the vault keys of this attempt, removed only when the document is not (or no longer) available.
+   */
   const rejectWith = async (
     reason: DocumentStoredReason,
     written: readonly string[] = [],
   ): Promise<VaultOutcome> => {
-    if (written.length > 0) {
-      // Re-read before any clean-up: a duplicate event may have committed the same deterministic keys.
-      const current = await getDocumentItem(ref.sub, ref.docId, { now });
-      if (current?.status === 'available') return duplicate();
-      await deleteVaultQuietly(ref, written);
+    const result = await rejectDocument(ref.sub, ref.docId, reason, now, attemptStartedAt);
+    if (result.outcome === 'rejected') {
+      if (written.length > 0) await deleteVaultQuietly(ref, written);
+      await deleteStaging(ref, versionId);
+      await notifyRejected(ref, result.item, reason);
+      logOutcome(reason, startedAt, ref);
+      return reason;
     }
-    await deleteStaging(ref, versionId);
-    await rejectAndNotify(ref, reason, now);
-    logOutcome(reason, startedAt, ref);
-    return reason;
+    const current = result.current;
+    if (current?.status === 'processing') throw new DocumentInProgressError(); // taken over: the new attempt decides
+    if (current?.status === 'available') return duplicate();
+    if (current?.status === 'rejected') {
+      if (written.length > 0) await deleteVaultQuietly(ref, written);
+      return alreadyRejected(current);
+    }
+    return gone(current, written); // missing or deleting
   };
 
   if (scanStatus !== ScanStatus.CLEAN) {
@@ -501,6 +515,8 @@ export async function processDocumentScanned(
     rendered = await render(input);
   } catch (err) {
     if (!(err instanceof DocFileError)) throw err;
+    if (err.message === BUDGET_MESSAGE)
+      logger.warn('DocumentRenderBudgetExceeded', { docId: ref.docId });
     return rejectWith(err.code);
   }
   const sizeBytes = rendered.original.length;
@@ -522,7 +538,16 @@ export async function processDocumentScanned(
     ),
   ]);
 
-  const result = await commit({ ref, item, rendered, sizeBytes, quota, versionId, now });
+  const result = await commit({
+    ref,
+    item,
+    rendered,
+    sizeBytes,
+    quota,
+    versionId,
+    now,
+    attemptStartedAt,
+  });
   switch (result.kind) {
     case 'committed':
       await deleteStaging(ref, versionId);
@@ -533,22 +558,16 @@ export async function processDocumentScanned(
     case 'no_pets':
       return rejectWith('pet_unavailable', written);
     case 'doc_changed': {
-      // Re-read before any clean-up (T002 F-02d): `available` means a duplicate delivery committed first.
+      // Re-read before any clean-up (T002 F-02d): `available` means a duplicate delivery committed first, `processing`
+      // means another attempt owns the document (the fence failed): neither may lose its files.
       const current = await getDocumentItem(ref.sub, ref.docId, { now });
-      if (current?.status === 'available') return duplicate();
-      await deleteVaultQuietly(ref, written);
-      if (current?.status === 'rejected') {
-        await notifyRejected(
-          ref,
-          current,
-          typeof current.reason === 'string' ? current.reason : 'unknown',
-        );
-        return duplicate();
-      }
       if (current?.status === 'processing') throw new DocumentInProgressError();
-      await deleteStaging(ref, versionId);
-      logOutcome('gone', startedAt, ref);
-      return 'gone';
+      if (current?.status === 'available') return duplicate();
+      if (current?.status === 'rejected') {
+        await deleteVaultQuietly(ref, written);
+        return alreadyRejected(current);
+      }
+      return gone(current, written);
     }
   }
 }

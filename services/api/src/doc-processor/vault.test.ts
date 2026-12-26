@@ -18,7 +18,8 @@ import { keys } from '@truffe-pet-health/shared/model/keys';
 import { mockClient } from 'aws-sdk-client-mock';
 import { Readable } from 'node:stream';
 import sharp from 'sharp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROCESSING_TAKEOVER_AFTER_MS } from '@truffe-pet-health/shared/documents/limits';
 import { canceled, DOC, NOW, PET, PET2, SUB, docItem, serve } from '../documents/test-helpers.ts';
 import { resetAppLimitsCache } from '../platform/app-config.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
@@ -290,15 +291,11 @@ describe('[NFR-034] state machine', () => {
     );
   });
 
-  it('a missing document is gone: staging version and every possible vault key deleted', async () => {
+  it('a missing document is gone: staging version plus original and thumbnail only (no 20 page markers)', async () => {
     store.clear();
     expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('gone');
     expect(deletedVersions()[0]).toMatchObject({ Key: STAGING, VersionId: 'v' });
-    const keysDeleted = batchDeleted();
-    expect(keysDeleted).toContain(`${VAULT}original`);
-    expect(keysDeleted).toContain(`${VAULT}thumb.webp`);
-    expect(keysDeleted).toContain(`${VAULT}pages/20.webp`);
-    expect(keysDeleted).toHaveLength(22);
+    expect(batchDeleted().sort()).toEqual([`${VAULT}original`, `${VAULT}thumb.webp`].sort());
     expect(puts()).toHaveLength(0);
   });
 
@@ -459,5 +456,212 @@ describe('[FR-120] [NFR-034] commit', () => {
     stage(await makeJpegWithGps(64, 48));
     expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('available');
     expect(commits()[0]).toHaveLength(2);
+  });
+});
+
+describe('[NFR-034] takeover, fence and clean-up order (code review MAJOR-1, MINOR-2)', () => {
+  const MIN = 60_000;
+
+  it('[NFR-034] the takeover delay sits between the 120 s function timeout and the first async retry', () => {
+    expect(PROCESSING_TAKEOVER_AFTER_MS).toBeGreaterThan(120_000);
+    expect(PROCESSING_TAKEOVER_AFTER_MS).toBeLessThan(MIN + 120_000); // retry 2 runs about 3 minutes after a fast failure
+  });
+
+  it('[NFR-034] real Lambda retry spacing: a fast failure, the retry at +60 s waits, the retry at +180 s takes over and finishes', async () => {
+    let t = NOW.getTime();
+    setVaultDeps({ now: () => new Date(t), sleep: () => Promise.resolve(), random: () => 0 });
+    // A stateful 006-F / 006-H / commit simulation on the document item.
+    ddb
+      .on(UpdateCommand)
+      .callsFake((input: { ExpressionAttributeValues: Record<string, string> }) => {
+        const cur = store.get(`USER#${SUB}|DOC#${DOC}`) ?? pending();
+        const v = input.ExpressionAttributeValues;
+        if (v[':pending'] !== undefined) {
+          const takeable =
+            cur.status === 'pending_upload' ||
+            (cur.status === 'processing' && String(cur.processingStartedAt) < v[':stale']!);
+          if (!takeable) {
+            throw Object.assign(new Error('c'), {
+              name: 'ConditionalCheckFailedException',
+              Item: { status: { S: String(cur.status) } },
+            });
+          }
+          const next = { ...cur, status: 'processing', processingStartedAt: v[':now'] };
+          store.set(`USER#${SUB}|DOC#${DOC}`, next);
+          return { Attributes: next };
+        }
+        return { Attributes: { ...cur, status: 'rejected' } };
+      });
+    ddb
+      .on(TransactWriteCommand)
+      .callsFake((input: { TransactItems: Record<string, unknown>[] }) => {
+        const upd = input.TransactItems[0]!.Update as {
+          ExpressionAttributeValues: Record<string, string>;
+        };
+        const cur = store.get(`USER#${SUB}|DOC#${DOC}`)!;
+        if (
+          cur.status !== 'processing' ||
+          cur.processingStartedAt !== upd.ExpressionAttributeValues[':mine']
+        ) {
+          throw canceled([
+            { code: 'ConditionalCheckFailed' },
+            { code: 'None' },
+            { code: 'None' },
+            { code: 'None' },
+          ]);
+        }
+        store.set(`USER#${SUB}|DOC#${DOC}`, { ...cur, status: 'available' });
+        return {};
+      });
+    const jpeg = await makeJpegWithGps(64, 48);
+    let failFirst = true;
+    s3.on(GetObjectCommand).callsFake(() => {
+      if (failFirst) {
+        failFirst = false;
+        throw new Error('S3 5xx');
+      }
+      return { Body: sdkStreamMixin(Readable.from([jpeg])) };
+    });
+
+    await expect(processDocumentScanned(ref, 'clean', 'v')).rejects.toThrow('S3 5xx'); // d = 0 s
+    t += 65_000; // retry 1: 1 minute after the failure
+    await expect(processDocumentScanned(ref, 'clean', 'v')).rejects.toBeInstanceOf(
+      DocumentInProgressError,
+    );
+    t += 120_000; // retry 2: 2 minutes after retry 1 (about +185 s from the first attempt)
+    expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('available');
+    expect(store.get(`USER#${SUB}|DOC#${DOC}`)?.status).toBe('available');
+  });
+
+  it('[NFR-034] a stale attempt is fenced: commit and reject both carry processingStartedAt = :mine', async () => {
+    stage(await makeJpegWithGps(64, 48));
+    expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('available');
+    const doc = (commits()[0] as UpdateEntry[])[0]!;
+    expect(doc.Update.ConditionExpression).toContain('#started = :mine');
+    expect(doc.Update.ExpressionAttributeValues[':mine']).toBe(NOW.toISOString());
+    await processDocumentScanned(ref, 'infected', 'v');
+    const reject = ddb.commandCalls(UpdateCommand).at(-1)!.args[0].input;
+    expect(reject.ConditionExpression).toContain('#started = :mine');
+    expect(reject.ExpressionAttributeValues?.[':mine']).toBe(NOW.toISOString());
+  });
+
+  it('[NFR-034] a reject refused because another attempt owns the document throws and deletes nothing', async () => {
+    stage(Buffer.from('not a document at all'));
+    ddb.on(UpdateCommand).callsFake((input: { ConditionExpression?: string }) => {
+      if (input.ConditionExpression?.includes(':pending')) {
+        return { Attributes: { ...pending(), status: 'processing' } };
+      }
+      throw Object.assign(new Error('c'), {
+        name: 'ConditionalCheckFailedException',
+        Item: { status: { S: 'processing' } },
+      });
+    });
+    await expect(processDocumentScanned(ref, 'clean', 'v')).rejects.toBeInstanceOf(
+      DocumentInProgressError,
+    );
+    expect(deletedVersions()).toHaveLength(0);
+  });
+
+  it('[NFR-034] quota failure: the fenced reject runs before the vault keys are deleted', async () => {
+    stage(await makeJpegWithGps(64, 48));
+    commitBehaviour = () =>
+      canceled([
+        { code: 'None' },
+        { code: 'ConditionalCheckFailed' },
+        { code: 'None' },
+        { code: 'None' },
+      ]);
+    const order: string[] = [];
+    s3.on(DeleteObjectsCommand).callsFake(() => {
+      order.push('vault-delete');
+      return {};
+    });
+    ddb.on(UpdateCommand).callsFake((input: { ConditionExpression?: string }) => {
+      if (input.ConditionExpression?.includes(':pending')) {
+        return { Attributes: { ...pending(), status: 'processing' } };
+      }
+      order.push('reject');
+      return { Attributes: { ...pending(), status: 'rejected', rejectedAt: NOW.toISOString() } };
+    });
+    expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('quota_exceeded');
+    expect(order).toEqual(['reject', 'vault-delete']);
+  });
+
+  it('[NFR-034] commit failing while another attempt processes throws before any vault delete', async () => {
+    stage(await makeJpegWithGps(64, 48));
+    commitBehaviour = () => {
+      setDoc(docItem({ status: 'processing', processingStartedAt: 'later' }));
+      return canceled([
+        { code: 'ConditionalCheckFailed' },
+        { code: 'None' },
+        { code: 'None' },
+        { code: 'None' },
+      ]);
+    };
+    await expect(processDocumentScanned(ref, 'clean', 'v')).rejects.toBeInstanceOf(
+      DocumentInProgressError,
+    );
+    expect(batchDeleted()).toHaveLength(0);
+  });
+});
+
+describe('[FR-119] render classification and budget (MINOR-1, L-4, M-2)', () => {
+  it('[FR-119] a memory fault while decoding is rethrown for the async retry, never a rejection', async () => {
+    stage(await makeJpegWithGps(64, 48));
+    const spy = vi
+      .spyOn(sharp.prototype, 'toBuffer')
+      .mockRejectedValue(new RangeError('Array buffer allocation failed'));
+    try {
+      await expect(processDocumentScanned(ref, 'clean', 'v')).rejects.toThrow(RangeError);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(1); // 006-F only: no reject
+  });
+
+  it('[FR-119] a failure of our own encoding is not corrupted: it propagates', async () => {
+    stage(await makeJpegWithGps(64, 48));
+    const spy = vi.spyOn(sharp.prototype, 'webp').mockImplementation(() => {
+      throw new Error('VipsImage: unable to write');
+    });
+    try {
+      await expect(processDocumentScanned(ref, 'clean', 'v')).rejects.toThrow('unable to write');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('[FR-119] a render budget overrun is rejected corrupted without another page being rendered', async () => {
+    stage(await makePdf(3));
+    let calls = 0;
+    setVaultDeps({
+      now: () => new Date(NOW.getTime() + (calls++ >= 2 ? 80_000 : 0)),
+      sleep: () => Promise.resolve(),
+      random: () => 0,
+    });
+    expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('corrupted');
+    expect(puts()).toHaveLength(0);
+  }, 30_000);
+});
+
+describe('[NFR-021] gone() deletes only known keys (NIT-3)', () => {
+  it('[NFR-021] a missing document never creates delete markers for the 20 page keys', async () => {
+    store.clear();
+    expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('gone');
+    expect(deletedVersions()).toHaveLength(1);
+    expect(batchDeleted()).toHaveLength(2);
+  });
+
+  it('[NFR-021] a deleting document gets original, thumbnail and its stored pages removed', async () => {
+    setDoc(docItem({ status: 'deleting', pages: 2 }));
+    expect(await processDocumentScanned(ref, 'clean', 'v')).toBe('gone');
+    expect(batchDeleted().sort()).toEqual(
+      [
+        `${VAULT}original`,
+        `${VAULT}thumb.webp`,
+        `${VAULT}pages/1.webp`,
+        `${VAULT}pages/2.webp`,
+      ].sort(),
+    );
   });
 });

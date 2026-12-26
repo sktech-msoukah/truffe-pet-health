@@ -47,6 +47,10 @@ export function RecordDocuments({
   const [uploadMounted, setUploadMounted] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  // Some uploaded files were still being checked when the 3-minute polling ended (MINOR-6).
+  const [stillChecking, setStillChecking] = useState(false);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [undo, setUndo] = useState<Undo | null>(null);
@@ -54,6 +58,18 @@ export function RecordDocuments({
   const recordId = record.recordId;
   const docs = record.documents;
   const canEdit = !readOnly && online;
+
+  // Focus (WCAG 2.4.3): the Unlink button leaves with its row, so the Undo button takes the focus at once.
+  const undoShown = undo !== null;
+  useEffect(() => {
+    if (undoShown) undoRef.current?.focus();
+  }, [undoShown]);
+
+  /** The Undo button is going away: keep the focus in the section (its heading) if it was on it. */
+  const rescueFocus = (): void => {
+    const active = document.activeElement;
+    if (active === undoRef.current || active === document.body) headingRef.current?.focus();
+  };
 
   useEffect(
     () => () => {
@@ -70,6 +86,7 @@ export function RecordDocuments({
       : fallback;
 
   const clearUndo = (): void => {
+    rescueFocus();
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     setUndo(null);
@@ -96,8 +113,9 @@ export function RecordDocuments({
     });
   };
 
-  const onAvailable = (ids: readonly string[]): void => {
+  const onAvailable = (ids: readonly string[], pendingIds: readonly string[] = []): void => {
     setWaiting(false);
+    setStillChecking(pendingIds.length > 0);
     setError(null);
     void (async () => {
       let linked = 0;
@@ -120,6 +138,7 @@ export function RecordDocuments({
           setUndo({ docId, title });
           timer.current = setTimeout(() => {
             timer.current = null;
+            rescueFocus();
             setUndo(null);
           }, UNDO_MS);
         },
@@ -142,7 +161,9 @@ export function RecordDocuments({
 
   return (
     <section aria-labelledby="record-documents" className="records-section">
-      <h2 id="record-documents">{t('documents.title')}</h2>
+      <h2 id="record-documents" ref={headingRef} tabIndex={-1}>
+        {t('documents.title')}
+      </h2>
       {docs.length === 0 ? (
         <p>{t('documents.empty')}</p>
       ) : (
@@ -184,11 +205,12 @@ export function RecordDocuments({
       <div role="status" aria-live="polite" className="records-doc__status">
         {message ? <p>{message}</p> : null}
         {undo ? (
-          <Button variant="secondary" onClick={onUndo}>
+          <Button ref={undoRef} variant="secondary" onClick={onUndo}>
             {t('link.undo')}
           </Button>
         ) : null}
         {waiting ? <p>{t('link.pending')}</p> : null}
+        {stillChecking ? <p>{td('stillChecking')}</p> : null}
       </div>
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {waiting ? <p className="ui-field__hint">{t('link.leftEarly')}</p> : null}
@@ -206,6 +228,7 @@ export function RecordDocuments({
           <Button
             variant="secondary"
             onClick={() => {
+              setStillChecking(false);
               setUploadMounted(true);
               setUploadOpen(true);
             }}

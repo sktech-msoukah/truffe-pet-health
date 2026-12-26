@@ -45,6 +45,8 @@ export async function createUploadPost(input: {
   sizeBytes: number;
   s3?: S3Client;
 }): Promise<PresignedPost> {
+  // `createPresignedPost` signs with the system clock (it has no signing-date option): only `expiresAt` below follows the
+  // injected clock, so the signed policy expiry and `expiresAt` can differ by the clock offset in tests.
   const post = await createPresignedPost(input.s3 ?? documentsS3(), {
     Bucket: documentsBucket(),
     Key: documentS3Keys.staging(input.sub, input.docId),
@@ -100,9 +102,9 @@ export function assertAvailable(item: DocumentItem): void {
 
 /** 006-J viewer: one 300 s address per page of an `available` document. */
 export async function getViewerUrls(sub: string, docId: string): Promise<ViewerUrls> {
-  const item = await getOwnedDocument(sub, docId);
-  assertAvailable(item);
   const now = documentsNow();
+  const item = await getOwnedDocument(sub, docId, { now });
+  assertAvailable(item);
   const pages = Number(item.pages ?? 1);
   const sizes = Array.isArray(item.pageSizes) ? (item.pageSizes as number[][]) : [];
   const urls = await Promise.all(
@@ -128,9 +130,9 @@ export async function getViewerUrls(sub: string, docId: string): Promise<ViewerU
 
 /** 006-J download: a 300 s address of the stored original with `Content-Disposition: attachment` and its `Content-Type`. */
 export async function getDownloadUrl(sub: string, docId: string): Promise<DownloadUrl> {
-  const item = await getOwnedDocument(sub, docId);
-  assertAvailable(item);
   const now = documentsNow();
+  const item = await getOwnedDocument(sub, docId, { now });
+  assertAvailable(item);
   const mime = String(item.mime) as DownloadUrl['mime'];
   const title = typeof item.title === 'string' ? item.title : '';
   const url = await signGet(documentS3Keys.original(sub, documentIdOf(item)), {

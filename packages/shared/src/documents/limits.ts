@@ -58,8 +58,13 @@ export const DOCUMENT_TIMING = {
   /** `pending_upload` and `processing` items expire after 1 day; `rejected` after 7 days. */
   pendingTtlSeconds: 86_400,
   rejectedTtlSeconds: 7 * 86_400,
-  /** A `processing` item older than this is taken over by a retry. */
-  processingTakeoverSeconds: 300,
+  /**
+   * A `processing` item older than this is taken over by a retry. It must stay above the doc-processor timeout (120 s)
+   * so a live attempt is never taken over, and below the first async-retry spacing (the retries run about 1 and 3
+   * minutes after a fast failure) so a transient fault is recovered by the retry. Every write of an attempt is fenced
+   * on its `processingStartedAt`, so a stale attempt can never write over its successor.
+   */
+  processingTakeoverSeconds: 150,
   /** Client polling of the document status: every 2 s, for at most 3 minutes. */
   pollIntervalMs: 2000,
   pollMaxMs: 180_000,
@@ -67,7 +72,7 @@ export const DOCUMENT_TIMING = {
   configCacheSeconds: 60,
 } as const;
 
-/** A `processing` item older than this is taken over by a retry (T002 ms name, 5 min). */
+/** A `processing` item older than this is taken over by a retry (T002 ms name, 150 s). */
 export const PROCESSING_TAKEOVER_AFTER_MS = DOCUMENT_TIMING.processingTakeoverSeconds * 1000;
 
 /** Rendition sizes in pixels (CL-07). */

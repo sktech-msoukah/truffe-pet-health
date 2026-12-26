@@ -10,6 +10,7 @@ vi.mock('./client.ts', async (importOriginal) => ({
 }));
 
 import type * as ClientModule from './client.ts';
+import { ApiClientError } from './client.ts';
 import {
   documentKeys,
   pollDelay,
@@ -175,6 +176,79 @@ describe('documents data layer', () => {
     });
     expect(lastCall()[1].method).toBe('DELETE');
     expect(lastCall()[1].headers).toBeUndefined();
+  });
+
+  const busy503 = (retryAfterSeconds?: number) =>
+    new ApiClientError({
+      status: 503,
+      code: 'UNKNOWN',
+      messageKey: 'unknown',
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+    });
+
+  it('[FR-118] MINOR-5 a delete answered 503 + Retry-After is resumed without If-Match, at most 3 times', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.apiRequest
+      .mockRejectedValueOnce(busy503(2))
+      .mockRejectedValueOnce(busy503(1))
+      .mockResolvedValueOnce(undefined);
+    const { wrap } = wrapper();
+    const { result } = renderHook(() => useDeleteDocument(), { wrapper: wrap });
+    let done = false;
+    const run = act(async () => {
+      await result.current.mutateAsync({ docId: DOC, version: 2 });
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(api.apiRequest).toHaveBeenCalledTimes(1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(api.apiRequest).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1500);
+    await run;
+    expect(done).toBe(true);
+    expect(api.apiRequest).toHaveBeenCalledTimes(3);
+    expect((api.apiRequest.mock.calls[0] as Call)[1].headers?.['if-match']).toBe('"v2"');
+    expect((api.apiRequest.mock.calls[1] as Call)[1].headers).toBeUndefined();
+  });
+
+  it('[FR-118] MINOR-5 after 3 resumes the 503 is shown; no header or another status is not retried', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.apiRequest.mockRejectedValue(busy503(1));
+    const { wrap } = wrapper();
+    const { result } = renderHook(() => useDeleteDocument(), { wrapper: wrap });
+    let failure: unknown;
+    const run = act(async () => {
+      await result.current.mutateAsync({ docId: DOC, version: 2 }).catch((e: unknown) => {
+        failure = e;
+      });
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    await run;
+    expect(api.apiRequest).toHaveBeenCalledTimes(4);
+    expect(failure).toBeInstanceOf(ApiClientError);
+    api.apiRequest.mockReset();
+    api.apiRequest.mockRejectedValue(busy503());
+    await act(async () => {
+      await result.current.mutateAsync({ docId: DOC }).catch(() => undefined);
+    });
+    expect(api.apiRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('[FR-114] MINOR-6 after 3 minutes `ended` is set although one id is still pending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.apiRequest.mockResolvedValue({ items: [item(DOC, 'available'), item(DOC2, 'processing')] });
+    const { wrap } = wrapper();
+    const ids = [DOC, DOC2];
+    const { result } = renderHook(() => useDocumentPolling(ids), { wrapper: wrap });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(result.current.ended).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(180_000);
+    });
+    expect(result.current.ended).toBe(true);
+    expect(result.current.done).toBe(false);
+    expect(result.current.pendingIds).toEqual([DOC2]);
   });
 
   it('[FR-117] linking PUTs the record document path and refreshes the record and the document', async () => {

@@ -49,10 +49,11 @@ export async function linkDocument(input: LinkInput): Promise<RecordDocumentLink
   await loadOwnedPet(sub, petId, { requireActive: true });
   const table = mainTableName();
   for (let attempt = 1; ; attempt += 1) {
-    const doc = await getOwnedDocument(sub, docId);
+    const nowDate = documentsNow();
+    const doc = await getOwnedDocument(sub, docId, { now: nowDate });
     if (doc.status !== 'available') throw documentNotAvailable(doc.status);
     const attached = petIdsOf(doc).includes(petId);
-    const now = documentsNow().toISOString();
+    const now = nowDate.toISOString();
     const [linkRec, linkDoc] = buildLinkItems({ sub, petId, recordId, docId, linkedAt: now });
     const items: NonNullable<Parameters<typeof transact>[0]> = [
       {

@@ -19,7 +19,7 @@ import {
 } from '../platform/middleware/session-guard.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { handler } from './handler.ts';
-import { CONTACT_ID, KEY, NOW, PET_A, installDb, makeContact, newDb } from './test-helpers.ts';
+import { CONTACT_ID, KEY, NOW, PET_A, installDb, newDb } from './test-helpers.ts';
 
 const ddb = mockClient(DynamoDBDocumentClient);
 let logs: LogCapture;
@@ -77,13 +77,7 @@ beforeEach(() => {
     subjectHash: (_k, raw) => `h-${raw}`,
   }));
   const db = newDb();
-  db.contacts = [
-    makeContact({
-      clinicName: 'ZEBRACLINIC',
-      vetName: 'ZEBRAVET',
-      email: 'zebra@zebra.example',
-    }),
-  ];
+  db.contacts = []; // the create below makes the contact (a pre-existing one would turn it into a replay)
   installDb(ddb, db);
   ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
   logs = captureLogs();

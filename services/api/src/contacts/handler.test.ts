@@ -158,6 +158,7 @@ describe('contacts router: contract', () => {
 
 describe('POST /v1/contacts', () => {
   it('[US-058] [FR-174] creates a contact: 201, ETag "v1", Location, json, write rate limit', async () => {
+    db.contacts = [];
     const res = await call('POST', MANY, { body: BODY, headers: { 'idempotency-key': KEY } });
     expect(res.statusCode).toBe(201);
     expect(res.headers.etag).toBe('"v1"');
@@ -207,6 +208,7 @@ describe('POST /v1/contacts', () => {
   });
 
   it('[FR-174] a local number valid only in the home country (BE) is accepted (R-07)', async () => {
+    db.contacts = [];
     db.profile = { ...db.profile, homeCountry: 'BE' };
     const res = await call('POST', MANY, {
       body: { vetName: 'Dr Janssens', phone: '2 123 45 67' },
@@ -216,14 +218,26 @@ describe('POST /v1/contacts', () => {
     expect(bodyOf(res)).toMatchObject({ phoneE164: '+3221234567' });
   });
 
-  it('[NFR-011] answers 429 when the account exceeded contacts-write-sub', async () => {
+  it('[NFR-011] answers 429 with retry-after when the account exceeded contacts-write-sub', async () => {
+    db.contacts = [];
     ddb.on(UpdateCommand).resolves({ Attributes: { count: 100000 } });
     const res = await call('POST', MANY, { body: BODY, headers: { 'idempotency-key': KEY } });
     expect(res.statusCode).toBe(429);
+    expect(res.headers['retry-after']).toBeDefined();
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-174] [NFR-011] a replay of the key is 200 and consumes no rate-limit slot, even when the limit is exhausted', async () => {
+    ddb.on(UpdateCommand).resolves({ Attributes: { count: 100000 } });
+    const res = await call('POST', MANY, { body: BODY, headers: { 'idempotency-key': KEY } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['idempotent-replay']).toBe('true');
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
   it('[FR-174] the 101st contact is 409 LIMIT_REACHED', async () => {
+    db.contacts = [];
     ddb.on(TransactWriteCommand).rejects(cancelled([OK, FAILED]));
     const res = await call('POST', MANY, { body: BODY, headers: { 'idempotency-key': KEY } });
     expect(res.statusCode).toBe(409);

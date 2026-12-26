@@ -73,6 +73,19 @@ describe('[FR-174] create', () => {
     expect(codes(ContactCreateSchema, { clinicName: 'C', email: 'nope' })).toContain(
       'invalid_email',
     );
+    for (const email of [
+      'a@b.com?subject=x&body=y',
+      'a?b@c.com',
+      'a&b@c.com',
+      'a#b@c.com',
+      'a%40b@c.com',
+      'a@b.com#frag',
+    ]) {
+      expect(codes(ContactCreateSchema, { clinicName: 'C', email })).toContain('invalid_email');
+    }
+    expect(
+      ContactCreateSchema.safeParse({ clinicName: 'C', email: 'jo.o+x@clinic.example' }).success,
+    ).toBe(true);
     expect(codes(ContactCreateSchema, { clinicName: 'C', website: 'ftp://x.example' })).toContain(
       'invalid_url',
     );

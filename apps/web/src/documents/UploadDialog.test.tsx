@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { useState, type ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -19,6 +20,8 @@ const MB = 1_048_576;
 class FakeXhr {
   static sent: { url: string; fields: string[] }[] = [];
   static status = 200;
+  static hold = false;
+  static aborted = 0;
   upload: { onprogress: ((e: unknown) => void) | null } = { onprogress: null };
   status = FakeXhr.status;
   onload: (() => void) | null = null;
@@ -30,11 +33,13 @@ class FakeXhr {
   }
   send(form: FormData): void {
     FakeXhr.sent.push({ url: this.url, fields: [...form.keys()] });
+    if (FakeXhr.hold) return;
     queueMicrotask(() => {
       this.onload?.();
     });
   }
   abort(): void {
+    FakeXhr.aborted += 1;
     this.onabort?.();
   }
 }
@@ -100,6 +105,8 @@ beforeEach(() => {
   api.apiRequest.mockReset();
   FakeXhr.sent = [];
   FakeXhr.status = 200;
+  FakeXhr.hold = false;
+  FakeXhr.aborted = 0;
   vi.stubGlobal('XMLHttpRequest', FakeXhr);
 });
 afterEach(() => {
@@ -263,7 +270,7 @@ describe('UploadDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Upload' }));
     expect(await screen.findByText('1 document uploaded.')).toBeInTheDocument();
     await waitFor(() => {
-      expect(onAvailable).toHaveBeenCalledWith([docId(1)]);
+      expect(onAvailable).toHaveBeenCalledWith([docId(1)], []);
     });
   });
 
@@ -306,5 +313,71 @@ describe('UploadDialog', () => {
     const { user } = await show({ onClose });
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+let setOpenExternal: (open: boolean) => void = () => undefined;
+function Harness(props: Partial<UploadDialogProps>): ReactElement {
+  const [open, setOpen] = useState(true);
+  setOpenExternal = setOpen;
+  return (
+    <UploadDialog
+      open={open}
+      onClose={() => {
+        setOpen(false);
+      }}
+      {...props}
+    />
+  );
+}
+
+async function submitOne(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.upload(input(), file('a.pdf'));
+  await user.selectOptions(await screen.findByLabelText(/^Document type/), 'invoice');
+  await user.click(screen.getByRole('button', { name: 'Upload' }));
+}
+
+describe('UploadDialog sessions and unmount (MINOR-7)', () => {
+  it('[US-042] [FR-114] MINOR-7 reopening the dialog keeps the previous batch and still reports it', async () => {
+    route({ polled: [doc(1, { status: 'processing' })] });
+    const onAvailable = vi.fn();
+    const onUploaded = vi.fn();
+    const user = userEvent.setup({ applyAccept: false });
+    await renderWithApp(<Harness onAvailable={onAvailable} onUploaded={onUploaded} />);
+    await submitOne(user);
+    await waitFor(() => {
+      expect(onUploaded).toHaveBeenCalledWith([docId(1)]);
+    });
+    act(() => {
+      setOpenExternal(false);
+    });
+    act(() => {
+      setOpenExternal(true);
+    });
+    // The fresh session shows an empty form; the first batch was not aborted.
+    expect(await screen.findByLabelText(/^Document type/)).toBeInTheDocument();
+    expect(FakeXhr.aborted).toBe(0);
+    expect(onAvailable).not.toHaveBeenCalled();
+    route({ polled: [doc(1, { status: 'available' })] });
+    await waitFor(
+      () => {
+        expect(onAvailable).toHaveBeenCalledWith([docId(1)], []);
+      },
+      { timeout: 8000 },
+    );
+    expect(onAvailable).toHaveBeenCalledTimes(1);
+  });
+
+  it('[US-042] [FR-114] MINOR-7 unmounting aborts every in-flight upload', async () => {
+    route();
+    FakeXhr.hold = true;
+    const user = userEvent.setup({ applyAccept: false });
+    const view = await renderWithApp(<Harness />);
+    await submitOne(user);
+    await waitFor(() => {
+      expect(FakeXhr.sent).toHaveLength(1);
+    });
+    view.unmount();
+    expect(FakeXhr.aborted).toBe(1);
   });
 });

@@ -278,7 +278,7 @@ describe('[FR-119] processor steps (006-F, 006-H)', () => {
       '#status = :pending OR (#status = :processing AND #started < :stale)',
     );
     expect(input.ExpressionAttributeValues![':stale']).toBe(
-      new Date(NOW.getTime() - 300_000).toISOString(),
+      new Date(NOW.getTime() - 150_000).toISOString(),
     );
     expect(input.ReturnValuesOnConditionCheckFailure).toBe('ALL_OLD');
   });

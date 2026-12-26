@@ -14,6 +14,7 @@ import {
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -68,8 +69,11 @@ export interface UploadDialogProps {
   title?: ReactNode;
   /** Every file is on S3 (still to be checked): ids of the new documents, in the order of the files. */
   onUploaded?: (docIds: readonly string[]) => void;
-  /** The polling ended: ids of the documents that are `available` (called once per upload). */
-  onAvailable?: (docIds: readonly string[]) => void;
+  /**
+   * The polling ended (every file settled, or the 3-minute budget ran out): ids of the documents that are `available`
+   * and, second, the ids still being checked (called once per upload, also with an empty first list).
+   */
+  onAvailable?: (docIds: readonly string[], pendingIds: readonly string[]) => void;
 }
 
 interface Entry {
@@ -108,18 +112,51 @@ const nextEntryId = (): string => {
   return `f${String(counter)}`;
 };
 
-/** Mounts a fresh dialog (empty form) every time it is opened; the state lives while it stays closed (polling). */
+/**
+ * Mounts a fresh dialog (empty form) every time it is opened; the state lives while it stays closed (polling). A
+ * previous session that is still sending or tracking stays mounted (closed) until its batch is over, so reopening the
+ * dialog neither aborts its uploads nor loses its linking [MINOR-7].
+ */
 export function UploadDialog(props: UploadDialogProps): ReactElement {
-  const [session, setSession] = useState(0);
+  const [sessions, setSessions] = useState<number[]>([0]);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(new Set());
   const [wasOpen, setWasOpen] = useState(props.open);
   if (props.open !== wasOpen) {
     setWasOpen(props.open);
-    if (props.open) setSession((n) => n + 1);
+    if (props.open) {
+      setSessions((list) => [...list.filter((id) => busyIds.has(id)), (list.at(-1) ?? 0) + 1]);
+    }
   }
-  return <UploadDialogBody key={session} {...props} />;
+  const current = sessions.at(-1) ?? 0;
+  const setBusy = useCallback((id: number, busy: boolean) => {
+    setBusyIds((set) => {
+      if (set.has(id) === busy) return set;
+      const next = new Set(set);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  return (
+    <>
+      {sessions
+        .filter((id) => id === current || busyIds.has(id))
+        .map((id) => (
+          <UploadDialogBody
+            key={id}
+            {...props}
+            open={props.open && id === current}
+            sessionId={id}
+            onBusyChange={setBusy}
+          />
+        ))}
+    </>
+  );
 }
 
 function UploadDialogBody({
+  sessionId,
+  onBusyChange,
   open,
   onClose,
   defaultPetIds = [],
@@ -128,7 +165,10 @@ function UploadDialogBody({
   title,
   onUploaded,
   onAvailable,
-}: UploadDialogProps): ReactElement {
+}: UploadDialogProps & {
+  sessionId: number;
+  onBusyChange: (sessionId: number, busy: boolean) => void;
+}): ReactElement {
   const { t } = useTranslation(['documents', 'errors']);
   const issueMessage = useIssueMessage();
   const format = useUserFormat();
@@ -205,18 +245,35 @@ function UploadDialogBody({
   const [trackedIds, setTrackedIds] = useState<string[]>([]);
   const polling = useDocumentPolling(trackedIds, phase === 'tracking');
   const announced = useRef(false);
-  const abort = useRef<AbortController | null>(null);
+  // Every controller of this session (first send and each retry): all are aborted on unmount [MINOR-7].
+  const aborts = useRef<Set<AbortController>>(new Set());
+  const [batchOver, setBatchOver] = useState(true);
   const callbacks = useRef({ onUploaded, onAvailable });
   useEffect(() => {
     callbacks.current = { onUploaded, onAvailable };
   });
 
   useEffect(() => {
-    const controller = abort;
+    const controllers = aborts.current;
     return () => {
-      controller.current?.abort();
+      controllers.forEach((c) => {
+        c.abort();
+      });
+      controllers.clear();
     };
   }, []);
+
+  // The host keeps this session mounted while a batch is sending or being checked.
+  const sessionBusy = phase === 'sending' || (phase === 'tracking' && !batchOver);
+  useEffect(() => {
+    onBusyChange(sessionId, sessionBusy);
+  }, [onBusyChange, sessionId, sessionBusy]);
+  useEffect(
+    () => () => {
+      onBusyChange(sessionId, false);
+    },
+    [onBusyChange, sessionId],
+  );
 
   function touch(): void {
     idempotency.renew();
@@ -345,8 +402,9 @@ function UploadDialogBody({
       return;
     }
     setPhase('sending');
+    setBatchOver(false);
     const controller = new AbortController();
-    abort.current = controller;
+    aborts.current.add(controller);
     let response;
     try {
       response = await requestUploads.mutateAsync({
@@ -391,9 +449,11 @@ function UploadDialogBody({
           sentIds.push(row.docId);
       }),
     );
+    aborts.current.delete(controller);
     setTrackedIds(sentIds);
     announced.current = false;
     if (sentIds.length > 0) callbacks.current.onUploaded?.(sentIds);
+    else setBatchOver(true);
   }
 
   async function retryFile(entry: Entry): Promise<void> {
@@ -404,9 +464,12 @@ function UploadDialogBody({
       return;
     }
     const controller = new AbortController();
-    abort.current = controller;
-    if (await send(entry, row.upload, controller.signal)) {
+    aborts.current.add(controller);
+    const sent = await send(entry, row.upload, controller.signal);
+    aborts.current.delete(controller);
+    if (sent) {
       const docId = row.docId;
+      setBatchOver(false);
       setTrackedIds((ids) => (ids.includes(docId) ? ids : [...ids, docId]));
       announced.current = false;
       callbacks.current.onUploaded?.([docId]);
@@ -420,13 +483,14 @@ function UploadDialogBody({
 
   // End of the polling: refresh the vault and tell the host which documents are ready.
   useEffect(() => {
-    if (phase !== 'tracking' || !polling.done || announced.current) return;
+    if (phase !== 'tracking' || !polling.ended || announced.current) return;
     announced.current = true;
     void queryClient.invalidateQueries({ queryKey: documentKeys.listAll });
     void queryClient.invalidateQueries({ queryKey: documentKeys.usage });
     const ready = trackedIds.filter((id) => polling.byId.get(id)?.status === 'available');
-    if (ready.length > 0) callbacks.current.onAvailable?.(ready);
-  }, [phase, polling.done, polling.byId, trackedIds, queryClient]);
+    callbacks.current.onAvailable?.(ready, polling.pendingIds);
+    setBatchOver(true);
+  }, [phase, polling.ended, polling.byId, polling.pendingIds, trackedIds, queryClient]);
 
   // --- view model ----------------------------------------------------------
   const items: ProgressItem[] = entries.map((entry) => {

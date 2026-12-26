@@ -19,14 +19,14 @@ describe('document limits', () => {
     expect(DOCUMENT_MAX_PAGES).toBe(20);
     expect(DOCUMENT_MAX_PAGES).toBe(DOCUMENT_LIMITS.maxPdfPages);
     expect(PROCESSING_FAILED_AFTER_MS).toBe(15 * 60_000);
-    expect(PROCESSING_TAKEOVER_AFTER_MS).toBe(5 * 60_000);
+    expect(PROCESSING_TAKEOVER_AFTER_MS).toBe(150_000);
   });
 
   it('[FR-114] [FR-118] T002 page cap and processing timings derive from the existing constants', () => {
     expect(DOCUMENT_MAX_PAGES).toBe(20);
     expect(DOCUMENT_MAX_PAGES).toBe(DOCUMENT_LIMITS.maxPdfPages);
     expect(PROCESSING_FAILED_AFTER_MS).toBe(15 * 60_000);
-    expect(PROCESSING_TAKEOVER_AFTER_MS).toBe(5 * 60_000);
+    expect(PROCESSING_TAKEOVER_AFTER_MS).toBe(150_000);
   });
 
   it('[FR-114] [FR-120] constants follow CL-02 and CL-08', () => {

@@ -5,6 +5,7 @@
 // `ValidationIssue.code` list of the contract (see REMINDER_ISSUE_CODES). Checks that need "today" in the owner's
 // zone (dueDate window, completedOn, snooze until) are made by the service with the helpers of reminders/limits.ts.
 import { z } from 'zod';
+import { IdempotencyKeyHeaderSchema } from './idempotency.ts';
 import { isValidLocalDate } from '../pets/dates.ts';
 import { REMINDER_FIELD_LIMITS as L, localDaysBetween } from '../reminders/limits.ts';
 import {
@@ -311,7 +312,8 @@ void _doseScheduleMatchesSchema;
 // ---------------------------------------------------------------------------
 
 /** `Idempotency-Key` of 004 (contract: 16 to 64 characters). */
-export const ReminderIdempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
+/** Alias of the neutral `IdempotencyKeyHeaderSchema` (`api/idempotency`), kept for the 004/005 callers. */
+export const ReminderIdempotencyKeySchema = IdempotencyKeyHeaderSchema;
 export const SeriesIdParamsSchema = z.strictObject({ seriesId: Id26Schema });
 export const OccurrenceIdParamsSchema = z.strictObject({ occurrenceId: OccurrenceIdSchema });
 

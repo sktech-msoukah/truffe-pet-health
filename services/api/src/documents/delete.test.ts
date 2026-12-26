@@ -128,6 +128,12 @@ describe('[FR-118] delete of an available document (4 steps)', () => {
     expect(txs()).toHaveLength(0);
   });
 
+  it('[NFR-034] a step-1 cancellation that is not a condition failure is rethrown, not a 404', async () => {
+    const err = canceled([{ code: 'ValidationError' }, OK]);
+    ddb.on(TransactWriteCommand).rejects(err);
+    await expect(run(3)).rejects.toBe(err);
+  });
+
   it('[NFR-034] a version lost in the step-1 transaction is a 409 with the stored item', async () => {
     ddb.on(TransactWriteCommand).rejects(canceled([FAIL(docItem({ version: 4 })), OK]));
     await expect(run(3)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });

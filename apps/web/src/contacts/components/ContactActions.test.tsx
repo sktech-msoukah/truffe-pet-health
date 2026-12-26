@@ -1,8 +1,10 @@
-import { screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { axe } from 'vitest-axe';
 import { renderRoute } from '../test-utils.tsx';
+import { TapAction } from '../../components/ui/index.ts';
 import { ContactActions } from './ContactActions.tsx';
+import { mailtoHref } from './contact-utils.ts';
 
 const CONTACT = {
   phone: '04 78 00 00 00',
@@ -52,5 +54,21 @@ describe('ContactActions', () => {
     });
     expect(screen.queryByRole('link')).toBeNull();
     expect(container.querySelector('ul')).toBeNull();
+  });
+
+  it('[US-058] [FR-175] L-2 the mailto is percent-encoded, and an address with a query is shown as text', async () => {
+    await show('other', { ...CONTACT, email: 'jean dupont@example.org' });
+    expect(screen.queryByRole('link', { name: /Email/ })).toBeNull();
+    expect(mailtoHref('é@example.org')).toBe('mailto:%C3%A9@example.org');
+    expect(mailtoHref('a@b.com?subject=x&body=y')).toBeUndefined();
+    expect(mailtoHref('a@b.com#x')).toBeUndefined();
+    expect(mailtoHref('a@b.com%0Abcc=x')).toBeUndefined();
+  });
+
+  it('[US-058] [FR-175] L-2 TapAction never links a mailto carrying a query', async () => {
+    render(
+      <TapAction icon="email" href="mailto:a@b.com?subject=x" label="Email" value="a@b.com" />,
+    );
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

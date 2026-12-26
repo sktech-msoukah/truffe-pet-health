@@ -274,7 +274,10 @@ export async function deleteDocument(input: DeleteDocumentInput): Promise<void> 
     ]);
   } catch (err) {
     if (!isTransactionCanceled(err)) throw err;
-    const current = cancellationReasons(err)[0]?.item;
+    const first = cancellationReasons(err)[0];
+    // Only a failed condition on the `DOC#` update is a business outcome; any other cancellation is an infrastructure fault.
+    if (first?.code !== 'ConditionalCheckFailed') throw err;
+    const current = first.item;
     if (current?.status === 'deleting' && current.ownerId === sub)
       return resumeDeletion(sub, current, over);
     return mapFailure(sub, current, expected);

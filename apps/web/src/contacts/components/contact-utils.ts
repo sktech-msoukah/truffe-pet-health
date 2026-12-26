@@ -23,3 +23,12 @@ export function currentMapsPlatform(): MapsPlatform {
   if (typeof navigator === 'undefined') return 'other';
   return detectMapsPlatform(navigator.userAgent, navigator.maxTouchPoints);
 }
+
+// Same character classes as the shared `EMAIL` schema (no `?`, `&`, `#`, `%`): a header-injecting address never passes.
+const EMAIL = /^[^\s@<>()[\]\,;:"?&#%]+@[^\s@<>()[\]\,;:"?&#%]+\.[^\s@<>()[\]\,;:"?&#%]{2,}$/;
+
+/** `mailto:` link for a valid address (percent-encoded with `encodeURI`), or `undefined` so the caller shows text [L-2]. */
+export function mailtoHref(email: string): string | undefined {
+  const address = email.trim();
+  return EMAIL.test(address) ? `mailto:${encodeURI(address)}` : undefined;
+}

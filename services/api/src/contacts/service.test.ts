@@ -68,6 +68,16 @@ describe('createContact', () => {
     expect(t[2]?.Update?.UpdateExpression).not.toContain('version');
   });
 
+  it.each(['a@b.com?subject=x&body=y', 'a@b.com#frag', 'a%40b@c.com', 'a&b@c.com'])(
+    '[FR-175] refuses an email that would alter a mailto: URL (%s)',
+    async (email) => {
+      await expect(createContact(SUB, { clinicName: 'C', email }, opts)).rejects.toMatchObject({
+        details: { issues: [{ path: ['body', 'email'], code: 'invalid_email' }] },
+      });
+      expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    },
+  );
+
   it('[FR-174] uses the owner home country as the phone region', async () => {
     db.profile = { ...db.profile, homeCountry: 'BE' };
     const r = await createContact(SUB, { vetName: 'Dr Janssens', phone: '02 123 45 67' }, opts);
@@ -273,6 +283,26 @@ describe('deleteContact', () => {
     const t = items();
     expect(t[0]?.Delete?.Key).toEqual({ PK: `USER#${SUB}`, SK: `CONTACT#${CONTACT_ID}` });
     expect(t[1]?.Update?.ExpressionAttributeValues).toMatchObject({ ':minus': -1 });
+  });
+
+  it('[FR-213] a version lost at the delete transaction is 409 and no pet is touched', async () => {
+    db.pets[PET_A] = makePet(PET_A, { primaryVetContactId: CONTACT_ID });
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(cancelled([{ ...FAILED, Item: makeContact({ version: 2 }) }, OK]));
+    await expect(deleteContact(SUB, CONTACT_ID, { expectedVersion: 1 })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  it('[FR-174] a failure to clear a primary vet after the delete is not an error (dangling id reads as none)', async () => {
+    db.pets[PET_A] = makePet(PET_A, { primaryVetContactId: CONTACT_ID });
+    ddb.on(UpdateCommand).rejects(new Error('boom'));
+    await expect(
+      deleteContact(SUB, CONTACT_ID, { expectedVersion: 1, now: NOW }),
+    ).resolves.toBeUndefined();
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(1);
   });
 
   it('[FR-213] stale If-Match is 409 and clears nothing', async () => {

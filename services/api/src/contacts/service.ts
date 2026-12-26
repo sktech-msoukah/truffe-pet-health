@@ -49,6 +49,8 @@ export interface CreateContactOptions {
   idempotencyKey: string;
   now?: Date;
   correlationId?: string | undefined;
+  /** Called when the key is not a replay, before the write (the route's rate limit runs here, review MINOR-3). */
+  admit?: (() => Promise<void>) | undefined;
 }
 
 export interface CreateContactResult {
@@ -98,6 +100,13 @@ export async function createContact(
   const body = parsed.data;
   const now = (options.now ?? new Date()).toISOString();
   const contactId = idFromKey(sub, ID_SCOPES.contact, options.idempotencyKey);
+  // Replay first (003 F-10): the contact of this key already exists, answered before any rate-limit decision.
+  const stored = await getContactItem(sub, contactId);
+  if (stored !== undefined) {
+    const primaries = petsNaming(await listPetPrimaries(sub), contactId);
+    return { contact: toContactView(stored, primaries), replay: true };
+  }
+  await options.admit?.();
   const owner = await readContactOwner(sub);
   const phoneE164 = body.phone === undefined ? undefined : e164Of(body.phone, owner.homeCountry);
   const petIds = body.primaryForPetIds ?? [];
@@ -316,9 +325,8 @@ export async function deleteContact(
   if (stored === undefined) throw new NotFoundError();
   if (stored.version !== options.expectedVersion) throw await conflictOf(sub, stored);
 
-  const pets = petsNaming(await listPetPrimaries(sub), contactId);
-  for (const petId of pets) await clearPetPrimary(sub, petId, contactId, now);
-
+  // The conditional delete (version) comes first: a 409 leaves the pets untouched. The primary vets are cleared best
+  // effort afterwards; a dangling `primaryVetContactId` already reads as none (D10).
   try {
     await transact([
       contactDeleteItem({ sub, contactId, expectedVersion: options.expectedVersion }),
@@ -333,11 +341,30 @@ export async function deleteContact(
     }
     throw err;
   }
+  let pets: string[] = [];
+  try {
+    pets = petsNaming(await listPetPrimaries(sub), contactId);
+  } catch {
+    // Best effort: the contact is already deleted; dangling ids read as none.
+  }
+  let cleared = 0;
+  for (const petId of pets) {
+    try {
+      await clearPetPrimary(sub, petId, contactId, now);
+      cleared += 1;
+    } catch {
+      logger.warn('primary vet left dangling after contact delete', {
+        event: 'ContactPrimaryVetDangling',
+        correlationId: options.correlationId,
+        contactId,
+      });
+    }
+  }
   logger.info('contact deleted', {
     event: 'ContactWritten',
     correlationId: options.correlationId,
     contactId,
     op: 'delete',
-    clearedPets: pets.length,
+    clearedPets: cleared,
   });
 }

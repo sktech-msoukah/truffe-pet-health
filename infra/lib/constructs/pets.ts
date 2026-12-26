@@ -301,7 +301,15 @@ export class Pets extends Construct {
       [
         documents.arnForObjects(`${DOCUMENT_PREFIXES.photos}*`),
         documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/photos/*`),
-        // 006 documents unit: deterministic keys (no listing), vault files and unprocessed staging uploads.
+      ],
+    );
+    // 006 documents unit (L-1): vault files and unprocessed staging uploads have deterministic keys (no
+    // listing). DeleteObject only (no DeleteObjectVersion): noncurrent versions are left to the 30-day
+    // lifecycle expiry (F-4), so a compromised purge worker cannot permanently erase vault history.
+    allow(
+      purgeFn,
+      ['s3:DeleteObject'],
+      [
         documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*`),
         documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/docs/*`),
       ],

@@ -4,7 +4,7 @@ import { mapsHref } from '@truffe-pet-health/shared/contacts/maps';
 import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TapAction } from '../../components/ui/index.ts';
-import { currentMapsPlatform } from './contact-utils.ts';
+import { currentMapsPlatform, mailtoHref } from './contact-utils.ts';
 
 export interface ContactActionsContact {
   phone?: string | undefined;
@@ -48,7 +48,7 @@ export function ContactActions({ contact, platform }: ContactActionsProps): Reac
         <li>
           <TapAction
             icon="email"
-            href={`mailto:${email}`}
+            href={mailtoHref(email) ?? ''}
             label={t('actions.emailText')}
             value={email}
           />
