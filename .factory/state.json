@@ -202,12 +202,29 @@
     {
       "id": "006-documents-vet-contacts",
       "release": "MVP",
-      "status": "spec",
-      "reviewIteration": 0,
-      "pr": null,
-      "reports": [],
-      "branch": "006-documents-vet-contacts",
-      "progress": "2026-12-26: branch created from main 8bb0e7c; se-architect FEATURE_SPEC running."
+      "status": "done-dev",
+      "reviewIteration": 1,
+      "pr": 48,
+      "reports": [
+        "docs/quality/006-documents-vet-contacts/orchestrator-notes.md",
+        "docs/quality/006-documents-vet-contacts/iam-precheck.md",
+        "docs/quality/006-documents-vet-contacts/iam-reconciliation.md",
+        "docs/quality/006-documents-vet-contacts/code-review.md",
+        "docs/quality/006-documents-vet-contacts/spec-compliance.md",
+        "docs/quality/006-documents-vet-contacts/security-review.md",
+        "docs/quality/006-documents-vet-contacts/e2e-full-run.md",
+        "docs/quality/006-documents-vet-contacts/visual/README.md",
+        "docs/quality/006-documents-vet-contacts/dev-run.md",
+        "docs/quality/006-documents-vet-contacts/qa-report.md",
+        "docs/quality/traceability-matrix.md",
+        "docs/runbooks/documents.md"
+      ],
+      "branch": "006-close-out",
+      "progress": "2026-12-26: merged PR #48 (c85a6b5) and fix PR #54 (d9e13d4, password-protected PDF reason R-17); dev deployed; 006 dev run (owner chose 006 only): US-042 10/10, US-043 9+1 skipped (RUN_SLOW), US-058 7/7, smoke 61/61; R-05 arm64 render proven (350 MB of 2,048 MB); QA approved with ENV-BLOCKED (cross-account user B) and MANUAL (tap to call, HEIC in browser).",
+      "prs": [
+        48,
+        54
+      ]
     },
     {
       "id": "007-ai-import-review",
@@ -298,7 +315,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-26T20:13:57.833Z",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
@@ -410,6 +427,83 @@
       "from": "005 T035 S-3",
       "what": "Owner decision: appointment email title = visit reason (privacy notice wording vs visit-type title)",
       "owner": "owner"
+    },
+    {
+      "id": "FU6-01",
+      "from": "006",
+      "what": "Page renditions left after a crash on an expired PDF (removed by account purge)",
+      "owner": "backend-developer",
+      "when": "later"
+    },
+    {
+      "id": "FU6-02",
+      "from": "006",
+      "what": "Dedicated \"too complex\" rejection reason instead of corrupted for the 75 s render budget",
+      "owner": "backend-developer / frontend-developer",
+      "when": "later"
+    },
+    {
+      "id": "FU6-03",
+      "from": "006",
+      "what": "Vet picker on the appointment completion form (CL-17)",
+      "owner": "frontend-developer",
+      "when": "later"
+    },
+    {
+      "id": "FU6-04",
+      "from": "006",
+      "what": "Doc-processor parser isolation ADR (security M-1)",
+      "owner": "se-architect",
+      "when": "slice 011"
+    },
+    {
+      "id": "FU6-05",
+      "from": "006",
+      "what": "Account Lambda concurrency limit is 10: owner asks for a quota increase (free), then reserve doc-processor concurrency dev 5 / prod 20",
+      "owner": "owner then aws-infrastructure-engineer",
+      "when": "before first prod release"
+    },
+    {
+      "id": "FU6-06",
+      "from": "006",
+      "what": "Doc-processor throttle alarm (cost gate, about USD 0.10/month)",
+      "owner": "owner decision",
+      "when": "later"
+    },
+    {
+      "id": "FU6-07",
+      "from": "006",
+      "what": "Shared viewers get renditions only (security I-1)",
+      "owner": "backend-developer",
+      "when": "slice 014"
+    },
+    {
+      "id": "FU6-08",
+      "from": "006",
+      "what": "Stuck deleting reconciler",
+      "owner": "backend-developer",
+      "when": "later"
+    },
+    {
+      "id": "FU6-09",
+      "from": "006",
+      "what": "document_rejected notification title kept 13 months (privacy decision)",
+      "owner": "owner decision",
+      "when": "later"
+    },
+    {
+      "id": "FU6-10",
+      "from": "006",
+      "what": "EncryptedScanResult metric (cost gate, new custom metric)",
+      "owner": "owner decision",
+      "when": "later"
+    },
+    {
+      "id": "FU6-11",
+      "from": "006",
+      "what": "POST /v1/documents/uploads p95 905 ms on dev (24 samples) vs 800 ms write budget; recheck warm",
+      "owner": "backend-developer",
+      "when": "next dev run"
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 Date: 2026-12-26 (19:03 to 19:10 UTC). Target: AWS dev (eu-west-1, stacks `TruffePetHealth-Dev-*`), main merged as c85a6b5 (the `version` field of the Lambda logs reads c85a6b5). Tests from the branch `006-documents-vet-contacts` (bcc3f7d) plus 2 test-only fixes (uncommitted). Prod untouched. The run user is the reused acceptance account of 005 (no new sign-up, no Cognito email sent). Nothing deletes a pet, so 0 Step Functions executions from this run.
 
-**Verdict: PARTIAL. 25 passed, 1 failed (PRODUCT BUG P1, FR-119), 1 skipped (RUN_SLOW). Smoke 61/61.**
+**Verdict at the first run: PARTIAL (P1 fixed and rerun green, see "Rerun after P1 fix" at the end). 25 passed, 1 failed (PRODUCT BUG P1, FR-119), 1 skipped (RUN_SLOW). Smoke 61/61.**
 
 ## Results
 
@@ -67,3 +67,16 @@ Doc-processor: nodejs22.x, arm64, 2,048 MB, timeout 120 s. Logs of the last hour
 ## Not done
 
 Stored-object metadata check and the R-3 scanner queue behaviour with vault skips were not part of this scoped run. T035 stays unticked (P1 open; the cross-account step is unproven).
+
+## Rerun after P1 fix
+
+Date: 2026-12-26 (20:09 to 20:11 UTC). Target: AWS dev, main d9e13d4 (PR #54, deploy run 51999153547, scanner image rebuilt; the `version` field of the doc-processor logs reads d9e13d4). Only `acceptance/documents/us-042.acceptance.test.ts` was rerun, same env as before.
+
+**Result: US-042 10/10 passed (79 s). P1 is closed.** With the earlier runs: US-042 10/10, US-043 9 passed + 1 skipped (RUN_SLOW), US-058 7/7, smoke 61/61.
+
+Log evidence (last 30 minutes, read-only):
+- doc-processor: 11 `DocumentProcessed` lines of the rerun: 6 available, 1 unsupported_format, 1 **password_protected**, 1 infected (EICAR), 1 too_many_pages, plus 1 more available. The encrypted PDF reports `outcome=password_protected`, 110 ms after the `.docx` renamed `.pdf` (`unsupported_format`).
+- av-scanner: `Heuristics.Encrypted.PDF FOUND` then `AV scan completed status=infected, signature=Heuristics.Encrypted.PDF` at 20:10:18, and this line carries NO `ScanResult` metric (every other scan of the rerun, clean and EICAR, has one). So the gate still tags the object infected but the infected-detected metric is not fed by encrypted PDFs.
+- Alarm `av-infected-detected` (dev): `describe-alarm-history` shows only the run 1 transitions (OK to ALARM 19:05:50 UTC, back to OK 19:24:50 UTC, caused by the earlier encrypted-PDF and EICAR ScanResult metrics). No state change during or after the rerun; current state OK. The rerun's EICAR scan still emits its ScanResult metric (expected).
+
+Closure: T035 ticked with scope 006 only by owner decision. The cross-account user-B steps stay unverified (no second account) and are on the end-of-project list. The 005/004/003 regression suites were out of scope.

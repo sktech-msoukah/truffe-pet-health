@@ -32,3 +32,7 @@ The other 1415 tests of the full run passed on the pre-fix build. The fixes only
 ## 4. Verdict
 
 T028 complete: the four new 006 specs pass on all four projects, and no regression remains in the older specs.
+
+## 5. Full suite after the fixes (CI)
+
+CI ran the full Playwright suite on all four projects for PR #48 (head `bcc3f7d`, which contains every fix above) and again for PR #54 (`ffc8839`): `e2e (chromium)`, `e2e (firefox)`, `e2e (webkit)` and `e2e (mobile-320)` all passed on both PRs.
