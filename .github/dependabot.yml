@@ -56,6 +56,14 @@ updates:
         applies-to: version-updates
         dependency-type: 'development'
         update-types: ['minor', 'patch']
+      # M-1: document-parsing packages (untrusted input) get their own security-update PR.
+      document-parsing-security:
+        applies-to: security-updates
+        patterns:
+          - 'pdfjs-dist'
+          - '@napi-rs/canvas'
+          - 'sharp'
+          - 'heic-decode'
       security-updates:
         applies-to: security-updates
         patterns:

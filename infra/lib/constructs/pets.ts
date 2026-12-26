@@ -56,6 +56,7 @@ export const PETS_NAMES = {
   stateMachine: 'pet-purge',
   failedQueue: 'pets-failed',
   photoRule: 'scan-completed-photos',
+  documentsRule: 'scan-completed-documents',
   purgeFailureRule: 'pet-purge-failed',
 } as const;
 
@@ -67,6 +68,9 @@ export const PET_PURGE_LOG_GROUP_SEGMENTS = ['states', 'pet-purge'] as const;
 
 /** `detail.key` of a photo staging object (data-model 003, `uploads/<sub>/photos/<petId>/<photoId>`). */
 export const PHOTO_STAGING_KEY_WILDCARD = 'uploads/*/photos/*';
+
+/** `detail.key` of a document staging object (data-model 006, `uploads/<sub>/docs/<docId>`), disjoint from photos (D24). */
+export const DOCUMENT_STAGING_KEY_WILDCARD = 'uploads/*/docs/*';
 
 /** Units in order (services/api/src/pets/pet-purge-worker.ts `PET_PURGE_UNITS`). */
 export const PET_PURGE_UNIT_NAMES = [
@@ -80,8 +84,11 @@ export const PET_PURGE_UNIT_NAMES = [
 /** At most this many calls of one unit (the first one included) before the execution fails. */
 export const MAX_UNIT_ITERATIONS = 200;
 export const PET_PURGE_EXECUTION_TIMEOUT = Duration.hours(1);
-/** doc-processor sizing: full-size RGBA decode of a 50 MP photo is about 200 MB (T013). */
-export const DOC_PROCESSOR_MEMORY_MB = 1536;
+/** doc-processor sizing: PDF pages rendered by pdfjs on a native canvas, then sharp (006 R-1, plan D5). */
+export const DOC_PROCESSOR_MEMORY_MB = 2048;
+export const DOC_PROCESSOR_TIMEOUT_SECONDS = 120;
+/** Native modules kept outside the esbuild bundle (linux-arm64 prebuilts, no Docker). */
+export const DOC_PROCESSOR_NODE_MODULES = ['sharp', 'pdfjs-dist', '@napi-rs/canvas'] as const;
 export const DOC_PROCESSOR_EPHEMERAL_MB = 1024;
 
 export interface PetsProps {
@@ -99,6 +106,7 @@ export class Pets extends Construct {
   public readonly purgeWorker: AppFunction;
   public readonly failedQueue: Queue;
   public readonly photoRule: EnvScopedRule;
+  public readonly documentsRule: EnvScopedRule;
   public readonly purgeFailureRule: EnvScopedRule;
   public readonly stateMachine: StateMachine;
   public readonly stateMachineLogGroup: LogGroup;
@@ -141,11 +149,11 @@ export class Pets extends Construct {
       metricsContext: 'Pets',
       entry: 'services/api/src/doc-processor/handler.ts',
       memorySize: DOC_PROCESSOR_MEMORY_MB,
-      timeout: Duration.seconds(60),
+      timeout: Duration.seconds(DOC_PROCESSOR_TIMEOUT_SECONDS),
       ephemeralStorageSize: Size.mebibytes(DOC_PROCESSOR_EPHEMERAL_MB),
       description:
-        'Photo pipeline: sanitise, crop and resize pet photos after the scan (US-020, FR-056).',
-      nodeModules: ['sharp'],
+        'Photo pipeline and document vault pipeline after the scan: sanitise, crop, resize, render PDF pages (US-020, FR-056, 006).',
+      nodeModules: DOC_PROCESSOR_NODE_MODULES,
       environment: {
         MAIN_TABLE_NAME: mainTable.tableName,
         DOCUMENTS_BUCKET: documents.bucketName,
@@ -157,7 +165,18 @@ export class Pets extends Construct {
       maxEventAge: Duration.hours(6),
       onFailure: new SqsDestination(this.failedQueue),
     });
-    allow(docFn, ['dynamodb:GetItem', 'dynamodb:UpdateItem'], [mainTable.tableArn]);
+    // 006: the document commit is a transaction (Update DOC#/COUNTERS, ConditionCheck PET META, Put PDOC#/NOTIF#);
+    // no index is read. `TransactWriteItems` has no IAM action of its own.
+    allow(
+      docFn,
+      [
+        'dynamodb:GetItem',
+        'dynamodb:UpdateItem',
+        'dynamodb:PutItem',
+        'dynamodb:ConditionCheckItem',
+      ],
+      [mainTable.tableArn],
+    );
     // Staging read and cleanup (the scan gate of the bucket policy still requires scan-status=clean to read).
     allow(
       docFn,
@@ -176,6 +195,19 @@ export class Pets extends Construct {
       ['s3:GetObject', 's3:DeleteObject'],
       [documents.arnForObjects(`${DOCUMENT_PREFIXES.photos}*`)],
     );
+    // 006 document staging (read, clean-up) and vault (clean writes; no GetObject on vault/).
+    allow(
+      docFn,
+      ['s3:GetObject', 's3:GetObjectVersion', 's3:DeleteObject', 's3:DeleteObjectVersion'],
+      [documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/docs/*`)],
+    );
+    allow(
+      docFn,
+      ['s3:PutObject', 's3:PutObjectTagging'],
+      [documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*`)],
+      { 'ForAllValues:StringEquals': { 's3:RequestObjectTagKeys': ['scan-status'] } },
+    );
+    allow(docFn, ['s3:DeleteObject'], [documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*`)]);
     allow(docFn, ['kms:GenerateDataKey', 'kms:Decrypt'], [userContentKey.keyArn], viaS3);
 
     // --- scan-completed-photos rule -> doc-processor -----------------------------------------
@@ -192,6 +224,31 @@ export class Pets extends Construct {
           env: [config.envName],
           bucket: [bucketName(config, BUCKET_NAMES.documents)],
           key: [{ wildcard: PHOTO_STAGING_KEY_WILDCARD }],
+        },
+      },
+      targets: [
+        new LambdaFunction(docFn.fn, {
+          retryAttempts: 2,
+          maxEventAge: Duration.hours(1),
+          deadLetterQueue: this.failedQueue,
+        }),
+      ],
+    });
+
+    // --- scan-completed-documents rule -> doc-processor (D24: disjoint from the photo rule) -----
+    this.documentsRule = new EnvScopedRule(this, 'ScanCompletedDocumentsRule', {
+      config,
+      name: PETS_NAMES.documentsRule,
+      description:
+        `Sends ${config.envName} ScanCompleted events of document staging keys to doc-processor ` +
+        '(FR-116, NFR-012).',
+      eventPattern: {
+        source: [AV_EVENT_SOURCE],
+        detailType: [SCAN_COMPLETED_DETAIL_TYPE],
+        detail: {
+          env: [config.envName],
+          bucket: [bucketName(config, BUCKET_NAMES.documents)],
+          key: [{ wildcard: DOCUMENT_STAGING_KEY_WILDCARD }],
         },
       },
       targets: [
@@ -244,6 +301,17 @@ export class Pets extends Construct {
       [
         documents.arnForObjects(`${DOCUMENT_PREFIXES.photos}*`),
         documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/photos/*`),
+      ],
+    );
+    // 006 documents unit (L-1): vault files and unprocessed staging uploads have deterministic keys (no
+    // listing). DeleteObject only (no DeleteObjectVersion): noncurrent versions are left to the 30-day
+    // lifecycle expiry (F-4), so a compromised purge worker cannot permanently erase vault history.
+    allow(
+      purgeFn,
+      ['s3:DeleteObject'],
+      [
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*`),
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/docs/*`),
       ],
     );
 

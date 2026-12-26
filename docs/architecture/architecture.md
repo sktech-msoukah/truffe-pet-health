@@ -225,6 +225,12 @@ Default Lambda settings: Node.js 22.x, arm64, 512 MB for API handlers (1,024 MB 
 - The dashboard is not a separate Lambda. `GET /v1/dashboard` is one route of `api-reminders` (11 routes on the JWT authorizer in total with the 10 record routes above; `api-reminders` gets no new grant).
 - No new Lambda, worker, schedule or state machine comes from spec 005. The `appointment-followup` schedule named in §11.2 is not created by 005 (see §8.2, FR-077).
 
+**Amendment (2026-12-26, spec 006, task T008).** The documents and contacts rows of the table above change as follows (plan D1, D2):
+- The documents context's HTTP Lambda is **`truffe-pet-health-<env>-api-documents`** with 10 routes: `GET /v1/documents`, `POST /v1/documents/uploads`, `GET /v1/documents/usage`, `GET`/`PATCH`/`DELETE /v1/documents/{docId}`, `GET /v1/documents/{docId}/view`, `GET /v1/documents/{docId}/download`, and `PUT`/`DELETE /v1/pets/{petId}/records/{recordId}/documents/{docId}`. The record-link routes sit in this function, not in `api-records`, because the documents context owns the links.
+- The `scan-result` function of the table is **not created**. Its work is the vault branch of `doc-processor` (`doc-processor/vault.ts`), dispatched by key family like the photo branch (D2). The reserved role stays `doc-processor-role`. The only new EventBridge rule is `scan-completed-documents`.
+- The contacts context's HTTP Lambda is **`truffe-pet-health-<env>-api-contacts`** with 6 routes: `GET`/`POST /v1/contacts`, `GET`/`PATCH`/`DELETE /v1/contacts/{contactId}`, and `PUT /v1/pets/{petId}/primary-vet`. It has no worker and no S3, KMS, SES or Cognito grant.
+- `api-records` (005) gains the vet contact picker, the documents in the record view and the link removal on record delete. `api-pets` gains `primaryVetContactId` in the pet view. Neither gets a new function.
+
 ---
 
 ## 6. Identity, roles and authorisation
@@ -376,6 +382,11 @@ IDs are used in the specs. "Hot" marks the paths that NFR-001 budgets cover. No 
 
 All buckets: Block Public Access, `enforceSSL`, `BucketOwnerEnforced`. CORS on the documents bucket allows only the app origins with `POST`/`GET`. The documents bucket policy also carries the scan gate (section 9).
 
+**Amendment (2026-12-26, spec 006, task T008, D3 and D24).** The documents bucket rows above change as follows:
+- **Document staging**: `uploads/<sub>/docs/<docId>`. The browser uploads here with an exact-size presigned POST (D5). The processor deletes this object once the vault copy is written.
+- **Document vault**: `vault/<sub>/<docId>/original` (the sanitised file; for PDFs, the file as uploaded), `vault/<sub>/<docId>/pages/<n>.webp` (page renditions, D4) and `vault/<sub>/<docId>/thumb.webp` (256 px thumbnail). The vault branch of `doc-processor` is the only writer (D3).
+- **Import staging (007)**: `uploads/<sub>/imports/<importId>/<fileId>`, not `uploads/<sub>/<importId>/<fileId>` as the first row of the table reads (D24). The three staging families `uploads/*/docs/*`, `uploads/*/photos/*` and `uploads/*/imports/*` are disjoint, so each `ScanCompleted` rule matches exactly one of them.
+
 ---
 
 ## 9. Document vault security (F-025, NFR-009, NFR-012, NFR-021)
@@ -395,6 +406,14 @@ All buckets: Block Public Access, `enforceSSL`, `BucketOwnerEnforced`. CORS on t
 6. **KMS** (ADR-0013): one customer-managed key per env for user content. The key policy grants `Decrypt` only to the roles that need it: documents, imports, reports, the export worker, the purge tasks, `doc-processor`, and the ClamAV scanner role, all of the same env (ADR-0016). Maintainer read-only and operator roles do not get it, so console access to the bucket does not reveal documents (staff "Never" rule).
 7. **Retention**: unconfirmed import uploads expire after 30 days (FR-134). Vault documents are deleted with their pet (FR-055, when linked only to that pet), on user request (FR-118), or by the account purge (FR-024).
 8. **Pet photos as built (003, FR-056, NFR-012, NFR-021)**: the browser sends the photo to `uploads/<sub>/photos/<petId>/<photoId>` with a presigned POST. The `ScanCompleted` rule matches only the key wildcard `uploads/*/photos/*` on the env's documents bucket, and `doc-processor` rejects any other key. Its handler re-checks the owner from the key against the pet item, then writes the renditions into `photos/<sub>/<petId>/<photoId>/` with `scan-status=clean` already set (so the scanner skips them): `source.webp` (metadata stripped, NFR-021), `display-<rev>.webp` (640×640) and `thumb-<rev>.webp` (192×192). The crop is either sent by the client as `{ left, top, size }` fractions or centred by the processor. A crop change increments `photoRev` and deletes the previous revision's renditions. The staging object is deleted after processing, or expires after 31 days. Photo URLs are presigned GETs valid 15 minutes, with the signing time rounded to the quarter hour (D11). The photo prefixes are deleted with the pet by the `pet-purge` `s3` unit.
+
+**Amendment (2026-12-26, spec 006, task T008, D3 to D7).** The vault flow above is built as follows. Where it differs from the text above, this note applies:
+- **Upload (items 1 and 8)**: the presigned POST is exact-size (D5). `content-length-range` is pinned to the declared size (not 1 to 10,485,760 bytes), `Content-Type` is pinned, the key is exact and no tag or ACL field is allowed. Expiry is 10 minutes. Uploads are requested with `POST /v1/documents/uploads` (route throttle rate 2, burst 5).
+- **Quota (item 1)**: the remaining quota is checked at the request for a fast refusal (`LIMIT_REACHED`). It is **committed at availability**, not reserved (D6). The availability transaction adds `storageBytesUsed` atomically with the condition `≤ quota − size`. An abandoned upload holds no quota.
+- **Statuses**: `pending_upload` → `processing` → `available`, or `rejected` with a `reason`; `deleting` is used by the resumable delete. `processing_failed` is derived for display when a `processing` item is older than 15 minutes; it is never stored (D7). Pending and processing items carry a 1-day TTL, rejected items a 7-day TTL.
+- **Scan and processing (item 2)**: the rule `scan-completed-documents` sends `ScanCompleted` to `doc-processor` (vault branch, D2). Infected or errored files are rejected and their staging object is deleted. The scan gate's doc-processor exemption is widened from `photos/*` to `photos/*` **and** `vault/*` (D3). It stays clean-tag only, with no tag delete. No other app role may write under `vault/`.
+- **Validation and renditions (items 3 and 4, D4)**: `pdfjs-dist` (legacy build, `isEvalSupported: false`, no scripting) and `@napi-rs/canvas` render each PDF page at a maximum edge of 1,600 px, and `sharp` writes WebP at quality 80. Images are re-encoded without metadata at 2,048 px, and the thumbnail is 256 px. The browser never parses user-content PDFs.
+- **Addresses (item 5)**: the view and download GET expires after **5 minutes** with `ResponseContentDisposition` and `ResponseContentType`. Thumbnail URLs expire after 15 minutes, signed on a quarter-hour boundary so the browser cache stays stable.
 
 ---
 
@@ -676,6 +695,10 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 - **NFR-002 web vitals**: the dashboard (`/app`) and the record pages are lazy routes with reserved skeleton sizes (CLS ≤ 0.1), and the Lighthouse CI budget covers `/app` and `/app/pets/<fixture-id>/records` (spec 005 plan, LCP ≤ 2.5 s).
 - **NFR-034 concurrency**: optimistic `version` with `If-Match` on record updates (409 with `details.current`), `Idempotency-Key` once per submission, and conditional state transitions for dose and appointment actions.
 
+**Amendment (2026-12-26, spec 006, task T008).** The NFR-012 and NFR-035 rows above already cite 006. What 006 delivers for them:
+- **NFR-012**: every document upload goes through the ClamAV scan (`scan-completed-documents`). The vault is written only from scanned, validated and sanitised staging objects (D3), and the scan gate covers `vault/*`. Pages are rendered server-side (D4), so no user-content PDF is parsed in the browser.
+- **NFR-035**: vault originals follow the existing Standard-IA lifecycle, renditions are WebP at quality 80, abandoned staging objects expire with the existing `uploads/` lifecycle, and pending and processing items expire through their 1-day TTL (no quota is held by abandoned uploads, D6).
+
 ---
 
 ## 17. Security and IAM overview (input for aws-iam-security-engineer)
@@ -727,6 +750,12 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 - Admin: break-glass on both envs, with explicit denies on deleting prod tables, the prod and dev audit tables' items, the prod KMS key (schedule deletion) and the Route 53 zone.
 
 **Other controls**: cdk-nag AwsSolutions in CI (documented suppressions only, for example the container-image Lambda's managed policy for ECR pull if any), `npm audit` high+, Dependabot (npm + the ClamAV base image + GitHub Actions), secret scanning, CSP report-only first in dev and then enforced, security headers tests in the smoke suite.
+
+**Amendment (2026-12-26, spec 006, task T008, D1, D2 and D21).** The role rows above change as follows. Every grant listed here is asserted by a CDK test (D21):
+- **`api-documents`**: DynamoDB item actions on `main` and `index/LSI1`; S3 `PutObject` on `uploads/*/docs/*` (presigned POST signer), `GetObject` on `vault/*` (presigned GETs), `DeleteObject` on `vault/*` and `uploads/*/docs/*`; KMS user-content key `GenerateDataKey` and `Decrypt` with `kms:ViaService = s3.eu-west-1.amazonaws.com`; SSM `GetParameter` on `api/cursor-hmac-key` and `api/email-hmac-key`. No `PutObjectTagging`, no SES, no Cognito.
+- **`api-contacts`**: DynamoDB item actions on `main`, `index/LSI1` and `index/GSI1`; SSM `GetParameter` on `api/email-hmac-key`. No S3, KMS, SES or Cognito.
+- **`doc-processor`** (vault branch, in addition to the photo branch): main table `PutItem`, `DeleteItem` and `ConditionCheckItem` (the documents commit transaction and notifications); S3 `GetObject`, `GetObjectVersion`, `DeleteObject` and `DeleteObjectVersion` on `uploads/*/docs/*`; `PutObject`, `PutObjectTagging` (tag key `scan-status` only) and `DeleteObject` on `vault/*`. The KMS grant is unchanged.
+- **Scan gate**: the documents bucket policy exemption for `doc-processor` is widened from `photos/*` to `photos/*` and `vault/*` (D3). The clean-only read gate and the tag-forgery guard are unchanged.
 
 ---
 

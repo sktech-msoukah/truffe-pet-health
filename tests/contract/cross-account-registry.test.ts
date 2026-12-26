@@ -55,6 +55,11 @@ const CONTRACT_005 = new URL(
   import.meta.url,
 );
 
+const CONTRACT_006 = new URL(
+  '../../specs/006-documents-vet-contacts/contracts/openapi.yaml',
+  import.meta.url,
+);
+
 /** 004 contract paths have no `/v1` prefix (the server URL carries it); `/me/*` there only extends 001/002 routes. */
 function contractRoutes004(spec: URL = CONTRACT_004): Set<string> {
   const yaml = readFileSync(spec, 'utf8');
@@ -126,18 +131,21 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
           r.includes(' /v1/calendar') ||
           r.includes(' /v1/reminders') ||
           r.includes(' /v1/notifications') ||
-          r.includes(' /v1/dashboard'),
+          r.includes(' /v1/dashboard') ||
+          r.includes(' /v1/documents') ||
+          r.includes(' /v1/contacts'),
       ),
     ).toBe(true);
   });
 
-  it('[NFR-010] every self-only route exists in the 001 to 005 contract (same method)', () => {
+  it('[NFR-010] every self-only route exists in the 001 to 006 contract (same method)', () => {
     const known = new Set([
       ...contractRoutes(CONTRACT_001),
       ...contractRoutes(CONTRACT_002),
       ...contractRoutes(CONTRACT_003),
       ...contractRoutes004(),
       ...contractRoutes004(CONTRACT_005),
+      ...contractRoutes004(CONTRACT_006),
     ]);
     for (const route of selfOnlyRoutes) {
       expect(known.has(route), route).toBe(true);
@@ -182,9 +190,10 @@ const IF_MATCH_ROUTES = [
 describe('pet routes of slice 003 [NFR-010] [US-020] [US-021] [US-022] [US-023]', () => {
   const contract003 = [...contractRoutes(CONTRACT_003)].sort();
   const registryKeys = crossAccountRegistry.map((e) => e.routeKey);
-  // 005 records and health-status routes live under /v1/pets too: they have their own tests (openapi-005.test.ts).
+  // 005 records and health-status routes live under /v1/pets too: they have their own tests (openapi-005.test.ts),
+  // and so does the 006 primary vet route (openapi-006.test.ts).
   const petEntries = registryKeys.filter(
-    (k) => k.includes(' /v1/pets') && !/\/(records|health-status)/.test(k),
+    (k) => k.includes(' /v1/pets') && !/\/(records|health-status|primary-vet)/.test(k),
   );
   const petSelfOnly = selfOnlyRoutes.filter((k) => k.includes(' /v1/pets'));
 

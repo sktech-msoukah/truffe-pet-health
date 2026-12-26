@@ -8,6 +8,7 @@ import { fieldId } from './form-model.ts';
 import { RecurrenceFields } from './RecurrenceFields.tsx';
 import { type SectionProps } from './section.ts';
 import { useT } from './useT.ts';
+import { VetPick } from './VetPick.tsx';
 
 export interface AntiparasiticFieldsProps extends SectionProps {
   species: Species;
@@ -89,6 +90,7 @@ export function AntiparasiticFields(props: AntiparasiticFieldsProps): ReactEleme
           change({ time: e.target.value });
         }}
       />
+      <VetPick values={values} change={change} />
       <div className="record-form__row">
         <TextField
           id={fieldId('vetName')}

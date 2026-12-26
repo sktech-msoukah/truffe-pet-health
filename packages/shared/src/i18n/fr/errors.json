@@ -49,7 +49,20 @@
     "reminders_choice_required": "Choisissez ce qu’il advient du rappel lié.",
     "invalid_category": "Cette catégorie n’est pas valide.",
     "duplicate_category": "Chaque catégorie ne peut être choisie qu’une fois.",
-    "unrecognized_keys": "Cette entrée contient un champ qui n’est pas accepté."
+    "unrecognized_keys": "Cette entrée contient un champ qui n’est pas accepté.",
+    "empty_file": "Ce fichier est vide.",
+    "file_too_large": "Ce fichier est trop volumineux (maximum {max} octets).",
+    "too_many_files": "Trop de fichiers : {max} au maximum à la fois.",
+    "too_many_pets": "Trop d’animaux sélectionnés.",
+    "duplicate_pet": "Chaque animal ne peut être choisi qu’une fois.",
+    "invalid_type": "Ce type de document n’est pas valide.",
+    "duplicate_type": "Chaque type ne peut être choisi qu’une fois.",
+    "ids_exclusive": "La recherche par identifiants ne se combine pas avec d’autres filtres.",
+    "name_required": "Saisissez le nom de la clinique ou du vétérinaire.",
+    "invalid_phone": "Ce numéro de téléphone n’est pas valide.",
+    "invalid_email": "Saisissez une adresse e-mail valide.",
+    "invalid_url": "Saisissez une adresse web commençant par http:// ou https://.",
+    "contact_not_found": "Ce contact est introuvable."
   },
   "termsAcceptanceRequired": "Avant de continuer, vous devez accepter les conditions d’utilisation et la politique de confidentialité.",
   "rateLimited": "Trop de demandes. Réessayez dans quelques instants.",
@@ -101,6 +114,14 @@
     "appointmentNotPlanned": "Ce rendez-vous n’est plus prévu.",
     "appointmentNotDue": "Ce rendez-vous ne peut pas être confirmé avant le jour prévu.",
     "notACourse": "Cette entrée n’est pas un traitement médicamenteux.",
-    "notAnAppointment": "Cette entrée n’est pas un rendez-vous."
+    "notAnAppointment": "Cette entrée n’est pas un rendez-vous.",
+    "documentNotAvailable": "Ce document n’est pas encore disponible : il est en cours de vérification.",
+    "documentDeleting": "Ce document est en cours de suppression. Réessayez la suppression pour la terminer."
+  },
+  "limit": {
+    "storageQuota": "Espace de stockage insuffisant : {used} utilisés sur {quota}, {requested} à ajouter.",
+    "linksPerRecord": "Cette entrée a déjà {max, number} documents liés.",
+    "linksPerDocument": "Ce document est déjà lié à {max, number} entrées.",
+    "contacts": "Vous avez atteint le nombre maximal de contacts ({max, number})."
   }
 }

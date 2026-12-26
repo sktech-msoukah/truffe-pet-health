@@ -311,6 +311,7 @@ const PetResourceSchema = PetProfileFieldsSchema.extend({
   species: z.enum(SPECIES),
   status: PetVisibleStatusSchema,
   statusChangedAt: InstantSchema.optional(),
+  primaryVetContactId: Id26Schema.optional(),
   createdAt: InstantSchema,
   updatedAt: InstantSchema,
   version: z.number().int().min(1),

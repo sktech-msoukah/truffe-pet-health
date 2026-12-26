@@ -49,5 +49,8 @@
     "due": "{petName}: {title}, {dosageText}, due on {dueDate} at {dueTime}",
     "disc5Label": "Dosage notice",
     "disc5": "Dosage as prescribed by your vet. Truffe does not check or calculate doses."
+  },
+  "document": {
+    "rejected": "Document “{title}” rejected: {reason}"
   }
 }

@@ -20,7 +20,9 @@
     "signOut": "Sign out",
     "calendar": "Calendar",
     "notifications": "Notifications",
-    "dashboard": "Home"
+    "dashboard": "Home",
+    "documents": "Documents",
+    "vets": "Vets"
   },
   "language": {
     "switcherLabel": "Choose language",

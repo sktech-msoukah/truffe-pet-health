@@ -17,6 +17,9 @@ import {
   TTL_SECONDS,
   auditIndexKeys,
   dateSeg,
+  documentS3Keys,
+  documentSortDate,
+  parseDocumentStagingKey,
   decodeOccurrenceRef,
   encodeOccurrenceRef,
   fnv1a32,
@@ -634,6 +637,9 @@ describe('[PFR-021] secondary index key builders', () => {
       `OCC#2027-04-10T09:30#${SERIES}#000003`,
     );
     expect(lsi1.documentByDate('2026-11-28', 'd1')).toEqual({ LSI1SK: 'DOC#2026-11-28#d1' });
+    expect(lsi1.petDocumentByDate('2026-11-28', 'd1')).toEqual({ LSI1SK: 'PDOC#2026-11-28#d1' });
+    expect(() => lsi1.petDocumentByDate('28/11/2026', 'd1')).toThrow(KeyFormatError);
+    expect(() => lsi1.petDocumentByDate('2026-11-28', 'd#1')).toThrow(KeyFormatError);
     expect(lsi1.contactByName('Clinique Vétérinaire', 'c1')).toEqual({
       LSI1SK: 'CONTACT#clinique veterinaire#c1',
     });
@@ -807,5 +813,47 @@ describe('[FR-062] [FR-080] [FR-078] 005 key deltas (data-model v1.8)', () => {
   });
   it('[FR-077] gsi2.appointmentDue still builds a key (deprecated, unused)', () => {
     expect(gsi2.appointmentDue('2026-12-01', SUB, PET, 'r1').GSI2PK).toBe('APPT#2026-12-01');
+  });
+});
+
+describe('[FR-114] documents bucket keys (006)', () => {
+  const sub = '5f0c1b2a-3d4e-4f60-8a9b-0c1d2e3f4a5b';
+  const docId = '3H4J5K6M7N8P9Q0R1S2T3V4W5X';
+
+  it('[FR-114] builds staging and vault keys', () => {
+    expect(documentS3Keys.staging(sub, docId)).toBe(`uploads/${sub}/docs/${docId}`);
+    expect(documentS3Keys.original(sub, docId)).toBe(`vault/${sub}/${docId}/original`);
+    expect(documentS3Keys.page(sub, docId, 2)).toBe(`vault/${sub}/${docId}/pages/2.webp`);
+    expect(documentS3Keys.thumb(sub, docId)).toBe(`vault/${sub}/${docId}/thumb.webp`);
+    expect(documentS3Keys.vaultPrefix(sub, docId)).toBe(`vault/${sub}/${docId}/`);
+    expect(documentS3Keys.accountVaultPrefix(sub)).toBe(`vault/${sub}/`);
+  });
+  it('[FR-114] refuses bad segments and page numbers', () => {
+    expect(() => documentS3Keys.staging('../x', docId)).toThrow();
+    expect(() => documentS3Keys.staging(sub, 'abc/def')).toThrow();
+    expect(() => documentS3Keys.page(sub, docId, 0)).toThrow();
+  });
+  it('[FR-114] parses only exact staging keys', () => {
+    expect(parseDocumentStagingKey(`uploads/${sub}/docs/${docId}`)).toEqual({ sub, docId });
+    expect(parseDocumentStagingKey(`uploads/${sub}/docs/${docId}/x`)).toBeUndefined();
+    expect(parseDocumentStagingKey(`uploads/${sub}/photos/${docId}`)).toBeUndefined();
+    expect(parseDocumentStagingKey(`uploads/${sub}/imports/${docId}`)).toBeUndefined();
+    expect(parseDocumentStagingKey(`vault/${sub}/${docId}/original`)).toBeUndefined();
+    expect(parseDocumentStagingKey(`uploads/nope/docs/${docId}`)).toBeUndefined();
+    expect(parseDocumentStagingKey(`uploads/${sub}/docs/lower`)).toBeUndefined();
+  });
+  it('[FR-115] sort date is the document date, else the local creation date', () => {
+    expect(documentSortDate('2026-03-14', '2026-12-26')).toBe('2026-03-14');
+    expect(documentSortDate(undefined, '2026-12-26')).toBe('2026-12-26');
+  });
+  it('[FR-114] ID scopes and the export files descriptor', () => {
+    expect(ID_SCOPES.document).toBe('document');
+    expect(ID_SCOPES.contact).toBe('contact');
+    const files = DATA_REGISTRY.Document.files;
+    expect(files?.bucket).toBe('documents');
+    expect(files?.keyAttribute).toBe('s3Key');
+    expect(
+      files?.archivePath({ SK: `DOC#${docId}`, title: 'Carnet "Rex"/1', mime: 'application/pdf' }),
+    ).toBe(`files/Document/${docId}/Carnet Rex1.pdf`);
   });
 });

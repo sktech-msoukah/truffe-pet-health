@@ -592,6 +592,217 @@ describe('export worker', () => {
     expect(raw).not.toMatch(/searchText|secret normalised|LSI|GSI|materialisedSeqs|"version"/);
   });
 
+  describe('006: documents, vet contacts and links [FR-020] [FR-024] [FR-055] [NFR-019] [NFR-020]', () => {
+    const DOC = '3H4J5K6M7N8P9Q0R1S2T3V4W5X';
+    const DOC_PENDING = '3H4J5K6M7N8P9Q0R1S2T3V4W6Y';
+    const DOC_REJECTED = '3H4J5K6M7N8P9Q0R1S2T3V4W7Z';
+    const CONTACT = '01JFA2B3C4D5E6F7G8H9J0K1V1';
+    const REC = '7K2M3N4P5Q6R7S8T9V0W1X2Y3Z';
+    const vaultKey = `vault/${SUB}/${DOC}/original`;
+    const available = {
+      PK: `USER#${SUB}`,
+      SK: `DOC#${DOC}`,
+      LSI1SK: `DOC#2026-03-14#${DOC}`,
+      entityType: 'Document',
+      ownerId: SUB,
+      docId: DOC,
+      title: 'Attestation',
+      docType: 'insurance_certificate',
+      docDate: '2026-03-14',
+      petIds: [PET],
+      status: 'available',
+      mime: 'image/jpeg',
+      sizeBytes: 1500,
+      pages: 2,
+      s3Key: vaultKey,
+      thumbKey: `vault/${SUB}/${DOC}/thumb.webp`,
+      stagingVersionId: '3sL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY',
+      processingStartedAt: '2026-12-01T09:00:00.000Z',
+      linkCount: 1,
+      version: 3,
+    };
+    const pendingDoc = {
+      PK: `USER#${SUB}`,
+      SK: `DOC#${DOC_PENDING}`,
+      LSI1SK: `DOC#2026-12-01#${DOC_PENDING}`,
+      entityType: 'Document',
+      ownerId: SUB,
+      title: 'Not yet',
+      status: 'pending_upload',
+      expiresAt: 1800000000,
+      version: 1,
+    };
+    const rejectedDoc = {
+      PK: `USER#${SUB}`,
+      SK: `DOC#${DOC_REJECTED}`,
+      LSI1SK: `DOC#2026-12-01#${DOC_REJECTED}`,
+      entityType: 'Document',
+      ownerId: SUB,
+      title: 'Refused',
+      status: 'rejected',
+      rejectionReason: 'unsupported_format',
+      expiresAt: 1800000000,
+      version: 2,
+    };
+    const contact = {
+      PK: `USER#${SUB}`,
+      SK: `CONTACT#${CONTACT}`,
+      LSI1SK: `CONTACT#clinique du parc#${CONTACT}`,
+      GSI1PK: `USER#${SUB}`,
+      GSI1SK: 'CONTACT#x',
+      entityType: 'VetContact',
+      clinicName: 'Clinique du Parc',
+      vetName: 'Dr Martin',
+      phone: '+33478000000',
+      emergency: true,
+      version: 2,
+    };
+    const petDocLink = {
+      PK: `PET#${PET}`,
+      SK: `PDOC#${DOC}`,
+      LSI1SK: `PDOC#2026-03-14#${DOC}`,
+      entityType: 'PetDocumentLink',
+      docId: DOC,
+      title: 'Attestation',
+      docType: 'insurance_certificate',
+      sortDate: '2026-03-14',
+      mime: 'image/jpeg',
+      pages: 2,
+    };
+    const recordLink = {
+      PK: `PET#${PET}`,
+      SK: `LINK#REC#${REC}#DOC#${DOC}`,
+      entityType: 'RecordDocumentLink',
+      recordId: REC,
+      docId: DOC,
+      LSI1SK: 'x',
+      LSI2SK: 'y',
+    };
+
+    const wire006 = (
+      userItems: Record<string, unknown>[],
+      petItems: Record<string, unknown>[],
+      petStatus = 'active',
+    ) => {
+      wire();
+      ddb
+        .on(QueryCommand)
+        .callsFake(
+          (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+            if (input.IndexName === 'GSI1') return { Items: [{ PK: `PET#${PET}` }] };
+            return input.ExpressionAttributeValues[':pk']!.startsWith('PET#')
+              ? { Items: [{ ...pet, SK: 'META', status: petStatus }, ...petItems] }
+              : { Items: [profile, ...userItems] };
+          },
+        );
+    };
+    const archiveOf = (c: Collected) =>
+      ExportArchiveSchema.parse(JSON.parse(c.entries.get('data.json')!.toString()));
+
+    it('[FR-020] [NFR-019] copies the original of an available document to files/Document/<docId>/<name> with its SHA-256 and strips the storage key', async () => {
+      wire006([available], []);
+      const bytes = Buffer.from('original-jpeg-bytes');
+      const openFile = vi.fn().mockResolvedValue(Readable.from([bytes]));
+      const c: Collected = { entries: new Map() };
+      expect(await runExport(event, { ...baseDeps(collectingWriter(c)), openFile })).toBe('ready');
+
+      expect(openFile).toHaveBeenCalledTimes(1);
+      expect(openFile).toHaveBeenCalledWith('documents', vaultKey);
+      const path = `files/Document/${DOC}/Attestation.jpg`;
+      expect(c.entries.get(path)).toEqual(bytes);
+      const data = archiveOf(c);
+      expect(data.files).toEqual([
+        {
+          entityType: 'Document',
+          id: DOC,
+          path,
+          sizeBytes: bytes.length,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        },
+      ]);
+      const exported = data.entities.Document!;
+      expect(exported).toHaveLength(1);
+      expect(exported[0]).toMatchObject({ title: 'Attestation', docType: 'insurance_certificate' });
+      expect(exported[0]).not.toHaveProperty('s3Key');
+      expect(JSON.stringify(data)).not.toContain(vaultKey);
+    });
+
+    it('[FR-020] pending and rejected documents are exported as items without files', async () => {
+      wire006([pendingDoc, rejectedDoc], []);
+      const openFile = vi.fn();
+      const c: Collected = { entries: new Map() };
+      expect(await runExport(event, { ...baseDeps(collectingWriter(c)), openFile })).toBe('ready');
+      expect(openFile).not.toHaveBeenCalled();
+      expect([...c.entries.keys()]).toEqual(['README.txt', 'data.json']);
+      const data = archiveOf(c);
+      expect(data.files).toEqual([]);
+      expect(data.entities.Document).toEqual([
+        { ownerId: SUB, title: 'Not yet', status: 'pending_upload' },
+        {
+          ownerId: SUB,
+          title: 'Refused',
+          status: 'rejected',
+          rejectionReason: 'unsupported_format',
+        },
+      ]);
+    });
+
+    it('[FR-020] [FR-024] [NFR-019] exports contacts, PDOC and record-link items; derived attributes (LSI, GSI, version, expiresAt) are dropped', async () => {
+      wire006([available, pendingDoc, contact], [petDocLink, recordLink]);
+      const openFile = vi.fn().mockResolvedValue(Readable.from([Buffer.from('x')]));
+      const c: Collected = { entries: new Map() };
+      await runExport(event, { ...baseDeps(collectingWriter(c)), openFile });
+      const raw = c.entries.get('data.json')!.toString();
+      const data = archiveOf(c);
+      expect(data.entities.VetContact).toEqual([
+        {
+          clinicName: 'Clinique du Parc',
+          vetName: 'Dr Martin',
+          phone: '+33478000000',
+          emergency: true,
+        },
+      ]);
+      expect(data.entities.PetDocumentLink).toHaveLength(1);
+      expect(data.entities.PetDocumentLink![0]).toMatchObject({
+        docId: DOC,
+        sortDate: '2026-03-14',
+      });
+      expect(data.entities.RecordDocumentLink).toEqual([{ recordId: REC, docId: DOC }]);
+      expect(raw).not.toMatch(/LSI|GSI|"version"|expiresAt|"PK"|"SK"|CONTACT#x|PDOC#|LINK#/);
+    });
+
+    it('[FR-020] [NFR-019] data-model 006 section 9: stagingVersionId, deleteStep and processingStartedAt are not exported', async () => {
+      wire006([{ ...available, deleteStep: 'objects' }], []);
+      const c: Collected = { entries: new Map() };
+      await runExport(event, {
+        ...baseDeps(collectingWriter(c)),
+        openFile: vi.fn().mockResolvedValue(Readable.from([Buffer.from('x')])),
+      });
+      const raw = c.entries.get('data.json')!.toString();
+      expect(raw).not.toMatch(/stagingVersionId|deleteStep|processingStartedAt/);
+    });
+
+    it('[FR-055] [NFR-020] links of a pet being deleted are left out of the export, contacts stay', async () => {
+      wire006([contact], [petDocLink, recordLink], 'deleting');
+      const c: Collected = { entries: new Map() };
+      await runExport(event, baseDeps(collectingWriter(c)));
+      const data = archiveOf(c);
+      expect(data.entities.PetDocumentLink).toEqual([]);
+      expect(data.entities.RecordDocumentLink).toEqual([]);
+      expect(data.entities.VetContact).toHaveLength(1);
+    });
+
+    it('[FR-020] a vault original missing in storage is skipped without failing the export', async () => {
+      wire006([available], []);
+      const openFile = vi
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('gone'), { name: 'NoSuchKey' }));
+      const c: Collected = { entries: new Map() };
+      expect(await runExport(event, { ...baseDeps(collectingWriter(c)), openFile })).toBe('ready');
+      expect(archiveOf(c).files).toEqual([]);
+    });
+  });
+
   it('[FR-024] aborts and cancels when the account is deleting', async () => {
     wire({ profile: { ...profile, status: 'deleting' } });
     const zip = vi.fn();

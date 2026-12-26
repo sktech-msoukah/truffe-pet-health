@@ -202,10 +202,12 @@
     {
       "id": "006-documents-vet-contacts",
       "release": "MVP",
-      "status": "pending",
+      "status": "spec",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [],
+      "branch": "006-documents-vet-contacts",
+      "progress": "2026-12-26: branch created from main 8bb0e7c; se-architect FEATURE_SPEC running."
     },
     {
       "id": "007-ai-import-review",

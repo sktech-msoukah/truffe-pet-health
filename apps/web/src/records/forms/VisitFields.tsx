@@ -6,6 +6,7 @@ import { fieldId } from './form-model.ts';
 import { AppointmentFields } from './AppointmentFields.tsx';
 import { type SectionProps } from './section.ts';
 import { useT } from './useT.ts';
+import { VetPick } from './VetPick.tsx';
 
 export function VisitFields(props: SectionProps): ReactElement {
   const { values, errors, change, editing } = props;
@@ -74,6 +75,7 @@ export function VisitFields(props: SectionProps): ReactElement {
         />
         {errors.reason ? <p className="ui-field__error">{errors.reason}</p> : null}
       </div>
+      <VetPick values={values} change={change} />
       <div className="record-form__row">
         <TextField
           id={fieldId('vetName')}

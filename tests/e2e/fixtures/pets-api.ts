@@ -8,6 +8,8 @@ import type { Page, Route } from '@playwright/test';
 import type { AccountApi } from './account-api.ts';
 import { API_ORIGIN, type Lang, type MockBackend } from './mock-cognito.ts';
 import { signInAs, type SignedIn } from './screens.ts';
+import { installContactsApi } from './contacts-api.ts';
+import { installDocumentsApi } from './documents-api.ts';
 import { installHealthApi } from './health-api.ts';
 
 export type PetSpecies = 'dog' | 'cat' | 'ferret';
@@ -66,6 +68,8 @@ export interface PetDoc {
   identification?: IdentificationDoc;
   passport?: PassportDoc;
   photo?: PhotoDoc;
+  /** 006: the pet's primary vet (`PetProfile.primaryVetContactId`). */
+  primaryVetContactId?: string;
 }
 
 export interface WeightDoc {
@@ -271,6 +275,7 @@ export async function installPetsApi(page: Page, account: AccountApi): Promise<P
       ...(pet.colour === undefined ? {} : { colour: pet.colour }),
       ...(pet.notes === undefined ? {} : { notes: pet.notes }),
       ...(pet.frenchCategory === undefined ? {} : { frenchCategory: pet.frenchCategory }),
+      ...(pet.primaryVetContactId ? { primaryVetContactId: pet.primaryVetContactId } : {}),
       createdAt: pet.createdAt,
       updatedAt: pet.updatedAt,
       version: pet.version,
@@ -616,5 +621,7 @@ export async function signInWithPets(
   const pets = await installPetsApi(page, signedIn.api);
   // The pets overlay answers 404 to unknown sub-paths: the 005 defaults must be registered after it.
   await installHealthApi(page);
+  await installDocumentsApi(page);
+  await installContactsApi(page);
   return { ...signedIn, pets };
 }

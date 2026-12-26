@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { loadAcceptanceEnv } from '../../support/env.ts';
-import { assertRegistryValid, crossAccountRegistry, type OwnerIds } from './registry.ts';
+import {
+  assertForeignReferencesValid,
+  assertRegistryValid,
+  crossAccountRegistry,
+  foreignReferenceRegistry,
+  listIsolationRegistry,
+  type OwnerIds,
+} from './registry.ts';
 
 /**
  * [PFR-026][NFR-010] User B must get 404 (never 403, never data) on user A's resources.
@@ -27,6 +34,12 @@ if (!hasRoutes) {
 describe('[PFR-026] cross-account registry', () => {
   it('[PFR-026] registry is valid', () => {
     expect(() => assertRegistryValid(crossAccountRegistry)).not.toThrow();
+  });
+
+  it('[NFR-010] the 006 reference and list entries are valid', () => {
+    expect(() =>
+      assertForeignReferencesValid(foreignReferenceRegistry, listIsolationRegistry),
+    ).not.toThrow();
   });
 });
 
@@ -55,6 +68,87 @@ describe.skipIf(!hasRoutes || !hasTokens)(
           ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),
         });
         expect(res.status).toBe(entry.expectedStatus);
+      });
+    }
+  },
+);
+
+/**
+ * [NFR-010] [CL-17] [CL-23] 006: user B on B's own pet and record naming a resource of user A, and B's lists.
+ * Needs ACCEPTANCE_USER_B_RESOURCE_IDS (JSON: `petId` of an active pet of user B and `recordId` of a visit of that pet)
+ * on top of the variables above.
+ */
+const userBResourceIds = JSON.parse(process.env.ACCEPTANCE_USER_B_RESOURCE_IDS ?? '{}') as Record<
+  string,
+  string
+>;
+const hasOwnIds = Boolean(userBResourceIds.petId && userBResourceIds.recordId);
+if (hasTokens && !hasOwnIds) {
+  console.warn(
+    '[NFR-010] cross-account 006 reference checks skipped: set ACCEPTANCE_USER_B_RESOURCE_IDS (petId, recordId of user B).',
+  );
+}
+
+const callAsB = async (
+  apiUrl: string,
+  req: ReturnType<(typeof crossAccountRegistry)[number]['buildRequest']>,
+): Promise<Response> =>
+  fetch(`${apiUrl}${req.path}`, {
+    method: req.method,
+    headers: {
+      authorization: `Bearer ${userBToken ?? ''}`,
+      ...(req.headers ?? {}),
+      ...(req.body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),
+  });
+
+describe.skipIf(!hasTokens)('[NFR-010] 006 lists of user B never show user A items', () => {
+  const { apiUrl } = loadAcceptanceEnv();
+  const owner: OwnerIds = {
+    ownerId: userAId ?? '',
+    resourceIds: JSON.parse(process.env.ACCEPTANCE_RESOURCE_IDS ?? '{}') as Record<string, string>,
+  };
+  for (const entry of listIsolationRegistry) {
+    it(`[NFR-010] ${entry.routeKey} as user B answers ${entry.expectedStatus} without an item of user A`, async () => {
+      const res = await callAsB(apiUrl, entry.buildRequest(owner));
+      expect(res.status).toBe(entry.expectedStatus);
+      const body = (await res.json()) as Record<string, Record<string, unknown>[]>;
+      const ids = (body[entry.itemsKey] ?? []).map((item) => String(item[entry.idKey]));
+      for (const foreign of entry.foreignIds(owner)) expect(ids).not.toContain(foreign);
+    });
+  }
+});
+
+describe.skipIf(!hasTokens || !hasOwnIds)(
+  '[NFR-010] 006 foreign references from user B own pet and record',
+  () => {
+    const { apiUrl } = loadAcceptanceEnv();
+    const owner: OwnerIds = {
+      ownerId: userAId ?? '',
+      resourceIds: JSON.parse(process.env.ACCEPTANCE_RESOURCE_IDS ?? '{}') as Record<
+        string,
+        string
+      >,
+    };
+    const own: OwnerIds = { ownerId: 'b', resourceIds: userBResourceIds };
+    for (const entry of foreignReferenceRegistry) {
+      it(`[NFR-010] ${entry.routeKey} as user B returns ${entry.expectedStatus}`, async () => {
+        const res = await callAsB(apiUrl, entry.buildRequest(owner, own));
+        expect(res.status).toBe(entry.expectedStatus);
+        if (entry.expectedIssue) {
+          const body = (await res.json()) as {
+            code: string;
+            details?: { issues?: { path: (string | number)[]; code: string }[] };
+          };
+          expect(body.code).toBe('VALIDATION_FAILED');
+          expect(body.details?.issues).toContainEqual(
+            expect.objectContaining({
+              path: [...entry.expectedIssue.path],
+              code: entry.expectedIssue.code,
+            }),
+          );
+        }
       });
     }
   },

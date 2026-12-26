@@ -148,7 +148,7 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
   const managed = kind === 'dose' || kind === 'appointment';
   // The health record behind the item (005): the summary of the detail, else the series' source record.
   const recordId = detail?.record?.recordId ?? detail?.series.sourceRecordId ?? undefined;
-  const wantsRecord = has('cancel_appointment');
+  const wantsRecord = has('cancel_appointment') || kind === 'appointment';
   const appointmentRecord = useRecord(occ?.petId ?? '', wantsRecord ? recordId : undefined);
 
   const openRecord = (): void => {
@@ -251,6 +251,21 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
         description: occ.notes ? <UserText>{occ.notes}</UserText> : t('detail.noNotes'),
       },
     ];
+    const appointmentData = appointmentRecord.data as
+      (Record<string, unknown> & { vetContact?: { clinicName?: string } }) | undefined;
+    const clinicRaw = appointmentData?.vetContact?.clinicName ?? appointmentData?.clinic;
+    const clinic = kind === 'appointment' && typeof clinicRaw === 'string' ? clinicRaw : '';
+    if (clinic) {
+      items.splice(
+        items.findIndex((i) => i.key === 'state'),
+        0,
+        {
+          key: 'clinic',
+          term: tRecords('form.visit.clinic'),
+          description: <UserText>{clinic}</UserText>,
+        },
+      );
+    }
     const busy = done.isPending || snooze.isPending || unsnooze.isPending;
     body = (
       <>

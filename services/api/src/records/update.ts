@@ -32,6 +32,7 @@ import {
   type RecordItem,
   type RecordOwnerContext,
 } from './repository.ts';
+import { assertVetContact } from './vet-contact.ts';
 import { loadRecordView } from './view.ts';
 
 export interface UpdateRecordInput {
@@ -160,6 +161,7 @@ async function updateSimpleRecord(
   const merged = mergeChanges(ctx.stored, changes);
   const issues = collectIssues(merged, field);
   if (issues.length > 0) throw validationFailed(issues);
+  await assertVetContact(ctx.sub, changes.set.vetContactId);
 
   if (date !== undefined) {
     Object.assign(changes.set, {

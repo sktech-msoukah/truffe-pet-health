@@ -119,6 +119,16 @@ export function Layout({
                   {t('nav.calendar')}
                 </NavLink>
               </li>
+              <li>
+                <NavLink to="/app/documents" className="shell-nav__link">
+                  {t('nav.documents')}
+                </NavLink>
+              </li>
+              <li>
+                <NavLink to="/app/contacts" className="shell-nav__link">
+                  {t('nav.vets')}
+                </NavLink>
+              </li>
               {navExtra}
             </ul>
           </nav>

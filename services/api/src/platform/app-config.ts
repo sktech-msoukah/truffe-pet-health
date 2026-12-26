@@ -1,7 +1,8 @@
-// `CONFIG#app/CURRENT` limits of 003 (plan D3, data-model.md section 2.7) [FR-057] [FR-060] [NFR-010].
+// `CONFIG#app/CURRENT` limits of 003 and 006 (`storageQuotaBytes`) (plan D3, data-model.md section 2.7) [FR-057] [FR-060] [NFR-010].
 // Cached 60 s per container; a REFUSAL based on a cached value always re-reads uncached first (`withFreshLimit`),
 // so a limit an operator just raised is seen before the user is told no.
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
+import { DEFAULT_STORAGE_QUOTA_BYTES } from '@truffe-pet-health/shared/documents/limits';
 import { PETS_DEFAULTS } from '@truffe-pet-health/shared/pets/limits';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from './ddb.ts';
@@ -9,6 +10,8 @@ import { getDocClient, mainTableName } from './ddb.ts';
 export interface AppLimits {
   maxActivePets: number;
   maxWeightEntriesPerPet: number;
+  /** 006 (CL-08): the per-account document storage quota in bytes (default 500 MB). */
+  storageQuotaBytes: number;
 }
 
 let cached: { limits: AppLimits; at: number } | undefined;
@@ -27,6 +30,7 @@ async function readLimits(): Promise<AppLimits> {
       item?.maxWeightEntriesPerPet,
       PETS_DEFAULTS.maxWeightEntriesPerPet,
     ),
+    storageQuotaBytes: positiveInt(item?.storageQuotaBytes, DEFAULT_STORAGE_QUOTA_BYTES),
   };
 }
 

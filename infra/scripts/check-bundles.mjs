@@ -28,13 +28,55 @@ const TIMEOUT_MS = 60_000;
 const CONCURRENCY = 4;
 const DEAD_ENDPOINT = 'http://127.0.0.1:9';
 
-/** Function name suffix -> marker strings that must be present in its bundle (FR-054, FR-098, FR-099, FR-104). */
+/** Function name suffix -> marker strings that must be present in its bundle (FR-054, FR-098, FR-099, FR-104, 006). */
 export const REQUIRED_MARKERS = {
   '-api-account': ['reminders.preferences-listener'],
   '-api-pets': ['reminders.pet-status-listener'],
   '-api-records': ['records.hooks-registered'],
+  '-api-documents': ['documents.hooks-registered'],
+  '-api-contacts': ['contacts.hooks-registered'],
+  '-pet-purge-worker': ['documents.pet-purge-unit'],
   '-notification-sweep': ['notifications.dose-chain-hook'],
 };
+
+// 006 doc-processor (R-5, plan D5): pdf.js (legacy build, loaded by path) and the arm64 canvas addon are native or
+// file-based and must ship as files next to the bundle, never inlined by esbuild.
+export const DOC_PROCESSOR_SUFFIX = '-doc-processor';
+export const DOC_PROCESSOR_FILES = [
+  'node_modules/pdfjs-dist/legacy/build/pdf.mjs',
+  'node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs',
+  'node_modules/pdfjs-dist/standard_fonts',
+];
+export const DOC_PROCESSOR_CANVAS_DIR = 'node_modules/@napi-rs/canvas-linux-arm64-gnu';
+// Dynamic-import specifiers that must stay in the bundle (external), and library-internal strings that must not.
+export const DOC_PROCESSOR_EXTERNAL_IMPORTS = [
+  'pdfjs-dist/legacy/build/pdf.mjs',
+  '@napi-rs/canvas',
+];
+export const DOC_PROCESSOR_INLINED_MARKERS = [
+  'GlobalWorkerOptions',
+  '@napi-rs/canvas-linux-arm64-gnu',
+];
+
+/** Problems of a doc-processor asset folder (empty when the asset is complete and nothing is inlined). */
+export function docProcessorAssetProblems(dir, source) {
+  const problems = [];
+  for (const rel of DOC_PROCESSOR_FILES) {
+    if (!existsSync(path.join(dir, rel))) problems.push(`missing ${rel}`);
+  }
+  const canvasDir = path.join(dir, DOC_PROCESSOR_CANVAS_DIR);
+  const nodeFiles = existsSync(canvasDir)
+    ? readdirSync(canvasDir).filter((f) => f.endsWith('.node'))
+    : [];
+  if (nodeFiles.length === 0) problems.push(`missing ${DOC_PROCESSOR_CANVAS_DIR}/*.node`);
+  for (const spec of DOC_PROCESSOR_EXTERNAL_IMPORTS) {
+    if (!source.includes(spec)) problems.push(`bundle does not import "${spec}" externally`);
+  }
+  for (const marker of DOC_PROCESSOR_INLINED_MARKERS) {
+    if (source.includes(marker)) problems.push(`bundle inlines "${marker}" (must be external)`);
+  }
+  return problems;
+}
 
 async function child(file, handlerName) {
   const mod = await import(pathToFileURL(file).href);
@@ -124,13 +166,25 @@ function runChild(dir, entry) {
     POWERTOOLS_DEV: 'false',
     POWERTOOLS_METRICS_NAMESPACE: 'bundle-import-check',
   };
-  const missing = missingMarkers(functionNames.get(dir), readFileSync(file, 'utf8'));
+  const fnName = functionNames.get(dir);
+  const source = readFileSync(file, 'utf8');
+  const missing = missingMarkers(fnName, source);
   if (missing.length > 0) {
     return Promise.resolve({
       label,
       ok: false,
       detail: `bundle lacks required marker(s) ${missing.join(', ')}: a listener was tree-shaken (bare side-effect import)`,
     });
+  }
+  if (fnName?.endsWith(DOC_PROCESSOR_SUFFIX)) {
+    const problems = docProcessorAssetProblems(dir, source);
+    if (problems.length > 0) {
+      return Promise.resolve({
+        label,
+        ok: false,
+        detail: `doc-processor asset incomplete: ${problems.join('; ')}`,
+      });
+    }
   }
   const started = Date.now();
   return new Promise((resolve) => {
@@ -208,6 +262,9 @@ async function main() {
   console.log(`check-bundles: all ${results.length} bundle(s) import cleanly.`);
 }
 
+// Importing this module (unit tests) must not run the check: main() only runs when the file is the entry point.
+const isEntry =
+  process.argv[1] !== undefined && path.resolve(process.argv[1]) === import.meta.filename;
 if (process.argv[2] === '--child') {
   child(process.argv[3], process.argv[4]).then(
     () => process.exit(0),
@@ -216,6 +273,6 @@ if (process.argv[2] === '--child') {
       process.exit(1);
     },
   );
-} else {
+} else if (isEntry) {
   await main();
 }

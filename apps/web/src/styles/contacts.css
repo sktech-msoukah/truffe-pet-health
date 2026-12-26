@@ -1,0 +1,148 @@
+/* Vet contacts of 006 [US-058] [FR-174] [FR-175]: list, card, form, detail, primary vet card. No inline style. */
+.contacts-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .contacts-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.contacts-card {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.contacts-card__title {
+  margin: 0;
+  font-size: var(--font-size-base);
+  overflow-wrap: anywhere;
+}
+
+.contacts-card__title a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}
+
+.contacts-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.contacts-badge {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.contacts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contacts-actions li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.contacts-count {
+  color: var(--color-text-muted);
+}
+
+.contacts-empty {
+  min-height: 160px;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+}
+
+.contacts-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  max-width: 40rem;
+}
+
+.contacts-form__textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.contacts-form__pets {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.contacts-multiline {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.contacts-primary {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.contacts-primary__name {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contacts-primary__choose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-width: 32rem;
+  margin-top: var(--space-3);
+}
+
+/* Vet picker of the record forms (T020) */
+.contacts-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.contacts-picker__add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.contacts-picker__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* T025: plain text links (back, website) are 44 px high touch targets [NFR-022]; long addresses wrap (320 px). */
+.contacts-page a:not(.button):not(.ui-button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  overflow-wrap: anywhere;
+}

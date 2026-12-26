@@ -49,5 +49,8 @@
     "due": "{petName} : {title}, {dosageText}, à donner le {dueDate} à {dueTime}",
     "disc5Label": "Avis sur la posologie",
     "disc5": "« Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses. »"
+  },
+  "document": {
+    "rejected": "Document « {title} » refusé : {reason}"
   }
 }

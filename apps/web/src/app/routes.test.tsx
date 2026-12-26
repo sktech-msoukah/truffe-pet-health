@@ -6,6 +6,8 @@ import {
   createCalendarRoutes,
   createUnsubscribeRoute,
 } from '../calendar/routes.ts';
+import { CONTACT_PATHS, createContactRoutes } from '../contacts/routes.ts';
+import { createDocumentRoutes, DOCUMENT_PATHS } from '../documents/routes.ts';
 import { createDashboardIndexRoute, createDashboardRoutes } from '../dashboard/routes.ts';
 import { createPetRoutes, PET_PATHS } from '../pets/routes.ts';
 import { createRecordRoutes, RECORD_PATHS } from '../records/routes.ts';
@@ -117,12 +119,35 @@ describe('calendar, reminders and notifications routes', () => {
       'records/TimelinePage',
       'records/RecordDetailPage',
       'records/RecordFormPage',
+      'documents/DocumentsPage',
+      'documents/DocumentViewerPage',
+      'contacts/ContactsPage',
+      'contacts/ContactFormPage',
+      'contacts/ContactDetailPage',
       'ImportComingSoon',
     ]) {
       expect(
         statics.filter((line) => line.includes(forbidden)),
         forbidden,
       ).toEqual([]);
+    }
+  });
+});
+
+describe('documents and contacts routes', () => {
+  it('[US-042] [US-043] [US-058] [NFR-002] the documents and contacts routes sit under the protected /app and are lazy chunks', async () => {
+    const children = find(createRoutes(), 'app')?.children ?? [];
+    for (const path of [...Object.values(DOCUMENT_PATHS), ...Object.values(CONTACT_PATHS)]) {
+      const route = children.find((child) => child.path === path);
+      expect(route, path).toBeDefined();
+      expect(route?.Component, `${path} must not be eagerly bound`).toBeUndefined();
+      expect(typeof (route?.lazy as { Component?: unknown } | undefined)?.Component, path).toBe(
+        'function',
+      );
+    }
+    for (const route of [...createDocumentRoutes(), ...createContactRoutes()]) {
+      const lazy = route.lazy as { Component: () => Promise<unknown> };
+      expect(typeof (await lazy.Component())).toBe('function');
     }
   });
 });

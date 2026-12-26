@@ -295,8 +295,9 @@ describe('deleteRecordItem (CL-14)', () => {
     await deleteRecordItem({ sub: SUB, petId: PET, recordId: RECORD_ID, expectedVersion: 2 });
     expect(ddb.commandCalls(DeleteCommand)[0]!.args[0].input).toMatchObject({
       Key: { PK: `PET#${PET}`, SK: `REC#${RECORD_ID}` },
-      ConditionExpression: 'attribute_exists(PK) AND #ownerId = :sub AND #version = :expected',
-      ExpressionAttributeValues: { ':sub': SUB, ':expected': 2 },
+      ConditionExpression:
+        'attribute_exists(PK) AND #ownerId = :sub AND #version = :expected AND (attribute_not_exists(#docLinkCount) OR #docLinkCount <= :zero)',
+      ExpressionAttributeValues: { ':sub': SUB, ':expected': 2, ':zero': 0 },
     });
   });
 

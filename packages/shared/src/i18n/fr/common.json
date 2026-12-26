@@ -20,7 +20,9 @@
     "signOut": "Se déconnecter",
     "calendar": "Calendrier",
     "notifications": "Notifications",
-    "dashboard": "Accueil"
+    "dashboard": "Accueil",
+    "documents": "Documents",
+    "vets": "Vétérinaires"
   },
   "language": {
     "switcherLabel": "Choisir la langue",

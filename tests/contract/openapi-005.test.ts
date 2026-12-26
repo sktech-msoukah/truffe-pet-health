@@ -309,6 +309,23 @@ function diffsOf(contractName: string, zod: z.ZodType, strict = true): string[] 
   return diffs;
 }
 
+/**
+ * Additive optional fields that 006 (documents and vet contacts) adds to the 005 object schemas. The source of truth
+ * is the 006 contract (specs/006-documents-vet-contacts/contracts/openapi.yaml), to be checked by
+ * tests/contract/openapi-006.test.ts. Exact diff strings: anything else still fails the 005 comparison.
+ */
+const DIFFS_ADDED_BY_006: ReadonlySet<string> = new Set([
+  ...['antiparasitic', 'medication', 'vaccination', 'visit'].flatMap((cat) => [
+    `RecordCreate<${cat}>: properties differ; only in contract=[] only in zod=[vetContactId]`,
+    `RecordPatch<${cat}>: properties differ; only in contract=[] only in zod=[vetContactId]`,
+  ]),
+  'DocumentLink: properties differ; only in contract=[] only in zod=[docDate,docType,pages,status,title]',
+  'DocumentLink: strictness contract=false zod=true',
+  'RecordView: properties differ; only in contract=[] only in zod=[vetContact,vetContactId]',
+  'RecordView.documents[]: properties differ; only in contract=[] only in zod=[docDate,docType,pages,status,title]',
+  'RecordView.documents[]: strictness contract=false zod=true',
+]);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Inventory of the component schemas
 // ---------------------------------------------------------------------------------------------------------------
@@ -437,7 +454,9 @@ describe('openapi 005 component schemas vs Zod [NFR-032]', () => {
     '[NFR-032] %s: properties, required keys, strictness, nullability, enums, bounds and branches agree with Zod',
     (name) => {
       expect(
-        diffsOf(name, MIRRORS[name]!, name !== 'RecordCreate' && name !== 'RecordPatch'),
+        diffsOf(name, MIRRORS[name]!, name !== 'RecordCreate' && name !== 'RecordPatch').filter(
+          (d) => !DIFFS_ADDED_BY_006.has(d),
+        ),
       ).toEqual([]);
     },
   );
@@ -1489,8 +1508,11 @@ describe('cross-account registry of slice 005 [NFR-010] [NFR-032] [US-018] [US-0
       appointmentSeriesId: '01HWWWWWWWWWWWWWWWWWWWWWWW',
     },
   };
-  const records = crossAccountRegistry.filter((e) =>
-    /^\w+ \/v1\/pets\/\{petId\}\/(records|health-status)/.test(e.routeKey),
+  // The 006 document link routes live under `/records/{recordId}/documents` and are checked by openapi-006.test.ts.
+  const records = crossAccountRegistry.filter(
+    (e) =>
+      /^\w+ \/v1\/pets\/\{petId\}\/(records|health-status)/.test(e.routeKey) &&
+      !e.routeKey.includes('/documents/'),
   );
   const branches = crossAccountRegistry.filter((e) =>
     /\?kind=(dose|appointment)$/.test(e.routeKey),

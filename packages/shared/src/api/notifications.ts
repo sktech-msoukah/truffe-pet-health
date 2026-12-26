@@ -5,12 +5,18 @@ import { z } from 'zod';
 import { REMINDER_FIELD_LIMITS as L } from '../reminders/limits.ts';
 import { Id26Schema, InstantSchema } from './pets.ts';
 
+export {
+  DocumentRejectedNotificationParamsSchema,
+  type DocumentRejectedNotificationParams,
+} from './documents.ts';
+
 /** Known types of 004. The enum is open: 007 and 010 add theirs, so readers accept any string. */
 export const NOTIFICATION_TYPES = [
   'reminder',
   'reminder_followup',
   'reminder_snooze',
   'export_ready',
+  'document_rejected',
   'security_password_changed',
   'security_email_changed',
   'security_mfa_changed',

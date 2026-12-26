@@ -487,5 +487,37 @@
   "profile": {
     "healthRecord": "Carnet de santé",
     "latestEmpty": "Aucun enregistrement de santé pour le moment."
+  },
+  "documents": {
+    "title": "Documents",
+    "empty": "Aucun document lié.",
+    "open": "Ouvrir le document",
+    "meta": "{type} · {date}",
+    "loading": "Chargement des documents…",
+    "error": "Les documents liés n’ont pas pu être chargés.",
+    "count": "{count, plural, one {# document lié} other {# documents liés}}"
+  },
+  "link": {
+    "link": "Lier un document",
+    "upload": "Envoyer et lier",
+    "unlink": "Délier",
+    "unlinkLabel": "Délier « {title} »",
+    "pickerTitle": "Lier un document à cette entrée",
+    "uploadTitle": "Envoyer un document et le lier",
+    "linked": "Document lié à l’entrée.",
+    "unlinked": "Document délié de l’entrée.",
+    "failed": "Le lien n’a pas pu être modifié. Réessayez.",
+    "pending": "Le document sera lié dès que la vérification sera terminée.",
+    "undo": "Annuler",
+    "leftEarly": "Si vous quittez cette page avant la fin de la vérification, le document reste dans votre coffre sans être lié.",
+    "limit": "Cette entrée a déjà {max, number} documents liés.",
+    "petRule": "Le document sera aussi rattaché à {petName}."
+  },
+  "vetContact": {
+    "title": "Vétérinaire",
+    "none": "Aucun contact lié",
+    "removed": "Contact supprimé",
+    "call": "Appeler",
+    "open": "Voir le contact"
   }
 }

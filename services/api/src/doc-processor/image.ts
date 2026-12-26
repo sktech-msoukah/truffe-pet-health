@@ -1,6 +1,7 @@
 import { fileTypeFromBuffer } from 'file-type';
 import decodeHeic from 'heic-decode';
 import sharp from 'sharp';
+import { isMemoryFault } from './errors.ts';
 
 /**
  * Pure image pipeline (plan D5/D6, CL-13): sniff, decode, orient, crop, re-encode.
@@ -160,6 +161,11 @@ export async function decode(buffer: Buffer): Promise<Decoded> {
     return { data, width: info.width, height: info.height };
   } catch (e) {
     if (e instanceof ImageError) throw e;
+    if (isMemoryFault(e)) throw e; // infrastructure fault: not the file's fault (async retry)
+    // sharp's own pixel limit (a header that understated the size) is a size problem, not a corrupt file
+    if (e instanceof Error && /exceeds pixel limit/i.test(e.message)) {
+      throw new ImageError('too_many_pixels', 'image dimensions exceed the limit');
+    }
     throw new ImageError('decode_failed', 'image could not be decoded');
   }
 }

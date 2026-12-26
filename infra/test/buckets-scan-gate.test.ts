@@ -124,18 +124,46 @@ describe.each(ENVS)('[PFR-011] [NFR-012] scan gate (%s)', (env) => {
     const clean = bySid(DOC_PROCESSOR_GATE_SIDS.notClean);
     const docProcessor = roleArn(env, 'doc-processor-role');
     expect(outside.Effect).toBe('Deny');
+    // 006 D3: exactly photos/* and vault/* (never uploads/): the doc-processor cannot forge a clean staging object.
+    expect(asArray(outside.NotResource as unknown[]).map((r) => JSON.stringify(r))).toHaveLength(2);
     expect(JSON.stringify(outside.NotResource)).toContain('/photos/*');
+    expect(JSON.stringify(outside.NotResource)).toContain('/vault/*');
+    expect(JSON.stringify(outside.NotResource)).not.toContain('uploads');
     expect(outside.Condition?.ArnEquals).toEqual({ 'aws:PrincipalArn': docProcessor });
     expect(clean.Condition?.ArnEquals).toEqual({ 'aws:PrincipalArn': docProcessor });
+    expect(asArray(clean.Resource as unknown[])).toHaveLength(2);
     expect(JSON.stringify(clean.Resource)).toContain('/photos/*');
+    expect(JSON.stringify(clean.Resource)).toContain('/vault/*');
+    expect(JSON.stringify(clean.Resource)).not.toContain('uploads');
     expect(clean.Condition?.StringNotEquals).toEqual({
       's3:RequestObjectTag/scan-status': 'clean',
     });
     const noDelete = bySid(DOC_PROCESSOR_GATE_SIDS.noTagDelete);
     expect(noDelete.Effect).toBe('Deny');
     expect(asArray(noDelete.Action).sort()).toEqual([...TAG_DELETE_ACTIONS].sort());
+    expect(asArray(noDelete.Resource as unknown[])).toHaveLength(2);
     expect(JSON.stringify(noDelete.Resource)).toContain('/photos/*');
+    expect(JSON.stringify(noDelete.Resource)).toContain('/vault/*');
+    expect(JSON.stringify(noDelete.Resource)).not.toContain('uploads');
     expect(noDelete.Condition).toEqual({ ArnEquals: { 'aws:PrincipalArn': docProcessor } });
+  });
+
+  it('[NFR-012] 006 D3: read gate and tag-forgery guard are unchanged (uploads/ + vault/ read, scanner only; all objects for tags)', () => {
+    const read = stmt(SCAN_GATE_SIDS.read);
+    expect(asArray(read.Resource as unknown[])).toHaveLength(2);
+    expect(JSON.stringify(read.Resource)).toContain('/uploads/*');
+    expect(JSON.stringify(read.Resource)).toContain('/vault/*');
+    expect(JSON.stringify(read.Resource)).not.toContain('/photos/');
+    expect(read.Condition?.ArnNotEquals).toEqual({
+      'aws:PrincipalArn': roleArn(env, 'av-scanner-role'),
+    });
+    expect(read.Condition?.StringNotEquals).toEqual({
+      's3:ExistingObjectTag/scan-status': 'clean',
+    });
+    for (const sid of [SCAN_GATE_SIDS.tagWrite, SCAN_GATE_SIDS.taggedPut]) {
+      // Bucket-wide (`<bucket>/*`), not narrowed to a prefix.
+      expect(JSON.stringify(stmt(sid).Resource), sid).not.toMatch(/vault|photos|uploads/);
+    }
   });
 
   it('[NFR-012] a request-tag condition is only used with actions that carry request tags (S3 rejects the policy otherwise)', () => {
