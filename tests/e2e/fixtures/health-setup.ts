@@ -3,6 +3,8 @@
 // Additive: nothing here changes what the 001-004 specs rely on. Synthetic data only.
 import type { Page, Route } from '@playwright/test';
 import { installDashboardApi, todayLocal, type DashboardApi } from './dashboard-api.ts';
+import { installContactsApi } from './contacts-api.ts';
+import { installDocumentsApi } from './documents-api.ts';
 import { installHealthApi, rid, shiftDay, type HealthApi } from './health-api.ts';
 import { API_ORIGIN, type Lang, type MockBackend } from './mock-cognito.ts';
 import type { PetDoc } from './pets-api.ts';
@@ -27,6 +29,8 @@ export async function signInWithHealth(
   const signed = await signInWithReminders(page, backend, lang);
   const dashboard = await installDashboardApi(page);
   const health = await installHealthApi(page);
+  await installDocumentsApi(page);
+  await installContactsApi(page);
   const occurrences = await installOccurrenceActions(page);
   return { ...signed, health, dashboard, occurrences, today: todayLocal() };
 }

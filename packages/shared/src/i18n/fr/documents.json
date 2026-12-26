@@ -148,7 +148,7 @@
       "petIds": "Animaux",
       "notes": "Notes"
     },
-    "unlinkWarning": "Retirer un animal détache ses entrées du carnet de santé de ce document : {count, plural, one {# entrée sera détachée} other {# entrées seront détachées}}.",
+    "unlinkWarning": "Retirer un animal détache ses entrées du carnet de santé de ce document : {count, plural, one {# entrée sera détachée} other {# entrées seront détachées}}.",
     "validation": "Vérifiez les champs signalés."
   },
   "links": {
@@ -171,7 +171,7 @@
     "waitingForFile": "Le document sera lié dès que la vérification sera terminée.",
     "limitRecord": "Cette entrée a déjà {max, number} documents liés.",
     "limitDocument": "Ce document est déjà lié à {max, number} entrées.",
-    "openLabel": "Ouvrir l’entrée : {title}"
+    "openLabel": "Ouvrir l’entrée : {title}"
   },
   "delete": {
     "open": "Supprimer",

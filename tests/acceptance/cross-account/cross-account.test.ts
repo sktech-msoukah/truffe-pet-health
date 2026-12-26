@@ -113,7 +113,7 @@ describe.skipIf(!hasTokens)('[NFR-010] 006 lists of user B never show user A ite
     it(`[NFR-010] ${entry.routeKey} as user B answers ${entry.expectedStatus} without an item of user A`, async () => {
       const res = await callAsB(apiUrl, entry.buildRequest(owner));
       expect(res.status).toBe(entry.expectedStatus);
-      const body = (await res.json()) as Record<string, { [k: string]: unknown }[]>;
+      const body = (await res.json()) as Record<string, Record<string, unknown>[]>;
       const ids = (body[entry.itemsKey] ?? []).map((item) => String(item[entry.idKey]));
       for (const foreign of entry.foreignIds(owner)) expect(ids).not.toContain(foreign);
     });

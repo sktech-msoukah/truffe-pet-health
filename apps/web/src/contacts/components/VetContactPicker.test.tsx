@@ -60,7 +60,7 @@ describe('VetContactPicker', () => {
     api.apiRequest.mockResolvedValue(LIST);
     const user = userEvent.setup();
     const { container } = await show();
-    const select = await screen.findByLabelText('Vet or clinic');
+    const select = await screen.findByLabelText('Saved contact');
     await waitFor(() => {
       expect(select).toBeEnabled();
     });
@@ -76,7 +76,7 @@ describe('VetContactPicker', () => {
   it('[US-058] [FR-176] a contact deleted since shows nothing selected', async () => {
     api.apiRequest.mockResolvedValue(LIST);
     await show('01JAAAAAAAAAAAAAAAAAAAAA99');
-    const select = await screen.findByLabelText<HTMLSelectElement>('Vet or clinic');
+    const select = await screen.findByLabelText<HTMLSelectElement>('Saved contact');
     await waitFor(() => {
       expect(select).toBeEnabled();
     });

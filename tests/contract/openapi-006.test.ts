@@ -77,7 +77,6 @@ import {
 import {
   asObj,
   compare,
-  isObj,
   makeContractResolver,
   norm,
   zodJson,
@@ -685,7 +684,9 @@ describe('openapi 006 query parameters vs Zod [NFR-032]', () => {
   });
 
   it('[NFR-032] GET /documents: `ids` takes 1 to 10 ids and is exclusive with the other filters', () => {
-    const description = String(q('ids').raw.description ?? '') + String(paramDescription('ids'));
+    const rawDescription = q('ids').raw.description;
+    const description =
+      (typeof rawDescription === 'string' ? rawDescription : '') + String(paramDescription('ids'));
     expect(description).toMatch(/1-10/);
     const ten = Array.from({ length: 10 }, (_, i) => String(i).padStart(26, '0'));
     expect(ListDocumentsQuerySchema.safeParse({ ids: ten.join(',') }).success).toBe(true);
@@ -1370,8 +1371,8 @@ describe('cross-account registry of slice 006 [NFR-010] [NFR-032] [US-042] [US-0
   const sixteen = contractOps;
   const isOwn006 = (k: string): boolean =>
     /^\w+ \/v1\/(documents|contacts)/.test(k) ||
-    /\/documents\/\{docId\}$/.test(k) ||
-    /\/primary-vet$/.test(k);
+    k.endsWith('/documents/{docId}') ||
+    k.endsWith('/primary-vet');
   const entries = crossAccountRegistry.filter((e) => isOwn006(e.routeKey));
   const selfOnly = selfOnlyRoutes.filter((k) => /^\w+ \/v1\/(documents|contacts)/.test(k));
 

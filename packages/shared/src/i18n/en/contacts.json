@@ -86,7 +86,7 @@
     "failed": "The contact could not be deleted. Try again."
   },
   "picker": {
-    "label": "Vet or clinic",
+    "label": "Saved contact",
     "placeholder": "Choose a contact",
     "none": "No contact",
     "clear": "Remove the contact",

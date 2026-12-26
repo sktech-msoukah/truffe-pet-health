@@ -2,7 +2,9 @@
 // reflow check (SC-008) and the signed-in setup (language, mock users, 002 API overlay).
 import type { Page } from '@playwright/test';
 import { installAccountApi, type AccountApi } from './account-api.ts';
+import { installContactsApi } from './contacts-api.ts';
 import { installDashboardApi } from './dashboard-api.ts';
+import { installDocumentsApi } from './documents-api.ts';
 import { installHealthApi } from './health-api.ts';
 import {
   analyzeAxe,
@@ -63,6 +65,9 @@ export async function signInAs(
   // 005: default (empty) dashboard and health answers, so older specs landing on /app or a pet keep working.
   await installDashboardApi(page);
   await installHealthApi(page);
+  // 006: empty vault and no contacts by default.
+  await installDocumentsApi(page);
+  await installContactsApi(page);
   await signInViaUi(page, user.email);
   if (mfaEnabled !== undefined) user.mfaEnabled = mfaEnabled;
   return { api, user };

@@ -86,7 +86,7 @@
     "failed": "Le contact n’a pas pu être supprimé. Réessayez."
   },
   "picker": {
-    "label": "Vétérinaire ou clinique",
+    "label": "Contact enregistré",
     "placeholder": "Choisir un contact",
     "none": "Aucun contact",
     "clear": "Retirer le contact",

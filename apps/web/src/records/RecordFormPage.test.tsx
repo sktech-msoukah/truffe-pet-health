@@ -538,7 +538,7 @@ describe('RecordFormPage vet contact (006, FR-176)', () => {
     const user = userEvent.setup();
     await renderPage();
     await user.click(await screen.findByLabelText('Distemper'));
-    const picker = await screen.findByLabelText('Vet or clinic');
+    const picker = await screen.findByLabelText('Saved contact');
     await waitFor(() => {
       expect(picker).toBeEnabled();
     });
@@ -560,7 +560,7 @@ describe('RecordFormPage vet contact (006, FR-176)', () => {
     stored = savedRecord({ vetContactId: C1, vetName: 'Dr Martin', clinic: 'Clinique du Parc' });
     const user = userEvent.setup();
     await renderPage(`/app/pets/${PET}/records/${REC}/edit`);
-    const picker = await screen.findByLabelText('Vet or clinic');
+    const picker = await screen.findByLabelText('Saved contact');
     await waitFor(() => {
       expect(picker).toHaveValue(C1);
     });
@@ -575,7 +575,7 @@ describe('RecordFormPage vet contact (006, FR-176)', () => {
     const user = userEvent.setup();
     await renderPage();
     await pickCategory(user, 'Medication');
-    const picker = await screen.findByLabelText('Vet or clinic');
+    const picker = await screen.findByLabelText('Saved contact');
     await waitFor(() => {
       expect(picker).toBeEnabled();
     });
@@ -589,6 +589,6 @@ describe('RecordFormPage vet contact (006, FR-176)', () => {
     await renderPage();
     await pickCategory(user, 'Vet visit');
     await user.click(await screen.findByLabelText('Planned appointment'));
-    expect(await screen.findByLabelText('Vet or clinic')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Saved contact')).toBeInTheDocument();
   });
 });
