@@ -229,10 +229,12 @@
     {
       "id": "007-ai-import-review",
       "release": "MVP",
-      "status": "pending",
+      "status": "spec",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [],
+      "branch": "007-ai-import-review",
+      "progress": "2026-12-26: branch created from main 9a37613; se-architect FEATURE_SPEC running."
     },
     {
       "id": "008-ai-governance-feedback",
@@ -315,7 +317,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-26T20:13:57.833Z",
+  "updatedAt": "2026-12-26T20:30:23.189Z",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
