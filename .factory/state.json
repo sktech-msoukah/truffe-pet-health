@@ -175,10 +175,29 @@
     {
       "id": "005-health-records-dashboard",
       "release": "MVP",
-      "status": "pending",
-      "reviewIteration": 0,
-      "pr": null,
-      "reports": []
+      "status": "done-dev",
+      "reviewIteration": 1,
+      "pr": 45,
+      "reports": [
+        "docs/quality/005-health-records-dashboard/orchestrator-notes.md",
+        "docs/quality/005-health-records-dashboard/code-review.md",
+        "docs/quality/005-health-records-dashboard/spec-compliance.md",
+        "docs/quality/005-health-records-dashboard/security-review.md",
+        "docs/quality/005-health-records-dashboard/iam-precheck.md",
+        "docs/quality/005-health-records-dashboard/iam-reconciliation.md",
+        "docs/quality/005-health-records-dashboard/e2e-full-run.md",
+        "docs/quality/005-health-records-dashboard/visual/README.md",
+        "docs/quality/005-health-records-dashboard/dev-verification.md",
+        "docs/quality/005-health-records-dashboard/qa-report.md",
+        "docs/quality/traceability-matrix.md"
+      ],
+      "fixPrs": [
+        46
+      ],
+      "branch": "005-health-records-dashboard",
+      "deployedDevAt": "2026-12-26",
+      "acceptedDevAt": "2026-12-26",
+      "progress": "Done on dev 2026-12-26: code review APPROVED; spec compliance and security CHANGES_REQUESTED, all fixed (08bce1a); full Playwright 1105 passed (2 known PWA flakes FU4-01); dev run 005-only (owner decision): smoke 59/59, 005 acceptance pass, cross-account 005 entries 404 for user B, p95 dashboard 168 ms / timeline 115 ms, 0 Step Functions executions, 2 sign-ups; P1 archived-pets bug fixed in PR #46 and re-checked on dev; QA APPROVED WITH ENV-BLOCKED (81 PASS, 2 ENV-BLOCKED OQ-1); tasks 41/41, checklist 55/60 (4 ENV-BLOCKED, 1 Lighthouse LCP)."
     },
     {
       "id": "006-documents-vet-contacts",
@@ -277,7 +296,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-26",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
@@ -335,6 +354,60 @@
       "what": "Restore the CI push trigger (branches-ignore: [main]) and its contract assertion once open PRs are merged",
       "owner": "cicd-github-actions-engineer",
       "when": "when there is no more than one open PR"
+    },
+    {
+      "id": "FU5-01",
+      "from": "005 T034 S-6 / R-25",
+      "what": "User-facing repair route for a course whose dose series is missing (repairCourse exists, no route/UI)",
+      "owner": "se-architect / backend-developer"
+    },
+    {
+      "id": "FU5-02",
+      "from": "005 T033 N-2 / R-12",
+      "what": "Break the materialise.ts <-> doses.ts import cycle (move buildDoseEntryItem/doseSendOf to a leaf module)",
+      "owner": "backend-developer"
+    },
+    {
+      "id": "FU5-03",
+      "from": "005 R-16",
+      "what": "Clearing a condition's `since` keeps the old sort `date`",
+      "owner": "backend-developer"
+    },
+    {
+      "id": "FU5-04",
+      "from": "005 T036",
+      "what": "No alarm or widget for a stuck dose chain (DoseChainAdvanced error / DoseChainReseedFailed); add a metric filter + alarm (cost decision)",
+      "owner": "aws-infrastructure-engineer"
+    },
+    {
+      "id": "FU5-05",
+      "from": "005 T031 R-23",
+      "what": "Serialise the two pwa.spec.ts update tests across projects (shared sw.js write) to remove the FU4-01 PWA flake",
+      "owner": "test-writer"
+    },
+    {
+      "id": "FU5-06",
+      "from": "005 T039 / CHK042",
+      "what": "lighthouserc.json asserts only TBT; add LCP (≤ 2.5 s) assertion for /app (FU5-LCP)",
+      "owner": "cicd-github-actions-engineer"
+    },
+    {
+      "id": "FU5-07",
+      "from": "005 T038",
+      "what": "Cross-account: seed 002/003/004 resource ids so the 16 non-005 entries run on dev; rerun US-030 user-B case in a fresh rate-limit window (cost: owner approval)",
+      "owner": "test-writer"
+    },
+    {
+      "id": "FU5-08",
+      "from": "005 R-8 / R-13",
+      "what": "Move composed record titles into the catalogues; appointment wording generic",
+      "owner": "frontend-developer"
+    },
+    {
+      "id": "FU5-09",
+      "from": "005 T035 S-3",
+      "what": "Owner decision: appointment email title = visit reason (privacy notice wording vs visit-type title)",
+      "owner": "owner"
     }
   ]
 }

@@ -82,3 +82,12 @@ Main user and cross-account user B (the first B setup attempt failed on a bad va
 
 1. backend-developer: fix P1 (`dashboard.ts:35,337`) and its unit test, redeploy, re-run reruns US-022.
 2. Re-run us-030 on a fresh rate-limit window (B-token scenario) and the non-005 cross-account entries with seeded 002/003/004 ids if the owner approves.
+
+## Re-check after PR #46 (archived pets fix)
+
+Date: 2026-12-26 · main `477b10a` deployed to dev (Deploy run 51919071738, success).
+
+- `acceptance/records/reruns.acceptance.test.ts`: **4/4 passed**, including the US-022 re-run (Mina marked deceased → dashboard `hasArchivedPets` true, "See archived pets" offered; Mina reactivated afterwards).
+- Sign-ups: 1 (main user, deleted by the teardown; pool back to 1 user).
+- Step Functions: 0 executions started (latest pet-purge 2026-12-25 11:16, account-purge 2026-12-25 12:02).
+- P1 is closed. US-018 "Archived pets hidden", US-019 "Only archived pets" (the `hasArchivedPets` part) and the US-022 re-run are PASS on dev.
