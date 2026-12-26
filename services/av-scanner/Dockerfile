@@ -8,10 +8,10 @@
 # Base images are pinned by digest; Dependabot (docker, /services/av-scanner) refreshes them.
 
 # ---- Node.js 22 (official image, copied into the ClamAV runtime) ---------------------------
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS node
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node
 
 # ---- Build stage: compile the Lambda Runtime Interface Client (native addon) ---------------
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS ric-build
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS ric-build
 ARG AWS_LAMBDA_RIC_VERSION=4.0.2
 # aws-lambda-ric builds a static curl and aws-lambda-cpp in its install scripts.
 RUN apt-get update \
@@ -25,7 +25,7 @@ RUN echo '{"name":"ric","private":true}' > package.json \
  && npm cache clean --force
 
 # ---- Runtime: ClamAV (no bundled signatures: definitions come from S3) ---------------------
-FROM clamav/clamav-debian:1.5.5_base@sha256:e0fd14a48dc3188cf87fd366c444492257525066d4ab37b9b6a2d4365104be80 AS runtime
+FROM clamav/clamav-debian:1.5.5_base@sha256:393e35d9bfa0bad89732073c2cff6d9ea73a31bb80d85207672b26fbf29c02de AS runtime
 USER root
 # No apt step: the image depends only on digest-pinned bases (CR-17). The Node.js binary needs
 # libstdc++ and libgcc, which the ClamAV base ships; the build fails loudly below when it does not.
