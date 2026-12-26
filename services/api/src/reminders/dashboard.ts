@@ -32,7 +32,8 @@ import { asArray, seriesIdOf, seriesKindOf, seriesSchedule } from './view.ts';
 /** Days ahead covered by "Next 30 days". */
 export const DASHBOARD_HORIZON_DAYS = 30;
 const MAX_DOSES_PER_COURSE = 400;
-const ARCHIVED_PET_PREFIX = 'PET#archived#';
+/** Archived pets are stored under their status (pets/pets.ts AP-07b): deceased and rehomed. */
+const ARCHIVED_PET_PREFIXES = ['PET#deceased#', 'PET#rehomed#'] as const;
 
 type Item = DashboardItem;
 
@@ -334,7 +335,9 @@ export async function getDashboard(input: DashboardInput): Promise<DashboardResp
     agendaRange(sub, GSI1_PREFIX.agendaHistory, today, today),
     prefixed(sub, GSI1_PREFIX.activeSeries),
   ]);
-  const archived = petsPage.items.some((i) => String(i.GSI1SK).startsWith(ARCHIVED_PET_PREFIX));
+  const archived = petsPage.items.some((i) =>
+    ARCHIVED_PET_PREFIXES.some((prefix) => String(i.GSI1SK).startsWith(prefix)),
+  );
   const response = composeDashboard({
     today,
     pets: toActivePets(petsPage.items),

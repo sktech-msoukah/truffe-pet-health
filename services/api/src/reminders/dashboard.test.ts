@@ -198,17 +198,24 @@ describe('getDashboard (AP-18)', () => {
   });
 
   it('[FR-045] only archived pets: no card, hasArchivedPets is true', async () => {
-    rows = [petRow(PET, 'Luna', '2026-01-01T00:00:00.000Z', 'archived')];
+    rows = [petRow(PET, 'Luna', '2026-01-01T00:00:00.000Z', 'deceased')];
     const result = await getDashboard({ sub: SUB, now: NOW });
     expect(result.pets).toEqual([]);
     expect(result.hasArchivedPets).toBe(true);
+  });
+
+  it('[FR-045] a pet being deleted is neither a card nor an archived pet', async () => {
+    rows = [petRow(PET, 'Gone', '2026-01-01T00:00:00.000Z', 'deleting')];
+    const res = await getDashboard({ sub: SUB, now: NOW });
+    expect(res.pets).toEqual([]);
+    expect(res.hasArchivedPets).toBe(false);
   });
 
   it('[FR-042] [FR-043] pet cards in creation order with rabies unknown; an archived pet and its items are dropped', async () => {
     rows = [
       petRow(PET2, 'Milo', '2026-02-01T00:00:00.000Z'),
       petRow(PET, 'Luna', '2026-01-01T00:00:00.000Z'),
-      petRow('01JDX5K8Q2N3V4W5X6Y7Z8A9BE', 'Old', '2025-01-01T00:00:00.000Z', 'archived'),
+      petRow('01JDX5K8Q2N3V4W5X6Y7Z8A9BE', 'Old', '2025-01-01T00:00:00.000Z', 'rehomed'),
       occ(1, { dueDate: '2026-12-20' }, '01JDX5K8Q2N3V4W5X6Y7Z8A9BE', SERIES2),
       occ(1, { dueDate: '2026-12-20' }),
     ];

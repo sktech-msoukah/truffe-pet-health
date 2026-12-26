@@ -95,7 +95,8 @@ describe.skipIf(!enabled)('US-024 acceptance (dev)', { timeout: 300_000 }, () =>
     const cal = await getCalendar(s, dueDate, dueDate);
     const item = cal.body.items.find((i) => i.seriesId === rec.linkedReminders[0]?.seriesId);
     expect(item?.dueDate).toBe(dueDate);
-    expect((item as { recordId?: string } | undefined)?.recordId).toBe(rec.recordId);
+    // A user-managed reminder exposes its record as `sourceRecordId` (the `recordId` field is for dose/appointment items).
+    expect((item as { sourceRecordId?: string } | undefined)?.sourceRecordId).toBe(rec.recordId);
     const leads = (await entriesOfSeries(s, rexId, rec.linkedReminders[0]?.seriesId ?? ''))
       .map(leadOfEntry)
       .sort();
