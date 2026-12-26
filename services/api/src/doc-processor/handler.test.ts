@@ -1,8 +1,13 @@
 // Tests of the doc-processor dispatcher [FR-056] [NFR-012] (T018).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ processScanned: vi.fn(), cropPhoto: vi.fn() }));
+const h = vi.hoisted(() => ({
+  processScanned: vi.fn(),
+  cropPhoto: vi.fn(),
+  processDocumentScanned: vi.fn(),
+}));
 vi.mock('./photo.ts', () => ({ processScanned: h.processScanned, cropPhoto: h.cropPhoto }));
+vi.mock('./vault.ts', () => ({ processDocumentScanned: h.processDocumentScanned }));
 import { handler } from './handler.ts';
 
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
@@ -29,6 +34,7 @@ beforeEach(() => {
   process.env.APP_ENV = 'dev';
   process.env.DOCUMENTS_BUCKET = BUCKET;
   h.processScanned.mockResolvedValue('ready');
+  h.processDocumentScanned.mockResolvedValue('available');
 });
 
 describe('[FR-056] doc-processor handler', () => {
@@ -56,6 +62,7 @@ describe('[FR-056] doc-processor handler', () => {
   it.each([
     `vault/${SUB}/x`,
     `uploads/${SUB}/docs/${PET}/${PHOTO}`,
+    `uploads/${SUB}/imports/${PET}/${PHOTO}`,
     `uploads/${SUB}/photos/${PET}/${PHOTO}/extra`,
   ])('ignores key %s', async (key) => {
     expect(await handler(event({ key }))).toEqual({
@@ -79,5 +86,24 @@ describe('[FR-056] doc-processor handler', () => {
     expect(await handler({ ...crop, crop: { left: 2, top: 0, size: 1 } })).toEqual({
       ignored: 'invalid_crop_request',
     });
+  });
+  it('[FR-114] dispatches a document staging key to the vault branch only', async () => {
+    const key = `uploads/${SUB}/docs/${PET}`;
+    expect(await handler(event({ key, versionId: 'v-1' }))).toEqual({ outcome: 'available' });
+    expect(h.processDocumentScanned).toHaveBeenCalledWith({ sub: SUB, docId: PET }, 'clean', 'v-1');
+    expect(h.processScanned).not.toHaveBeenCalled();
+  });
+  it('[FR-114] a photo key never reaches the vault branch', async () => {
+    await handler(event());
+    expect(h.processDocumentScanned).not.toHaveBeenCalled();
+  });
+  it('[NFR-012] ignores a foreign env or bucket on a document key', async () => {
+    const key = `uploads/${SUB}/docs/${PET}`;
+    expect(
+      await handler(
+        event({ key, env: 'prod', bucket: 'truffe-pet-health-prod-documents-123456789012' }),
+      ),
+    ).toEqual({ ignored: 'foreign_env' });
+    expect(h.processDocumentScanned).not.toHaveBeenCalled();
   });
 });

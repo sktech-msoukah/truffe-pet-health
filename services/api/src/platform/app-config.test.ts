@@ -20,6 +20,7 @@ describe('[FR-057] [FR-060] app-config', () => {
     await expect(getAppLimits()).resolves.toEqual({
       maxActivePets: 20,
       maxWeightEntriesPerPet: 1000,
+      storageQuotaBytes: 524_288_000,
     });
     expect(ddb.commandCalls(GetCommand)[0]!.args[0].input.Key).toEqual({
       PK: 'CONFIG#app',
@@ -32,6 +33,7 @@ describe('[FR-057] [FR-060] app-config', () => {
     await expect(getAppLimits()).resolves.toEqual({
       maxActivePets: 20,
       maxWeightEntriesPerPet: 1000,
+      storageQuotaBytes: 524_288_000,
     });
   });
 
@@ -65,7 +67,7 @@ describe('[FR-057] [FR-060] app-config', () => {
     const result = await withFreshLimit((l) => 20 < l.maxActivePets);
     expect(result).toEqual({
       allowed: false,
-      limits: { maxActivePets: 20, maxWeightEntriesPerPet: 1000 },
+      limits: { maxActivePets: 20, maxWeightEntriesPerPet: 1000, storageQuotaBytes: 524_288_000 },
     });
     expect(ddb.commandCalls(GetCommand)).toHaveLength(2);
   });
@@ -75,5 +77,22 @@ describe('[FR-057] [FR-060] app-config', () => {
     const result = await withFreshLimit(() => true);
     expect(result.allowed).toBe(true);
     expect(ddb.commandCalls(GetCommand)).toHaveLength(1);
+  });
+
+  it('[FR-120] storageQuotaBytes defaults to 524,288,000 and reads a positive integer', async () => {
+    ddb.on(GetCommand).resolvesOnce({ Item: { storageQuotaBytes: 'big' } });
+    expect((await getAppLimits()).storageQuotaBytes).toBe(524_288_000);
+    ddb.on(GetCommand).resolves({ Item: { storageQuotaBytes: 1_000_000 } });
+    expect((await getAppLimits({ fresh: true })).storageQuotaBytes).toBe(1_000_000);
+  });
+
+  it('[FR-120] a raised quota is seen before refusing a storage request', async () => {
+    ddb
+      .on(GetCommand)
+      .resolvesOnce({ Item: { storageQuotaBytes: 100 } })
+      .resolves({ Item: { storageQuotaBytes: 500 } });
+    const result = await withFreshLimit((l) => 300 <= l.storageQuotaBytes);
+    expect(result.allowed).toBe(true);
+    expect(result.limits.storageQuotaBytes).toBe(500);
   });
 });

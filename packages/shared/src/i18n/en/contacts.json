@@ -32,7 +32,8 @@
     "phoneHint": "Without a country code, the number is read for your home country.",
     "emergencyHint": "Emergency clinics are listed first.",
     "primaryPets": "Primary vet of",
-    "conflict": "This contact was changed on another device. Reload it or overwrite the current version."
+    "conflict": "This contact was changed on another device. Reload it or overwrite the current version.",
+    "noPets": "You have no active pet yet."
   },
   "validation": {
     "nameRequired": "Enter the clinic or vet name.",
@@ -55,7 +56,12 @@
     "changed": "{name} is now {petName}’s primary vet.",
     "cleared": "{petName} no longer has a primary vet.",
     "failed": "The primary vet could not be changed. Try again.",
-    "choose": "Choose a primary vet"
+    "choose": "Choose a primary vet",
+    "save": "Save",
+    "current": "Current primary vet",
+    "loading": "Loading the primary vet…",
+    "error": "The primary vet could not be loaded.",
+    "noContacts": "No saved contacts yet."
   },
   "actions": {
     "call": "Call {phone}",
@@ -65,7 +71,9 @@
     "maps": "Open in maps",
     "mapsLabel": "Open {name}’s address in maps",
     "website": "Open website",
-    "websiteLabel": "Open {name}’s website"
+    "websiteLabel": "Open {name}’s website",
+    "callText": "Call",
+    "emailText": "Email"
   },
   "deleteDialog": {
     "title": "Delete this contact?",
@@ -96,5 +104,8 @@
   "limit": {
     "reached": "You have reached the maximum number of contacts ({max, number}). Delete one to add another."
   },
-  "offline": "Contacts cannot be edited offline."
+  "offline": "Contacts cannot be edited offline.",
+  "back": "Back to vets",
+  "notFound": "This contact was not found.",
+  "detailNoPrimary": "Not the primary vet of any pet."
 }

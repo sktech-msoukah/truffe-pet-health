@@ -2,12 +2,11 @@
 // Mirrors components.schemas of specs/006-documents-vet-contacts/contracts/openapi.yaml.
 // Every custom refine sets `params.code` (plan D19). The full phone check (default region = home country) and the
 // ownership of the contact and pets (`contact_not_found`) belong to the service: the schema only rejects what can
-// never be a phone number.
+// never be a phone number (loose syntactic check, no region).
 import { z } from 'zod';
 import { Id26Schema, InstantSchema } from './pets.ts';
 
 import { CONTACT_LIMITS } from '../contacts/limits.ts';
-import { parsePhone } from '../contacts/phone.ts';
 
 // Bounds of the contract that no shared module owns (openapi: primaryForPetIds maxItems 20, list maxItems 100).
 const CL = { ...CONTACT_LIMITS, primaryPetsMax: 20, listMax: 100 } as const;
@@ -57,14 +56,24 @@ const text = (max: number, allowBreaks = false) =>
     }),
   );
 
+const LOOSE_PHONE_CHARS = /^\+?[0-9\s().\-/]+$/;
+const LOOSE_PHONE = {
+  test: (v: string): boolean => {
+    if (!LOOSE_PHONE_CHARS.test(v)) return false;
+    const digits = v.replace(/\D/g, '').length;
+    return digits >= 5 && digits <= 15;
+  },
+};
+
 const PhoneSchema = trimmed(
   z.string().superRefine((v, ctx) => {
     if (v.length > CL.phoneMax) {
       addIssue(ctx, 'too_long', [], { max: CL.phoneMax });
       return;
     }
-    // Default region FR here; the service re-parses with the owner's home country.
-    if (v.length > 0 && !parsePhone(v).ok) addIssue(ctx, 'invalid_phone');
+    // Loose syntactic check only (R-07): the number is region-dependent, so the service re-parses it with the
+    // owner's home country and decides. Here: allowed characters, 5 to 15 digits (E.164 maximum).
+    if (v.length > 0 && !LOOSE_PHONE.test(v)) addIssue(ctx, 'invalid_phone');
   }),
 );
 const EmailSchema = trimmed(

@@ -90,7 +90,14 @@
     "petArchived": "This pet is archived: choose another pet.",
     "quotaRefused": "Not enough space: {used} used of {quota}, {requested} to add.",
     "titleRequired": "Enter a title.",
-    "typeRequired": "Choose a document type."
+    "typeRequired": "Choose a document type.",
+    "again": "Upload again",
+    "chooseType": "Choose a type",
+    "noFiles": "Choose at least one file.",
+    "announce": "{done, number} of {total, number} files finished.",
+    "tooManyPets": "Choose at most {max, number} pets.",
+    "sendFailed": "Upload failed",
+    "allDone": "All files are ready."
   },
   "viewer": {
     "title": "Document",
@@ -111,7 +118,11 @@
     "size": "Size: {size}",
     "documentDate": "Document date: {date}",
     "pets": "Pets",
-    "noPets": "No pet (account document)"
+    "noPets": "No pet (account document)",
+    "region": "Document viewer",
+    "pageKeys": "PageUp and PageDown change page",
+    "pageFailed": "This page could not be loaded. Try again.",
+    "deletedGone": "This document no longer exists."
   },
   "zoom": {
     "label": "Zoom",
@@ -129,7 +140,16 @@
     "cancel": "Cancel",
     "saved": "Document saved.",
     "failed": "The document could not be saved. Try again.",
-    "conflict": "This document was changed on another device. Reload it or overwrite the current version."
+    "conflict": "This document was changed on another device. Reload it or overwrite the current version.",
+    "field": {
+      "title": "Title",
+      "docType": "Document type",
+      "docDate": "Document date",
+      "petIds": "Pets",
+      "notes": "Notes"
+    },
+    "unlinkWarning": "Removing a pet unlinks its health record entries from this document: {count, plural, one {# entry will be unlinked} other {# entries will be unlinked}}.",
+    "validation": "Check the highlighted fields."
   },
   "links": {
     "title": "Linked items",
@@ -150,7 +170,8 @@
     "unlinkFailed": "The link could not be removed. Try again.",
     "waitingForFile": "The document will be linked once the check is finished.",
     "limitRecord": "This entry already has {max, number} linked documents.",
-    "limitDocument": "This document is already linked to {max, number} entries."
+    "limitDocument": "This document is already linked to {max, number} entries.",
+    "openLabel": "Open the entry: {title}"
   },
   "delete": {
     "open": "Delete",
@@ -196,5 +217,10 @@
     "open": "Open {title}",
     "meta": "{type} · {date}"
   },
-  "offline": "Documents are not available offline."
+  "offline": "Documents are not available offline.",
+  "petSection": {
+    "title": "Documents",
+    "seeAll": "See all documents",
+    "add": "Add documents"
+  }
 }

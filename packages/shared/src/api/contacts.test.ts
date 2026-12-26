@@ -50,9 +50,24 @@ describe('[FR-174] create', () => {
     });
     expect(r.success).toBe(true);
   });
+  it('[FR-174] a local number valid only outside France passes the schema (the service decides, R-07)', () => {
+    // 8 digits: possible in BE, not in FR.
+    expect(ContactCreateSchema.safeParse({ clinicName: 'C', phone: '2 123 45 67' }).success).toBe(
+      true,
+    );
+    expect(
+      ContactCreateSchema.safeParse({ clinicName: 'C', phone: '+32 2 123 45 67' }).success,
+    ).toBe(true);
+  });
   it('[FR-175] invalid phone, email and website', () => {
     expect(codes(ContactCreateSchema, { clinicName: 'C', phone: '12' })).toContain('invalid_phone');
     expect(codes(ContactCreateSchema, { clinicName: 'C', phone: 'abc def' })).toContain(
+      'invalid_phone',
+    );
+    expect(codes(ContactCreateSchema, { clinicName: 'C', phone: '1234' })).toContain(
+      'invalid_phone',
+    );
+    expect(codes(ContactCreateSchema, { clinicName: 'C', phone: '1'.repeat(16) })).toContain(
       'invalid_phone',
     );
     expect(codes(ContactCreateSchema, { clinicName: 'C', email: 'nope' })).toContain(

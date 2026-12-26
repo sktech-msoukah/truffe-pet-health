@@ -19,7 +19,10 @@ import {
   removeManagedSeries,
   toLinkedRow,
 } from './linked-series.ts';
+import { ServiceUnavailableError } from '../platform/errors.ts';
+import { unlinkAllForRecord } from '../documents/links.ts';
 import {
+  RecordLinksPending,
   RecordVersionConflict,
   deleteRecordItem,
   getOwnedRecordItem,
@@ -58,6 +61,10 @@ export async function deleteRecord(input: DeleteRecordInput): Promise<DeleteReco
     throw validationFailed([{ path: ['query', 'reminders'], code: 'reminders_choice_required' }]);
   }
 
+  // 006-R (step 0): the record's document links go first (documents stay); the final delete below is conditioned on
+  // `docLinkCount`, so a link written in between fails it and step 0 is re-run once.
+  await unlinkAllForRecord({ sub: input.sub, petId: input.petId, recordId: input.recordId });
+
   for (const s of managed) {
     const result = await removeManagedSeries({
       sub: input.sub,
@@ -81,15 +88,24 @@ export async function deleteRecord(input: DeleteRecordInput): Promise<DeleteReco
     await detachSeriesFromRecord(input.sub, input.petId, seriesId);
   }
 
-  try {
-    await deleteRecordItem({
+  const finalDelete = (): Promise<void> =>
+    deleteRecordItem({
       sub: input.sub,
       petId: input.petId,
       recordId: input.recordId,
       expectedVersion: input.expectedVersion,
     });
+  try {
+    try {
+      await finalDelete();
+    } catch (err) {
+      if (!(err instanceof RecordLinksPending)) throw err;
+      await unlinkAllForRecord({ sub: input.sub, petId: input.petId, recordId: input.recordId });
+      await finalDelete();
+    }
   } catch (err) {
     if (err instanceof RecordVersionConflict) throw await recordConflict(err.current, today);
+    if (err instanceof RecordLinksPending) throw new ServiceUnavailableError();
     throw err;
   }
   logger.info('health record written', {

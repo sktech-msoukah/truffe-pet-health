@@ -439,7 +439,19 @@ export function recordFailureOf(reason: { item?: RecordItem | undefined }, sub: 
   throw new RecordVersionConflict(current);
 }
 
-/** `DeleteItem` conditioned on the owner and the version (the record is deleted LAST, CL-14). */
+/** The version matched but a link was written after the clean-up (`docLinkCount > 0`, 006-R, T002). */
+export class RecordLinksPending extends Error {
+  constructor() {
+    super('record has links');
+    this.name = 'RecordLinksPending';
+  }
+}
+
+/**
+ * `DeleteItem` conditioned on the owner, the version and (006-R, T002) `docLinkCount` 0 or absent: a document linked
+ * after the link clean-up (linking does not bump the version) fails the delete with `RecordLinksPending` instead of
+ * leaving an orphan link pair. A version mismatch stays a `RecordVersionConflict`.
+ */
 export async function deleteRecordItem(input: {
   sub: string;
   petId: string;
@@ -451,13 +463,32 @@ export async function deleteRecordItem(input: {
       new DeleteCommand({
         TableName: mainTableName(),
         Key: keys.healthRecord(input.petId, input.recordId),
-        ConditionExpression: RECORD_CONDITION,
-        ExpressionAttributeNames: { '#ownerId': 'ownerId', '#version': 'version' },
-        ExpressionAttributeValues: { ':sub': input.sub, ':expected': input.expectedVersion },
+        ConditionExpression: `${RECORD_CONDITION} AND (attribute_not_exists(#docLinkCount) OR #docLinkCount <= :zero)`,
+        ExpressionAttributeNames: {
+          '#ownerId': 'ownerId',
+          '#version': 'version',
+          '#docLinkCount': 'docLinkCount',
+        },
+        ExpressionAttributeValues: {
+          ':sub': input.sub,
+          ':expected': input.expectedVersion,
+          ':zero': 0,
+        },
         ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       }),
     );
   } catch (err) {
+    if (isConditionFailed(err)) {
+      const current = conditionFailedItem(err);
+      if (
+        current?.ownerId === input.sub &&
+        current.version === input.expectedVersion &&
+        typeof current.docLinkCount === 'number' &&
+        current.docLinkCount > 0
+      ) {
+        throw new RecordLinksPending();
+      }
+    }
     mapConditionFailure(err, input.sub);
   }
 }

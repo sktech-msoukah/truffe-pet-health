@@ -90,7 +90,14 @@
     "petArchived": "Cet animal est archivé : choisissez un autre animal.",
     "quotaRefused": "Espace insuffisant : {used} utilisés sur {quota}, {requested} à ajouter.",
     "titleRequired": "Saisissez un titre.",
-    "typeRequired": "Choisissez un type de document."
+    "typeRequired": "Choisissez un type de document.",
+    "again": "Téléverser à nouveau",
+    "chooseType": "Choisir un type",
+    "noFiles": "Choisissez au moins un fichier.",
+    "announce": "{done, number} fichiers sur {total, number} terminés.",
+    "tooManyPets": "Choisissez {max, number} animaux au plus.",
+    "sendFailed": "Échec du téléversement",
+    "allDone": "Tous les fichiers sont prêts."
   },
   "viewer": {
     "title": "Document",
@@ -111,7 +118,11 @@
     "size": "Taille : {size}",
     "documentDate": "Date du document : {date}",
     "pets": "Animaux",
-    "noPets": "Aucun animal (document du compte)"
+    "noPets": "Aucun animal (document du compte)",
+    "region": "Visionneuse de document",
+    "pageKeys": "Page précédente et Page suivante changent de page",
+    "pageFailed": "Cette page n’a pas pu être chargée. Réessayez.",
+    "deletedGone": "Ce document n’existe plus."
   },
   "zoom": {
     "label": "Zoom",
@@ -129,7 +140,16 @@
     "cancel": "Annuler",
     "saved": "Document enregistré.",
     "failed": "Le document n’a pas pu être enregistré. Réessayez.",
-    "conflict": "Ce document a été modifié sur un autre appareil. Rechargez-le ou écrasez la version actuelle."
+    "conflict": "Ce document a été modifié sur un autre appareil. Rechargez-le ou écrasez la version actuelle.",
+    "field": {
+      "title": "Titre",
+      "docType": "Type de document",
+      "docDate": "Date du document",
+      "petIds": "Animaux",
+      "notes": "Notes"
+    },
+    "unlinkWarning": "Retirer un animal détache ses entrées du carnet de santé de ce document : {count, plural, one {# entrée sera détachée} other {# entrées seront détachées}}.",
+    "validation": "Vérifiez les champs signalés."
   },
   "links": {
     "title": "Éléments liés",
@@ -150,7 +170,8 @@
     "unlinkFailed": "Le lien n’a pas pu être retiré. Réessayez.",
     "waitingForFile": "Le document sera lié dès que la vérification sera terminée.",
     "limitRecord": "Cette entrée a déjà {max, number} documents liés.",
-    "limitDocument": "Ce document est déjà lié à {max, number} entrées."
+    "limitDocument": "Ce document est déjà lié à {max, number} entrées.",
+    "openLabel": "Ouvrir l’entrée : {title}"
   },
   "delete": {
     "open": "Supprimer",
@@ -196,5 +217,10 @@
     "open": "Ouvrir {title}",
     "meta": "{type} · {date}"
   },
-  "offline": "Les documents ne sont pas disponibles hors connexion."
+  "offline": "Les documents ne sont pas disponibles hors connexion.",
+  "petSection": {
+    "title": "Documents",
+    "seeAll": "Voir tous les documents",
+    "add": "Ajouter des documents"
+  }
 }

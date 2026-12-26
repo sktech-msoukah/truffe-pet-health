@@ -60,10 +60,16 @@ export const birthDateOf = (meta: Item): BirthDate | undefined => {
 };
 
 /** Profile fields of `PetDetail.pet`. `frenchCategory` is shown only when it applies (CL-08). */
-export const toPetResource = (meta: Item, frenchCategoryApplicable: boolean): PetDetail['pet'] => {
+export const toPetResource = (
+  meta: Item,
+  frenchCategoryApplicable: boolean,
+  options: { primaryVetDangling?: boolean } = {},
+): PetDetail['pet'] => {
   const birthDate = birthDateOf(meta);
   const statusChangedAt = str(meta.statusChangedAt);
   const category = str(meta.frenchCategory);
+  const primaryVet =
+    options.primaryVetDangling === true ? undefined : str(meta.primaryVetContactId);
   return {
     petId: petIdOf(meta),
     name: String(meta.name),
@@ -79,6 +85,7 @@ export const toPetResource = (meta: Item, frenchCategoryApplicable: boolean): Pe
       ? { frenchCategory: category as 'none' | 'cat1' | 'cat2' }
       : {}),
     ...(statusChangedAt === undefined ? {} : { statusChangedAt }),
+    ...(primaryVet === undefined ? {} : { primaryVetContactId: primaryVet }),
     createdAt: String(meta.createdAt),
     updatedAt: String(meta.updatedAt),
     version: Number(meta.version),
@@ -147,6 +154,8 @@ export interface DetailParts {
   homeCountry: string;
   today: string;
   duplicates?: readonly PetRef[];
+  /** True when `meta.primaryVetContactId` points to a contact that is gone: shown as none (006). */
+  primaryVetDangling?: boolean | undefined;
 }
 
 /** Full `PetDetail` of a pet from its items. */
@@ -156,7 +165,9 @@ export const toDetail = (parts: DetailParts): PetDetail => {
     parts.identification === undefined ? undefined : toIdentification(parts.identification);
   const passport = parts.passport === undefined ? undefined : toPassport(parts.passport);
   return {
-    pet: toPetResource(parts.meta, applicable),
+    pet: toPetResource(parts.meta, applicable, {
+      primaryVetDangling: parts.primaryVetDangling === true,
+    }),
     ...(identification === undefined ? {} : { identification }),
     ...(passport === undefined ? {} : { passport }),
     ...(parts.photo === undefined ? {} : { photo: parts.photo }),

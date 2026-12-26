@@ -508,6 +508,8 @@
     "unlinked": "Document unlinked from the entry.",
     "failed": "The link could not be changed. Try again.",
     "pending": "The document will be linked once the check is finished.",
+    "undo": "Undo",
+    "leftEarly": "If you leave this page before the check ends, the document stays in your vault without being linked.",
     "limit": "This entry already has {max, number} linked documents.",
     "petRule": "The document will also be attached to {petName}."
   },

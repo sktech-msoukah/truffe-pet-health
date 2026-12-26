@@ -3,10 +3,12 @@
 // synchronous `{ kind: 'photo-crop' }` invoke from `api-pets`. Anything else (foreign env, bucket or key) is ignored
 // with a log: the EventBridge rule is a coarse filter, this is the real one. Keys are never logged.
 import { ScanCompletedEventSchema } from '@truffe-pet-health/shared/events/scan-completed';
+import { parseDocumentStagingKey } from '@truffe-pet-health/shared/model/keys';
 import { CropSchema, parseStagingKey } from '@truffe-pet-health/shared/pets/photo';
 import { z } from 'zod';
 import { logger } from '../platform/logger.ts';
 import { cropPhoto, processScanned, type CropResult, type PhotoOutcome } from './photo.ts';
+import { processDocumentScanned, type VaultOutcome } from './vault.ts';
 
 const CropInvokeSchema = z.strictObject({
   kind: z.literal('photo-crop'),
@@ -16,7 +18,8 @@ const CropInvokeSchema = z.strictObject({
   crop: CropSchema,
 });
 
-export type DocProcessorResult = { ignored: string } | { outcome: PhotoOutcome } | CropResult;
+export type DocProcessorResult =
+  { ignored: string } | { outcome: PhotoOutcome | VaultOutcome } | CropResult;
 
 export const handler = async (event: unknown): Promise<DocProcessorResult> => {
   if (
@@ -46,10 +49,15 @@ export const handler = async (event: unknown): Promise<DocProcessorResult> => {
     logger.warn('PhotoEventIgnored', { reason: 'foreign_bucket' });
     return { ignored: 'foreign_bucket' };
   }
-  const ref = parseStagingKey(detail.key);
-  if (ref === undefined) {
-    logger.warn('PhotoEventIgnored', { reason: 'foreign_key' });
-    return { ignored: 'foreign_key' };
+  // Key-family dispatch (plan D2): photo staging keys and document staging keys; anything else is ignored.
+  const photo = parseStagingKey(detail.key);
+  if (photo !== undefined) {
+    return { outcome: await processScanned(photo, detail.status, detail.versionId) };
   }
-  return { outcome: await processScanned(ref, detail.status, detail.versionId) };
+  const document = parseDocumentStagingKey(detail.key);
+  if (document !== undefined) {
+    return { outcome: await processDocumentScanned(document, detail.status, detail.versionId) };
+  }
+  logger.warn('PhotoEventIgnored', { reason: 'foreign_key' });
+  return { ignored: 'foreign_key' };
 };

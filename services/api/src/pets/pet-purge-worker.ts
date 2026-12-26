@@ -1,8 +1,8 @@
 // Lambda `truffe-pet-health-<env>-pet-purge-worker` [US-022] [FR-055] [FR-099] [NFR-014] [NFR-020] [NFR-029]
 // (CL-12, plan D9, data-model.md 003-L and F-04). Called by the `pet-purge` state machine once per unit and per
 // continuation:  input { sub, petId, unit, cursor? }   output { done, cursor? }
-// Units, in order: notifications, documents, trips, s3, partition, complete. `documents` and `trips` are no-ops until
-// 006 and 010 register their handler (`registerPetPurgeUnit`). Every unit is idempotent, stops after ~45 s and returns
+// Units, in order: notifications, documents, trips, s3, partition, complete. `documents` (006, `documents/pet-purge-unit.ts`)
+// and `trips` (010, a no-op until it registers) are handled by units registered through `registerPetPurgeUnit`. Every unit is idempotent, stops after ~45 s and returns
 // a cursor; the state machine loops while `done` is false (at most 200 iterations per unit).
 // F-04: `petsTotal - 1` is written in the SAME transaction as the final META delete of the `partition` unit; a retry
 // finds META gone and writes nothing, so the counter is never decremented twice. `complete` only writes the audit.
@@ -19,6 +19,7 @@ import { writeAudit } from '../platform/audit.ts';
 import { cancellationReasons, hasRetryableCancellation } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
+import { registerDocumentPurgeUnit } from '../documents/pet-purge-unit.ts';
 import { retryBackoff, transact } from './common.ts';
 import {
   BATCH,
@@ -78,6 +79,9 @@ export function registerPetPurgeUnit(
     if (registry.get(unit) === handler) registry.delete(unit);
   };
 }
+
+// 006: the `documents` unit is registered explicitly (bundles are `sideEffects: false`); marker `documents.pet-purge-unit`.
+registerDocumentPurgeUnit(registerPetPurgeUnit);
 
 const requireEnv = (name: string): string => {
   const value = process.env[name];

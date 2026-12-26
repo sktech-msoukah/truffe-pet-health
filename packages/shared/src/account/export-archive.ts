@@ -22,6 +22,11 @@ export const EXPORT_STRIPPED_ATTRIBUTES = [
   's3Key',
   // 005 (CL-12): normalised search copy of the record texts; derived data, the texts themselves are exported.
   'searchText',
+  // 006 (data-model §9): processing and delete bookkeeping of a Document, not user data.
+  'stagingVersionId',
+  'deleteStep',
+  'processingStartedAt',
+  'thumbKey',
 ] as const;
 
 const entityTypeNames: ReadonlySet<string> = new Set(ENTITY_TYPES);

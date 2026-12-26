@@ -34,6 +34,7 @@ import {
   type RecordItem,
   type RecordOwnerContext,
 } from './repository.ts';
+import { assertVetContact } from './vet-contact.ts';
 import { loadRecordView } from './view.ts';
 
 export interface CreateRecordInput {
@@ -178,6 +179,7 @@ async function createSimpleRecord(ctx: CreateContext, body: SimpleBody): Promise
 
   const issues = collectIssues({ category: body.category, date, ...attributes }, field);
   if (issues.length > 0) throw validationFailed(issues);
+  await assertVetContact(ctx.sub, attributes.vetContactId);
 
   const booster = body.category === 'vaccination' ? (body.booster ?? undefined) : undefined;
   const recurrence = body.category === 'antiparasitic' ? body.recurrence : undefined;

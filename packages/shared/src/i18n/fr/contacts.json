@@ -32,7 +32,8 @@
     "phoneHint": "Sans indicatif, le numéro est interprété selon votre pays.",
     "emergencyHint": "Les cliniques d’urgences sont affichées en premier.",
     "primaryPets": "Vétérinaire principal de",
-    "conflict": "Ce contact a été modifié sur un autre appareil. Rechargez-le ou écrasez la version actuelle."
+    "conflict": "Ce contact a été modifié sur un autre appareil. Rechargez-le ou écrasez la version actuelle.",
+    "noPets": "Vous n’avez pas encore d’animal actif."
   },
   "validation": {
     "nameRequired": "Saisissez le nom de la clinique ou du vétérinaire.",
@@ -55,7 +56,12 @@
     "changed": "{name} est le vétérinaire principal de {petName}.",
     "cleared": "{petName} n’a plus de vétérinaire principal.",
     "failed": "Le vétérinaire principal n’a pas pu être modifié. Réessayez.",
-    "choose": "Choisir un vétérinaire principal"
+    "choose": "Choisir un vétérinaire principal",
+    "save": "Enregistrer",
+    "current": "Vétérinaire principal actuel",
+    "loading": "Chargement du vétérinaire principal…",
+    "error": "Le vétérinaire principal n’a pas pu être chargé.",
+    "noContacts": "Aucun contact enregistré pour l’instant."
   },
   "actions": {
     "call": "Appeler {phone}",
@@ -65,7 +71,9 @@
     "maps": "Ouvrir dans les cartes",
     "mapsLabel": "Ouvrir l’adresse de {name} dans les cartes",
     "website": "Ouvrir le site web",
-    "websiteLabel": "Ouvrir le site de {name}"
+    "websiteLabel": "Ouvrir le site de {name}",
+    "callText": "Appeler",
+    "emailText": "Écrire"
   },
   "deleteDialog": {
     "title": "Supprimer ce contact ?",
@@ -96,5 +104,8 @@
   "limit": {
     "reached": "Vous avez atteint le nombre maximal de contacts ({max, number}). Supprimez-en un pour en ajouter."
   },
-  "offline": "Les contacts ne sont pas modifiables hors connexion."
+  "offline": "Les contacts ne sont pas modifiables hors connexion.",
+  "back": "Retour aux vétérinaires",
+  "notFound": "Ce contact est introuvable.",
+  "detailNoPrimary": "N’est le vétérinaire principal d’aucun animal."
 }

@@ -618,3 +618,90 @@ describe('large fixture with throttled capacity (F-07)', () => {
     expect(log.slice(0, 2)).toEqual(['cognito:signout', 'cognito:delete']);
   });
 });
+
+describe('006: documents, vet contacts and vault objects [FR-024] [FR-055] [FR-118] [NFR-020]', () => {
+  const DOC = '3H4J5K6M7N8P9Q0R1S2T3V4W5X';
+  const DOC2 = '9Z8Y7X6W5V4T3S2R1Q0P9N8M7K';
+  const CONTACT = '01JFA2B3C4D5E6F7G8H9J0K1V1';
+  const REC = '7K2M3N4P5Q6R7S8T9V0W1X2Y3Z';
+
+  const seed006 = (): void => {
+    seed(1, 1, 0, 0, 0);
+    put({ PK: `USER#${SUB}`, SK: `DOC#${DOC}`, entityType: 'Document', status: 'available' });
+    put({ PK: `USER#${SUB}`, SK: `DOC#${DOC2}`, entityType: 'Document', status: 'deleting' });
+    put({ PK: `USER#${SUB}`, SK: `CONTACT#${CONTACT}`, entityType: 'VetContact' });
+    put({ PK: `PET#pet0`, SK: `PDOC#${DOC}`, entityType: 'PetDocumentLink' });
+    put({ PK: `PET#pet0`, SK: `LINK#REC#${REC}#DOC#${DOC}`, entityType: 'RecordDocumentLink' });
+    put({ PK: `PET#pet0`, SK: `LINK#DOC#${DOC}#REC#${REC}`, entityType: 'RecordDocumentLink' });
+    // another account must survive
+    put({ PK: 'USER#other', SK: `DOC#${DOC}`, entityType: 'Document' });
+    put({ PK: 'USER#other', SK: `CONTACT#${CONTACT}`, entityType: 'VetContact' });
+  };
+
+  it('[FR-024] [NFR-020] the registry plan puts Document and VetContact in the user-partition unit and the link items in the pets unit', async () => {
+    const { purgePlan } = await import('./registry.ts');
+    const plan = purgePlan();
+    expect(plan['user-partition']).toEqual(expect.arrayContaining(['Document', 'VetContact']));
+    expect(plan.pets).toEqual(expect.arrayContaining(['PetDocumentLink', 'RecordDocumentLink']));
+    expect(plan.s3).toContain('Document');
+  });
+
+  it('[FR-024] [FR-055] deletes documents (any status), contacts and the pet link items, PROFILE last, and keeps another account', async () => {
+    seed006();
+    await run('pets');
+    for (const sk of [`PDOC#${DOC}`, `LINK#REC#${REC}#DOC#${DOC}`, `LINK#DOC#${DOC}#REC#${REC}`])
+      expect(store.has(idOf('PET#pet0', sk))).toBe(false);
+    await run('user-partition');
+    for (const sk of [`DOC#${DOC}`, `DOC#${DOC2}`, `CONTACT#${CONTACT}`])
+      expect(store.has(idOf(`USER#${SUB}`, sk))).toBe(false);
+    expect(log.filter((l) => l.startsWith(`del:USER#${SUB}|`)).at(-1)).toBe(
+      `del:USER#${SUB}|PROFILE`,
+    );
+    expect(store.has(idOf('USER#other', `DOC#${DOC}`))).toBe(true);
+    expect(store.has(idOf('USER#other', `CONTACT#${CONTACT}`))).toBe(true);
+  });
+
+  it('[FR-024] [FR-118] [NFR-020] the s3 unit removes every version of the vault originals, renditions and the staged uploads/<sub>/docs objects', async () => {
+    const vault = [
+      { Key: `vault/${SUB}/${DOC}/original`, VersionId: 'v1' },
+      { Key: `vault/${SUB}/${DOC}/original`, VersionId: 'v2' },
+      { Key: `vault/${SUB}/${DOC}/pages/1.webp`, VersionId: 'v3' },
+      { Key: `vault/${SUB}/${DOC}/thumb.webp`, VersionId: 'v4' },
+    ];
+    const staged = [{ Key: `uploads/${SUB}/docs/${DOC2}`, VersionId: 'u1' }];
+    let remaining: Record<string, { Key: string; VersionId: string }[]> = {
+      [`docs-bucket|vault/${SUB}/`]: vault,
+      [`docs-bucket|uploads/${SUB}/`]: staged,
+    };
+    s3.on(ListObjectVersionsCommand).callsFake((input: { Bucket: string; Prefix: string }) => ({
+      Versions: remaining[`${input.Bucket}|${input.Prefix}`] ?? [],
+    }));
+    s3.on(DeleteObjectsCommand).callsFake(
+      (input: { Bucket: string; Delete: { Objects: { Key: string }[] } }) => {
+        const first = input.Delete.Objects[0]!.Key;
+        remaining = Object.fromEntries(
+          Object.entries(remaining).filter(([k]) => !first.startsWith(k.split('|')[1]!)),
+        );
+        return {};
+      },
+    );
+    await run('s3');
+    const deletes = s3.commandCalls(DeleteObjectsCommand).map((c) => c.args[0].input);
+    const objects = deletes.flatMap((d) => d.Delete?.Objects ?? []);
+    expect(objects).toEqual(expect.arrayContaining([...vault, ...staged]));
+    expect(objects).toHaveLength(vault.length + staged.length);
+    expect(deletes.every((d) => d.Bucket === 'docs-bucket')).toBe(true);
+    expect(remaining).toEqual({});
+  });
+
+  it('[NFR-020] a second run of the user-partition unit after 006 data is gone deletes nothing', async () => {
+    seed006();
+    await run('pets');
+    await run('user-partition');
+    const before = log.filter((l) => l.startsWith('del:')).length;
+    expect(
+      await purgeUnit({ deletionId: DELETION_ID, sub: SUB, unit: 'user-partition' }, deps()),
+    ).toEqual({ done: true });
+    expect(log.filter((l) => l.startsWith('del:')).length).toBe(before);
+  });
+});

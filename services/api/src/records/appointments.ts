@@ -59,6 +59,7 @@ import {
   type RecordItem,
 } from './repository.ts';
 import { recordConflict, type UpdateContext } from './update.ts';
+import { assertVetContact } from './vet-contact.ts';
 import { loadRecordView, renderTextRef } from './view.ts';
 
 type VisitCreate = Extract<RecordCreate, { category: 'visit' }>;
@@ -138,6 +139,7 @@ export async function planAppointment(
   attributes.status = 'planned';
   const issues = plannedIssues({ ...attributes, date: body.date }, field, ctx.now, true);
   if (issues.length > 0) throw validationFailed(issues);
+  await assertVetContact(ctx.sub, attributes.vetContactId);
   // The 004 create checks its due-date window: refuse BEFORE the record is written, so nothing is left behind.
   assertDueDateInWindow(body.date, ctx.today, ['body', 'date']);
 
@@ -270,6 +272,7 @@ export async function updatePlannedVisit(
   const moved = merged.date !== stored.date || merged.time !== stored.time;
   const issues = plannedIssues(merged, field, ctx.now, moved);
   if (issues.length > 0) throw validationFailed(issues);
+  await assertVetContact(sub, changes.set.vetContactId);
 
   if (date !== undefined && date !== stored.date) {
     Object.assign(changes.set, {

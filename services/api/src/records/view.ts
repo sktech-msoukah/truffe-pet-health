@@ -14,6 +14,8 @@ import {
   type TextRef,
   type TitledRecord,
 } from '@truffe-pet-health/shared/records/titles';
+import { getContactItem } from '../contacts/repository.ts';
+import { batchGetDocuments, queryRecordLinks } from '../documents/repository.ts';
 import type { PlainItem } from '../platform/ddb-errors.ts';
 import { describeLinkedReminders, type LinkedReminderRow } from './linked-series.ts';
 import { listRabiesVaccinations, type RabiesVaccinationRow } from './repository.ts';
@@ -37,6 +39,7 @@ const HIDDEN_ATTRIBUTES = new Set([
   'confirmedBy',
   'confirmedAt',
   'editedFields',
+  'docLinkCount',
 ]);
 
 export interface ViewContext {
@@ -47,6 +50,10 @@ export interface ViewContext {
   rabiesHistory?: readonly RabiesVaccinationRow[] | undefined;
   /** Full course status of a medication (T014 `courses.ts`: next dose, recorded doses); else a derived one. */
   course?: CourseStatus | undefined;
+  /** Linked documents (006-T), in link order; `[]` when none. */
+  documents?: RecordView['documents'] | undefined;
+  /** Resolved `vetContactId` (006-T); absent when the id is not set or dangling. */
+  vetContact?: RecordView['vetContact'] | undefined;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -107,7 +114,8 @@ export function toRecordView(item: PlainItem, ctx: ViewContext): RecordView {
     if (!HIDDEN_ATTRIBUTES.has(key) && value !== undefined) view[key] = value;
   }
   view.origin = originOf(item);
-  view.documents = [];
+  view.documents = ctx.documents ?? [];
+  if (ctx.vetContact !== undefined) view.vetContact = ctx.vetContact;
   view.linkedReminders = ctx.linkedReminders.map((row) => ({ ...row }));
   view.warnings =
     item.category === 'antiparasitic' &&
@@ -149,12 +157,71 @@ export async function loadRecordView(
     item.isRabies === true &&
     str(item.rabiesClassification) === undefined;
   const rabiesHistory = needsHistory ? await listRabiesVaccinations(petId) : undefined;
+  const [documents, vetContact] = await Promise.all([
+    loadRecordDocuments(item),
+    loadRecordVetContact(item),
+  ]);
   return toRecordView(item, {
     today: options.today,
     linkedReminders,
     rabiesHistory,
     course: options.course,
+    documents,
+    vetContact,
   });
+}
+
+/** `names` and expression of the 006-T projection (`#status`, `#title`, `#pages` are reserved or common words). */
+const DOCUMENT_PROJECTION = {
+  expression: '#sk, #title, #docType, #docDate, #status, #pages, #expiresAt',
+  names: {
+    '#sk': 'SK',
+    '#title': 'title',
+    '#docType': 'docType',
+    '#docDate': 'docDate',
+    '#status': 'status',
+    '#pages': 'pages',
+    '#expiresAt': 'expiresAt',
+  },
+};
+
+/**
+ * 006-T: the documents linked to a record (`LINK#REC#` query + `BatchGetItem DOC#`, <= 20). The link query is skipped
+ * when `docLinkCount` is 0 or absent. A document that is gone (purged, expired) is left out.
+ */
+async function loadRecordDocuments(item: PlainItem): Promise<RecordView['documents']> {
+  if (!(typeof item.docLinkCount === 'number' && item.docLinkCount > 0)) return [];
+  const sub = String(item.ownerId);
+  const links = await queryRecordLinks(String(item.petId), String(item.recordId));
+  if (links.length === 0) return [];
+  const docs = await batchGetDocuments(
+    sub,
+    links.map((l) => l.docId),
+    { projection: DOCUMENT_PROJECTION },
+  );
+  return docs.map((d) => {
+    const summary: Record<string, unknown> = { docId: String(d.SK).replace(/^DOC#/, '') };
+    for (const key of ['title', 'docType', 'docDate', 'status', 'pages'] as const) {
+      if (d[key] !== undefined) summary[key] = d[key];
+    }
+    return summary as RecordView['documents'][number];
+  });
+}
+
+/** 006-T: `GetItem CONTACT#` when `vetContactId` is set; a contact that is gone reads as none. */
+async function loadRecordVetContact(item: PlainItem): Promise<RecordView['vetContact']> {
+  const contactId = str(item.vetContactId);
+  if (contactId === undefined) return undefined;
+  const contact = await getContactItem(String(item.ownerId), contactId, false);
+  if (contact === undefined) return undefined;
+  return {
+    contactId,
+    ...(str(contact.clinicName) === undefined ? {} : { clinicName: String(contact.clinicName) }),
+    ...(str(contact.vetName) === undefined ? {} : { vetName: String(contact.vetName) }),
+    ...(str(contact.phoneE164) === undefined ? {} : { phoneE164: String(contact.phoneE164) }),
+    ...(str(contact.email) === undefined ? {} : { email: String(contact.email) }),
+    emergency: contact.emergency === true,
+  };
 }
 
 // ---------------------------------------------------------------------------

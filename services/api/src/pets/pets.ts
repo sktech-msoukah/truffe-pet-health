@@ -52,6 +52,7 @@ import {
   transact,
 } from './common.ts';
 import { findDuplicates, normaliseOrIssue, getIdentificationItem } from './identification.ts';
+import { contactExists } from '../contacts/repository.ts';
 import { getPassportItem } from './passport.ts';
 import {
   comparePets,
@@ -176,6 +177,12 @@ export const listPets = route<undefined, ListPetsQuery>(
   },
 );
 
+/** 006: a `primaryVetContactId` whose contact is gone reads as none (one `GetItem`, only when the id is set). */
+const isPrimaryVetDangling = async (sub: string, meta: Item): Promise<boolean> => {
+  const id = meta.primaryVetContactId;
+  return typeof id === 'string' && id !== '' && !(await contactExists(sub, id));
+};
+
 /** `PetDetail` of a known `META` (ident, passport and owner context read in parallel). */
 export const loadPetDetail = async (
   sub: string,
@@ -184,11 +191,12 @@ export const loadPetDetail = async (
 ): Promise<ReturnType<typeof toDetail>> => {
   const consistent = options.consistent ?? false;
   const petId = petIdOf(meta);
-  const [identification, passport, owner, photo] = await Promise.all([
+  const [identification, passport, owner, photo, primaryVetDangling] = await Promise.all([
     getIdentificationItem(petId, consistent),
     getPassportItem(petId, consistent),
     readOwnerToday(sub, { consistent }),
     getPetPhotoUrls().photo(sub, meta as PetMetaItem),
+    isPrimaryVetDangling(sub, meta),
   ]);
   return toDetail({
     meta,
@@ -197,6 +205,7 @@ export const loadPetDetail = async (
     photo,
     homeCountry: owner.homeCountry,
     today: owner.today,
+    primaryVetDangling,
   });
 };
 
@@ -218,6 +227,7 @@ export const getPet = route<{ petId: string }>(
       photo,
       homeCountry: owner.homeCountry,
       today: owner.today,
+      primaryVetDangling: await isPrimaryVetDangling(sub, meta),
     });
     return json(200, parseResponseBody(PetDetailSchema, detail), {
       correlationId,

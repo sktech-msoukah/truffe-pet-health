@@ -69,6 +69,7 @@ import {
 } from './repository.ts';
 import { searchTextChange, mergeChanges } from './fields.ts';
 import { recordConflict, type UpdateContext } from './update.ts';
+import { assertVetContact } from './vet-contact.ts';
 import { loadRecordView } from './view.ts';
 import type { LinkedReminderRow } from './linked-series.ts';
 
@@ -254,6 +255,7 @@ export async function createCourse(
     issues.push(issue(['dosageText'], 'invalid_characters'));
   }
   if (issues.length > 0) throw validationFailed(issues);
+  await assertVetContact(ctx.sub, body.vetContactId);
 
   const lastDay = courseLastDay(body.start, body.end);
   const attributes: Record<string, unknown> = {
@@ -267,6 +269,7 @@ export async function createCourse(
   if (lastDay !== null) attributes.lastDay = lastDay;
   if (str(body.route) !== undefined) attributes.route = body.route;
   if (str(body.prescriber) !== undefined) attributes.prescriber = body.prescriber;
+  if (str(body.vetContactId) !== undefined) attributes.vetContactId = body.vetContactId;
   if (str(body.notes) !== undefined) attributes.notes = body.notes;
 
   const written = await commitRecord(
@@ -422,12 +425,13 @@ export async function updateCourse(
   const remove: string[] = [];
   if (body.medication !== undefined) set.medication = body.medication;
   if (body.dosageText !== undefined) set.dosageText = body.dosageText;
-  for (const field of ['route', 'prescriber', 'notes'] as const) {
+  for (const field of ['route', 'prescriber', 'vetContactId', 'notes'] as const) {
     const value: unknown = body[field];
     if (value === undefined) continue;
     if (isEmptyPatchValue(value)) remove.push(field);
     else set[field] = value;
   }
+  await assertVetContact(sub, set.vetContactId);
   if (body.doseEmails !== undefined) set.doseEmails = body.doseEmails;
   if (body.schedule !== undefined) set.schedule = body.schedule;
   if (body.end !== undefined) set.end = body.end;

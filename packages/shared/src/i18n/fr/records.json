@@ -508,6 +508,8 @@
     "unlinked": "Document délié de l’entrée.",
     "failed": "Le lien n’a pas pu être modifié. Réessayez.",
     "pending": "Le document sera lié dès que la vérification sera terminée.",
+    "undo": "Annuler",
+    "leftEarly": "Si vous quittez cette page avant la fin de la vérification, le document reste dans votre coffre sans être lié.",
     "limit": "Cette entrée a déjà {max, number} documents liés.",
     "petRule": "Le document sera aussi rattaché à {petName}."
   },

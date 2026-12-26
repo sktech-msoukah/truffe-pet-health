@@ -28,13 +28,23 @@ export const STORED_FIELDS = {
     'batch',
     'vetName',
     'clinic',
+    'vetContactId',
     'validFrom',
     'validUntil',
     'rabiesClassification',
     'notes',
   ],
-  antiparasitic: ['type', 'product', 'time', 'administeredBy', 'vetName', 'clinic', 'notes'],
-  visit: ['visitType', 'time', 'reason', 'vetName', 'clinic', 'notes'],
+  antiparasitic: [
+    'type',
+    'product',
+    'time',
+    'administeredBy',
+    'vetName',
+    'clinic',
+    'vetContactId',
+    'notes',
+  ],
+  visit: ['visitType', 'time', 'reason', 'vetName', 'clinic', 'vetContactId', 'notes'],
 } as const satisfies Partial<Record<HealthRecordCategory, readonly string[]>>;
 
 type FieldCategory = keyof typeof STORED_FIELDS;

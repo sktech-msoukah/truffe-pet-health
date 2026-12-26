@@ -84,3 +84,21 @@ describe('view', () => {
     expect(list.sort(comparePets).map((m) => m.name)).toEqual(['anouk', 'Bob', 'Zoé']);
   });
 });
+
+describe('primary vet (006, FR-176)', () => {
+  it('[FR-176] exposes primaryVetContactId, and treats a dangling one as none', () => {
+    const meta = petMeta({ primaryVetContactId: '01JDX5K8Q2N3V4W5X6Y7Z8A9CC' });
+    const shown = toDetail({ meta, homeCountry: 'FR', today: '2026-12-23' });
+    expect(shown.pet.primaryVetContactId).toBe('01JDX5K8Q2N3V4W5X6Y7Z8A9CC');
+    const dangling = toDetail({
+      meta,
+      homeCountry: 'FR',
+      today: '2026-12-23',
+      primaryVetDangling: true,
+    });
+    expect(dangling.pet).not.toHaveProperty('primaryVetContactId');
+    expect(
+      toDetail({ meta: petMeta(), homeCountry: 'FR', today: '2026-12-23' }).pet,
+    ).not.toHaveProperty('primaryVetContactId');
+  });
+});

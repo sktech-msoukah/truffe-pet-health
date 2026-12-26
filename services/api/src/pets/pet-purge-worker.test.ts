@@ -10,6 +10,9 @@ import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { getDocClient } from '../platform/ddb.ts';
+import { setDocumentsClock } from '../documents/clock.ts';
+import { documentsS3 } from '../documents/storage.ts';
+import { docItem, profile, serve } from '../documents/test-helpers.ts';
 
 const h = vi.hoisted(() => ({ audit: vi.fn() }));
 vi.mock('../platform/audit.ts', () => ({ writeAudit: h.audit }));
@@ -207,14 +210,22 @@ describe('[FR-055] pet purge units', () => {
     });
   });
 
-  it('[FR-055] documents and trips are no-ops until a slice registers a handler', async () => {
+  it('[FR-055] the documents unit is registered by 006 at module load, trips stay a no-op until 010', async () => {
+    // 006: the default `documents` unit queries the PDOC# prefix of the pet (strongly consistent), nothing else.
     await expect(purgePetUnit(ev('documents'), deps())).resolves.toEqual({ done: true });
+    const queries = ddb.commandCalls(QueryCommand).map((c) => c.args[0].input);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({
+      ConsistentRead: true,
+      ExpressionAttributeValues: { ':pk': `PET#${PET}`, ':prefix': 'PDOC#' },
+    });
+    expect(s3.calls()).toHaveLength(0);
+    ddb.reset();
     await expect(purgePetUnit(ev('trips'), deps())).resolves.toEqual({ done: true });
     expect(ddb.calls()).toHaveLength(0);
-    expect(s3.calls()).toHaveLength(0);
     const fn = vi.fn().mockResolvedValue({ done: false, cursor: 'c' });
-    const off = registerPetPurgeUnit('documents', fn);
-    await expect(purgePetUnit(ev('documents'), deps())).resolves.toEqual({
+    const off = registerPetPurgeUnit('trips', fn);
+    await expect(purgePetUnit(ev('trips'), deps())).resolves.toEqual({
       done: false,
       cursor: 'c',
     });
@@ -415,5 +426,104 @@ describe('[FR-055] pet purge units', () => {
     );
     await expect(purgePetUnit(ev('partition'), deps())).rejects.toBeDefined();
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(5);
+  });
+});
+
+describe('006: documents unit through the worker [FR-055] [FR-118] [NFR-020] [NFR-034]', () => {
+  const DOC = '3H4J5K6M7N8P9Q0R1S2T3V4W5X';
+  const DOC2 = '9Z8Y7X6W5V4T3S2R1Q0P9N8M7K';
+  const REC = '7K2M3N4P5Q6R7S8T9V0W1X2Y3Z';
+  const OTHER_PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BD';
+  const NOW = new Date('2026-12-26T09:00:00.000Z');
+  const docS3 = mockClient(documentsS3());
+  const pdoc = (docId: string) => ({ PK: `PET#${PET}`, SK: `PDOC#${docId}` });
+  const txs = () =>
+    ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems!);
+  const unit = () => purgePetUnit(ev('documents'), deps({ nowMs: () => NOW.getTime() }));
+
+  beforeEach(() => {
+    docS3.reset();
+    docS3.on(DeleteObjectsCommand).resolves({});
+    setDocumentsClock(() => NOW);
+    serve(ddb, [profile()]);
+    ddb.on(QueryCommand).resolves({ Items: [] });
+  });
+  afterEach(() => setDocumentsClock(undefined));
+
+  it('[FR-055] [FR-118] a document only on this pet is deleted with its vault objects and its usage released', async () => {
+    serve(ddb, [profile(), docItem({ petIds: [PET] })]);
+    ddb.on(QueryCommand).resolves({ Items: [pdoc(DOC)] });
+    await expect(unit()).resolves.toEqual({ done: true });
+
+    const all = txs();
+    expect(all).toHaveLength(2);
+    expect(all[0]![0]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':deleting': 'deleting',
+      ':objects': 'objects',
+      ':now': NOW.toISOString(),
+    });
+    const deleted = docS3
+      .commandCalls(DeleteObjectsCommand)
+      .flatMap((c) => c.args[0].input.Delete!.Objects!.map((o) => o.Key));
+    expect(deleted).toContain(`vault/${SUB}/${DOC}/original`);
+    expect(deleted).toContain(`vault/${SUB}/${DOC}/thumb.webp`);
+    expect(all[1]![0]!.Delete!.Key).toEqual({ PK: `USER#${SUB}`, SK: `DOC#${DOC}` });
+    expect(all[1]![1]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':bytes': -1500,
+      ':docs': -1,
+    });
+  });
+
+  it('[FR-055] a document shared with another pet keeps the other pet, lowers linkCount and keeps its files', async () => {
+    serve(ddb, [profile(), docItem({ petIds: [PET, OTHER_PET], linkCount: 3 })]);
+    ddb
+      .on(QueryCommand)
+      .callsFake((i: { ExpressionAttributeValues: Record<string, string> }) =>
+        i.ExpressionAttributeValues[':prefix'] === 'PDOC#'
+          ? { Items: [pdoc(DOC)] }
+          : { Items: [{ SK: `LINK#DOC#${DOC}#REC#${REC}` }] },
+      );
+    await expect(unit()).resolves.toEqual({ done: true });
+
+    const all = txs();
+    expect(all).toHaveLength(1);
+    expect(all[0]![0]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':remaining': [OTHER_PET],
+      ':minusN': -1,
+      ':now': NOW.toISOString(),
+    });
+    expect(all[0]![1]!.Delete!.Key).toEqual({ PK: `PET#${PET}`, SK: `PDOC#${DOC}` });
+    expect(docS3.commandCalls(DeleteObjectsCommand)).toHaveLength(0);
+  });
+
+  it('[FR-118] [NFR-020] a deleting document is finished by the purge from its step, without a new status change', async () => {
+    serve(ddb, [profile(), docItem({ status: 'deleting', deleteStep: 'objects', petIds: [PET] })]);
+    ddb.on(QueryCommand).resolves({ Items: [pdoc(DOC)] });
+    await expect(unit()).resolves.toEqual({ done: true });
+
+    expect(docS3.commandCalls(DeleteObjectsCommand)).toHaveLength(1);
+    const all = txs();
+    expect(all).toHaveLength(1);
+    expect(all[0]![0]!.Delete!.Key).toEqual({ PK: `USER#${SUB}`, SK: `DOC#${DOC}` });
+    expect(all[0]![1]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':bytes': -1500,
+      ':docs': -1,
+    });
+  });
+
+  it('[FR-055] mixed pet: the sole-pet document is deleted and the shared one detached in one pass', async () => {
+    serve(ddb, [
+      profile(),
+      docItem({ petIds: [PET] }),
+      docItem({ SK: `DOC#${DOC2}`, docId: DOC2, petIds: [PET, OTHER_PET], linkCount: 0 }),
+    ]);
+    ddb.on(QueryCommand).resolves({ Items: [pdoc(DOC), pdoc(DOC2)] });
+    await expect(unit()).resolves.toEqual({ done: true });
+    expect(docS3.commandCalls(DeleteObjectsCommand)).toHaveLength(1);
+    const deletedDocs = txs()
+      .map((t) => t[0]!.Delete?.Key)
+      .filter((k) => k !== undefined);
+    expect(deletedDocs).toEqual([{ PK: `USER#${SUB}`, SK: `DOC#${DOC}` }]);
+    expect(txs().some((t) => t[1]?.Delete?.Key?.SK === `PDOC#${DOC2}`)).toBe(true);
   });
 });
