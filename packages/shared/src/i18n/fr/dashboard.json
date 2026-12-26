@@ -1,0 +1,95 @@
+{
+  "title": "Accueil",
+  "intro": "Ce qui demande votre attention aujourd’hui et ce qui arrive.",
+  "loading": "Chargement de votre accueil…",
+  "error": "Votre accueil n’a pas pu être chargé. Vérifiez votre connexion et réessayez.",
+  "retry": "Réessayer",
+  "offline": "Vous êtes hors ligne. L’accueil affiche les dernières données chargées et les actions sont désactivées.",
+  "sections": {
+    "needsAttention": "À traiter",
+    "pets": "Mes animaux",
+    "upcoming": "30 prochains jours",
+    "trips": "Voyages",
+    "imports": "Documents à vérifier"
+  },
+  "needsAttention": {
+    "count": "{count, plural, one {# élément à traiter} other {# éléments à traiter}}",
+    "snoozedUntil": "Reporté jusqu’au {date}",
+    "overdueSince": "En retard depuis le {date}",
+    "dueToday": "À faire aujourd’hui",
+    "dueTodayAt": "À faire aujourd’hui à {time}"
+  },
+  "pet": {
+    "link": "Voir le profil de {name}",
+    "species": "Espèce : {species}",
+    "overdue": "{count, plural, =0 {Rien en retard} one {# en retard} other {# en retard}}",
+    "nextTitle": "À venir",
+    "nextEmpty": "Rien de prévu pour l’instant.",
+    "rabiesUnknown": "Validité de la rage : pas encore calculée",
+    "rabiesLabel": "Rage"
+  },
+  "upcoming": {
+    "week": "Semaine du {date}",
+    "empty": "Rien de prévu dans les 30 prochains jours.",
+    "courseDoses": "{medication} : {count, plural, one {# prise cette semaine} other {# prises cette semaine}}",
+    "courseNext": "{medication} : prochaine prise le {date} à {time}"
+  },
+  "item": {
+    "label": "{title}, {petName}, {date}",
+    "at": "à {time}",
+    "kind": {
+      "reminder": "Rappel",
+      "appointment": "Rendez-vous",
+      "dose": "Prise",
+      "course": "Traitement"
+    }
+  },
+  "actions": {
+    "label": "Actions pour {title}",
+    "done": "Fait",
+    "snooze": "Reporter",
+    "open": "Ouvrir",
+    "given": "Donnée",
+    "skipped": "Ignorée",
+    "openCourse": "Ouvrir le traitement",
+    "yes": "Oui",
+    "no": "Non",
+    "doneSuccess": "Marqué comme fait.",
+    "snoozeSuccess": "Reporté.",
+    "givenSuccess": "Prise enregistrée comme donnée.",
+    "skippedSuccess": "Prise enregistrée comme ignorée.",
+    "appointmentCancelled": "Rendez-vous annulé.",
+    "failed": "L’action a échoué. Réessayez.",
+    "conflict": "Cet élément a changé entre-temps. Votre accueil a été actualisé.",
+    "snoozeOptions": {
+      "label": "Reporter de",
+      "1d": "1 jour",
+      "3d": "3 jours",
+      "1w": "1 semaine",
+      "custom": "Jusqu’à une date"
+    }
+  },
+  "appointment": {
+    "question": "Ce rendez-vous a-t-il eu lieu ?",
+    "details": "{title}, {date} à {time}"
+  },
+  "dose": {
+    "line": "{medication} : {dosageText}"
+  },
+  "empty": {
+    "title": "Bienvenue sur Truffe",
+    "body": "Ajoutez votre premier animal pour suivre ses soins, ses rappels et son carnet de santé.",
+    "addPet": "Ajouter un animal",
+    "import": "Importer depuis un passeport ou un document",
+    "seeArchived": "Voir les animaux archivés"
+  },
+  "announce": {
+    "itemDone": "Élément traité. {count, plural, =0 {Plus rien à traiter.} one {# élément à traiter.} other {# éléments à traiter.}}",
+    "focusMoved": "Le focus est passé à l’élément suivant."
+  },
+  "importSoon": {
+    "title": "L’import arrive bientôt",
+    "body": "L’import d’un passeport ou d’un document vétérinaire arrivera dans une prochaine version. Vous pouvez déjà ajouter vos animaux et leurs entrées à la main.",
+    "back": "Ajouter un animal"
+  }
+}

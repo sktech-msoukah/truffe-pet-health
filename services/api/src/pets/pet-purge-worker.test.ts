@@ -318,6 +318,59 @@ describe('[FR-055] pet purge units', () => {
     expect(del!.Delete).toMatchObject({ Key: key('META') });
   });
 
+  it('[FR-024] [FR-055] [FR-099] [NFR-020] 005: the pet purge removes records, a dose series with its occurrences and dose entries, and a planned appointment, leaving META last', async () => {
+    const DOSE = '01JFA2B3C4D5E6F7G8H9J0K1D1';
+    const APPT = '01JFA2B3C4D5E6F7G8H9J0K1A1';
+    const recKeys = ['REC#01JFA2B3C4D5E6F7G8H9J0K1R1', 'REC#01JFA2B3C4D5E6F7G8H9J0K1R2'].map(key);
+    const doseKeys = [
+      key(`RSER#${DOSE}`),
+      ...[1, 2, 3].map((n) => key(`OCC#${DOSE}#0000000${String(n)}`)),
+    ];
+    const apptKeys = [key(`RSER#${APPT}`), key(`OCC#${APPT}#00000001`)];
+    const doseEntries = [1, 2].map((n) => ({
+      PK: `USER#${SUB}`,
+      SK: `NE#${PET}#${DOSE}#0000000${String(n)}#L000`,
+    }));
+    const deletedKeys: { PK: string; SK: string }[] = [];
+    const record = () =>
+      ddb.on(BatchWriteCommand).callsFake((i: { RequestItems: Record<string, unknown[]> }) => {
+        for (const r of i.RequestItems['main-table']! as {
+          DeleteRequest: { Key: { PK: string; SK: string } };
+        }[])
+          deletedKeys.push(r.DeleteRequest.Key);
+        return {};
+      });
+    record();
+    ddb.on(QueryCommand).resolvesOnce({ Items: doseEntries }).resolves({ Items: [] });
+    await expect(purgePetUnit(ev('notifications'), deps())).resolves.toEqual({ done: true });
+    expect(deletedKeys).toEqual(doseEntries);
+    // the entry query is by prefix on the owner partition (no Scan)
+    expect(
+      ddb.commandCalls(QueryCommand)[0]!.args[0].input.ExpressionAttributeValues,
+    ).toMatchObject({
+      ':pk': `USER#${SUB}`,
+      ':p': `NE#${PET}#`,
+    });
+
+    deletedKeys.length = 0;
+    ddb.reset();
+    record();
+    ddb.on(TransactWriteCommand).resolves({});
+    ddb
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [key('META'), ...recKeys, ...doseKeys, ...apptKeys] })
+      .resolvesOnce({ Items: [key('META')] })
+      .resolves({ Items: [] });
+    await expect(purgePetUnit(ev('partition'), deps())).resolves.toEqual({ done: true });
+    expect(deletedKeys).toEqual([...recKeys, ...doseKeys, ...apptKeys]);
+    expect(deletedKeys.some((k) => k.SK === 'META')).toBe(false);
+    const pkQuery = ddb.commandCalls(QueryCommand)[0]!.args[0].input;
+    expect(pkQuery.KeyConditionExpression).toBe('#pk = :pk');
+    expect(pkQuery.ExpressionAttributeValues).toEqual({ ':pk': `PET#${PET}` });
+    const [del] = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    expect(del!.Delete).toMatchObject({ Key: key('META') });
+  });
+
   it('[FR-055] a retried partition unit finds META gone (condition fails): done, counter not decremented twice', async () => {
     ddb.on(QueryCommand).resolves({ Items: [key('META')] });
     ddb.on(TransactWriteCommand).rejects(

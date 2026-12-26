@@ -3,6 +3,7 @@
 import {
   BatchWriteCommand,
   DynamoDBDocumentClient,
+  GetCommand,
   QueryCommand,
   TransactWriteCommand,
   UpdateCommand,
@@ -12,20 +13,31 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConflictError, NotFoundError, ResourceReadOnlyError } from '../platform/errors.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
+  appointmentCloseItems,
+  appointmentRescheduleItems,
   doneKeyHash,
   doneOccurrence,
   getOccurrence,
+  loadAppointment,
+  settleAppointmentEntries,
   skipOccurrence,
   type DoneOutcome,
 } from './occurrences.ts';
 import {
+  DOSE_SERIES,
   FAILED,
   NOW,
   OK,
   OTHER_SUB,
   PET,
+  RECORD_ID,
   SERIES,
   SUB,
+  doseOccId,
+  doseRef,
+  makeDoseOcc,
+  makeDoseSeries,
+  seedDose,
   cancelled,
   conditionFailed,
   installDb,
@@ -673,5 +685,329 @@ describe('skipOccurrence (CL-08)', () => {
   it('[FR-054] an archived pet refuses skip', async () => {
     db.pet = { ...db.pet!, status: 'deceased' };
     await expect(skip()).rejects.toBeInstanceOf(ResourceReadOnlyError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 005: doses and appointments
+// ---------------------------------------------------------------------------
+
+const makeAppointment = (over: Record<string, unknown> = {}) =>
+  makeSeries({
+    kind: 'appointment',
+    managedBy: 'record',
+    category: 'appointment',
+    title: 'Contrôle annuel',
+    anchorDate: '2026-12-24',
+    dueTime: '15:00',
+    recurrence: { type: 'none' },
+    leadDays: [1],
+    sourceRecordId: RECORD_ID,
+    currentSeq: 1,
+    ...over,
+  });
+const apptOcc = (over: Record<string, unknown> = {}) =>
+  makeOcc(1, {
+    category: 'appointment',
+    title: 'Contrôle annuel',
+    dueDate: '2026-12-24',
+    dueTime: '15:00',
+    ...over,
+  });
+const seedAppointment = (): void => {
+  db.series[SERIES] = makeAppointment();
+  db.occurrences[`${SERIES}#1`] = apptOcc();
+};
+
+describe('[FR-071] doses: reads and actions (CL-09)', () => {
+  beforeEach(() => seedDose(db));
+
+  it('[FR-071] the current dose offers Given, Skipped and the course; the series view is a verbatim dose series', async () => {
+    const out = await getOccurrence(SUB, doseRef(10), NOW);
+    expect(out.current).toBe(true);
+    expect(out.actions).toEqual(['done', 'skip', 'open_course']);
+    expect(out.series).toMatchObject({
+      kind: 'dose',
+      managed: true,
+      courseStart: '2026-12-20',
+      courseEnd: '2026-12-31',
+    });
+    expect(out.series.dosageText).toBe('  1 comprimé matin et soir\n');
+    expect(out.etagVersion).toBe(1);
+  });
+
+  it('[FR-073] the detail carries the record summary with the dosage verbatim', async () => {
+    ddb.on(GetCommand, { Key: { PK: `PET#${PET}`, SK: `REC#${RECORD_ID}` } }).resolves({
+      Item: { PK: `PET#${PET}`, SK: `REC#${RECORD_ID}`, ownerId: SUB, category: 'medication' },
+    });
+    const out = await getOccurrence(SUB, doseRef(10), NOW);
+    expect(out.record).toEqual({
+      recordId: RECORD_ID,
+      category: 'medication',
+      title: 'Amoxicilline',
+      dosageText: '  1 comprimé matin et soir\n',
+    });
+  });
+
+  it('[FR-071] a projected past dose reads as version 0 and can be marked; a later dose only opens the course', async () => {
+    const past = await getOccurrence(SUB, doseRef(9), NOW);
+    expect(past.occurrence).toMatchObject({
+      projected: true,
+      version: 0,
+      dueTime: '08:00',
+      category: 'medication',
+    });
+    expect(past.actions).toEqual(['done', 'skip', 'open_course']);
+    expect(past.etagVersion).toBe(0);
+    const later = await getOccurrence(SUB, doseRef(12), NOW);
+    expect(later.actions).toEqual(['open_course']);
+  });
+
+  it('[FR-071] a dose past the course end is a 404', async () => {
+    await expect(getOccurrence(SUB, doseRef(99), NOW)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('[FR-071] Given on the current dose: one transaction closes it, moves the chain and puts the next dose', async () => {
+    const out = await doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: NOW });
+    expect(out.replay).toBe(false);
+    expect(out.result.occurrence).toMatchObject({
+      state: 'done',
+      completedOn: '2026-12-24',
+      completedAt: NOW.toISOString(),
+    });
+    expect(out.result.next).toMatchObject({ seq: 11, dueDate: '2026-12-25', dueTime: '08:00' });
+    expect(out.result.series).toMatchObject({ kind: 'dose' });
+    expect(out.result.recordPrefill).toBeNull();
+    expect(tx()[0]).toHaveLength(4);
+  });
+
+  it('[FR-071] a dose of a later day answers dose_in_future, one of today after the current dose dose_not_current', async () => {
+    // the current dose (9, 08:00) is still ahead of `EARLY`: a stale chain is re-seeded first (CL-09), see below
+    const EARLY = new Date('2026-12-24T04:00:00.000Z');
+    seedDose(db, { currentSeq: 9 });
+    db.occurrences[`${DOSE_SERIES}#9`] = makeDoseOcc(9, '2026-12-24', '08:00');
+    delete db.occurrences[`${DOSE_SERIES}#10`];
+    await expect(
+      doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: EARLY }),
+    ).rejects.toMatchObject({
+      constructor: ResourceReadOnlyError,
+      details: { reason: 'dose_not_current' },
+    });
+    await expect(
+      doneOccurrence({ sub: SUB, ref: doseRef(11), idempotencyKey: KEY, now: EARLY }),
+    ).rejects.toMatchObject({ details: { reason: 'dose_in_future' } });
+    await expect(
+      skipOccurrence({ sub: SUB, ref: doseRef(11), expectedVersion: 0, now: EARLY }),
+    ).rejects.toMatchObject({ details: { reason: 'dose_in_future' } });
+    expect(tx()).toHaveLength(0);
+  });
+
+  it('[FR-071] a past dose is put once; a skip needs If-Match v0', async () => {
+    const out = await skipOccurrence({
+      sub: SUB,
+      ref: doseRef(9),
+      expectedVersion: 0,
+      body: { reason: 'vomi' },
+      now: NOW,
+    });
+    expect(out.occurrence).toMatchObject({ seq: 9, state: 'skipped', skipReason: 'vomi' });
+    expect(out.next).toBeNull();
+    expect(tx()[0]![1]!.Put!.ConditionExpression).toBe('attribute_not_exists(PK)');
+    // M-4 (A7): a dose that is no longer stored cannot match a stale If-Match; it is re-dispatched, not 409.
+    const stale = await skipOccurrence({
+      sub: SUB,
+      ref: doseRef(8),
+      expectedVersion: 3,
+      now: NOW,
+    });
+    expect(stale.occurrence).toMatchObject({ seq: 8, state: 'skipped' });
+  });
+
+  it('[NFR-034] A7: a second loss on the current dose answers 409 VERSION_CONFLICT', async () => {
+    ddb.on(TransactWriteCommand).rejects(cancelled([FAILED, OK, OK, OK]));
+    await expect(
+      doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: NOW }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(tx()).toHaveLength(2); // first pass + the one re-dispatch
+  });
+
+  it('[NFR-010] a pet that is not active refuses a dose mark', async () => {
+    db.pet = { ...db.pet!, status: 'deceased' };
+    await expect(
+      doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: NOW }),
+    ).rejects.toMatchObject({ details: { reason: 'pet_not_active' } });
+  });
+
+  it('[NFR-010] a dose of another owner is a 404', async () => {
+    seedDose(db, { ownerId: OTHER_SUB });
+    await expect(
+      doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: NOW }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('[FR-071] a closed dose: same key replays, another key is a 409, a skipped one is read-only', async () => {
+    db.occurrences[`${DOSE_SERIES}#10`] = makeDoseOcc(10, '2026-12-24', '20:00', {
+      state: 'done',
+      doneKey: doneKeyHash(SUB, KEY),
+      version: 2,
+    });
+    const replay = await doneOccurrence({
+      sub: SUB,
+      ref: doseRef(10),
+      idempotencyKey: KEY,
+      now: NOW,
+    });
+    expect(replay.replay).toBe(true);
+    await expect(
+      doneOccurrence({
+        sub: SUB,
+        ref: doseRef(10),
+        idempotencyKey: 'other-key-0123456789ab',
+        now: NOW,
+      }),
+    ).rejects.toBeInstanceOf(ConflictError);
+    db.occurrences[`${DOSE_SERIES}#10`] = makeDoseOcc(10, '2026-12-24', '20:00', {
+      state: 'skipped',
+    });
+    await expect(
+      doneOccurrence({ sub: SUB, ref: doseRef(10), idempotencyKey: KEY, now: NOW }),
+    ).rejects.toMatchObject({
+      details: { reason: 'occurrence_closed' },
+    });
+  });
+
+  it('[FR-071] the dose occurrence id matches its key', () => {
+    expect(doseOccId(10)).toBe(`${PET}.${DOSE_SERIES}.000010`);
+    expect(makeDoseSeries().kind).toBe('dose');
+  });
+});
+
+describe('[FR-077] appointments: reads and the internal API (CL-10)', () => {
+  beforeEach(() => seedAppointment());
+
+  it('[FR-077] a due appointment offers Snooze, Took place, Cancelled and the record; never Skip or Done', async () => {
+    const out = await getOccurrence(SUB, ref(1), NOW);
+    expect(out.series).toMatchObject({ kind: 'appointment', managed: true });
+    expect(out.actions).toEqual([
+      'snooze',
+      'complete_appointment',
+      'cancel_appointment',
+      'open_record',
+    ]);
+  });
+
+  it('[FR-077] a future appointment cannot be completed yet', async () => {
+    db.occurrences[`${SERIES}#1`] = apptOcc({ dueDate: '2026-12-30' });
+    const out = await getOccurrence(SUB, ref(1), NOW);
+    expect(out.actions).toEqual(['snooze', 'cancel_appointment', 'open_record']);
+  });
+
+  it('[FR-077] Done and Skip on an appointment answer managed_by_record', async () => {
+    await expect(done(1)).rejects.toMatchObject({
+      constructor: ResourceReadOnlyError,
+      details: { reason: 'managed_by_record' },
+    });
+    await expect(
+      skipOccurrence({ sub: SUB, ref: ref(1), expectedVersion: 1, now: NOW }),
+    ).rejects.toMatchObject({ details: { reason: 'managed_by_record' } });
+    expect(tx()).toHaveLength(0);
+  });
+
+  it('[FR-077] loadAppointment returns the series and its single occurrence, or nothing', async () => {
+    expect(await loadAppointment(SUB, PET, SERIES)).toMatchObject({
+      series: { kind: 'appointment' },
+      occurrence: { seq: 1 },
+    });
+    expect(await loadAppointment(OTHER_SUB, PET, SERIES)).toBeUndefined();
+    db.series[SERIES] = makeSeries();
+    expect(await loadAppointment(SUB, PET, SERIES)).toBeUndefined();
+  });
+
+  it('[FR-077] complete closes the occurrence done and ends the series, conditioned on the record (never the version)', () => {
+    const [occ, series] = appointmentCloseItems({
+      sub: SUB,
+      recordId: RECORD_ID,
+      series: makeAppointment(),
+      occurrence: apptOcc(),
+      outcome: 'done',
+      completedOn: '2026-12-24',
+      now: NOW,
+    });
+    expect(occ!.Update!.ConditionExpression).toBe('#state = :pending');
+    expect(occ!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':to': 'done',
+      ':co': '2026-12-24',
+    });
+    expect(String(occ!.Update!.ExpressionAttributeValues![':agenda'])).toMatch(
+      /^AGD#H#2026-12-24#15:00#/,
+    );
+    expect(series!.Update!.ConditionExpression).toBe(
+      'sourceRecordId = :rid AND ownerId = :sub AND #state = :active',
+    );
+    expect(series!.Update!.UpdateExpression).toContain('REMOVE currentSeq, GSI1PK, GSI1SK');
+    expect(series!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':ended': 'ended',
+      ':rid': RECORD_ID,
+    });
+  });
+
+  it('[FR-076] cancel closes the occurrence and the series as cancelled by the user', () => {
+    const [occ, series] = appointmentCloseItems({
+      sub: SUB,
+      recordId: RECORD_ID,
+      series: makeAppointment(),
+      occurrence: apptOcc(),
+      outcome: 'cancelled',
+      now: NOW,
+    });
+    expect(occ!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':to': 'cancelled',
+      ':user': 'user',
+    });
+    expect(series!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':cancelled': 'cancelled',
+      ':user': 'user',
+    });
+  });
+
+  it('[FR-076] reschedule rewrites the series anchor and the occurrence keys, and drops a snooze', () => {
+    const [series, occ] = appointmentRescheduleItems({
+      sub: SUB,
+      recordId: RECORD_ID,
+      series: makeAppointment(),
+      occurrence: apptOcc(),
+      dueDate: '2027-01-05',
+      dueTime: '10:30',
+      now: NOW,
+    });
+    expect(series!.Update!.ConditionExpression).not.toMatch(/version/i);
+    expect(series!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':dd': '2027-01-05',
+      ':dt': '10:30',
+    });
+    expect(occ!.Update!.UpdateExpression).toContain('REMOVE #snoozedUntil');
+    expect(occ!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':lsi': expect.stringContaining('OCC#2027-01-05#') as string,
+      ':agenda': expect.stringContaining('AGD#P#2027-01-05#10:30#') as string,
+    });
+  });
+
+  it('[FR-076] settling a closed appointment deletes its entries; a rescheduled one is re-planned', async () => {
+    db.entries = [{ PK: `USER#${SUB}`, SK: `NE#${PET}#${SERIES}#000001#L001` }];
+    await settleAppointmentEntries({
+      sub: SUB,
+      series: makeAppointment(),
+      occurrence: null,
+      now: NOW,
+    });
+    expect(batchDeletes()).toEqual([`NE#${PET}#${SERIES}#000001#L001`]);
+    ddb.resetHistory();
+    await settleAppointmentEntries({
+      sub: SUB,
+      series: makeAppointment(),
+      occurrence: apptOcc({ dueDate: '2027-01-05' }),
+      now: NOW,
+    });
+    expect(batchPuts().some((sk) => sk.endsWith('#000001#L001'))).toBe(true);
   });
 });

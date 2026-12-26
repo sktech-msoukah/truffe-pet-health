@@ -484,7 +484,7 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
     expect(upload.with?.path).toBe('.tmp/lighthouse/');
   });
 
-  it('[NFR-002] lighthouserc.json asserts the SC-007 budget on /, /sign-in, /app and the 003 pet pages and the 004 calendar with 3 runs', () => {
+  it('[NFR-002] lighthouserc.json asserts the SC-007 budget on /, /sign-in, /app, the 003 pet pages, the 004 calendar and the 005 pet records timeline with 3 runs', () => {
     const rc = JSON.parse(read('lighthouserc.json')) as {
       ci: {
         collect: { url: string[]; numberOfRuns: number; settings: Record<string, unknown> };
@@ -501,6 +501,7 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
       '/app/pets',
       '/app/pets/new',
       '/app/calendar',
+      '/app/pets/01P99999999999999999999999/records',
     ]);
     expect(collect.settings.formFactor).toBe('mobile');
     expect(collect.settings.throttlingMethod).toBe('simulate');

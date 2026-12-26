@@ -44,8 +44,10 @@
     "atTime": "à {time}",
     "petColour": "Couleur de {name}",
     "label": "{title}, {petName}, {category}, {state}, le {date}",
+    "onDate": "le {date}",
     "more": "{count, plural, one {# autre élément} other {# autres éléments}}",
-    "dayLabel": "{date} : {count, plural, =0 {aucun élément} one {# élément} other {# éléments}}"
+    "dayLabel": "{date} : {count, plural, =0 {aucun élément} one {# élément} other {# éléments}}",
+    "dose": "{title}, {dosageText}"
   },
   "loading": "Chargement du calendrier…",
   "error": "Le calendrier n’a pas pu être chargé. Vérifiez votre connexion et réessayez.",
@@ -78,11 +80,20 @@
       "edit": "Modifier",
       "openRecord": "Ouvrir le dossier",
       "cancelSeries": "Annuler le rappel",
-      "deleteSeries": "Supprimer le rappel"
+      "deleteSeries": "Supprimer le rappel",
+      "openAppointment": "Ouvrir le rendez-vous",
+      "openCourse": "Ouvrir le traitement",
+      "given": "Donnée",
+      "skipped": "Ignorée",
+      "tookPlace": "A eu lieu",
+      "didNotTakePlace": "Annulé"
     },
     "actionsLabel": "Actions sur cet élément",
     "notFound": "Cet élément n’existe plus.",
-    "projectedHint": "Cette échéance est calculée d’après la répétition du rappel."
+    "projectedHint": "Cette échéance est calculée d’après la répétition du rappel.",
+    "dosage": "Posologie",
+    "kindLabel": "Type",
+    "record": "Carnet de santé"
   },
   "quickAdd": {
     "title": "Ajouter un rappel",
@@ -105,5 +116,14 @@
   "announce": {
     "loaded": "Calendrier mis à jour : {range}.",
     "filtered": "Filtres appliqués."
+  },
+  "kind": {
+    "reminder": "Rappel",
+    "appointment": "Rendez-vous",
+    "dose": "Prise"
+  },
+  "managed": {
+    "dose": "Géré par un traitement",
+    "appointment": "Géré par une visite vétérinaire"
   }
 }

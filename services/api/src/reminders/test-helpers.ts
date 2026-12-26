@@ -189,3 +189,65 @@ export const conditionFailed = (item?: Record<string, unknown>): Error =>
     name: 'ConditionalCheckFailedException',
     ...(item === undefined ? {} : { Item: wire(item) }),
   });
+
+// ---------------------------------------------------------------------------
+// Dose series (005 CL-09)
+// ---------------------------------------------------------------------------
+
+export const RECORD_ID = '01JDX5K8Q2N3V4W5X6Y7Z8A9BD';
+export const DOSE_SERIES = idFromKey(SUB, 'dose', 'dose-key-0123456789abcdef');
+export const doseOccId = (seq: number): string => occId(seq, DOSE_SERIES);
+export const doseRef = (seq: number): { petId: string; seriesId: string; seq: number } =>
+  ref(seq, DOSE_SERIES);
+
+/**
+ * A course of 2 doses a day (08:00 and 20:00, Europe/Paris) from 2026-12-20 to 2026-12-31. At NOW (2026-12-24 11:00
+ * in Paris) the current dose is seq 10 (the 20:00 dose of 2026-12-24).
+ */
+export const makeDoseSeries = (over: Record<string, unknown> = {}): PlainItem => ({
+  ...buildSeriesItem({
+    sub: SUB,
+    petId: PET,
+    seriesId: DOSE_SERIES,
+    kind: 'dose',
+    title: 'Amoxicilline',
+    category: 'medication',
+    anchorDate: '2026-12-20',
+    recurrence: { type: 'none' },
+    repeatFrom: 'due',
+    leadDays: [0],
+    channels: ['inapp'],
+    sourceRecordId: RECORD_ID,
+    now: '2026-12-19T08:00:00.000Z',
+  }),
+  managedBy: 'record',
+  dosageText: '  1 comprimé matin et soir\n',
+  doseSchedule: { kind: 'times', times: ['08:00', '20:00'] },
+  courseStart: '2026-12-20',
+  courseEnd: '2026-12-31',
+  currentSeq: 10,
+  ...over,
+});
+
+export const makeDoseOcc = (
+  seq: number,
+  dueDate: string,
+  dueTime: string,
+  over: Record<string, unknown> = {},
+): PlainItem => ({
+  ...buildOccurrenceItem({
+    sub: SUB,
+    ref: doseRef(seq),
+    title: 'Amoxicilline',
+    category: 'medication',
+    dueDate,
+    dueTime,
+    now: '2026-12-24T07:00:00.000Z',
+  }),
+  ...over,
+});
+
+/** The seeded fixture: the course of `makeDoseSeries` with its pending current dose. */
+export const seedDose = (db: Db, seriesOver: Record<string, unknown> = {}): void => {
+  seed(db, makeDoseSeries(seriesOver), makeDoseOcc(10, '2026-12-24', '20:00'));
+};

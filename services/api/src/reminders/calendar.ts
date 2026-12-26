@@ -19,7 +19,7 @@ import {
 import { GSI1_PREFIX, MAIN_INDEX, keys } from '@truffe-pet-health/shared/model/keys';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import { REMINDER_FIELD_LIMITS } from '@truffe-pet-health/shared/reminders/limits';
-import { expandSeries } from '@truffe-pet-health/shared/time/index';
+import { expandDoses, expandSeries } from '@truffe-pet-health/shared/time/index';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import type { PlainItem } from '../platform/ddb-errors.ts';
 import { ok } from '../platform/http.ts';
@@ -27,19 +27,22 @@ import { logger } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
 import { REMINDER_WRITE_RATE_LIMIT } from './rate-limits.ts';
 import { readOwnerContext } from '../platform/owner-context.ts';
+import { dosePlanOf } from './doses.ts';
 import {
   asArray,
   petColourIndex,
   seriesIdOf,
+  seriesKindOf,
   seriesSchedule,
   toOccurrenceView,
+  toProjectedDoseView,
   toProjectedView,
 } from './view.ts';
 
 /** AP-17: at most this many pages per query. */
 export const CALENDAR_MAX_PAGES = 5;
 
-interface Paged {
+export interface Paged {
   items: PlainItem[];
   /** False when the page bound stopped the query. */
   complete: boolean;
@@ -69,13 +72,18 @@ async function queryGsi1(
   return { items, complete: false };
 }
 
-const agendaRange = (sub: string, prefix: string, from: string, to: string): Promise<Paged> =>
+export const agendaRange = (
+  sub: string,
+  prefix: string,
+  from: string,
+  to: string,
+): Promise<Paged> =>
   queryGsi1(sub, 'GSI1PK = :pk AND GSI1SK BETWEEN :lo AND :hi', {
     ':lo': `${prefix}${from}`,
     ':hi': `${prefix}${to}#~`,
   });
 
-const prefixed = (sub: string, prefix: string): Promise<Paged> =>
+export const prefixed = (sub: string, prefix: string): Promise<Paged> =>
   queryGsi1(sub, 'GSI1PK = :pk AND begins_with(GSI1SK, :prefix)', { ':prefix': prefix });
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -147,9 +155,15 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
   const toCalendarItem = (view: OccurrenceView, series: PlainItem | undefined): CalendarItem => {
     const pet = petById.get(view.petId)!;
     const recurrence = series?.recurrence as { type?: string } | undefined;
+    // 005 (CL-18): the kind comes from the active series (a closed occurrence of an ended series stays a reminder).
+    const kind = series === undefined ? 'reminder' : seriesKindOf(series);
+    const sourceRecordId =
+      typeof series?.sourceRecordId === 'string' && series.sourceRecordId !== ''
+        ? series.sourceRecordId
+        : null;
     return {
       id: view.occurrenceId,
-      kind: 'reminder',
+      kind,
       occurrenceId: view.occurrenceId,
       seriesId: view.seriesId,
       petId: view.petId,
@@ -163,10 +177,12 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
       snoozedUntil: view.snoozedUntil ?? null,
       projected: view.projected,
       recurring: recurrence?.type === 'every',
-      sourceRecordId:
-        typeof series?.sourceRecordId === 'string' && series.sourceRecordId !== ''
-          ? series.sourceRecordId
-          : null,
+      sourceRecordId,
+      ...(sourceRecordId !== null && kind !== 'reminder' ? { recordId: sourceRecordId } : {}),
+      // Verbatim (FR-073).
+      ...(kind === 'dose' && typeof series?.dosageText === 'string'
+        ? { dosageText: series.dosageText }
+        : {}),
       version: view.version,
     };
   };
@@ -185,6 +201,25 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
 
   for (const [seriesId, series] of seriesById) {
     if (!keep(String(series.petId), String(series.category))) continue;
+    if (seriesKindOf(series) === 'dose') {
+      // Doses never move: the stored ones (current dose, marked doses) are skipped in the projection (CL-18).
+      const plan = dosePlanOf(series);
+      const stored = storedSeqs.get(seriesId) ?? new Set<number>();
+      const doses = expandDoses(
+        plan.schedule,
+        plan.start,
+        plan.courseEnd,
+        from,
+        to,
+        REMINDER_FIELD_LIMITS.calendarMaxItems,
+      );
+      for (const dose of doses) {
+        if (stored.has(dose.seq)) continue;
+        const view = toProjectedDoseView(series, dose.seq, dose, today);
+        if (!byId.has(view.occurrenceId)) byId.set(view.occurrenceId, toCalendarItem(view, series));
+      }
+      continue;
+    }
     const projected = expandSeries(seriesSchedule(series), from, to, {
       today,
       startSeq: Number(series.currentSeq) + 1,

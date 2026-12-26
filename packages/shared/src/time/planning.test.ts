@@ -243,3 +243,38 @@ describe('computeSend and leadSegment', () => {
     expect(leadSegment('SNOOZE')).toBe('S001');
   });
 });
+
+describe('planEntries by series kind (005)', () => {
+  const input = (over: Partial<PlanInput> = {}): PlanInput => ({
+    occurrence: { dueDate: '2027-03-28', dueTime: '02:30' },
+    leadDays: [0, 1, 7],
+    channels: ['inapp', 'email'],
+    timeZone: 'Europe/Paris',
+    sendTime: '09:00',
+    now: new Date('2027-03-27T10:00:00Z'),
+    ...over,
+  });
+
+  it('[FR-072] [NFR-023] a dose plans only lead 0 at the dose time (gap moved forward)', () => {
+    const r = planEntries(input({ seriesKind: 'dose' }));
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ segment: 'L000', timed: true, slot: '2027-03-28T01:30' });
+  });
+
+  it('[FR-072] a dose without a time is refused', () => {
+    expect(() =>
+      planEntries(input({ seriesKind: 'dose', occurrence: { dueDate: '2027-03-28' } })),
+    ).toThrow(RangeError);
+  });
+
+  it('[FR-076] an appointment keeps its leads and drops F1 and F7', () => {
+    const r = planEntries(
+      input({ seriesKind: 'appointment', now: new Date('2027-03-01T10:00:00Z') }),
+    );
+    expect(r.map((e) => e.segment)).toEqual(['L007', 'L001', 'L000']);
+  });
+
+  it('[FR-098] the default kind still plans F1 and F7', () => {
+    expect(planEntries(input()).map((e) => e.segment)).toContain('F001');
+  });
+});

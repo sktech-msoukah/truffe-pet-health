@@ -243,3 +243,50 @@ describe('[FR-090] [FR-091] [FR-096] [FR-083] [FR-103] contract issue codes reac
     }
   });
 });
+
+// 005: every custom refine of records.ts carries `params.code` that is a ValidationIssue code of the 005 contract.
+describe('[FR-062] [FR-070] 005 record issue codes reach the wire (D19)', () => {
+  const med = {
+    category: 'medication',
+    medication: 'M',
+    dosageText: 'd',
+    schedule: { kind: 'times', times: ['08:00', '08:10'] },
+    start: '2026-03-01',
+    end: { type: 'until', date: '2026-02-01' },
+  };
+  const cases: [string, unknown, string][] = [
+    [
+      'dup valence',
+      { category: 'vaccination', date: '2026-03-01', valences: ['lyme', 'lyme'] },
+      'duplicate_valence',
+    ],
+    [
+      'from before date',
+      { category: 'vaccination', date: '2026-03-01', valences: ['lyme'], validFrom: '2026-01-01' },
+      'valid_from_before_date',
+    ],
+    ['times too close', med, 'times_too_close'],
+    ['end before start', med, 'end_before_start'],
+    ['bad category', { categories: 'zzz' }, 'invalid_category'],
+  ];
+  for (const [name, input, expected] of cases) {
+    it(`[FR-062] ${name} gives \`${expected}\``, async () => {
+      const m = await import('./records.ts');
+      const schema = name === 'bad category' ? m.TimelineQuerySchema : m.RecordCreateSchema;
+      const r = schema.safeParse(input);
+      expect(r.success).toBe(false);
+      const wired = r.error!.issues.map(wire);
+      expect(wired).toContain(expected);
+      expect(wired).not.toContain('custom');
+    });
+  }
+
+  it('[FR-062] source check: every code named in records.ts is in RECORD_ISSUE_CODES', async () => {
+    const m = await import('./records.ts');
+    const known = new Set<string>(m.RECORD_ISSUE_CODES);
+    const src = readFileSync(new URL('./records.ts', import.meta.url), 'utf8');
+    for (const re of [/addIssue\(\s*ctx,\s*'([a-z_]+)'/g, /code\('([a-z_]+)'\)/g]) {
+      for (const x of src.matchAll(re)) expect(known.has(x[1]!), x[1]).toBe(true);
+    }
+  });
+});

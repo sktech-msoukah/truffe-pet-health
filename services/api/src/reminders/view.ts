@@ -82,12 +82,22 @@ export function seriesSchedule(series: PlainItem): SeriesSchedule {
 
 export const seriesIdOf = (series: PlainItem): string => String(series.SK).slice('RSER#'.length);
 
+export type StoredSeriesKind = 'reminder' | 'dose' | 'appointment';
+
+/** The kind of a stored series (004 items have none: `reminder`). */
+export const seriesKindOf = (series: PlainItem): StoredSeriesKind =>
+  series.kind === 'dose' || series.kind === 'appointment' ? series.kind : 'reminder';
+
+/** Record-managed series (dose, appointment): the 004 edit, split, cancel and delete routes refuse them (CL-09, CL-10). */
+export const isManagedSeries = (series: PlainItem): boolean =>
+  series.managedBy === 'record' || seriesKindOf(series) !== 'reminder';
+
 export function toSeriesView(item: PlainItem): ReminderSeriesView {
   const recurrence = storedRecurrence(item);
   const view: Contract<ReminderSeriesView> = {
     seriesId: seriesIdOf(item),
     petId: String(item.petId),
-    kind: 'reminder',
+    kind: seriesKindOf(item),
     title: String(item.title),
     category: item.category as ReminderSeriesView['category'],
     anchorDate: String(item.anchorDate),
@@ -105,6 +115,16 @@ export function toSeriesView(item: PlainItem): ReminderSeriesView {
   if (dueTime !== undefined) view.dueTime = dueTime;
   const notes = str(item.notes);
   if (notes !== undefined) view.notes = notes;
+  if (isManagedSeries(item)) view.managed = true;
+  if (seriesKindOf(item) === 'dose') {
+    view.doseSchedule = item.doseSchedule as ReminderSeriesView['doseSchedule'];
+    const courseStart = str(item.courseStart);
+    if (courseStart !== undefined) view.courseStart = courseStart;
+    const courseEnd = str(item.courseEnd);
+    if (courseEnd !== undefined) view.courseEnd = courseEnd;
+    // Verbatim: never trimmed or normalised (FR-073, D19).
+    if (typeof item.dosageText === 'string') view.dosageText = item.dosageText;
+  }
   const source = str(item.sourceRecordId);
   if (source !== undefined) view.sourceRecordId = source;
   const split = item.splitFrom as { seriesId?: string; seq?: number } | undefined;
@@ -161,6 +181,8 @@ export function toOccurrenceView(
   if (snoozedUntil !== undefined) view.snoozedUntil = snoozedUntil;
   const completedOn = str(item.completedOn);
   if (completedOn !== undefined) view.completedOn = completedOn;
+  const completedAt = str(item.completedAt);
+  if (completedAt !== undefined) view.completedAt = completedAt;
   const skipReason = str(item.skipReason);
   if (skipReason !== undefined) view.skipReason = skipReason;
   const notes = str(item.notes) ?? (series === undefined ? undefined : str(series.notes));
@@ -203,6 +225,20 @@ export function toProjectedView(
   return view;
 }
 
+/** A projected dose (not stored): version 0, state from its date (a dose is never snoozed or overridden). */
+export function toProjectedDoseView(
+  series: PlainItem,
+  seq: number,
+  slot: { dueDate: string; dueTime: string },
+  today: string,
+): OccurrenceView {
+  return {
+    ...toProjectedView(series, seq, slot.dueDate, today),
+    category: 'medication',
+    dueTime: slot.dueTime,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Actions and record prefill
 // ---------------------------------------------------------------------------
@@ -216,11 +252,35 @@ export interface ActionContext {
   /** Pet not active: read-only (CL-01). */
   readOnly: boolean;
   hasSourceRecord: boolean;
+  /** Kind of the series (default `reminder`). */
+  kind?: StoredSeriesKind;
+  /** Dose: the dose can be marked now (`past` or `current` and dated today or earlier). */
+  markable?: boolean;
+  /** Appointment: the appointment day has come (`complete_appointment` is allowed from that day). */
+  due?: boolean;
 }
 
 /** Actions that apply to the state (CL-16: the ones that do not apply are not shown). */
 export function occurrenceActions(ctx: ActionContext): OccurrenceActionName[] {
   const actions: OccurrenceActionName[] = [];
+  const kind = ctx.kind ?? 'reminder';
+  if (kind === 'dose') {
+    // Given / Skipped only on a dose that can be marked; the course is managed through its record (CL-09).
+    if (!ctx.readOnly && ctx.markable === true && ctx.state === 'pending')
+      actions.push('done', 'skip');
+    actions.push('open_course');
+    return actions;
+  }
+  if (kind === 'appointment') {
+    if (!ctx.readOnly && ctx.state === 'pending') {
+      if (ctx.current) actions.push('snooze');
+      if (ctx.current && ctx.snoozed) actions.push('unsnooze');
+      if (ctx.due === true) actions.push('complete_appointment');
+      actions.push('cancel_appointment');
+    }
+    if (ctx.hasSourceRecord) actions.push('open_record');
+    return actions;
+  }
   if (!ctx.readOnly) {
     if (ctx.state === 'pending') {
       if (ctx.current) actions.push('done', 'snooze');
@@ -249,4 +309,26 @@ export function recordPrefillFor(
     title: String(occurrence.title),
     reminderSeriesId: seriesId,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Record summary of an occurrence detail (005)
+// ---------------------------------------------------------------------------
+
+/** `OccurrenceDetail.record` from the stored record item and the series snapshots (the dosage is verbatim). */
+export function toRecordSummary(
+  record: PlainItem,
+  series: PlainItem,
+): NonNullable<OccurrenceDetail['record']> {
+  const recordId = String(record.SK).slice('REC#'.length);
+  const summary: NonNullable<OccurrenceDetail['record']> = {
+    recordId,
+    category: typeof record.category === 'string' ? record.category : String(series.category),
+    title: String(series.title),
+  };
+  if (seriesKindOf(series) === 'dose' && typeof series.dosageText === 'string') {
+    summary.dosageText = series.dosageText;
+  }
+  if (typeof record.status === 'string') summary.status = record.status;
+  return summary;
 }

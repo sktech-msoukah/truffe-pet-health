@@ -146,8 +146,31 @@ export type EntityType = (typeof ENTITY_TYPES)[number];
 // ---------------------------------------------------------------------------
 
 export type PetStatus = 'active' | 'deceased' | 'rehomed' | 'deleting';
-export type HealthRecordCategory =
-  'vaccination' | 'antiparasitic' | 'medication' | 'visit' | 'condition';
+/** Health record categories (005, FR-062 to FR-078). Order is the display order of the filter chips. */
+export const HEALTH_RECORD_CATEGORIES = [
+  'vaccination',
+  'antiparasitic',
+  'medication',
+  'visit',
+  'condition',
+] as const;
+export type HealthRecordCategory = (typeof HEALTH_RECORD_CATEGORIES)[number];
+/** Kinds of ReminderSeries: `dose` and `appointment` are record-managed (005, data-model v1.8). */
+export const SERIES_KIND_VALUES = ['reminder', 'dose', 'appointment'] as const;
+export type SeriesKind = (typeof SERIES_KIND_VALUES)[number];
+/**
+ * Scopes passed to `idFromKey(sub, scope, key)` for deterministic ids. 005 adds `record` and `dose`
+ * (the dose series id uses `<recordId>` as key). Scopes with a suffix (`weight#<petId>`) keep their prefix here.
+ */
+export const ID_SCOPES = {
+  pet: 'pet',
+  passport: 'passport',
+  weight: 'weight',
+  reminder: 'reminder',
+  record: 'record',
+  dose: 'dose',
+} as const;
+export type IdScope = (typeof ID_SCOPES)[keyof typeof ID_SCOPES];
 export type ReminderCategory =
   'vaccination' | 'antiparasitic' | 'medication' | 'appointment' | 'travel' | 'weight' | 'other';
 export type OccurrenceState = 'pending' | 'done' | 'skipped' | 'cancelled';
@@ -928,7 +951,11 @@ export const gsi2 = {
     GSI2PK: `IMPEXP#${dateSeg(expiryDate, 'expiryDate')}`,
     GSI2SK: seg(importId, 'importId'),
   }),
-  /** Planned appointment day (FR-077 follow-up job), on visit records with status 'planned'. */
+  /**
+   * Planned appointment day (FR-077 follow-up job), on visit records with status 'planned'.
+   * @deprecated unused since 005 (data-model v1.8): FR-077 reads the appointment series' pending occurrence
+   * through GSI1 `AGD#P#`. Nothing writes the `APPT#` bucket.
+   */
   appointmentDue: (date: string, ownerSub: string, petId: string, recordId: string): Gsi2Key => ({
     GSI2PK: `APPT#${dateSeg(date)}`,
     GSI2SK: `${seg(ownerSub, 'sub')}#${seg(petId, 'petId')}#${seg(recordId, 'recordId')}`,

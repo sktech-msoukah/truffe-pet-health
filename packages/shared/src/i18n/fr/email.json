@@ -133,5 +133,16 @@
     "footer": "Vous recevez cet e-mail car les rappels par e-mail sont activés sur votre compte Truffe.",
     "link": "Se désabonner des rappels par e-mail",
     "manageHint": "Vous pouvez aussi modifier vos préférences dans Truffe, à tout moment."
+  },
+  "dose": {
+    "subject": "Truffe : prise de {title} pour {petName}",
+    "title": "C’est l’heure d’une prise",
+    "intro": "Une prise est prévue pour {petName}.",
+    "medication": "Médicament : {title}",
+    "dosage": "Posologie : {dosageText}",
+    "dueAt": "Prévue le {date} à {time}",
+    "disc5": "« Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses. »",
+    "openItem": "Ouvrir dans Truffe",
+    "manage": "Gérer mes préférences de notification"
   }
 }

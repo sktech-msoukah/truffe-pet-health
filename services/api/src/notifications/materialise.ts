@@ -18,6 +18,7 @@ import {
 import {
   SK_PREFIX,
   TTL_SECONDS,
+  decodeOccurrenceRef,
   encodeOccurrenceRef,
   gsi2,
   keys,
@@ -28,8 +29,14 @@ import {
 } from '@truffe-pet-health/shared/model/keys';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import { computeSend, shiftDate } from '@truffe-pet-health/shared/time/index';
-import { planEntries, type PlanOccurrence } from '@truffe-pet-health/shared/time/index';
+import {
+  planEntries,
+  type PlanOccurrence,
+  type PlanSeriesKind,
+} from '@truffe-pet-health/shared/time/index';
+import type { PlainItem } from '../platform/ddb-errors.ts';
 import { DEFAULT_TIME_ZONE } from '../platform/owner-context.ts';
+import { buildDoseEntryItem } from '../reminders/doses.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { ServiceUnavailableError } from '../platform/errors.ts';
 import { logger } from '../platform/logger.ts';
@@ -93,6 +100,13 @@ export interface OccurrenceEntryInput {
   channels: readonly string[];
   profile: PlanningProfile;
   now: Date;
+  /**
+   * Kind of the owning series (005 CL-09, CL-10), default `reminder`. `appointment`: no F1/F7 follow-ups. `dose`: the
+   * single lead-0 entry, built by the dose engine (`doseSeries` is then required).
+   */
+  seriesKind?: PlanSeriesKind | undefined;
+  /** The stored dose series (only for `seriesKind: 'dose'`): the schedule that `doseSendSlot` needs (A3). */
+  doseSeries?: PlainItem | undefined;
 }
 
 export type EntryItem = Record<string, unknown> & { PK: string; SK: string };
@@ -101,6 +115,13 @@ export type EntryItem = Record<string, unknown> & { PK: string; SK: string };
 export function buildEntryItems(input: OccurrenceEntryInput): EntryItem[] {
   const { sub, petId, seriesId, seq, profile, now } = input;
   const ref = { petId, seriesId, seq };
+  if (input.seriesKind === 'dose') {
+    // The dose branch has ONE source: `buildDoseEntryItem` (`doseSendSlot`, A3). Plain `localToUtc` slots would not be
+    // strictly increasing across a DST gap.
+    if (input.doseSeries === undefined) throw new RangeError('a dose entry needs its series');
+    const dose = buildDoseEntryItem({ sub, series: input.doseSeries, seq, profile, now });
+    return dose === null ? [] : [dose];
+  }
   const planned = planEntries({
     occurrence: input.occurrence,
     leadDays: input.leadDays,
@@ -108,6 +129,7 @@ export function buildEntryItems(input: OccurrenceEntryInput): EntryItem[] {
     timeZone: profile.timeZone,
     sendTime: profile.sendTime,
     now,
+    ...(input.seriesKind === undefined ? {} : { seriesKind: input.seriesKind }),
   });
   return planned.map((p) => {
     const key = keys.notificationEntry(sub, ref, p.lead);
@@ -131,6 +153,36 @@ export function buildEntryItems(input: OccurrenceEntryInput): EntryItem[] {
       version: 1,
     };
   });
+}
+
+export interface DoseSend {
+  sendAt: Date;
+  sendAtUtc: string;
+  slot: string;
+}
+
+/** Projection of a series that a dose re-plan needs (`buildDoseEntryItem` reads these attributes). */
+export const DOSE_SERIES_PROJECTION =
+  'PK, SK, petId, #kind, doseSchedule, courseStart, anchorDate, courseEnd, channels';
+
+/**
+ * Send instant and slot of dose `seq` for a (new) profile, from the dose engine's own builder (A3), for the lazy and
+ * the batch re-plan. The builder is asked with the epoch as its clock so that it never drops a slot that is already
+ * past: the caller decides what to do with a past slot (TOO_LATE, catch-up). Null past the course end.
+ */
+export function doseSendOf(
+  sub: string,
+  series: PlainItem,
+  seq: number,
+  profile: PlanningProfile,
+): DoseSend | null {
+  const item = buildDoseEntryItem({ sub, series, seq, profile, now: new Date(0) });
+  if (item === null) return null;
+  return {
+    sendAt: new Date(String(item.sendAtUtc)),
+    sendAtUtc: String(item.sendAtUtc),
+    slot: String(item.slot),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -438,10 +490,52 @@ export const REPLAN_MAX_ENTRIES = 200;
 
 interface PendingEntry {
   SK: string;
+  occurrenceId?: string;
   slot: string;
   localDate: string;
   localTime?: string;
   computedWith?: { timeZone?: string; sendTime?: string };
+}
+
+const isLeadZero = (sk: string): boolean => sk.endsWith('#L000');
+
+/**
+ * The stored dose series behind the lead-0 entries of a batch (one consistent GetItem per distinct series, only for the
+ * entries that can be a dose entry). A missing or non-dose series is left out of the map.
+ */
+async function readDoseSeries(entries: readonly PendingEntry[]): Promise<Map<string, PlainItem>> {
+  const found = new Map<string, PlainItem>();
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (entry.occurrenceId === undefined || !isLeadZero(entry.SK)) continue;
+    const ref = decodeOccurrenceRef(entry.occurrenceId);
+    if (seen.has(ref.seriesId)) continue;
+    seen.add(ref.seriesId);
+    const res = await getDocClient().send(
+      new GetCommand({
+        TableName: mainTableName(),
+        Key: keys.reminderSeries(ref.petId, ref.seriesId),
+        ProjectionExpression: DOSE_SERIES_PROJECTION,
+        ExpressionAttributeNames: { '#kind': 'kind' },
+        ConsistentRead: true,
+      }),
+    );
+    const item = res?.Item as PlainItem | undefined;
+    if (item?.kind === 'dose') found.set(ref.seriesId, item);
+  }
+  return found;
+}
+
+function doseSendFor(
+  sub: string,
+  series: ReadonlyMap<string, PlainItem>,
+  entry: PendingEntry,
+  profile: PlanningProfile,
+): DoseSend | null {
+  if (entry.occurrenceId === undefined || !isLeadZero(entry.SK)) return null;
+  const ref = decodeOccurrenceRef(entry.occurrenceId);
+  const stored = series.get(ref.seriesId);
+  return stored === undefined ? null : doseSendOf(sub, stored, ref.seq, profile);
 }
 
 /**
@@ -466,7 +560,7 @@ export async function replanUser(
         TableName: mainTableName(),
         KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
         FilterExpression: '#status = :pending',
-        ProjectionExpression: 'SK, #slot, localDate, #localTime, computedWith',
+        ProjectionExpression: 'SK, occurrenceId, #slot, localDate, #localTime, computedWith',
         ExpressionAttributeNames: {
           '#status': 'status',
           '#slot': 'slot',
@@ -486,11 +580,14 @@ export async function replanUser(
     if (startKey === undefined || found.length >= (options.maxEntries ?? REPLAN_MAX_ENTRIES)) break;
   }
 
-  const planned = found
-    .slice(0, options.maxEntries ?? REPLAN_MAX_ENTRIES)
+  const batch = found.slice(0, options.maxEntries ?? REPLAN_MAX_ENTRIES);
+  const doseSeries = await readDoseSeries(batch);
+  const planned = batch
     .map((entry) => ({
       entry,
-      send: computeSend(entry.localDate, entry.localTime ?? profile.sendTime, profile.timeZone),
+      send:
+        doseSendFor(sub, doseSeries, entry, profile) ??
+        computeSend(entry.localDate, entry.localTime ?? profile.sendTime, profile.timeZone),
     }))
     .sort((a, b) => a.send.sendAt.getTime() - b.send.sendAt.getTime());
 

@@ -32,6 +32,8 @@ const DEAD_ENDPOINT = 'http://127.0.0.1:9';
 export const REQUIRED_MARKERS = {
   '-api-account': ['reminders.preferences-listener'],
   '-api-pets': ['reminders.pet-status-listener'],
+  '-api-records': ['records.hooks-registered'],
+  '-notification-sweep': ['notifications.dose-chain-hook'],
 };
 
 async function child(file, handlerName) {

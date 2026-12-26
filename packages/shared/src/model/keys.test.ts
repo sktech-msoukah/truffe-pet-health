@@ -5,6 +5,9 @@ import {
   DATA_REGISTRY,
   ENTITY_TYPES,
   GSI1_PREFIX,
+  HEALTH_RECORD_CATEGORIES,
+  ID_SCOPES,
+  SERIES_KIND_VALUES,
   KeyFormatError,
   type ProfileStatus,
   type RegistryEntry,
@@ -777,5 +780,32 @@ describe('[FR-094] [FR-100] [FR-101] [FR-085] 004 key deltas', () => {
   it('[FR-100] notificationIdAt rejects an invalid instant or an empty key', () => {
     expect(() => notificationIdAt('not a date', 'k')).toThrow(KeyFormatError);
     expect(() => notificationIdAt('2026-11-24T08:00:00Z', '')).toThrow(KeyFormatError);
+  });
+});
+
+describe('[FR-062] [FR-080] [FR-078] 005 key deltas (data-model v1.8)', () => {
+  it('[FR-080] categories are the five record categories, in chip order', () => {
+    expect([...HEALTH_RECORD_CATEGORIES]).toEqual([
+      'vaccination',
+      'antiparasitic',
+      'medication',
+      'visit',
+      'condition',
+    ]);
+  });
+  it('[FR-080] every category builds an LSI2 key', () => {
+    for (const c of HEALTH_RECORD_CATEGORIES)
+      expect(lsi2.recordByCategory(c, '2026-11-28', 'r1').LSI2SK).toBe(`REC#${c}#2026-11-28#r1`);
+  });
+  it('[FR-073] series kinds include the record-managed dose and appointment', () => {
+    expect([...SERIES_KIND_VALUES]).toEqual(['reminder', 'dose', 'appointment']);
+  });
+  it('[FR-062] id scopes gain record and dose and stay distinct', () => {
+    expect(ID_SCOPES.record).toBe('record');
+    expect(ID_SCOPES.dose).toBe('dose');
+    expect(new Set(Object.values(ID_SCOPES)).size).toBe(Object.values(ID_SCOPES).length);
+  });
+  it('[FR-077] gsi2.appointmentDue still builds a key (deprecated, unused)', () => {
+    expect(gsi2.appointmentDue('2026-12-01', SUB, PET, 'r1').GSI2PK).toBe('APPT#2026-12-01');
   });
 });

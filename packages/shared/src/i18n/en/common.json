@@ -19,7 +19,8 @@
     "settings": "Settings",
     "signOut": "Sign out",
     "calendar": "Calendar",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "dashboard": "Home"
   },
   "language": {
     "switcherLabel": "Choose language",

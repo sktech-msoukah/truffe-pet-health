@@ -72,6 +72,36 @@ afterEach(() => {
   delete document.elementFromPoint;
 });
 
+describe('useDragReschedule managed kinds', () => {
+  it('[FR-071] [FR-076] dose and appointment items are not draggable', () => {
+    function Probe(): ReactElement {
+      const drag = useDragReschedule();
+      return (
+        <div>
+          {['reminder', 'dose', 'appointment'].map((kind) => (
+            <button key={kind} type="button" {...drag.getItemProps({ ...open, kind })}>
+              {kind}
+            </button>
+          ))}
+        </div>
+      );
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Probe />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'reminder' })).toHaveAttribute(
+      'data-draggable',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'dose' })).not.toHaveAttribute('data-draggable');
+    expect(screen.getByRole('button', { name: 'appointment' })).not.toHaveAttribute(
+      'data-draggable',
+    );
+  });
+});
+
 describe('useDragReschedule', () => {
   it('[FR-088] marks open items draggable and gives closed items nothing', () => {
     setup();

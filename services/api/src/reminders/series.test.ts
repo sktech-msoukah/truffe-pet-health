@@ -35,8 +35,13 @@ import {
   OK,
   OTHER_SUB,
   PET,
+  RECORD_ID,
   SERIES,
   SUB,
+  DOSE_SERIES,
+  makeDoseOcc,
+  makeDoseSeries,
+  seedDose,
   cancelled,
   conditionFailed,
   installDb,
@@ -548,5 +553,83 @@ describe('deleteSeries (004-G)', () => {
       .find((i) => i.ExpressionAttributeValues?.[':prefix'] === `OCC#${SERIES}#`)!;
     expect(q.ExpressionAttributeValues).toMatchObject({ ':pk': `PET#${PET}` });
     expect(ddb.commandCalls(GetCommand).length).toBeGreaterThan(0);
+  });
+});
+
+describe('[FR-071] [FR-076] managed series (CL-09, CL-10)', () => {
+  it('[FR-076] an appointment series is created managed by its record, with no follow-ups requested', async () => {
+    const out = await createSeries({
+      sub: SUB,
+      idempotencyKey: 'appointment-key-0123456789',
+      kind: 'appointment',
+      body: {
+        petId: PET,
+        title: 'Contrôle annuel',
+        category: 'appointment',
+        dueDate: '2026-12-31',
+        dueTime: '15:00',
+        recurrence: { type: 'none' },
+        repeatFrom: 'completion',
+        leadDays: [1],
+        channels: ['inapp', 'email'],
+        sourceRecordId: RECORD_ID,
+      },
+      now: NOW,
+    });
+    expect(out.series).toMatchObject({
+      kind: 'appointment',
+      managed: true,
+      sourceRecordId: RECORD_ID,
+    });
+    const put = tx()[0]![1]!.Put!.Item as Record<string, unknown>;
+    expect(put).toMatchObject({
+      kind: 'appointment',
+      managedBy: 'record',
+      category: 'appointment',
+    });
+    expect(
+      batchItems().some((r) =>
+        String((r.PutRequest?.Item as { SK?: string })?.SK).endsWith('#L001'),
+      ),
+    ).toBe(true);
+  });
+
+  it('[FR-071] the 004 cancel and delete routes answer managed_by_record on a dose series', async () => {
+    seedDose(db);
+    await expect(
+      cancelSeries({ sub: SUB, seriesId: DOSE_SERIES, expectedVersion: 1, now: NOW }),
+    ).rejects.toMatchObject({
+      constructor: ResourceReadOnlyError,
+      details: { reason: 'managed_by_record' },
+    });
+    await expect(
+      deleteSeries({ sub: SUB, seriesId: DOSE_SERIES, expectedVersion: 1 }),
+    ).rejects.toMatchObject({ details: { reason: 'managed_by_record' } });
+    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(0);
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-071] the record layer bypasses the guard and needs no version (a chain step bumps it)', async () => {
+    seedDose(db, { version: 7 });
+    db.occurrences[`${DOSE_SERIES}#9`] = makeDoseOcc(9, '2026-12-24', '08:00', { state: 'done' });
+    const out = await deleteSeries({ sub: SUB, seriesId: DOSE_SERIES, internal: true });
+    expect(out).toEqual({ status: 'deleted' });
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+    seedDose(db, { version: 7 });
+    await cancelSeries({
+      sub: SUB,
+      seriesId: DOSE_SERIES,
+      internal: true,
+      now: NOW,
+    });
+    const marks = ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input);
+    expect(marks[0]!.ExpressionAttributeValues).toMatchObject({ ':cancelled': 'cancelled' });
+  });
+
+  it('[FR-099] the pet listener still cancels dose and appointment series (no guard)', async () => {
+    seedDose(db);
+    const out = await cancelSeriesForPet(SUB, PET, NOW);
+    expect(out.cancelledSeries).toBe(1);
+    expect(makeDoseSeries().kind).toBe('dose');
   });
 });

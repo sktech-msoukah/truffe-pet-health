@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useUserFormat } from '../../account/useUserFormat.ts';
 import { usePet } from '../../api/pets.ts';
+import { recordErrorState, useCancelAppointment, useRecord } from '../../api/records.ts';
 import {
   reminderErrorState,
   useCancelReminder,
@@ -24,6 +25,7 @@ import {
   Button,
   DescriptionList,
   Dialog,
+  Disc5Notice,
   UserText,
   type DescriptionItem,
 } from '../../components/ui/index.ts';
@@ -37,15 +39,7 @@ export interface DetailPanelProps {
   onClose: () => void;
 }
 
-/**
- * OQ-5: the record-prefill offer (FR-093) stays hidden until feature 005 ships the record form. Build-time flag
- * `VITE_FEATURE_RECORDS=true` turns it on (flag `records`).
- */
-export function recordsAvailable(): boolean {
-  return import.meta.env.VITE_FEATURE_RECORDS === 'true';
-}
-
-type Sub = 'reschedule' | 'skip' | 'scope' | 'cancel' | 'delete' | null;
+type Sub = 'reschedule' | 'skip' | 'scope' | 'cancel' | 'delete' | 'cancel_appointment' | null;
 
 function OfferAlert({
   offer,
@@ -86,6 +80,7 @@ function PetName({ petId }: { petId: string }): ReactElement | null {
 export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactElement {
   const { t } = useTranslation('calendar');
   const { t: tr } = useTranslation('reminders');
+  const { t: tRecords } = useTranslation('records');
   const format = useUserFormat();
   const navigate = useNavigate();
   const query = useOccurrence(occurrenceId);
@@ -109,6 +104,7 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
   const unsnooze = useUnsnoozeOccurrence();
   const skip = useSkipOccurrence();
   const reschedule = useRescheduleOccurrence();
+  const cancelAppointment = useCancelAppointment();
 
   const failure = (e: unknown): string => {
     const state = reminderErrorState(e);
@@ -148,6 +144,54 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
     void navigate(`/app/reminders/${occ.seriesId}/edit?${params.toString()}`);
   };
 
+  const kind = detail?.series.kind ?? 'reminder';
+  const managed = kind === 'dose' || kind === 'appointment';
+  // The health record behind the item (005): the summary of the detail, else the series' source record.
+  const recordId = detail?.record?.recordId ?? detail?.series.sourceRecordId ?? undefined;
+  const wantsRecord = has('cancel_appointment');
+  const appointmentRecord = useRecord(occ?.petId ?? '', wantsRecord ? recordId : undefined);
+
+  const openRecord = (): void => {
+    if (!occ || !recordId) return;
+    void navigate(`/app/pets/${occ.petId}/records/${recordId}`);
+  };
+  const appointmentFailure = (e: unknown): string => {
+    const state = recordErrorState(e);
+    if (state.kind === 'version_conflict') return tr('actionConflict');
+    if (state.kind === 'read_only') return t('drag.readOnly');
+    if (state.kind === 'not_found') return t('detail.notFound');
+    return tr('actionFailed');
+  };
+  const afterAppointment = (text: string): void => {
+    setMessage(text);
+    setSub(null);
+    void query.refetch();
+  };
+  // CL-10 / R-18: "Took place" opens the visit completion form, prefilled on the record page, to confirm.
+  const tookPlace = (): void => {
+    if (!occ || !recordId) return;
+    void navigate(`/app/pets/${occ.petId}/records/${recordId}`, {
+      state: { completeAppointment: true },
+    });
+  };
+  const confirmCancelAppointment = (): void => {
+    const rec = appointmentRecord.data;
+    if (!occ || !rec) return;
+    setError(null);
+    cancelAppointment.mutate(
+      { petId: occ.petId, recordId: rec.recordId, version: rec.version },
+      {
+        onSuccess: () => {
+          afterAppointment(tRecords('appointment.cancelled'));
+        },
+        onError: (e) => {
+          setSub(null);
+          setError(appointmentFailure(e));
+        },
+      },
+    );
+  };
+
   let body: ReactElement;
   if (query.isPending) {
     body = <p role="status">{t('loading')}</p>;
@@ -169,10 +213,23 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
       </>
     );
   } else {
+    const dosageText = kind === 'dose' ? detail.record?.dosageText : undefined;
     const items: DescriptionItem[] = [
       { key: 'title', term: t('detail.title'), description: <UserText>{occ.title}</UserText> },
       { key: 'pet', term: t('detail.pet'), description: <PetName petId={occ.petId} /> },
       { key: 'category', term: t('detail.category'), description: t(`category.${occ.category}`) },
+      ...(kind === 'dose' || kind === 'appointment'
+        ? [{ key: 'kind', term: t('detail.kindLabel'), description: t(`kind.${kind}`) }]
+        : []),
+      ...(dosageText
+        ? [
+            {
+              key: 'dosage',
+              term: t('detail.dosage'),
+              description: <UserText>{dosageText}</UserText>,
+            },
+          ]
+        : []),
       { key: 'due', term: t('detail.due'), description: format.formatDate(occ.dueDate) },
       ...(occ.dueTime ? [{ key: 'time', term: t('detail.time'), description: occ.dueTime }] : []),
       { key: 'state', term: t('detail.state'), description: tr(`state.${occ.state}`) },
@@ -198,7 +255,11 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
     body = (
       <>
         {occ.projected ? <p className="ui-field__hint">{t('detail.projectedHint')}</p> : null}
+        {managed ? <p className="ui-field__hint">{t(`managed.${kind}`)}</p> : null}
         <DescriptionList items={items} />
+        {dosageText ? (
+          <Disc5Notice label={t('detail.dosage')}>{tRecords('disc5')}</Disc5Notice>
+        ) : null}
         <div role="group" aria-label={t('detail.actionsLabel')} className="detail-actions">
           {has('done') ? (
             <Button
@@ -212,12 +273,13 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
                     onSuccess: (result) => {
                       doneKey.renew();
                       setMessage(
-                        result.next
-                          ? `${tr('done.success')} ${tr('done.next', { date: format.formatDate(result.next.dueDate) })}`
-                          : `${tr('done.success')} ${tr('done.ended')}`,
+                        kind === 'dose'
+                          ? tr('done.success')
+                          : result.next
+                            ? `${tr('done.success')} ${tr('done.next', { date: format.formatDate(result.next.dueDate) })}`
+                            : `${tr('done.success')} ${tr('done.ended')}`,
                       );
-                      if (result.recordPrefill && recordsAvailable())
-                        setOffer(result.recordPrefill);
+                      if (result.recordPrefill) setOffer(result.recordPrefill);
                     },
                     onError: (e) => {
                       setError(failure(e));
@@ -226,7 +288,7 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
                 );
               }}
             >
-              {t('detail.actions.done')}
+              {kind === 'dose' ? t('detail.actions.given') : t('detail.actions.done')}
             </Button>
           ) : null}
           {has('snooze') ? (
@@ -259,12 +321,18 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
           {has('skip') ? (
             <Button
               variant="secondary"
+              loading={kind === 'dose' && skip.isPending}
+              loadingLabel={tr('form.saving')}
               onClick={() => {
                 setError(null);
-                setSub('skip');
+                if (kind === 'dose') {
+                  run((o) => {
+                    skip.mutate({ occurrenceId, version }, o);
+                  }, tr('skip.success'));
+                } else setSub('skip');
               }}
             >
-              {t('detail.actions.skip')}
+              {kind === 'dose' ? t('detail.actions.skipped') : t('detail.actions.skip')}
             </Button>
           ) : null}
           {has('reschedule') ? (
@@ -289,16 +357,28 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
               {t('detail.actions.edit')}
             </Button>
           ) : null}
-          {has('open_record') && occ.petId && detail.series.sourceRecordId ? (
+          {(has('open_record') || has('open_course')) && occ.petId && recordId ? (
+            <Button variant="secondary" onClick={openRecord}>
+              {kind === 'appointment'
+                ? t('detail.actions.openAppointment')
+                : kind === 'dose'
+                  ? t('detail.actions.openCourse')
+                  : t('detail.actions.openRecord')}
+            </Button>
+          ) : null}
+          {has('complete_appointment') ? (
+            <Button onClick={tookPlace}>{t('detail.actions.tookPlace')}</Button>
+          ) : null}
+          {has('cancel_appointment') ? (
             <Button
               variant="secondary"
+              disabled={appointmentRecord.isPending}
               onClick={() => {
-                void navigate(
-                  `/app/pets/${occ.petId}/records/${detail.series.sourceRecordId ?? ''}`,
-                );
+                setError(null);
+                setSub('cancel_appointment');
               }}
             >
-              {t('detail.actions.openRecord')}
+              {t('detail.actions.didNotTakePlace')}
             </Button>
           ) : null}
           {has('cancel_series') ? (
@@ -335,6 +415,38 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
             }}
           />
         ) : null}
+        <Dialog
+          open={sub === 'cancel_appointment'}
+          onClose={() => {
+            setSub(null);
+          }}
+          busy={cancelAppointment.isPending}
+          title={tRecords('appointment.cancelTitle')}
+          description={tRecords('appointment.cancelBody')}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSub(null);
+                }}
+                disabled={cancelAppointment.isPending}
+              >
+                {tRecords('appointment.keep')}
+              </Button>
+              <Button
+                variant="danger"
+                onClick={confirmCancelAppointment}
+                loading={cancelAppointment.isPending}
+                loadingLabel={tr('form.saving')}
+              >
+                {tRecords('appointment.cancelConfirm')}
+              </Button>
+            </>
+          }
+        >
+          {error && sub === 'cancel_appointment' ? <Alert tone="danger">{error}</Alert> : null}
+        </Dialog>
         <SkipDialog
           open={sub === 'skip'}
           pending={skip.isPending}

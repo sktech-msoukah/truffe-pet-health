@@ -14,8 +14,13 @@ import { useRescheduleOccurrence, reminderErrorState } from '../api/reminders.ts
 /** States of an occurrence that can no longer move (FR-088). */
 export const CLOSED_STATES: readonly string[] = ['done', 'skipped', 'cancelled'];
 
+/** Kinds managed by their health record (dose, appointment): they never move by drag (CL-18). */
+export const MANAGED_KINDS: readonly string[] = ['dose', 'appointment'];
+
 export interface DragItem {
   occurrenceId: string;
+  /** Calendar item kind; absent counts as a plain reminder. */
+  kind?: string | undefined;
   title: string;
   dueDate: string;
   dueTime?: string | null | undefined;
@@ -187,6 +192,7 @@ export function useDragReschedule(options: UseDragRescheduleOptions = {}): UseDr
   const getItemProps = useCallback(
     (item: DragItem): DragItemProps => {
       if (CLOSED_STATES.includes(item.state)) return {};
+      if (item.kind !== undefined && MANAGED_KINDS.includes(item.kind)) return {};
       return {
         'data-draggable': 'true',
         onPointerDown: (event) => {

@@ -220,6 +220,11 @@ Default Lambda settings: Node.js 22.x, arm64, 512 MB for API handlers (1,024 MB 
 - The unsubscribe route is in `api-reminders` for now (spec 004 D1), not in `api-public`.
 - No separate `digest-job` Lambda is part of spec 004. The weekly digest is a `DIGEST` entry sent by the in-process sender.
 
+**Amendment (2026-12-25, spec 005, task T009).** The health and reminders rows above change as follows:
+- The health context's HTTP Lambda is **`truffe-pet-health-<env>-api-records`**, not `api-health` as the table says. The name `api-health` is already taken in the vocabulary by the platform probe (`GET /v1/health`) and by `packages/shared/src/api/health.ts`. The function serves the 10 record routes (`/v1/pets/{petId}/records*`, `/v1/pets/{petId}/health-status`) with `@middy/http-router`, 512 MB, 10 s, and no S3, KMS, SES or Cognito grant.
+- The dashboard is not a separate Lambda. `GET /v1/dashboard` is one route of `api-reminders` (11 routes on the JWT authorizer in total with the 10 record routes above; `api-reminders` gets no new grant).
+- No new Lambda, worker, schedule or state machine comes from spec 005. The `appointment-followup` schedule named in §11.2 is not created by 005 (see §8.2, FR-077).
+
 ---
 
 ## 6. Identity, roles and authorisation
@@ -354,6 +359,11 @@ IDs are used in the specs. "Hot" marks the paths that NFR-001 budgets cover. No 
 | AP-46 | Idempotency records | NFR-034 | TTL 24 h |
 | AP-47 | (v1.1) Grants by pet and by viewer; ICS feed token lookup; push devices by user | F-037, F-023, F-022 | reserved |
 
+**Amendment (2026-12-25, spec 005, task T009).**
+- **FR-077 (appointment follow-up) does not use a GSI2 `APPT#<date>` bucket.** No such item is written. The question "did it take place?" is driven by the appointment series' pending occurrence with a past due date, which the dashboard and the calendar read through GSI1 `AGD#P#` (spec 005 plan D8, data-model v1.8). `gsi2.appointmentDue` stays in the key definitions, marked unused.
+- AP-11, AP-12, AP-13, AP-15 and AP-18 are refined by spec 005 (data-model §3, AP-49 to AP-52 added there). No new access pattern changes the table key design.
+- The GSI2 job buckets list in the data model loses `APPT#<date>`.
+
 ### 8.3 Files (S3)
 
 | Bucket | Prefixes | Encryption | Lifecycle |
@@ -479,7 +489,7 @@ The sweep costs about 8,640 invocations and about 9,000 small queries a month (�
 
 **Weekly digest** (FR-104): a `DIGEST` entry per opted-in user at their Monday send slot. The sender computes the content at send time and sends nothing when there is nothing to report.
 
-**Other schedules** (EventBridge Scheduler, cron in `Europe/Paris`): daily 03:00 `import-expiry` (safety net next to the TTL), `inactivity-job` (FR-215), `rules-staleness-job` (FR-205, FR-170 flags), `appointment-followup` (FR-077 prompts), `metrics-rollup-job` (FR-206), and a nightly `restore-drill-check`. Monthly: AI spend counter rollover (the counters are keyed by month, so the new month starts at 0 automatically).
+**Other schedules** (EventBridge Scheduler, cron in `Europe/Paris`): daily 03:00 `import-expiry` (safety net next to the TTL), `inactivity-job` (FR-215), `rules-staleness-job` (FR-205, FR-170 flags), `appointment-followup` (FR-077 prompts; superseded by 005, not created: see §8.2), `metrics-rollup-job` (FR-206), and a nightly `restore-drill-check`. Monthly: AI spend counter rollover (the counters are keyed by month, so the new month starts at 0 automatically).
 
 ### 11.3 Email (SES)
 
@@ -661,6 +671,10 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 | NFR-033 legal | legal pages content (F-007), DISC texts, AI Act transparency (DISC-2, FR-150), LCEN notice. The final wording needs the owner's input (open questions) | 002, 011 |
 | NFR-034 concurrency | optimistic versions + `If-Match`, conditional state transitions, idempotency keys, deterministic ids on confirm | 004, 005, 007 |
 | NFR-035 storage frugality | Standard-IA after 30 days for vault originals, WebP renditions, lifecycle on uploads, exports and summaries, abort incomplete multipart | 006, 007 |
+
+**Amendment (2026-12-25, spec 005, task T009).** The NFR-002 and NFR-034 rows above already cite 005. What 005 delivers for them:
+- **NFR-002 web vitals**: the dashboard (`/app`) and the record pages are lazy routes with reserved skeleton sizes (CLS ≤ 0.1), and the Lighthouse CI budget covers `/app` and `/app/pets/<fixture-id>/records` (spec 005 plan, LCP ≤ 2.5 s).
+- **NFR-034 concurrency**: optimistic `version` with `If-Match` on record updates (409 with `details.current`), `Idempotency-Key` once per submission, and conditional state transitions for dose and appointment actions.
 
 ---
 

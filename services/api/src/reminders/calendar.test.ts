@@ -151,6 +151,111 @@ beforeEach(() => {
 
 const range = { sub: SUB, from: '2026-12-01', to: '2026-12-31', now: NOW };
 
+describe('getCalendar: appointment and dose kinds (CL-18)', () => {
+  const DOSES = '01JDX5K8Q2N3V4W5X6Y7Z8A9ZY';
+  const RECORD = '01JDX5K8Q2N3V4W5X6Y7Z8A9RC';
+  const doseSeries = () => ({
+    ...series(
+      {
+        kind: 'dose',
+        title: 'Antibiotic',
+        category: 'medication',
+        anchorDate: '2026-12-23',
+        recurrence: { type: 'none' },
+        sourceRecordId: RECORD,
+      },
+      PET,
+      DOSES,
+    ),
+    doseSchedule: { kind: 'times', times: ['08:00', '20:00'] },
+    courseStart: '2026-12-23',
+    courseEnd: '2026-12-25',
+    dosageText: '1/2 tablet',
+    currentSeq: 3,
+  });
+
+  it('[FR-071] [FR-084] doses are expanded with doseSlot, stored seqs are skipped, recordId and dosageText are set', async () => {
+    seriesRows = [doseSeries()];
+    // seq 3 = 2026-12-24 08:00 stored (current), seq 2 = 12-23 20:00 marked done.
+    occurrences = [
+      occ(
+        3,
+        { dueDate: '2026-12-24', dueTime: '08:00', category: 'medication', title: 'Antibiotic' },
+        PET,
+        DOSES,
+      ),
+      occ(
+        2,
+        {
+          dueDate: '2026-12-23',
+          dueTime: '20:00',
+          category: 'medication',
+          title: 'Antibiotic',
+          state: 'done',
+        },
+        PET,
+        DOSES,
+      ),
+    ];
+    const result = await getCalendar({ ...range, from: '2026-12-23', to: '2026-12-25' });
+    expect(CalendarResponseSchema.safeParse(result).success).toBe(true);
+    expect(result.items.map((i) => [i.dueDate, i.dueTime, i.kind, i.projected, i.state])).toEqual([
+      ['2026-12-23', '08:00', 'dose', true, 'overdue'],
+      ['2026-12-23', '20:00', 'dose', false, 'done'],
+      ['2026-12-24', '08:00', 'dose', false, 'due_today'],
+      ['2026-12-24', '20:00', 'dose', true, 'due_today'],
+      ['2026-12-25', '08:00', 'dose', true, 'due_soon'],
+      ['2026-12-25', '20:00', 'dose', true, 'due_soon'],
+    ]);
+    expect(new Set(result.items.map((i) => i.id)).size).toBe(6);
+    expect(result.items[2]).toMatchObject({
+      recordId: RECORD,
+      sourceRecordId: RECORD,
+      dosageText: '1/2 tablet',
+      recurring: false,
+    });
+  });
+
+  it('[FR-076] an appointment is a stored item of kind appointment with its recordId, not recurring', async () => {
+    seriesRows = [
+      series({
+        kind: 'appointment',
+        category: 'appointment',
+        title: 'Check-up',
+        recurrence: { type: 'none' },
+        sourceRecordId: RECORD,
+        currentSeq: 1,
+      }),
+    ];
+    occurrences = [
+      occ(1, {
+        dueDate: '2026-12-28',
+        dueTime: '10:00',
+        category: 'appointment',
+        title: 'Check-up',
+      }),
+    ];
+    const [item, ...rest] = (await getCalendar(range)).items;
+    expect(rest).toHaveLength(0);
+    expect(item).toMatchObject({
+      kind: 'appointment',
+      category: 'appointment',
+      recordId: RECORD,
+      recurring: false,
+      projected: false,
+    });
+    expect(item).not.toHaveProperty('dosageText');
+  });
+
+  it('[FR-084] a plain reminder keeps kind reminder and no recordId', async () => {
+    seriesRows = [series({ currentSeq: 1 })];
+    occurrences = [occ(1)];
+    const [item] = (await getCalendar(range)).items;
+    expect(item).toMatchObject({ kind: 'reminder' });
+    expect(item).not.toHaveProperty('recordId');
+  });
+});
+
 describe('getCalendar (AP-17)', () => {
   it('[FR-083] runs four parallel GSI1 queries and never a Scan', async () => {
     await getCalendar(range);

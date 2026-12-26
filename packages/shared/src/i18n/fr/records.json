@@ -1,0 +1,491 @@
+{
+  "title": "Carnet de santé",
+  "category": {
+    "vaccination": "Vaccination",
+    "antiparasitic": "Antiparasitaire",
+    "medication": "Médicament",
+    "visit": "Visite vétérinaire",
+    "condition": "Problème de santé"
+  },
+  "valence": {
+    "rabies": "Rage",
+    "distemper": "Maladie de Carré",
+    "hepatitis": "Hépatite",
+    "parvovirus": "Parvovirose",
+    "leptospirosis": "Leptospirose",
+    "parainfluenza": "Parainfluenza",
+    "kennel_cough": "Toux de chenil",
+    "lyme": "Maladie de Lyme",
+    "leishmaniasis": "Leishmaniose",
+    "panleukopenia": "Panleucopénie",
+    "calicivirus": "Calicivirus",
+    "herpesvirus": "Herpèsvirus",
+    "feline_leukaemia": "Leucose féline",
+    "chlamydia": "Chlamydiose",
+    "other": "Autre",
+    "otherNamed": "Autre : {label}"
+  },
+  "antiparasitic": {
+    "type": {
+      "internal": "Interne (vermifuge)",
+      "external": "Externe (puces et tiques)",
+      "combined": "Combiné",
+      "echinococcus": "Traitement contre l’échinocoque"
+    },
+    "administeredBy": {
+      "owner": "Moi",
+      "vet": "Un vétérinaire"
+    },
+    "titleLine": "{type} : {product}"
+  },
+  "route": {
+    "oral": "Par voie orale",
+    "topical": "Application locale",
+    "injection": "Injection",
+    "eye": "Œil",
+    "ear": "Oreille",
+    "other": "Autre"
+  },
+  "visitType": {
+    "check_up": "Bilan de santé",
+    "consultation": "Consultation",
+    "emergency": "Urgence",
+    "surgery": "Chirurgie",
+    "dental": "Soins dentaires",
+    "test": "Examens",
+    "other": "Autre"
+  },
+  "conditionType": {
+    "allergy": "Allergie",
+    "intolerance": "Intolérance",
+    "chronic": "Maladie chronique",
+    "other": "Autre"
+  },
+  "conditionBadge": {
+    "allergy": "Allergie active : {name}",
+    "intolerance": "Intolérance active : {name}",
+    "chronic": "Maladie chronique active : {name}",
+    "other": "Problème de santé actif : {name}",
+    "region": "Affections actives",
+    "prefix": {
+      "allergy": "Allergie active",
+      "intolerance": "Intolérance active",
+      "chronic": "Maladie chronique active",
+      "other": "Affection active"
+    }
+  },
+  "since": {
+    "year": "depuis {date}",
+    "month": "depuis {date}",
+    "day": "depuis {date}"
+  },
+  "status": {
+    "visit": {
+      "completed": "Effectuée",
+      "planned": "Prévue",
+      "cancelled": "Annulée"
+    },
+    "course": {
+      "active": "En cours",
+      "ended": "Terminé",
+      "stopped": "Arrêté"
+    },
+    "condition": {
+      "active": "Actif",
+      "resolved": "Résolu"
+    },
+    "vaccination": {
+      "up_to_date": "À jour",
+      "expiring": "Bientôt expiré",
+      "expired": "Expiré",
+      "no_end_date": "Aucune date de fin enregistrée"
+    }
+  },
+  "vaccinationStatus": {
+    "title": "Statut vaccinal",
+    "upToDate": "Valable jusqu’au {date}",
+    "expiring": "{days, plural, =0 {Expire aujourd’hui} one {Expire dans # jour} other {Expire dans # jours}}",
+    "expired": "Expiré le {date}",
+    "noEndDate": "Aucune date de fin enregistrée",
+    "empty": "Aucune vaccination enregistrée pour l’instant.",
+    "loading": "Chargement du statut vaccinal…",
+    "error": "Le statut vaccinal n’a pas pu être chargé. Réessayez.",
+    "openRecord": "Ouvrir l’entrée"
+  },
+  "rabies": {
+    "primary_single": "Primo-vaccination (dose unique)",
+    "primary_dose_1": "Primo-vaccination, dose 1",
+    "primary_dose_2": "Primo-vaccination, dose 2",
+    "booster": "Rappel",
+    "primary": "Primo-vaccination",
+    "unknown": "Classification inconnue",
+    "computedSuffix": "{label} (calculé)",
+    "userSuffix": "{label} · classification définie par vous",
+    "unknownPrompt": "Indiquez la date « valable jusqu’au » de la vaccination antirabique précédente pour que Truffe puisse la calculer.",
+    "unknownPromptLink": "Ouvrir les vaccinations",
+    "provisional": "Cette classification est provisoire et n’est pas encore utilisée pour les règles de voyage.",
+    "label": "Classification de la vaccination antirabique",
+    "auto": "Laisser Truffe la calculer"
+  },
+  "booster": {
+    "titleDefault": "Rappel {valences}",
+    "toggle": "Me rappeler le rappel de vaccin",
+    "dueDate": "Date du rappel",
+    "title": "Titre du rappel",
+    "leadDays": "Me prévenir",
+    "passedHint": "Cette date est dépassée : le rappel serait aussitôt en retard.",
+    "needsValidUntil": "Indiquez une date de fin de validité pour planifier un rappel de vaccin.",
+    "created": "Rappel de vaccin créé."
+  },
+  "echinococcusWarning": {
+    "title": "Traitement administré par vous",
+    "body": "Seul un traitement contre l’échinocoque administré par un vétérinaire et inscrit dans le passeport compte pour un voyage. Un traitement que vous avez donné vous-même est enregistré, mais le vérificateur de voyage ne le compte pas.",
+    "owner": "Non compté pour le voyage"
+  },
+  "disc5": "« Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses. »",
+  "dosage": {
+    "label": "Posologie",
+    "verbatim": "Posologie : {dosageText}"
+  },
+  "origin": {
+    "manual": "Saisi par vous · créé le {created} · modifié le {modified}",
+    "aiImport": "Importé avec l’IA, confirmé par vous le {date}",
+    "viewSource": "Voir le document source",
+    "badgeManual": "Saisi par vous",
+    "badgeAi": "Importé avec l’IA"
+  },
+  "timeline": {
+    "title": "Historique de santé",
+    "intro": "Toutes les vaccinations, tous les traitements, visites et problèmes de santé de {petName}, du plus récent au plus ancien.",
+    "loading": "Chargement du carnet de santé…",
+    "error": "Le carnet de santé n’a pas pu être chargé. Vérifiez votre connexion et réessayez.",
+    "retry": "Réessayer",
+    "loadMore": "Afficher plus",
+    "seeAll": "Tout voir",
+    "latest": "Dernières entrées",
+    "add": "Ajouter une entrée",
+    "reminderLinked": "A un rappel",
+    "empty": {
+      "title": "Aucune entrée de santé pour l’instant",
+      "body": "Ajoutez une vaccination, un traitement, une visite ou un problème de santé pour commencer le carnet de {petName}.",
+      "action": "Ajouter une entrée"
+    },
+    "noMatch": {
+      "title": "Aucune entrée ne correspond à ces filtres",
+      "body": "Modifiez ou effacez les filtres pour voir plus d’entrées.",
+      "action": "Effacer les filtres"
+    },
+    "filters": {
+      "title": "Filtres",
+      "categories": "Catégories",
+      "from": "Du",
+      "to": "Au",
+      "search": "Recherche",
+      "searchHint": "Produit, médicament, vétérinaire, notes…",
+      "apply": "Appliquer",
+      "clear": "Effacer les filtres",
+      "count": "{count, plural, =0 {Aucune entrée} one {# entrée} other {# entrées}}"
+    },
+    "announce": {
+      "loaded": "{count, plural, =0 {Aucune entrée trouvée.} one {# entrée trouvée.} other {# entrées trouvées.}}"
+    },
+    "range": "du {from} au {to}",
+    "time": "à {time}"
+  },
+  "detail": {
+    "title": "Détail de l’entrée",
+    "back": "Retour au carnet de santé",
+    "loading": "Chargement de l’entrée…",
+    "error": "L’entrée n’a pas pu être chargée. Réessayez.",
+    "notFound": "Cette entrée est introuvable.",
+    "edit": "Modifier",
+    "delete": "Supprimer",
+    "date": "Date",
+    "time": "Heure",
+    "notes": "Notes",
+    "noNotes": "Aucune note",
+    "linkedReminders": "Rappels liés",
+    "noReminder": "Aucun rappel",
+    "nextDue": "Prochaine échéance le {date}",
+    "openReminder": "Ouvrir dans le calendrier",
+    "documents": "Documents",
+    "linkedKind": {
+      "reminder": "Rappel",
+      "dose": "Rappels de prises",
+      "appointment": "Rappel de rendez-vous"
+    },
+    "linkedState": {
+      "active": "Actif",
+      "ended": "Terminé",
+      "cancelled": "Annulé"
+    },
+    "managedNote": "Géré par cette entrée : il est supprimé avec elle.",
+    "readOnlyPet": "Cet animal est archivé : ses entrées sont en lecture seule.",
+    "deletedNotice": "Entrée supprimée.",
+    "field": {
+      "valences": "Maladies couvertes",
+      "product": "Produit",
+      "manufacturer": "Fabricant",
+      "batch": "Numéro de lot",
+      "validFrom": "Valable à partir du",
+      "validUntil": "Valable jusqu'au",
+      "vetName": "Vétérinaire",
+      "clinic": "Clinique",
+      "otherLabel": "Autre maladie",
+      "rabiesClassification": "Classification de la rage",
+      "type": "Type de traitement",
+      "administeredBy": "Administré par",
+      "medication": "Médicament",
+      "dosageText": "Posologie prescrite",
+      "route": "Voie",
+      "start": "Premier jour",
+      "end": "Fin du traitement",
+      "prescriber": "Prescrit par",
+      "status": "Statut",
+      "visitType": "Type de visite",
+      "reason": "Motif",
+      "name": "Nom",
+      "conditionType": "Type",
+      "since": "Depuis",
+      "resolvedOn": "Résolu le",
+      "date": "Date",
+      "time": "Heure",
+      "notes": "Notes",
+      "schedule": "Horaires",
+      "doseEmails": "E-mails de prise",
+      "recurrence": "Répétition",
+      "reminder": "Rappel",
+      "stoppedOn": "Dernier jour de traitement",
+      "stopReason": "Motif"
+    },
+    "end": {
+      "until": "Jusqu'au {date}",
+      "days": "{count, plural, one {Pendant # jour} other {Pendant # jours}}",
+      "ongoing": "Sans date de fin"
+    }
+  },
+  "form": {
+    "titleNew": "Ajouter une entrée",
+    "titleEdit": "Modifier l’entrée",
+    "category": "Catégorie",
+    "date": "Date",
+    "time": "Heure",
+    "timeOptional": "Heure (facultative)",
+    "notes": "Notes (facultatif)",
+    "submit": "Enregistrer l’entrée",
+    "saving": "Enregistrement…",
+    "cancel": "Annuler",
+    "created": "Entrée enregistrée.",
+    "updated": "Entrée mise à jour.",
+    "serverError": "L’entrée n’a pas pu être enregistrée. Réessayez.",
+    "offline": "Vous êtes hors ligne : l’enregistrement est désactivé.",
+    "readOnlyPet": "Cet animal est archivé : ses entrées sont en lecture seule. Réactivez-le pour les modifier.",
+    "draftKept": "Vos modifications sont conservées sur cet écran jusqu’à votre choix.",
+    "vaccination": {
+      "valences": "Maladies couvertes",
+      "valencesHint": "Choisissez-en une à dix.",
+      "otherLabel": "Nom de l’autre maladie",
+      "product": "Vaccin",
+      "manufacturer": "Fabricant",
+      "batch": "Numéro de lot",
+      "validFrom": "Valable à partir du (facultatif)",
+      "validUntil": "Valable jusqu’au (facultatif)",
+      "vetName": "Vétérinaire",
+      "clinic": "Clinique"
+    },
+    "antiparasitic": {
+      "type": "Type de traitement",
+      "product": "Produit",
+      "administeredBy": "Administré par",
+      "vetName": "Vétérinaire",
+      "clinic": "Clinique",
+      "recurrence": "Répéter le traitement",
+      "recurrenceEvery": "Tous les",
+      "recurrenceUnit": "Unité",
+      "recurrenceNone": "Pas de répétition",
+      "recurrenceUnits": {
+        "days": "{count, plural, one {jour} other {jours}}",
+        "weeks": "{count, plural, one {semaine} other {semaines}}",
+        "months": "{count, plural, one {mois} other {mois}}"
+      },
+      "reminderTitle": "Titre du rappel",
+      "reminderLeadDays": "Me prévenir"
+    },
+    "medication": {
+      "medication": "Médicament",
+      "dosageText": "Posologie prescrite",
+      "dosageHint": "Recopiez-la exactement comme sur l’ordonnance. Truffe ne la modifie jamais.",
+      "route": "Voie d’administration",
+      "start": "Premier jour",
+      "end": "Fin du traitement",
+      "endUntil": "Jusqu’à une date",
+      "endDays": "Pendant un nombre de jours",
+      "endOngoing": "Sans date de fin",
+      "endDate": "Dernier jour",
+      "endCount": "Nombre de jours",
+      "prescriber": "Prescrit par",
+      "doseEmails": "Envoyer un e-mail à chaque heure de prise",
+      "schedule": "Horaires",
+      "scheduleTimes": "À heures fixes",
+      "scheduleEveryHours": "Toutes les X heures",
+      "scheduleWeekdays": "Certains jours de la semaine",
+      "times": "Heures",
+      "addTime": "Ajouter une heure",
+      "removeTime": "Retirer cette heure",
+      "everyHours": "Toutes les (heures)",
+      "firstTime": "Première prise à",
+      "weekdays": "Jours de la semaine"
+    },
+    "visit": {
+      "visitType": "Type de visite",
+      "reason": "Motif",
+      "vetName": "Vétérinaire",
+      "clinic": "Clinique",
+      "status": "Visite",
+      "past": "Visite passée",
+      "plan": "Rendez-vous prévu",
+      "planLeadDays": "Me prévenir",
+      "dateInPast": "Un rendez-vous doit être dans le futur.",
+      "recordPast": "Enregistrer une visite passée"
+    },
+    "condition": {
+      "name": "Nom",
+      "conditionType": "Type",
+      "since": "Depuis (facultatif)",
+      "sinceHint": "Une année, un mois ou une date complète.",
+      "status": "Statut",
+      "resolvedOn": "Résolu le (facultatif)",
+      "sincePlaceholder": "AAAA, AAAA-MM, AAAA-MM-JJ"
+    },
+    "futureDate": {
+      "title": "Cette date est dans le futur",
+      "body": "Une vaccination ou un traitement ne peut pas être enregistré avant d’avoir eu lieu.",
+      "createReminder": "Créer un rappel",
+      "planAppointment": "Planifier un rendez-vous"
+    },
+    "prefill": {
+      "hint": "Préparé à partir de votre rappel « {title} ». Vérifiez, puis enregistrez.",
+      "reminderExists": "Le rappel existe déjà : aucun nouveau rappel n’est proposé."
+    },
+    "choose": "Choisir…",
+    "timePlaceholder": "HH:mm"
+  },
+  "course": {
+    "title": "Traitements en cours",
+    "titleOne": "Traitement médicamenteux",
+    "empty": "Aucun traitement en cours.",
+    "loading": "Chargement des traitements…",
+    "error": "Les traitements n’ont pas pu être chargés. Réessayez.",
+    "openCourse": "Ouvrir le traitement",
+    "nextDose": "Prochaine prise : {date} à {time}",
+    "noNextDose": "Plus aucune prise",
+    "since": "Commencé le {date}",
+    "until": "Jusqu’au {date}",
+    "ongoing": "Sans date de fin",
+    "stoppedOn": "Arrêté le {date}",
+    "stop": "Arrêter le traitement",
+    "stopTitle": "Arrêter ce traitement ?",
+    "stopBody": "Les prises après la date d’arrêt sont retirées de votre calendrier. Les prises déjà enregistrées sont conservées.",
+    "stoppedOnLabel": "Dernier jour de traitement",
+    "stopReason": "Motif (facultatif)",
+    "stopConfirm": "Arrêter le traitement",
+    "stopped": "Traitement arrêté.",
+    "dosesUnavailable": "Prises indisponibles",
+    "repair": "Réparer",
+    "repairBody": "Le calendrier des prises de ce traitement est introuvable. Réparez-le pour retrouver les prises.",
+    "repaired": "Prises rétablies.",
+    "scheduleLocked": "Les horaires et le premier jour ne peuvent plus changer dès qu’une prise est enregistrée. Arrêtez ce traitement et enregistrez-en un nouveau.",
+    "stopAndNew": "Arrêter ce traitement et en enregistrer un nouveau",
+    "dosesTitle": "Prises",
+    "dosesLoading": "Chargement des prises…",
+    "dosesError": "Les prises n’ont pas pu être chargées. Réessayez.",
+    "dosesEmpty": "Aucune prise sur cette période.",
+    "dose": {
+      "given": "Donnée",
+      "skipped": "Ignorée",
+      "due": "À donner",
+      "upcoming": "À venir",
+      "not_recorded": "Non enregistrée",
+      "cancelled": "Annulée",
+      "givenAt": "Donnée à {time}",
+      "markGiven": "Donnée",
+      "markSkipped": "Ignorée",
+      "markedGiven": "Prise enregistrée comme donnée.",
+      "markedSkipped": "Prise enregistrée comme ignorée.",
+      "inFuture": "Une prise d’un jour à venir ne peut pas encore être enregistrée.",
+      "notCurrent": "Enregistrez d’abord les prises précédentes d’aujourd’hui.",
+      "line": "{medication}, {dosageText}, {date} à {time}",
+      "markGivenLabel": "Marquer la prise du {date} à {time} comme donnée",
+      "markSkippedLabel": "Marquer la prise du {date} à {time} comme ignorée"
+    },
+    "keep": "Garder le traitement",
+    "reasonLabel": "Motif",
+    "doseFailed": "La prise n’a pas pu être enregistrée. Réessayez.",
+    "doseConflict": "Cette prise a changé sur un autre appareil. La liste a été actualisée.",
+    "stopErrors": {
+      "stop_before_recorded_dose": "Le dernier jour ne peut pas précéder une prise déjà enregistrée.",
+      "out_of_range": "Choisissez une date entre le premier jour du traitement et aujourd’hui.",
+      "failed": "Le traitement n’a pas pu être arrêté. Réessayez.",
+      "readOnly": "Cet animal est archivé : le traitement ne peut pas être modifié."
+    }
+  },
+  "appointment": {
+    "plannedFor": "Prévu le {date} à {time}",
+    "question": "Ce rendez-vous a-t-il eu lieu ?",
+    "tookPlace": "Oui, il a eu lieu",
+    "didNotTakePlace": "Non, il n’a pas eu lieu",
+    "complete": "Confirmer la visite",
+    "completeTitle": "Confirmer la visite",
+    "completeBody": "Vérifiez les informations de la visite, puis enregistrez.",
+    "completed": "Visite enregistrée.",
+    "cancel": "Annuler le rendez-vous",
+    "cancelTitle": "Annuler ce rendez-vous ?",
+    "cancelBody": "Le rendez-vous reste dans le carnet comme annulé et ses rappels s’arrêtent.",
+    "cancelConfirm": "Annuler le rendez-vous",
+    "keep": "Le garder",
+    "cancelled": "Rendez-vous annulé.",
+    "reschedule": "Changer la date ou l’heure",
+    "dateInFuture": "La date de la visite ne peut pas être postérieure à aujourd’hui.",
+    "notDue": "Le rendez-vous peut être confirmé à partir de son jour.",
+    "failed": "La visite n’a pas pu être enregistrée. Réessayez.",
+    "cancelFailed": "Le rendez-vous n’a pas pu être annulé. Réessayez.",
+    "conflict": "Ce rendez-vous a changé sur un autre appareil. La page a été actualisée."
+  },
+  "conflict": {
+    "title": "Cette entrée a été modifiée sur un autre appareil",
+    "body": "Une autre version a été enregistrée pendant votre modification. Vos changements sont conservés jusqu’à votre choix.",
+    "fields": "Différences",
+    "mine": "Votre version",
+    "current": "Version actuelle",
+    "empty": "(vide)",
+    "reload": "Recharger",
+    "reloadHint": "Abandonner mes modifications et afficher l’entrée actuelle.",
+    "overwrite": "Écraser",
+    "overwriteHint": "Enregistrer mes modifications par-dessus l’entrée actuelle."
+  },
+  "delete": {
+    "title": "Supprimer cette entrée ?",
+    "body": "« {title} » sera retirée du carnet de santé de {petName}. Cette action est irréversible.",
+    "course": "Les prises de ce traitement et leurs rappels sont supprimés aussi.",
+    "appointment": "Le rendez-vous et son rappel sont supprimés aussi.",
+    "remindersQuestion": "Cette entrée a un rappel actif. Que faire du rappel ?",
+    "remindersCancel": "Annuler le rappel",
+    "remindersKeep": "Garder le rappel",
+    "confirm": "Supprimer l’entrée",
+    "cancel": "Garder l’entrée",
+    "deleting": "Suppression…",
+    "success": "Entrée supprimée.",
+    "partial": "La suppression est encore en cours. Réessayez dans un instant.",
+    "failed": "L’entrée n’a pas pu être supprimée. Réessayez.",
+    "conflict": "Cette entrée a été modifiée sur un autre appareil. Rechargez-la, puis supprimez-la de nouveau si vous le souhaitez toujours."
+  },
+  "readOnly": {
+    "managedByRecord": "Cet élément est géré par le carnet de santé. Modifiez-le depuis l’entrée."
+  },
+  "actionFailed": "L’action a échoué. Réessayez.",
+  "offline": "Vous êtes hors ligne : l’entrée s’affiche telle que chargée en dernier et les modifications sont désactivées.",
+  "profile": {
+    "healthRecord": "Carnet de santé",
+    "latestEmpty": "Aucun enregistrement de santé pour le moment."
+  }
+}

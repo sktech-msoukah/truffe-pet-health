@@ -86,6 +86,16 @@ describe('[FR-102] [FR-103] renderReminderEmail', () => {
     expect(mail.html).not.toContain('<vaccin>');
   });
 
+  it('[FR-103] [R-15] a multi-line title never reaches the plain-text or HTML line', () => {
+    const mail = renderReminderEmail({
+      ...base,
+      items: [item({ title: 'Annual\r\n check\n\nup' })],
+    });
+    expect(mail.text).toContain('- Annual check up: Due on March 15, 2027 (Due soon)');
+    expect(mail.text).not.toContain('Annual\n');
+    expect(mail.html).toContain('Annual check up');
+  });
+
   it('[FR-103] uses the singular plural form and French texts', () => {
     const mail = renderReminderEmail({ ...base, lang: 'fr', items: [item()] });
     expect(mail.subject.replace(/\s/g, ' ')).toBe('Truffe : 1 rappel de soin');
@@ -186,5 +196,46 @@ describe('[FR-102] [FR-103] renderReminderEmail', () => {
     expect(() =>
       renderReminderEmail({ ...base, items: [], digest: { overdue: [], upcoming: [] } }),
     ).toThrow(RangeError);
+  });
+});
+
+describe('[FR-072] [NFR-006] dose emails (CL-09, DISC-5)', () => {
+  const dose = (over: Partial<ReminderEmailItem> = {}): ReminderEmailItem =>
+    item({
+      occurrenceId: 'd1',
+      title: 'Amoxicilline',
+      dueDate: '2027-03-15',
+      dueTime: '08:00',
+      state: 'due_today',
+      dosageText: '1/2 <comprimé> & demi',
+      ...over,
+    });
+
+  it('[FR-072] shows the dosage verbatim (escaped in HTML) and DISC-5 once, in EN', () => {
+    const mail = renderReminderEmail({ ...base, items: [dose()] });
+    expect(mail.subject).toBe('Truffe: dose of Amoxicilline for Truffe');
+    expect(mail.text).toContain('Dosage: 1/2 <comprimé> & demi');
+    expect(mail.text).toContain('Due on March 15, 2027 at 08:00');
+    expect(mail.html).toContain('Dosage: 1/2 &lt;comprimé&gt; &amp; demi');
+    const disc5 = resources.en.email.dose.disc5;
+    expect(mail.text.split(disc5)).toHaveLength(2);
+    expect(mail.html.split(disc5)).toHaveLength(2);
+  });
+
+  it('[FR-072] renders in FR with the FR DISC-5', () => {
+    const mail = renderReminderEmail({ ...base, lang: 'fr', items: [dose()] });
+    expect(mail.text).toContain(resources.fr.email.dose.disc5);
+    expect(mail.text).toContain('1/2 <comprimé> & demi');
+  });
+
+  it('[FR-072] two doses make one count subject and one DISC-5; a plain reminder alone has none', () => {
+    const two = renderReminderEmail({ ...base, items: [dose(), dose({ occurrenceId: 'd2' })] });
+    expect(two.subject).toBe('Truffe: 2 care reminders');
+    expect(two.text.split(resources.en.email.dose.disc5)).toHaveLength(2);
+    const mixed = renderReminderEmail({ ...base, items: [dose(), item({ occurrenceId: 'r' })] });
+    expect(mixed.text).toContain(resources.en.email.dose.disc5);
+    const plain = renderReminderEmail({ ...base, items: [item()] });
+    expect(plain.text).not.toContain(resources.en.email.dose.disc5);
+    expect(plain.html).not.toContain('Dosage');
   });
 });

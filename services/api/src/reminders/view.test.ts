@@ -1,15 +1,27 @@
 // Tests of the reminder mappers [FR-086] [FR-090] [FR-092] [NFR-023] (CL-05, CL-14, CL-16).
 import { describe, expect, it } from 'vitest';
 import { expandSeries, nextAfter } from '@truffe-pet-health/shared/time/index';
-import { PET, SERIES, makeOcc, makeSeries, occId } from './test-helpers.ts';
+import {
+  PET,
+  RECORD_ID,
+  SERIES,
+  makeDoseSeries,
+  makeOcc,
+  makeSeries,
+  occId,
+} from './test-helpers.ts';
 import {
   asArray,
   occurrenceActions,
   petColourIndex,
   recordPrefillFor,
+  isManagedSeries,
+  seriesKindOf,
   seriesSchedule,
   toOccurrenceView,
+  toProjectedDoseView,
   toProjectedView,
+  toRecordSummary,
   toSeriesView,
   toTimeRecurrence,
 } from './view.ts';
@@ -205,5 +217,116 @@ describe('recordPrefillFor', () => {
       reminderSeriesId: SERIES,
     });
     expect(recordPrefillFor(makeOcc(1, { category: 'weight' }), '2026-12-03', SERIES)).toBeNull();
+  });
+});
+
+describe('[FR-071] kind-aware views (CL-09, CL-10)', () => {
+  it('[FR-073] a dose series view carries the schedule, the course dates and the dosage verbatim', () => {
+    const view = toSeriesView(makeDoseSeries());
+    expect(view).toMatchObject({
+      kind: 'dose',
+      managed: true,
+      courseStart: '2026-12-20',
+      courseEnd: '2026-12-31',
+      doseSchedule: { kind: 'times', times: ['08:00', '20:00'] },
+      sourceRecordId: RECORD_ID,
+    });
+    expect(view.dosageText).toBe('  1 comprimé matin et soir\n');
+  });
+
+  it('[FR-042] a 004 series stays a plain reminder (no managed flag, no dose fields)', () => {
+    const view = toSeriesView(makeSeries());
+    expect(view.kind).toBe('reminder');
+    expect(view.managed).toBeUndefined();
+    expect(view.doseSchedule).toBeUndefined();
+    expect(seriesKindOf(makeSeries({ kind: undefined }))).toBe('reminder');
+    expect(isManagedSeries(makeSeries())).toBe(false);
+    expect(isManagedSeries(makeSeries({ kind: 'appointment' }))).toBe(true);
+    expect(isManagedSeries(makeDoseSeries())).toBe(true);
+  });
+
+  it('[FR-071] an occurrence view exposes completedAt', () => {
+    const view = toOccurrenceView(
+      makeOcc(1, {
+        state: 'done',
+        completedOn: '2026-12-03',
+        completedAt: '2026-12-03T07:14:00.000Z',
+      }),
+      TODAY,
+    );
+    expect(view.completedAt).toBe('2026-12-03T07:14:00.000Z');
+  });
+
+  it('[FR-071] a projected dose is medication at version 0 with its own time', () => {
+    const view = toProjectedDoseView(
+      makeDoseSeries(),
+      9,
+      { dueDate: '2026-12-24', dueTime: '08:00' },
+      TODAY,
+    );
+    expect(view).toMatchObject({
+      projected: true,
+      version: 0,
+      category: 'medication',
+      dueTime: '08:00',
+      seq: 9,
+    });
+  });
+
+  it('[FR-071] dose actions: Given and Skipped only when markable, the course always', () => {
+    const base = {
+      state: 'pending' as const,
+      current: true,
+      snoozed: false,
+      readOnly: false,
+      hasSourceRecord: true,
+      kind: 'dose' as const,
+    };
+    expect(occurrenceActions({ ...base, markable: true })).toEqual(['done', 'skip', 'open_course']);
+    expect(occurrenceActions({ ...base, markable: false })).toEqual(['open_course']);
+    expect(occurrenceActions({ ...base, markable: true, readOnly: true })).toEqual(['open_course']);
+    expect(
+      occurrenceActions({ ...base, markable: true, state: 'pending', current: false }),
+    ).not.toContain('snooze');
+  });
+
+  it('[FR-077] appointment actions: complete from the appointment day, cancel while pending', () => {
+    const base = {
+      state: 'pending' as const,
+      current: true,
+      snoozed: false,
+      readOnly: false,
+      hasSourceRecord: true,
+      kind: 'appointment' as const,
+    };
+    expect(occurrenceActions({ ...base, due: true })).toEqual([
+      'snooze',
+      'complete_appointment',
+      'cancel_appointment',
+      'open_record',
+    ]);
+    expect(occurrenceActions({ ...base, due: false })).toEqual([
+      'snooze',
+      'cancel_appointment',
+      'open_record',
+    ]);
+    expect(occurrenceActions({ ...base, due: true, snoozed: true })).toContain('unsnooze');
+    expect(occurrenceActions({ ...base, due: true, readOnly: true })).toEqual(['open_record']);
+    expect(occurrenceActions({ ...base, state: 'done' })).toEqual(['open_record']);
+  });
+
+  it('[FR-073] the record summary takes the dosage from the series snapshot, verbatim', () => {
+    const summary = toRecordSummary(
+      { PK: `PET#${PET}`, SK: `REC#${RECORD_ID}`, category: 'medication', status: 'completed' },
+      makeDoseSeries(),
+    );
+    expect(summary).toEqual({
+      recordId: RECORD_ID,
+      category: 'medication',
+      title: 'Amoxicilline',
+      dosageText: '  1 comprimé matin et soir\n',
+      status: 'completed',
+    });
+    expect(SERIES).toBeDefined();
   });
 });

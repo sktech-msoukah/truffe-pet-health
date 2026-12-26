@@ -5,7 +5,7 @@ import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserFormat } from '../../account/useUserFormat.ts';
 import { CategoryIcon, PetColourDot } from '../../components/ui/index.ts';
-import { type UseDragRescheduleResult } from '../useDragReschedule.ts';
+import { MANAGED_KINDS, type UseDragRescheduleResult } from '../useDragReschedule.ts';
 
 export interface CalendarItemProps {
   item: CalendarItemData;
@@ -33,15 +33,26 @@ export function CalendarItem({
   const state = t(`reminders:state.${item.state}`);
   const time = item.dueTime ? t('calendar:item.atTime', { time: item.dueTime }) : '';
   const closed = item.state === 'done' || item.state === 'skipped' || item.state === 'cancelled';
-  const label = t('calendar:item.label', {
-    title: item.title,
-    petName: `${item.petName}${time ? ` · ${time}` : ''}`,
-    category,
-    state,
-    date: format.formatDate(item.dueDate),
-  });
-  const dragProps = drag?.getItemProps({
+  const managed = MANAGED_KINDS.includes(item.kind);
+  const kindLabel =
+    item.kind === 'dose' || item.kind === 'appointment' ? t(`calendar:kind.${item.kind}`) : '';
+  const dose = item.kind === 'dose' && item.dosageText ? item.dosageText : '';
+  const petText = `${item.petName}${time ? ` · ${time}` : ''}`;
+  const dateText = t('calendar:item.onDate', { date: format.formatDate(item.dueDate) });
+  // Label in Name (WCAG 2.5.3): managed items start with the visible strings in their visible order
+  // (title, pet, kind, dosage, category, state), the date comes last. Plain reminders keep their 004 name.
+  const label = managed
+    ? [item.title, petText, kindLabel, dose, category, state, dateText].filter(Boolean).join(', ')
+    : t('calendar:item.label', {
+        title: item.title,
+        petName: petText,
+        category,
+        state,
+        date: format.formatDate(item.dueDate),
+      });
+  const dragProps = (managed ? undefined : drag)?.getItemProps({
     occurrenceId: itemKey(item),
+    kind: item.kind,
     title: item.title,
     dueDate: item.dueDate,
     dueTime: item.dueTime,
@@ -52,6 +63,7 @@ export function CalendarItem({
     'calendar-item',
     compact ? 'calendar-item--compact' : '',
     closed ? 'is-closed' : '',
+    managed ? `calendar-item--${item.kind}` : '',
     `is-${item.state.replace('_', '-')}`,
     dragProps?.className ?? '',
   ]
@@ -65,6 +77,7 @@ export function CalendarItem({
       aria-label={label}
       data-occurrence-id={itemKey(item)}
       data-state={item.state}
+      data-kind={item.kind}
       onClick={() => {
         onOpen(itemKey(item));
       }}
@@ -76,6 +89,8 @@ export function CalendarItem({
           {item.petName}
           {time ? ` · ${time}` : ''}
         </span>{' '}
+        {managed ? <span className="calendar-item__kind">{kindLabel}</span> : null}{' '}
+        {dose ? <span className="calendar-item__dosage">{dose}</span> : null}{' '}
         <CategoryIcon
           category={item.category}
           label={category}

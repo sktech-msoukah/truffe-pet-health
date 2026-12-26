@@ -155,6 +155,22 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       expect(all).not.toContain('dynamodb:Scan');
     });
 
+    it('[005 S-1] sweep: ConditionCheckItem on the table (dose chain transaction); no Scan, PartiQL or TransactWriteItems action', () => {
+      const statements = statementsOf(template, sweepName, 'x');
+      const dynamo = statements.filter((st) =>
+        actionsOf(st).some((a) => a.startsWith('dynamodb:')),
+      );
+      const withCheck = dynamo.filter((st) =>
+        actionsOf(st).includes('dynamodb:ConditionCheckItem'),
+      );
+      expect(withCheck.length).toBeGreaterThan(0);
+      expect(text(withCheck.map((st) => st.Resource))).toContain('FnGetAttTablesMain');
+      const actions = dynamo.flatMap(actionsOf);
+      expect(actions).not.toContain('dynamodb:Scan');
+      expect(actions).not.toContain('dynamodb:TransactWriteItems');
+      expect(actions.filter((a) => /PartiQL/i.test(a))).toEqual([]);
+    });
+
     it('[NFR-013] ses:SendEmail lists the identity AND the configuration set, only when an identity exists', () => {
       const send = statementsOf(template, sweepName, 'x').filter((s) =>
         actionsOf(s).includes('ses:SendEmail'),

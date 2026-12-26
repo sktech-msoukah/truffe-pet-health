@@ -8,7 +8,7 @@
 //   rescheduleOccurrence, editOccurrence    004-D (`this`) and 004-E (`following`, the split)
 // Entries are rewritten right after each commit (`syncOccurrenceEntries`). Condition failures are read only through
 // platform/ddb-errors.ts. Logs: ids and counts only.
-import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type {
   DoneResult,
   OccurrenceActionResult,
@@ -58,8 +58,18 @@ import {
   type PlanningProfile,
 } from '../notifications/materialise.ts';
 import {
+  classifyDose,
+  closeCurrentDose,
+  doseSlotOf,
+  markPastDose,
+  reseedDoseChain,
+  syncDoseEntries,
+  type DoseMode,
+} from './doses.ts';
+import {
   OVERRIDE_CAP,
   assertDueDateInWindow,
+  assertNotManaged,
   buildOccurrenceItem,
   buildSeriesItem,
   getOccurrenceItem,
@@ -72,12 +82,16 @@ import {
   occurrenceActions,
   recordPrefillFor,
   seriesIdOf,
+  seriesKindOf,
   seriesSchedule,
+  toProjectedDoseView,
   toProjectedView,
   toOccurrenceView,
+  toRecordSummary,
   toSeriesView,
   toTimeRecurrence,
   type StoredRecurrence,
+  type StoredSeriesKind,
 } from './view.ts';
 
 type TransactItems = NonNullable<Parameters<typeof transact>[0]>;
@@ -95,6 +109,9 @@ interface Ctx {
   occ: PlainItem | undefined;
   /** Due date of a projected occurrence. */
   projectedDate: string | undefined;
+  /** Due time of a projected dose. */
+  projectedTime: string | undefined;
+  kind: StoredSeriesKind;
   profile: PlanningProfile;
   today: string;
   now: Date;
@@ -114,8 +131,16 @@ async function loadContext(sub: string, ref: OccurrenceRef, now: Date): Promise<
     throw new NotFoundError();
   }
   const today = todayInZone(profile.timeZone, now);
+  const kind = seriesKindOf(series);
   let projectedDate: string | undefined;
-  if (occ === undefined) {
+  let projectedTime: string | undefined;
+  if (occ === undefined && kind === 'dose') {
+    // A dose that is not stored is projected from the schedule (past, today after the current one, or later).
+    const slot = doseSlotOf(series, ref.seq);
+    if (slot === null) throw new NotFoundError();
+    projectedDate = slot.dueDate;
+    projectedTime = slot.dueTime;
+  } else if (occ === undefined) {
     const currentSeq = series.currentSeq;
     const date =
       series.state === 'active' && typeof currentSeq === 'number' && ref.seq > currentSeq
@@ -124,7 +149,7 @@ async function loadContext(sub: string, ref: OccurrenceRef, now: Date): Promise<
     if (date === null) throw new NotFoundError();
     projectedDate = date;
   }
-  return { sub, ref, pet, series, occ, projectedDate, profile, today, now };
+  return { sub, ref, pet, series, occ, projectedDate, projectedTime, kind, profile, today, now };
 }
 
 /** The occurrence as a stored item: the real one, or the one a projected occurrence would become. */
@@ -149,7 +174,11 @@ const isCurrent = (ctx: Ctx): boolean =>
 
 /** Version that `If-Match` and `ETag` use: the occurrence's, or the series' for a projected one. */
 const etagVersionOf = (ctx: Ctx): number =>
-  ctx.occ === undefined ? Number(ctx.series.version) : Number(ctx.occ.version);
+  ctx.occ !== undefined
+    ? Number(ctx.occ.version)
+    : ctx.kind === 'dose'
+      ? 0 // a projected dose has no version of its own: the chain moves the series version all the time
+      : Number(ctx.series.version);
 
 function assertWritable(ctx: Ctx): void {
   if (ctx.pet.status !== 'active') {
@@ -170,9 +199,19 @@ function assertVersion(ctx: Ctx, expected: number): void {
 }
 
 const currentView = (ctx: Ctx): OccurrenceView =>
-  ctx.occ === undefined
-    ? toProjectedView(ctx.series, ctx.ref.seq, String(ctx.projectedDate), ctx.today)
-    : toOccurrenceView(ctx.occ, ctx.today, ctx.series);
+  ctx.occ !== undefined
+    ? toOccurrenceView(ctx.occ, ctx.today, ctx.series)
+    : ctx.kind === 'dose'
+      ? toProjectedDoseView(
+          ctx.series,
+          ctx.ref.seq,
+          { dueDate: String(ctx.projectedDate), dueTime: String(ctx.projectedTime) },
+          ctx.today,
+        )
+      : toProjectedView(ctx.series, ctx.ref.seq, String(ctx.projectedDate), ctx.today);
+
+/** 005: dose and appointment series are managed through their record (CL-09, CL-10): 409 `managed_by_record`. */
+const assertUnmanaged = (ctx: Ctx): void => assertNotManaged(ctx.series, false);
 
 const conflictFrom = (ctx: Ctx, item: PlainItem | undefined): never => {
   if (item?.ownerId !== ctx.sub) throw new NotFoundError();
@@ -205,6 +244,24 @@ export interface OccurrenceOutcome {
 // Read (004-B)
 // ---------------------------------------------------------------------------
 
+const str = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined;
+
+/** `OccurrenceDetail.record`: one GetItem of the record of the pet (a missing record is simply not summarised). */
+async function readRecordSummary(
+  ctx: Ctx,
+  recordId: string,
+): Promise<ReturnType<typeof toRecordSummary> | undefined> {
+  const out = await getDocClient().send(
+    new GetCommand({
+      TableName: mainTableName(),
+      Key: keys.healthRecord(ctx.ref.petId, recordId),
+      ConsistentRead: true,
+    }),
+  );
+  return out.Item?.ownerId === ctx.sub ? toRecordSummary(out.Item, ctx.series) : undefined;
+}
+
 export async function getOccurrence(
   sub: string,
   ref: OccurrenceRef,
@@ -212,6 +269,12 @@ export async function getOccurrence(
 ): Promise<OccurrenceDetail & OccurrenceOutcome> {
   const ctx = await loadContext(sub, ref, now);
   const view = currentView(ctx);
+  const doseClass = ctx.kind === 'dose' ? classifyDose(ctx.series, ref.seq, ctx.today) : undefined;
+  const sourceRecordId = str(ctx.series.sourceRecordId);
+  const record =
+    ctx.kind !== 'reminder' && sourceRecordId !== undefined
+      ? await readRecordSummary(ctx, sourceRecordId)
+      : undefined;
   return {
     occurrence: view,
     series: toSeriesView(ctx.series),
@@ -221,8 +284,13 @@ export async function getOccurrence(
       current: isCurrent(ctx),
       snoozed: view.snoozed,
       readOnly: ctx.pet.status !== 'active',
-      hasSourceRecord: typeof ctx.series.sourceRecordId === 'string',
+      hasSourceRecord: sourceRecordId !== undefined,
+      kind: ctx.kind,
+      markable:
+        (doseClass === 'past' || doseClass === 'current') && ctx.series.state !== 'cancelled',
+      due: view.dueDate <= ctx.today,
     }),
+    ...(record === undefined ? {} : { record }),
     etagVersion: etagVersionOf(ctx),
   };
 }
@@ -258,7 +326,9 @@ function closedOccurrence(ctx: Ctx, occ: PlainItem, patch: Record<string, unknow
 }
 
 const syncEntries = (ctx: Ctx, series: PlainItem, occ: PlainItem): Promise<void> =>
-  syncOccurrenceEntries(ctx.sub, series, occ, ctx.profile, ctx.now);
+  seriesKindOf(series) === 'dose'
+    ? syncDoseEntries(ctx.sub, series, occ, ctx.profile, ctx.now)
+    : syncOccurrenceEntries(ctx.sub, series, occ, ctx.profile, ctx.now);
 
 // ---------------------------------------------------------------------------
 // Done and skip of the current occurrence (AP-19)
@@ -493,6 +563,177 @@ const doneResult = (
       : null,
 });
 
+/** A replay: the stored closed occurrence, the series as it is now and its current occurrence (entries healed). */
+async function replayDone(ctx: Ctx, cur: PlainItem): Promise<DoneOutcome> {
+  const series = (await getSeriesItem(ctx.ref.petId, ctx.ref.seriesId)) ?? ctx.series;
+  const nextSeq = typeof series.currentSeq === 'number' ? series.currentSeq : undefined;
+  const next =
+    nextSeq !== undefined && nextSeq > ctx.ref.seq
+      ? ((await getOccurrenceItem({ ...ctx.ref, seq: nextSeq })) ?? null)
+      : null;
+  if (next !== null) await syncEntries(ctx, series, next);
+  return {
+    result: doneResult(ctx, cur, series, next),
+    replay: true,
+    etagVersion: Number(cur.version),
+  };
+}
+
+interface DoseMarkParams {
+  sub: string;
+  ref: OccurrenceRef;
+  mode: DoseMode;
+  /** Hashed `Idempotency-Key` (done). */
+  doneKey?: string;
+  reason?: string;
+  /** `If-Match` of a skip (the stored dose's version, 0 for a projected one). */
+  expectedVersion?: number;
+  now: Date;
+  correlationId?: string;
+}
+
+/**
+ * Done or skip of a dose (CL-09, A7). The dose is the current one (closed with the chain moved, 005-I) or a past one
+ * (put as done or skipped, 005-H); a dose of a later day answers `dose_in_future`, one of today after the current dose
+ * `dose_not_current`. A transaction lost to the chain or to a course edit re-reads ONCE and re-dispatches (the dose
+ * may now be a past one); a second loss answers 409 `VERSION_CONFLICT` with the current dose.
+ */
+async function markDose(p: DoseMarkParams, ctx: Ctx, attempt: 0 | 1): Promise<DoneOutcome> {
+  const { mode } = p;
+  const { occ } = ctx;
+  if (occ !== undefined && occ.state !== 'pending') {
+    if (mode === 'done' && occ.state === 'done') {
+      if (sameKey(occ.doneKey, p.doneKey ?? '')) return replayDone(ctx, occ);
+      throw new ConflictError({ details: { current: currentView(ctx) } });
+    }
+    throw new ResourceReadOnlyError({ details: { reason: 'occurrence_closed' } });
+  }
+  if (ctx.series.state === 'cancelled') {
+    throw new ResourceReadOnlyError({ details: { reason: 'occurrence_closed' } });
+  }
+  assertWritable(ctx);
+  // A7: a dose that is no longer stored (back to projected, version 0) cannot be compared with the client's stale
+  // If-Match; it is re-dispatched like "Given" (the handlers below classify it afresh), not answered 409.
+  if (mode === 'skip' && attempt === 0 && p.expectedVersion !== undefined && occ !== undefined) {
+    assertVersion(ctx, p.expectedVersion);
+  }
+  const cls = classifyDose(ctx.series, ctx.ref.seq, ctx.today);
+  if (cls === 'later_today' && attempt === 0) {
+    // CL-09: a dose mark re-seeds a chain whose current dose lies before now (after a sweep outage the missed doses
+    // sit after the stale current one). Bounded to the first future slot; best effort, then classify afresh.
+    let moved = false;
+    try {
+      const outcome = await reseedDoseChain({
+        sub: ctx.sub,
+        petId: ctx.ref.petId,
+        seriesId: ctx.ref.seriesId,
+        now: p.now,
+        series: ctx.series,
+        profile: ctx.profile,
+      });
+      moved = outcome !== 'current' && outcome !== 'inactive';
+    } catch (err) {
+      logger.warn('dose chain re-seed failed', {
+        event: 'DoseChainReseeded',
+        outcome: 'error',
+        petId: ctx.ref.petId,
+        seriesId: ctx.ref.seriesId,
+        error: err instanceof Error ? err.name : 'unknown',
+      });
+    }
+    if (moved) {
+      return markDose(p, await loadContext(p.sub, p.ref, p.now), 1);
+    }
+  }
+  if (cls === 'missing') throw new NotFoundError();
+  if (cls === 'future_day') {
+    throw new ResourceReadOnlyError({ details: { reason: 'dose_in_future' } });
+  }
+  if (cls === 'later_today') {
+    throw new ResourceReadOnlyError({ details: { reason: 'dose_not_current' } });
+  }
+
+  if (cls === 'current') {
+    if (occ === undefined) {
+      throw new ResourceReadOnlyError({ details: { reason: 'occurrence_not_current' } });
+    }
+    const out = await closeCurrentDose({
+      sub: ctx.sub,
+      series: ctx.series,
+      occurrence: occ,
+      mode,
+      ...(p.doneKey === undefined ? {} : { doneKey: p.doneKey }),
+      ...(p.reason === undefined ? {} : { reason: p.reason }),
+      today: ctx.today,
+      now: p.now,
+      profile: ctx.profile,
+      ...(p.correlationId === undefined ? {} : { correlationId: p.correlationId }),
+    });
+    if (out.status === 'replay') return replayDone(ctx, out.occurrence);
+    if (out.status === 'lost') {
+      if (attempt === 0) {
+        const fresh = await loadContext(p.sub, p.ref, p.now);
+        return markDose(p, fresh, 1);
+      }
+      throw new ConflictError({
+        details: {
+          current:
+            out.occurrence === undefined
+              ? currentView(ctx)
+              : toOccurrenceView(out.occurrence, ctx.today, ctx.series),
+        },
+      });
+    }
+    return {
+      result: doneResult(ctx, out.occurrence, out.series, out.next),
+      replay: false,
+      etagVersion: Number(out.occurrence.version),
+    };
+  }
+
+  const res = await markPastDose({
+    sub: ctx.sub,
+    series: ctx.series,
+    seq: ctx.ref.seq,
+    mode,
+    ...(p.doneKey === undefined ? {} : { doneKey: p.doneKey }),
+    ...(p.reason === undefined ? {} : { reason: p.reason }),
+    today: ctx.today,
+    now: p.now,
+    ...(p.correlationId === undefined ? {} : { correlationId: p.correlationId }),
+  });
+  if (res.status === 'conflict') {
+    throw new ConflictError({
+      details: { current: toOccurrenceView(res.occurrence, ctx.today, ctx.series) },
+    });
+  }
+  if (res.status === 'replay') return replayDone(ctx, res.occurrence);
+  // Every dose mark re-seeds a chain whose current dose lies before now (best effort, never fails the mark).
+  try {
+    await reseedDoseChain({
+      sub: ctx.sub,
+      petId: ctx.ref.petId,
+      seriesId: ctx.ref.seriesId,
+      now: p.now,
+      series: ctx.series,
+      profile: ctx.profile,
+    });
+  } catch (err) {
+    logger.warn('dose chain re-seed failed', {
+      event: 'DoseChainReseeded',
+      outcome: 'error',
+      petId: ctx.ref.petId,
+      seriesId: ctx.ref.seriesId,
+      error: err instanceof Error ? err.name : 'unknown',
+    });
+  }
+  return {
+    result: doneResult(ctx, res.occurrence, ctx.series, null),
+    replay: false,
+    etagVersion: Number(res.occurrence.version),
+  };
+}
+
 /**
  * `POST /v1/occurrences/{id}/done` (CL-06). `Idempotency-Key` required: the key is stored hashed on the closed
  * occurrence. Same key -> replay (200, the entries are rewritten again so a crash after the commit heals); another
@@ -511,21 +752,23 @@ export async function doneOccurrence(input: {
   const ctx = await loadContext(input.sub, input.ref, now);
   const doneKey = doneKeyHash(input.sub, input.idempotencyKey);
 
-  const replay = async (cur: PlainItem): Promise<DoneOutcome> => {
-    const series = (await getSeriesItem(ctx.ref.petId, ctx.ref.seriesId)) ?? ctx.series;
-    const nextSeq = typeof series.currentSeq === 'number' ? series.currentSeq : undefined;
-    const next =
-      nextSeq !== undefined && nextSeq > ctx.ref.seq
-        ? ((await getOccurrenceItem({ ...ctx.ref, seq: nextSeq })) ?? null)
-        : null;
-    if (next !== null) await syncEntries(ctx, series, next);
-    return {
-      result: doneResult(ctx, cur, series, next),
-      replay: true,
-      etagVersion: Number(cur.version),
-    };
-  };
+  const replay = (cur: PlainItem): Promise<DoneOutcome> => replayDone(ctx, cur);
 
+  if (ctx.kind === 'appointment') assertUnmanaged(ctx); // completed or cancelled through the record (CL-10)
+  if (ctx.kind === 'dose') {
+    return markDose(
+      {
+        sub: input.sub,
+        ref: input.ref,
+        mode: 'done',
+        doneKey,
+        now,
+        ...(input.correlationId === undefined ? {} : { correlationId: input.correlationId }),
+      },
+      ctx,
+      0,
+    );
+  }
   if (ctx.occ?.state === 'done') {
     if (sameKey(ctx.occ.doneKey, doneKey)) return replay(ctx.occ);
     throw new ConflictError({ details: { current: currentView(ctx) } });
@@ -639,6 +882,23 @@ export async function skipOccurrence(input: {
   const now = input.now ?? new Date();
   const nowIso = now.toISOString();
   const ctx = await loadContext(input.sub, input.ref, now);
+  if (ctx.kind === 'appointment') assertUnmanaged(ctx); // completed or cancelled through the record (CL-10)
+  if (ctx.kind === 'dose') {
+    const out = await markDose(
+      {
+        sub: input.sub,
+        ref: input.ref,
+        mode: 'skip',
+        ...(input.body?.reason === undefined ? {} : { reason: input.body.reason }),
+        expectedVersion: input.expectedVersion,
+        now,
+        ...(input.correlationId === undefined ? {} : { correlationId: input.correlationId }),
+      },
+      ctx,
+      0,
+    );
+    return { ...out.result, etagVersion: out.etagVersion };
+  }
   assertOpen(ctx);
   assertWritable(ctx);
   assertVersion(ctx, input.expectedVersion);
@@ -774,6 +1034,7 @@ export async function snoozeOccurrence(input: {
 }): Promise<OccurrenceActionResult & OccurrenceOutcome> {
   const now = input.now ?? new Date();
   const ctx = await loadContext(input.sub, input.ref, now);
+  if (ctx.kind === 'dose') assertUnmanaged(ctx); // a dose is never snoozed (CL-09)
   const occ = requireCurrentPending(ctx);
   assertWritable(ctx);
   assertVersion(ctx, input.expectedVersion);
@@ -817,6 +1078,7 @@ export async function unsnoozeOccurrence(input: {
 }): Promise<OccurrenceActionResult & OccurrenceOutcome> {
   const now = input.now ?? new Date();
   const ctx = await loadContext(input.sub, input.ref, now);
+  if (ctx.kind === 'dose') assertUnmanaged(ctx);
   const occ = requireCurrentPending(ctx);
   assertWritable(ctx);
   if (typeof occ.snoozedUntil !== 'string' || occ.snoozedUntil === '') {
@@ -963,6 +1225,7 @@ export async function rescheduleOccurrence(input: {
   now?: Date;
 }): Promise<OccurrenceActionResult & OccurrenceOutcome> {
   const ctx = await loadContext(input.sub, input.ref, input.now ?? new Date());
+  assertUnmanaged(ctx); // an appointment is rescheduled through its record (CL-10)
   return editThis(ctx, input.expectedVersion, {
     dueDate: input.body.dueDate,
     ...(input.body.dueTime === undefined ? {} : { dueTime: input.body.dueTime }),
@@ -1185,6 +1448,7 @@ export async function editOccurrence(input: {
   now?: Date;
 }): Promise<OccurrenceActionResult & OccurrenceOutcome> {
   const ctx = await loadContext(input.sub, input.ref, input.now ?? new Date());
+  assertUnmanaged(ctx);
   const recurring = (ctx.series.recurrence as StoredRecurrence | undefined)?.type === 'every';
   const { scope, changes } = input.body;
   if (scope === 'following' && recurring) {
@@ -1196,4 +1460,215 @@ export async function editOccurrence(input: {
     title: changes.title,
     notes: changes.notes,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Internal API for the record layer: appointments (005 CL-10, T014)
+// ---------------------------------------------------------------------------
+// An appointment series has ONE occurrence (`seq` 1) and is complete, cancelled or rescheduled through its record.
+// The record layer puts these items in the SAME TransactWriteItems as its own `REC` update (005-E, 005-F, 005-G), then
+// calls `settleAppointmentEntries`. The series conditions are `sourceRecordId = :rid` and `#state = :active`, never
+// the series version (a snooze must not fail a complete).
+
+/** The appointment series and its single stored occurrence (strongly consistent), or undefined when either is gone. */
+export async function loadAppointment(
+  sub: string,
+  petId: string,
+  seriesId: string,
+): Promise<{ series: PlainItem; occurrence: PlainItem } | undefined> {
+  const series = await getSeriesItem(petId, seriesId);
+  if (series?.ownerId !== sub || seriesKindOf(series) !== 'appointment') return undefined;
+  const occurrence = await getOccurrenceItem({ petId, seriesId, seq: 1 });
+  return occurrence === undefined ? undefined : { series, occurrence };
+}
+
+export type AppointmentOutcome = 'done' | 'cancelled';
+
+/**
+ * Items that close the appointment: the occurrence `done` | `cancelled` (`AGD#H#`; a cancel carries
+ * `cancelReason: 'user'`) and the series `ended` | `cancelled` (sparse GSI1 key and `currentSeq` removed).
+ */
+export function appointmentCloseItems(input: {
+  sub: string;
+  recordId: string;
+  series: PlainItem;
+  occurrence: PlainItem;
+  outcome: AppointmentOutcome;
+  /** Local date of the completion (`done`). */
+  completedOn?: string;
+  now: Date;
+}): TransactItems {
+  const { sub, series, occurrence, outcome } = input;
+  const nowIso = input.now.toISOString();
+  const petId = String(series.petId);
+  const seriesId = seriesIdOf(series);
+  const ref = { petId, seriesId, seq: Number(occurrence.seq) };
+  const done = outcome === 'done';
+  return [
+    {
+      Update: {
+        TableName: mainTableName(),
+        Key: keys.reminderOccurrence(ref),
+        UpdateExpression: done
+          ? 'SET #state = :to, #completedOn = :co, #completedAt = :now, #closedAt = :now, #updatedAt = :now, GSI1SK = :agenda, #version = #version + :one'
+          : 'SET #state = :to, #cancelReason = :user, #closedAt = :now, #updatedAt = :now, GSI1SK = :agenda, #version = #version + :one',
+        ConditionExpression: '#state = :pending',
+        ExpressionAttributeNames: {
+          '#state': 'state',
+          '#version': 'version',
+          '#closedAt': 'closedAt',
+          '#updatedAt': 'updatedAt',
+          ...(done
+            ? { '#completedOn': 'completedOn', '#completedAt': 'completedAt' }
+            : { '#cancelReason': 'cancelReason' }),
+        },
+        ExpressionAttributeValues: {
+          ':pending': 'pending',
+          ':to': done ? 'done' : 'cancelled',
+          ':now': nowIso,
+          ':one': 1,
+          ':agenda': gsi1.agenda(
+            sub,
+            done ? 'done' : 'cancelled',
+            String(occurrence.dueDate),
+            timeOf(occurrence),
+            ref,
+          ).GSI1SK,
+          ...(done
+            ? { ':co': input.completedOn ?? String(occurrence.dueDate) }
+            : { ':user': 'user' }),
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      },
+    },
+    {
+      Update: {
+        TableName: mainTableName(),
+        Key: keys.reminderSeries(petId, seriesId),
+        UpdateExpression: done
+          ? 'SET #state = :ended, #updatedAt = :now, #version = #version + :one REMOVE currentSeq, GSI1PK, GSI1SK'
+          : 'SET #state = :cancelled, #cancelReason = :user, #updatedAt = :now, #version = #version + :one REMOVE currentSeq, GSI1PK, GSI1SK',
+        ConditionExpression: 'sourceRecordId = :rid AND ownerId = :sub AND #state = :active',
+        ExpressionAttributeNames: {
+          '#state': 'state',
+          '#version': 'version',
+          '#updatedAt': 'updatedAt',
+          ...(done ? {} : { '#cancelReason': 'cancelReason' }),
+        },
+        ExpressionAttributeValues: {
+          ':rid': input.recordId,
+          ':sub': sub,
+          ':active': 'active',
+          ':now': nowIso,
+          ':one': 1,
+          ...(done ? { ':ended': 'ended' } : { ':cancelled': 'cancelled', ':user': 'user' }),
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      },
+    },
+  ];
+}
+
+/**
+ * Items that move the appointment to a new date and time (005-G): the series anchor and the single occurrence (its
+ * LSI1 and GSI1 keys) are rewritten, a snooze is dropped. Nothing is put or deleted: the seq stays 1.
+ */
+export function appointmentRescheduleItems(input: {
+  sub: string;
+  recordId: string;
+  series: PlainItem;
+  occurrence: PlainItem;
+  dueDate: string;
+  dueTime: string;
+  now: Date;
+}): TransactItems {
+  const { sub, series, occurrence, dueDate, dueTime } = input;
+  const nowIso = input.now.toISOString();
+  const petId = String(series.petId);
+  const seriesId = seriesIdOf(series);
+  const ref = { petId, seriesId, seq: Number(occurrence.seq) };
+  return [
+    {
+      Update: {
+        TableName: mainTableName(),
+        Key: keys.reminderSeries(petId, seriesId),
+        UpdateExpression:
+          'SET #anchorDate = :dd, #dueTime = :dt, #updatedAt = :now, #version = #version + :one',
+        ConditionExpression: 'sourceRecordId = :rid AND ownerId = :sub AND #state = :active',
+        ExpressionAttributeNames: {
+          '#anchorDate': 'anchorDate',
+          '#dueTime': 'dueTime',
+          '#updatedAt': 'updatedAt',
+          '#version': 'version',
+          '#state': 'state',
+        },
+        ExpressionAttributeValues: {
+          ':dd': dueDate,
+          ':dt': dueTime,
+          ':rid': input.recordId,
+          ':sub': sub,
+          ':active': 'active',
+          ':now': nowIso,
+          ':one': 1,
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      },
+    },
+    {
+      Update: {
+        TableName: mainTableName(),
+        Key: keys.reminderOccurrence(ref),
+        UpdateExpression:
+          'SET #dueDate = :dd, #dueTime = :dt, LSI1SK = :lsi, GSI1SK = :agenda, #updatedAt = :now, ' +
+          '#version = #version + :one REMOVE #snoozedUntil',
+        ConditionExpression: '#state = :pending',
+        ExpressionAttributeNames: {
+          '#dueDate': 'dueDate',
+          '#dueTime': 'dueTime',
+          '#updatedAt': 'updatedAt',
+          '#version': 'version',
+          '#state': 'state',
+          '#snoozedUntil': 'snoozedUntil',
+        },
+        ExpressionAttributeValues: {
+          ':dd': dueDate,
+          ':dt': dueTime,
+          ':lsi': lsi1.occurrenceByDue(dueDate, ref).LSI1SK,
+          ':agenda': gsi1.agenda(sub, 'pending', dueDate, dueTime, ref).GSI1SK,
+          ':now': nowIso,
+          ':one': 1,
+          ':pending': 'pending',
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      },
+    },
+  ];
+}
+
+/**
+ * After the record's transaction commits: a closed appointment loses every entry; a rescheduled (or newly planned)
+ * one gets its entries re-planned (leads of `leadDays`, no follow-ups). Idempotent, safe to re-run.
+ */
+export async function settleAppointmentEntries(input: {
+  sub: string;
+  series: PlainItem;
+  /** The occurrence AFTER the change; `null` when the appointment was closed or cancelled. */
+  occurrence: PlainItem | null;
+  now?: Date;
+}): Promise<void> {
+  const { sub, series } = input;
+  const petId = String(series.petId);
+  const seriesId = seriesIdOf(series);
+  if (input.occurrence === null) {
+    await cancelEntries(sub, { petId, seriesId });
+    return;
+  }
+  const profile = await readPlanningProfile(sub);
+  await syncOccurrenceEntries(
+    sub,
+    { ...series, state: 'active', currentSeq: Number(input.occurrence.seq) },
+    input.occurrence,
+    profile,
+    input.now ?? new Date(),
+  );
 }

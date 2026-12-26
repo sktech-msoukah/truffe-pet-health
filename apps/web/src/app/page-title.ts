@@ -12,6 +12,8 @@ export type PageTitleKey =
   | 'nav.settings'
   | 'nav.calendar'
   | 'nav.notifications'
+  | 'records:title'
+  | 'dashboard:importSoon.title'
   | 'notifications:unsubscribe.title'
   | 'auth:signUp.title'
   | 'auth:verify.title'

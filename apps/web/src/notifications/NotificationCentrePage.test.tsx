@@ -117,4 +117,33 @@ describe('NotificationCentrePage', () => {
     await user.click(await screen.findByRole('button', { name: 'Mark as read' }));
     expect(await screen.findByText('Notifications could not be updated. Try again.')).toBeVisible();
   });
+
+  it('[FR-073] [US-027] a dose notification shows the dosage verbatim with DISC-5; axe clean', async () => {
+    api.apiRequest.mockResolvedValue({
+      items: [
+        item(ID1, false, {
+          type: 'dose',
+          titleKey: 'notifications.dose.due',
+          params: {
+            petName: 'Rex',
+            title: 'Amoxicillin',
+            dosageText: '1/2 tablet, morning',
+            dueDate: '2026-12-25',
+            dueTime: '08:00',
+          },
+        }),
+      ],
+      nextCursor: null,
+      unread: 1,
+    });
+    const { container } = await renderApp(<NotificationCentrePage />);
+    expect(await screen.findByText(/1\/2 tablet, morning/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Dosage as prescribed by your vet. Truffe does not check or calculate doses.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Dosage notice' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

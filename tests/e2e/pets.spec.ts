@@ -550,7 +550,8 @@ test.describe('[NFR-002] performance', () => {
     await page.goto('/app/settings');
     await expect(page.getByRole('heading', { level: 1, name: 'Account settings' })).toBeVisible();
     await page.goto('/app');
-    await expect(page.getByRole('link', { name: 'My pets' }).first()).toBeVisible();
+    // The 005 dashboard keeps the "My space" h1 (R-11); at 320 px the nav links sit behind the Menu button.
+    await expect(page.getByRole('heading', { level: 1, name: 'My space' })).toBeVisible();
     expect(chunks).toEqual([]);
 
     await page.goto('/app/pets');

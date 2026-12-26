@@ -7,6 +7,11 @@
 import { z } from 'zod';
 import { isValidLocalDate } from '../pets/dates.ts';
 import { REMINDER_FIELD_LIMITS as L, localDaysBetween } from '../reminders/limits.ts';
+import {
+  MAX_DOSES_PER_DAY,
+  MIN_DOSE_SPACING_MINUTES,
+  type DoseSchedule as DoseScheduleType,
+} from '../time/doses.ts';
 import { Id26Schema, InstantSchema } from './pets.ts';
 
 /** Contract issue codes of 004 (ValidationIssue.code) plus the codes reused from 003. */
@@ -98,6 +103,8 @@ export const OCCURRENCE_STATES = [
   'cancelled',
 ] as const;
 export const OccurrenceStateSchema = z.enum(OCCURRENCE_STATES);
+/** 004 emitted `reminder` only; 005 adds the managed kinds `dose` and `appointment`. */
+export const SERIES_KINDS = ['reminder', 'dose', 'appointment'] as const;
 export const SERIES_STATES = ['active', 'ended', 'cancelled'] as const;
 export const SeriesStateSchema = z.enum(SERIES_STATES);
 
@@ -229,6 +236,77 @@ export type ReminderCreate = z.infer<typeof ReminderCreateSchema>;
 export type ReminderCreateInput = z.input<typeof ReminderCreateSchema>;
 
 // ---------------------------------------------------------------------------
+// Dose schedule of 005 (CL-08). Lives here so that ReminderSeries can carry it without an import cycle.
+// ---------------------------------------------------------------------------
+
+export const DOSE_ISSUE_CODES = [
+  'times_too_close',
+  'too_many_doses_per_day',
+  'out_of_range',
+] as const;
+
+const issueCode = (ctx: z.RefinementCtx, c: string, path: (string | number)[] = []): void => {
+  ctx.addIssue({ code: 'custom', message: c, path, params: { code: c } });
+};
+
+const minutesOf = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** Times of one day: at most 12 (`too_many_doses_per_day`), at least 30 minutes apart, also across midnight (`times_too_close`). */
+const DoseTimesSchema = z
+  .array(ReminderLocalTimeSchema)
+  .min(1)
+  .superRefine((times, ctx) => {
+    if (times.length > MAX_DOSES_PER_DAY) {
+      issueCode(ctx, 'too_many_doses_per_day');
+      return;
+    }
+    const m = times.map(minutesOf).sort((a, b) => a - b);
+    if (m.length < 2) return;
+    for (let i = 0; i < m.length; i += 1) {
+      const next = i === m.length - 1 ? m[0]! + 1440 : m[i + 1]!;
+      if (next - m[i]! < MIN_DOSE_SPACING_MINUTES) {
+        issueCode(ctx, 'times_too_close');
+        return;
+      }
+    }
+  });
+
+export const DOSE_WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+
+export const DoseScheduleSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('times'), times: DoseTimesSchema }),
+  z.strictObject({
+    kind: z.literal('every_hours'),
+    every: z
+      .number()
+      .int()
+      .refine((n) => n >= 2 && n <= 72, code('out_of_range')),
+    firstTime: ReminderLocalTimeSchema,
+  }),
+  z.strictObject({
+    kind: z.literal('weekdays'),
+    days: z
+      .array(z.number().int())
+      .min(1)
+      .max(7)
+      .refine(
+        (a) => a.every((d) => d >= 1 && d <= 7) && new Set(a).size === a.length,
+        code('out_of_range'),
+      ),
+    times: DoseTimesSchema,
+  }),
+]);
+// The type of a dose schedule lives in time/doses.ts (single source); this checks, at compile time, that the schema
+// output is exactly that type.
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+const _doseScheduleMatchesSchema: Equal<
+  z.infer<typeof DoseScheduleSchema>,
+  DoseScheduleType
+> = true;
+void _doseScheduleMatchesSchema;
+
+// ---------------------------------------------------------------------------
 // Headers, path and query parameters
 // ---------------------------------------------------------------------------
 
@@ -253,7 +331,12 @@ const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable();
 export const ReminderSeriesSchema = z.strictObject({
   seriesId: Id26Schema,
   petId: Id26Schema,
-  kind: z.literal('reminder').optional(),
+  kind: z.enum(SERIES_KINDS).optional(),
+  managed: z.boolean().optional(),
+  doseSchedule: DoseScheduleSchema.optional(),
+  courseStart: ReminderLocalDateSchema.optional(),
+  courseEnd: Nullable(ReminderLocalDateSchema).optional(),
+  dosageText: z.string().optional(),
   title: z.string(),
   category: ReminderCategorySchema,
   anchorDate: ReminderLocalDateSchema,
@@ -291,6 +374,7 @@ export const OccurrenceSchema = z.strictObject({
   snoozed: z.boolean(),
   snoozedUntil: Nullable(ReminderLocalDateSchema).optional(),
   completedOn: Nullable(ReminderLocalDateSchema).optional(),
+  completedAt: InstantSchema.optional(),
   skipReason: Nullable(z.string().max(L.skipReasonMax)).optional(),
   notes: Nullable(z.string()).optional(),
   overrides: z.array(z.enum(OCCURRENCE_OVERRIDES)).optional(),
@@ -321,6 +405,9 @@ export const OCCURRENCE_ACTIONS = [
   'open_record',
   'cancel_series',
   'delete_series',
+  'complete_appointment',
+  'cancel_appointment',
+  'open_course',
 ] as const;
 
 export const OccurrenceDetailSchema = z.strictObject({
@@ -328,6 +415,15 @@ export const OccurrenceDetailSchema = z.strictObject({
   series: ReminderSeriesSchema,
   current: z.boolean(),
   actions: z.array(z.enum(OCCURRENCE_ACTIONS)),
+  record: z
+    .strictObject({
+      recordId: Id26Schema,
+      category: z.string(),
+      title: z.string(),
+      dosageText: z.string().optional(),
+      status: z.string().optional(),
+    })
+    .optional(),
 });
 export type OccurrenceDetail = z.infer<typeof OccurrenceDetailSchema>;
 
@@ -497,6 +593,8 @@ export const CalendarItemSchema = z.strictObject({
   projected: z.boolean(),
   recurring: z.boolean(),
   sourceRecordId: Nullable(Id26Schema).optional(),
+  recordId: Id26Schema.optional(),
+  dosageText: z.string().optional(),
   version: z.number().int().min(0).optional(),
 });
 export type CalendarItem = z.infer<typeof CalendarItemSchema>;

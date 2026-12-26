@@ -1,0 +1,491 @@
+{
+  "title": "Health record",
+  "category": {
+    "vaccination": "Vaccination",
+    "antiparasitic": "Antiparasitic",
+    "medication": "Medication",
+    "visit": "Vet visit",
+    "condition": "Health condition"
+  },
+  "valence": {
+    "rabies": "Rabies",
+    "distemper": "Distemper",
+    "hepatitis": "Hepatitis",
+    "parvovirus": "Parvovirus",
+    "leptospirosis": "Leptospirosis",
+    "parainfluenza": "Parainfluenza",
+    "kennel_cough": "Kennel cough",
+    "lyme": "Lyme disease",
+    "leishmaniasis": "Leishmaniasis",
+    "panleukopenia": "Panleukopenia",
+    "calicivirus": "Calicivirus",
+    "herpesvirus": "Herpesvirus",
+    "feline_leukaemia": "Feline leukaemia",
+    "chlamydia": "Chlamydia",
+    "other": "Other",
+    "otherNamed": "Other: {label}"
+  },
+  "antiparasitic": {
+    "type": {
+      "internal": "Internal (dewormer)",
+      "external": "External (fleas and ticks)",
+      "combined": "Combined",
+      "echinococcus": "Echinococcus treatment"
+    },
+    "administeredBy": {
+      "owner": "Me",
+      "vet": "A vet"
+    },
+    "titleLine": "{type}: {product}"
+  },
+  "route": {
+    "oral": "Oral",
+    "topical": "Topical",
+    "injection": "Injection",
+    "eye": "Eye",
+    "ear": "Ear",
+    "other": "Other"
+  },
+  "visitType": {
+    "check_up": "Check-up",
+    "consultation": "Consultation",
+    "emergency": "Emergency",
+    "surgery": "Surgery",
+    "dental": "Dental care",
+    "test": "Tests",
+    "other": "Other"
+  },
+  "conditionType": {
+    "allergy": "Allergy",
+    "intolerance": "Intolerance",
+    "chronic": "Chronic condition",
+    "other": "Other"
+  },
+  "conditionBadge": {
+    "allergy": "Active allergy: {name}",
+    "intolerance": "Active intolerance: {name}",
+    "chronic": "Active chronic condition: {name}",
+    "other": "Active condition: {name}",
+    "region": "Active conditions",
+    "prefix": {
+      "allergy": "Active allergy",
+      "intolerance": "Active intolerance",
+      "chronic": "Active chronic condition",
+      "other": "Active condition"
+    }
+  },
+  "since": {
+    "year": "since {date}",
+    "month": "since {date}",
+    "day": "since {date}"
+  },
+  "status": {
+    "visit": {
+      "completed": "Completed",
+      "planned": "Planned",
+      "cancelled": "Cancelled"
+    },
+    "course": {
+      "active": "In progress",
+      "ended": "Ended",
+      "stopped": "Stopped"
+    },
+    "condition": {
+      "active": "Active",
+      "resolved": "Resolved"
+    },
+    "vaccination": {
+      "up_to_date": "Up to date",
+      "expiring": "Expiring soon",
+      "expired": "Expired",
+      "no_end_date": "No end date recorded"
+    }
+  },
+  "vaccinationStatus": {
+    "title": "Vaccination status",
+    "upToDate": "Valid until {date}",
+    "expiring": "{days, plural, =0 {Expires today} one {Expires in # day} other {Expires in # days}}",
+    "expired": "Expired on {date}",
+    "noEndDate": "No end date recorded",
+    "empty": "No vaccination recorded yet.",
+    "loading": "Loading the vaccination status…",
+    "error": "The vaccination status could not be loaded. Try again.",
+    "openRecord": "Open the record"
+  },
+  "rabies": {
+    "primary_single": "Primary vaccination (single dose)",
+    "primary_dose_1": "Primary vaccination, dose 1",
+    "primary_dose_2": "Primary vaccination, dose 2",
+    "booster": "Booster",
+    "primary": "Primary vaccination",
+    "unknown": "Classification unknown",
+    "computedSuffix": "{label} (computed)",
+    "userSuffix": "{label} · classification set by you",
+    "unknownPrompt": "Enter the \"valid until\" date of the previous rabies vaccination so that Truffe can compute it.",
+    "unknownPromptLink": "Open the vaccinations",
+    "provisional": "This classification is provisional and is not used for travel rules yet.",
+    "label": "Rabies classification",
+    "auto": "Let Truffe compute it"
+  },
+  "booster": {
+    "titleDefault": "{valences} booster",
+    "toggle": "Remind me of the booster",
+    "dueDate": "Reminder date",
+    "title": "Reminder title",
+    "leadDays": "Notify me",
+    "passedHint": "This date has passed: the reminder would be overdue straight away.",
+    "needsValidUntil": "Enter a “valid until” date to plan a booster reminder.",
+    "created": "Booster reminder created."
+  },
+  "echinococcusWarning": {
+    "title": "Treatment given by you",
+    "body": "Only an echinococcus treatment given by a vet and written in the passport counts for travel. A treatment you gave yourself is saved but is not counted by the travel checker.",
+    "owner": "Not counted for travel"
+  },
+  "disc5": "Dosage as prescribed by your vet. Truffe does not check or calculate doses.",
+  "dosage": {
+    "label": "Dosage",
+    "verbatim": "Dosage: {dosageText}"
+  },
+  "origin": {
+    "manual": "Entered by you · created {created} · modified {modified}",
+    "aiImport": "Imported with AI, confirmed by you on {date}",
+    "viewSource": "View source document",
+    "badgeManual": "Entered by you",
+    "badgeAi": "Imported with AI"
+  },
+  "timeline": {
+    "title": "Health timeline",
+    "intro": "Every vaccination, treatment, visit and condition of {petName}, newest first.",
+    "loading": "Loading the health record…",
+    "error": "The health record could not be loaded. Check your connection and try again.",
+    "retry": "Try again",
+    "loadMore": "Show more",
+    "seeAll": "See all",
+    "latest": "Latest records",
+    "add": "Add a record",
+    "reminderLinked": "Has a reminder",
+    "empty": {
+      "title": "No health record yet",
+      "body": "Add a vaccination, a treatment, a visit or a condition to start {petName}’s record.",
+      "action": "Add a record"
+    },
+    "noMatch": {
+      "title": "No record matches these filters",
+      "body": "Change or clear the filters to see more records.",
+      "action": "Clear filters"
+    },
+    "filters": {
+      "title": "Filters",
+      "categories": "Categories",
+      "from": "From",
+      "to": "To",
+      "search": "Search",
+      "searchHint": "Product, medication, vet, notes…",
+      "apply": "Apply",
+      "clear": "Clear filters",
+      "count": "{count, plural, =0 {No record} one {# record} other {# records}}"
+    },
+    "announce": {
+      "loaded": "{count, plural, =0 {No record found.} one {# record found.} other {# records found.}}"
+    },
+    "range": "{from} to {to}",
+    "time": "at {time}"
+  },
+  "detail": {
+    "title": "Record details",
+    "back": "Back to the health record",
+    "loading": "Loading the record…",
+    "error": "The record could not be loaded. Try again.",
+    "notFound": "This record cannot be found.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "date": "Date",
+    "time": "Time",
+    "notes": "Notes",
+    "noNotes": "No notes",
+    "linkedReminders": "Linked reminders",
+    "noReminder": "No reminder",
+    "nextDue": "Next due on {date}",
+    "openReminder": "Open in the calendar",
+    "documents": "Documents",
+    "linkedKind": {
+      "reminder": "Reminder",
+      "dose": "Dose reminders",
+      "appointment": "Appointment reminder"
+    },
+    "linkedState": {
+      "active": "Active",
+      "ended": "Ended",
+      "cancelled": "Cancelled"
+    },
+    "managedNote": "Managed by this record: it is removed with the record.",
+    "readOnlyPet": "This pet is archived: its records are read-only.",
+    "deletedNotice": "Record deleted.",
+    "field": {
+      "valences": "Diseases covered",
+      "product": "Product",
+      "manufacturer": "Manufacturer",
+      "batch": "Batch number",
+      "validFrom": "Valid from",
+      "validUntil": "Valid until",
+      "vetName": "Vet",
+      "clinic": "Clinic",
+      "otherLabel": "Other disease",
+      "rabiesClassification": "Rabies classification",
+      "type": "Type of treatment",
+      "administeredBy": "Given by",
+      "medication": "Medication",
+      "dosageText": "Dosage as prescribed",
+      "route": "Route",
+      "start": "First day",
+      "end": "End of the course",
+      "prescriber": "Prescribed by",
+      "status": "Status",
+      "visitType": "Type of visit",
+      "reason": "Reason",
+      "name": "Name",
+      "conditionType": "Type",
+      "since": "Since",
+      "resolvedOn": "Resolved on",
+      "date": "Date",
+      "time": "Time",
+      "notes": "Notes",
+      "schedule": "Schedule",
+      "doseEmails": "Dose emails",
+      "recurrence": "Repetition",
+      "reminder": "Reminder",
+      "stoppedOn": "Last day of treatment",
+      "stopReason": "Reason"
+    },
+    "end": {
+      "until": "Until {date}",
+      "days": "{count, plural, one {For # day} other {For # days}}",
+      "ongoing": "No end date"
+    }
+  },
+  "form": {
+    "titleNew": "Add a record",
+    "titleEdit": "Edit the record",
+    "category": "Category",
+    "date": "Date",
+    "time": "Time",
+    "timeOptional": "Time (optional)",
+    "notes": "Notes (optional)",
+    "submit": "Save the record",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "created": "Record saved.",
+    "updated": "Record updated.",
+    "serverError": "The record could not be saved. Try again.",
+    "offline": "You are offline: saving is disabled.",
+    "readOnlyPet": "This pet is archived: its records are read-only. Reactivate it to change them.",
+    "draftKept": "Your changes are kept on this screen until you choose.",
+    "vaccination": {
+      "valences": "Diseases covered",
+      "valencesHint": "Choose one to ten.",
+      "otherLabel": "Name of the other disease",
+      "product": "Vaccine",
+      "manufacturer": "Manufacturer",
+      "batch": "Batch number",
+      "validFrom": "Valid from (optional)",
+      "validUntil": "Valid until (optional)",
+      "vetName": "Vet",
+      "clinic": "Clinic"
+    },
+    "antiparasitic": {
+      "type": "Type of treatment",
+      "product": "Product",
+      "administeredBy": "Given by",
+      "vetName": "Vet",
+      "clinic": "Clinic",
+      "recurrence": "Repeat the treatment",
+      "recurrenceEvery": "Every",
+      "recurrenceUnit": "Unit",
+      "recurrenceNone": "No repetition",
+      "recurrenceUnits": {
+        "days": "{count, plural, one {day} other {days}}",
+        "weeks": "{count, plural, one {week} other {weeks}}",
+        "months": "{count, plural, one {month} other {months}}"
+      },
+      "reminderTitle": "Reminder title",
+      "reminderLeadDays": "Notify me"
+    },
+    "medication": {
+      "medication": "Medication",
+      "dosageText": "Dosage as prescribed",
+      "dosageHint": "Write it exactly as on the prescription. Truffe never changes it.",
+      "route": "Route",
+      "start": "First day",
+      "end": "End of the course",
+      "endUntil": "Until a date",
+      "endDays": "For a number of days",
+      "endOngoing": "No end date",
+      "endDate": "Last day",
+      "endCount": "Number of days",
+      "prescriber": "Prescribed by",
+      "doseEmails": "Send an email at each dose time",
+      "schedule": "Schedule",
+      "scheduleTimes": "At fixed times",
+      "scheduleEveryHours": "Every few hours",
+      "scheduleWeekdays": "On given weekdays",
+      "times": "Times",
+      "addTime": "Add a time",
+      "removeTime": "Remove this time",
+      "everyHours": "Every (hours)",
+      "firstTime": "First dose at",
+      "weekdays": "Days of the week"
+    },
+    "visit": {
+      "visitType": "Type of visit",
+      "reason": "Reason",
+      "vetName": "Vet",
+      "clinic": "Clinic",
+      "status": "Visit",
+      "past": "Past visit",
+      "plan": "Planned appointment",
+      "planLeadDays": "Notify me",
+      "dateInPast": "An appointment must be in the future.",
+      "recordPast": "Record a past visit"
+    },
+    "condition": {
+      "name": "Name",
+      "conditionType": "Type",
+      "since": "Since (optional)",
+      "sinceHint": "A year, a month or a full date.",
+      "status": "Status",
+      "resolvedOn": "Resolved on (optional)",
+      "sincePlaceholder": "YYYY, YYYY-MM, YYYY-MM-DD"
+    },
+    "futureDate": {
+      "title": "This date is in the future",
+      "body": "A vaccination or treatment cannot be recorded before it happens.",
+      "createReminder": "Create a reminder",
+      "planAppointment": "Plan an appointment"
+    },
+    "prefill": {
+      "hint": "Prepared from your reminder “{title}”. Check it, then save.",
+      "reminderExists": "The reminder already exists: no new reminder is proposed."
+    },
+    "choose": "Choose…",
+    "timePlaceholder": "HH:mm"
+  },
+  "course": {
+    "title": "Treatments in progress",
+    "titleOne": "Medication course",
+    "empty": "No treatment in progress.",
+    "loading": "Loading the treatments…",
+    "error": "The treatments could not be loaded. Try again.",
+    "openCourse": "Open course",
+    "nextDose": "Next dose: {date} at {time}",
+    "noNextDose": "No dose left",
+    "since": "Started on {date}",
+    "until": "Until {date}",
+    "ongoing": "No end date",
+    "stoppedOn": "Stopped on {date}",
+    "stop": "Stop the course",
+    "stopTitle": "Stop this course?",
+    "stopBody": "Doses after the stop date are removed from your calendar. Doses already recorded are kept.",
+    "stoppedOnLabel": "Last day of treatment",
+    "stopReason": "Reason (optional)",
+    "stopConfirm": "Stop the course",
+    "stopped": "Course stopped.",
+    "dosesUnavailable": "Doses unavailable",
+    "repair": "Repair",
+    "repairBody": "The dose schedule of this course could not be found. Repair it to get the doses back.",
+    "repaired": "Doses restored.",
+    "scheduleLocked": "The schedule and the first day cannot change once a dose is recorded. Stop this course and record a new one.",
+    "stopAndNew": "Stop this course and record a new one",
+    "dosesTitle": "Doses",
+    "dosesLoading": "Loading the doses…",
+    "dosesError": "The doses could not be loaded. Try again.",
+    "dosesEmpty": "No dose in this period.",
+    "dose": {
+      "given": "Given",
+      "skipped": "Skipped",
+      "due": "To give",
+      "upcoming": "Upcoming",
+      "not_recorded": "Not recorded",
+      "cancelled": "Cancelled",
+      "givenAt": "Given at {time}",
+      "markGiven": "Given",
+      "markSkipped": "Skipped",
+      "markedGiven": "Dose recorded as given.",
+      "markedSkipped": "Dose recorded as skipped.",
+      "inFuture": "A dose of a later day cannot be recorded yet.",
+      "notCurrent": "Record the earlier doses of today first.",
+      "line": "{medication}, {dosageText}, {date} at {time}",
+      "markGivenLabel": "Mark the dose of {date} at {time} as given",
+      "markSkippedLabel": "Mark the dose of {date} at {time} as skipped"
+    },
+    "keep": "Keep the course",
+    "reasonLabel": "Reason",
+    "doseFailed": "The dose could not be recorded. Try again.",
+    "doseConflict": "This dose changed on another device. The list was refreshed.",
+    "stopErrors": {
+      "stop_before_recorded_dose": "The last day cannot be before a dose already recorded.",
+      "out_of_range": "Choose a date between the first day of the course and today.",
+      "failed": "The course could not be stopped. Try again.",
+      "readOnly": "This pet is archived: the course cannot be changed."
+    }
+  },
+  "appointment": {
+    "plannedFor": "Planned for {date} at {time}",
+    "question": "Did this appointment take place?",
+    "tookPlace": "Yes, it took place",
+    "didNotTakePlace": "No, it did not",
+    "complete": "Confirm the visit",
+    "completeTitle": "Confirm the visit",
+    "completeBody": "Check the details of the visit, then save.",
+    "completed": "Visit recorded.",
+    "cancel": "Cancel the appointment",
+    "cancelTitle": "Cancel this appointment?",
+    "cancelBody": "The appointment is kept in the record as cancelled and its reminders stop.",
+    "cancelConfirm": "Cancel the appointment",
+    "keep": "Keep it",
+    "cancelled": "Appointment cancelled.",
+    "reschedule": "Change the date or time",
+    "dateInFuture": "The visit date cannot be later than today.",
+    "notDue": "The appointment can be confirmed from its day.",
+    "failed": "The visit could not be saved. Try again.",
+    "cancelFailed": "The appointment could not be cancelled. Try again.",
+    "conflict": "This appointment changed on another device. The page was refreshed."
+  },
+  "conflict": {
+    "title": "This record changed on another device",
+    "body": "Someone saved a different version while you were editing. Your changes are kept until you choose.",
+    "fields": "Differences",
+    "mine": "Your version",
+    "current": "Current version",
+    "empty": "(empty)",
+    "reload": "Reload",
+    "reloadHint": "Discard my changes and show the current record.",
+    "overwrite": "Overwrite",
+    "overwriteHint": "Save my changes over the current record."
+  },
+  "delete": {
+    "title": "Delete this record?",
+    "body": "“{title}” will be removed from {petName}’s health record. This cannot be undone.",
+    "course": "The doses of this course and their reminders are deleted too.",
+    "appointment": "The appointment and its reminder are deleted too.",
+    "remindersQuestion": "This record has an active reminder. What should happen to it?",
+    "remindersCancel": "Cancel the reminder",
+    "remindersKeep": "Keep the reminder",
+    "confirm": "Delete the record",
+    "cancel": "Keep the record",
+    "deleting": "Deleting…",
+    "success": "Record deleted.",
+    "partial": "The deletion is still running. Try again in a moment.",
+    "failed": "The record could not be deleted. Try again.",
+    "conflict": "This record changed on another device. Reload it, then delete it again if you still want to."
+  },
+  "readOnly": {
+    "managedByRecord": "This item is managed by the health record. Change it from the record."
+  },
+  "actionFailed": "The action failed. Try again.",
+  "offline": "You are offline: the record is shown as last loaded and changes are disabled.",
+  "profile": {
+    "healthRecord": "Health record",
+    "latestEmpty": "No health record yet."
+  }
+}

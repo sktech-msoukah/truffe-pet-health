@@ -133,5 +133,16 @@
     "footer": "You receive this email because reminder emails are turned on for your Truffe account.",
     "link": "Unsubscribe from reminder emails",
     "manageHint": "You can also change your preferences in Truffe at any time."
+  },
+  "dose": {
+    "subject": "Truffe: dose of {title} for {petName}",
+    "title": "Time for a dose",
+    "intro": "A dose is due for {petName}.",
+    "medication": "Medication: {title}",
+    "dosage": "Dosage: {dosageText}",
+    "dueAt": "Due on {date} at {time}",
+    "disc5": "Dosage as prescribed by your vet. Truffe does not check or calculate doses.",
+    "openItem": "Open in Truffe",
+    "manage": "Manage my notification preferences"
   }
 }

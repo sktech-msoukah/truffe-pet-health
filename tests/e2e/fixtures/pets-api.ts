@@ -8,6 +8,7 @@ import type { Page, Route } from '@playwright/test';
 import type { AccountApi } from './account-api.ts';
 import { API_ORIGIN, type Lang, type MockBackend } from './mock-cognito.ts';
 import { signInAs, type SignedIn } from './screens.ts';
+import { installHealthApi } from './health-api.ts';
 
 export type PetSpecies = 'dog' | 'cat' | 'ferret';
 export type PetStatus = 'active' | 'deceased' | 'rehomed';
@@ -613,5 +614,7 @@ export async function signInWithPets(
 ): Promise<SignedInWithPets> {
   const signedIn = await signInAs(page, backend, {}, lang);
   const pets = await installPetsApi(page, signedIn.api);
+  // The pets overlay answers 404 to unknown sub-paths: the 005 defaults must be registered after it.
+  await installHealthApi(page);
   return { ...signedIn, pets };
 }

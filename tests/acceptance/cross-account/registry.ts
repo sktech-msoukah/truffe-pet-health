@@ -223,6 +223,193 @@ function reminderEntries(): CrossAccountEntry[] {
   ];
 }
 
+/**
+ * 005 [NFR-010] [US-018] [US-019] [US-024..US-030]: user B on user A's `petId`, `recordId`, and on the dose and
+ * appointment occurrences of user A (`doseOccurrenceId`, `appointmentOccurrenceId`).
+ * - The 10 `api-records` routes are foreign-id entries (timeline, create, read, edit, delete, stop, doses, complete,
+ *   cancel, health status). `GET /v1/dashboard` takes no id and only reads the caller's partition: it is in
+ *   `selfOnlyRoutes`, and the dev acceptance suite checks that user B's dashboard never lists user A's items.
+ * - The dose and appointment branches of the 004 occurrence routes (done, skip, snooze, edit, reschedule) are the same
+ *   routes as 004 with a managed occurrence id: the `?kind=dose` / `?kind=appointment` suffix only keeps the keys
+ *   unique (the request path carries no query). User B must get 404 before any `managed_by_record` answer (409).
+ * - Also read (`GET` occurrence), snooze removal (`DELETE .../snooze`), appointment snooze and the three series routes
+ *   (`GET`, `DELETE`, `POST .../cancel` on `/v1/reminders/{seriesId}`, the 004 contract has no series `PATCH`) with the
+ *   dose or appointment `seriesId` (`doseSeriesId`, `appointmentSeriesId`): user B must get 404 before any
+ *   `managed_by_record` answer.
+ * Bodies, queries and headers are valid, so the 404 can only come from the ownership check.
+ * `ACCEPTANCE_RESOURCE_IDS` must carry `petId`, `recordId`, `doseOccurrenceId`, `appointmentOccurrenceId`,
+ * `doseSeriesId` and `appointmentSeriesId` of user A.
+ */
+function recordEntries(): CrossAccountEntry[] {
+  const rec = (o: OwnerIds): string => `/v1/pets/${o.resourceIds.petId}/records`;
+  const one = (o: OwnerIds): string => `${rec(o)}/${o.resourceIds.recordId}`;
+  const ifMatch = { 'if-match': '"v1"' };
+  const e = (routeKey: string, build: (o: OwnerIds) => CrossAccountRequest): CrossAccountEntry => ({
+    routeKey,
+    buildRequest: build,
+    expectedStatus: 404,
+  });
+  const dose = (o: OwnerIds): string => `/v1/occurrences/${o.resourceIds.doseOccurrenceId}`;
+  const appointment = (o: OwnerIds): string =>
+    `/v1/occurrences/${o.resourceIds.appointmentOccurrenceId}`;
+  const doseSeries = (o: OwnerIds): string => `/v1/reminders/${o.resourceIds.doseSeriesId}`;
+  const appointmentSeries = (o: OwnerIds): string =>
+    `/v1/reminders/${o.resourceIds.appointmentSeriesId}`;
+  return [
+    e('GET /v1/pets/{petId}/records', (o) => ({ method: 'GET', path: rec(o) })),
+    e('POST /v1/pets/{petId}/records', (o) => ({
+      method: 'POST',
+      path: rec(o),
+      body: {
+        category: 'condition',
+        name: 'Grass allergy',
+        conditionType: 'allergy',
+      },
+      headers: { 'idempotency-key': 'cross-account-key-0006' },
+    })),
+    e('GET /v1/pets/{petId}/records/{recordId}', (o) => ({ method: 'GET', path: one(o) })),
+    e('PATCH /v1/pets/{petId}/records/{recordId}', (o) => ({
+      method: 'PATCH',
+      path: one(o),
+      body: { category: 'condition', notes: 'cross-account' },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/pets/{petId}/records/{recordId}', (o) => ({
+      method: 'DELETE',
+      path: one(o),
+      headers: ifMatch,
+    })),
+    e('POST /v1/pets/{petId}/records/{recordId}/stop', (o) => ({
+      method: 'POST',
+      path: `${one(o)}/stop`,
+      body: { stoppedOn: '2030-01-01' },
+      headers: ifMatch,
+    })),
+    e('GET /v1/pets/{petId}/records/{recordId}/doses', (o) => ({
+      method: 'GET',
+      path: `${one(o)}/doses?from=2030-01-01&to=2030-01-31`,
+    })),
+    e('POST /v1/pets/{petId}/records/{recordId}/complete', (o) => ({
+      method: 'POST',
+      path: `${one(o)}/complete`,
+      body: { date: '2020-01-01', visitType: 'check_up' },
+      headers: ifMatch,
+    })),
+    e('POST /v1/pets/{petId}/records/{recordId}/cancel', (o) => ({
+      method: 'POST',
+      path: `${one(o)}/cancel`,
+      body: {},
+      headers: ifMatch,
+    })),
+    e('GET /v1/pets/{petId}/health-status', (o) => ({
+      method: 'GET',
+      path: `/v1/pets/${o.resourceIds.petId}/health-status`,
+    })),
+    // Dose occurrences (current or past dose: done and skip are allowed for the owner).
+    e('POST /v1/occurrences/{occurrenceId}/done?kind=dose', (o) => ({
+      method: 'POST',
+      path: `${dose(o)}/done`,
+      body: {},
+      headers: { 'idempotency-key': 'cross-account-key-0007' },
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/skip?kind=dose', (o) => ({
+      method: 'POST',
+      path: `${dose(o)}/skip`,
+      body: { reason: 'not needed' },
+      headers: ifMatch,
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/snooze?kind=dose', (o) => ({
+      method: 'POST',
+      path: `${dose(o)}/snooze`,
+      body: { preset: '1d' },
+      headers: ifMatch,
+    })),
+    e('PATCH /v1/occurrences/{occurrenceId}?kind=dose', (o) => ({
+      method: 'PATCH',
+      path: dose(o),
+      body: { scope: 'this', changes: { title: 'Renamed' } },
+      headers: ifMatch,
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/reschedule?kind=dose', (o) => ({
+      method: 'POST',
+      path: `${dose(o)}/reschedule`,
+      body: { dueDate: '2030-02-01' },
+      headers: ifMatch,
+    })),
+    e('GET /v1/occurrences/{occurrenceId}?kind=dose', (o) => ({ method: 'GET', path: dose(o) })),
+    e('DELETE /v1/occurrences/{occurrenceId}/snooze?kind=dose', (o) => ({
+      method: 'DELETE',
+      path: `${dose(o)}/snooze`,
+      headers: ifMatch,
+    })),
+    e('GET /v1/reminders/{seriesId}?kind=dose', (o) => ({ method: 'GET', path: doseSeries(o) })),
+    e('DELETE /v1/reminders/{seriesId}?kind=dose', (o) => ({
+      method: 'DELETE',
+      path: doseSeries(o),
+      headers: ifMatch,
+    })),
+    e('POST /v1/reminders/{seriesId}/cancel?kind=dose', (o) => ({
+      method: 'POST',
+      path: `${doseSeries(o)}/cancel`,
+      headers: ifMatch,
+    })),
+    // Appointment occurrences (managed by the record: done and skip answer managed_by_record to the owner).
+    e('POST /v1/occurrences/{occurrenceId}/done?kind=appointment', (o) => ({
+      method: 'POST',
+      path: `${appointment(o)}/done`,
+      body: {},
+      headers: { 'idempotency-key': 'cross-account-key-0008' },
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/skip?kind=appointment', (o) => ({
+      method: 'POST',
+      path: `${appointment(o)}/skip`,
+      body: { reason: 'not needed' },
+      headers: ifMatch,
+    })),
+    e('PATCH /v1/occurrences/{occurrenceId}?kind=appointment', (o) => ({
+      method: 'PATCH',
+      path: appointment(o),
+      body: { scope: 'this', changes: { title: 'Renamed' } },
+      headers: ifMatch,
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/reschedule?kind=appointment', (o) => ({
+      method: 'POST',
+      path: `${appointment(o)}/reschedule`,
+      body: { dueDate: '2030-02-01' },
+      headers: ifMatch,
+    })),
+    e('GET /v1/occurrences/{occurrenceId}?kind=appointment', (o) => ({
+      method: 'GET',
+      path: appointment(o),
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/snooze?kind=appointment', (o) => ({
+      method: 'POST',
+      path: `${appointment(o)}/snooze`,
+      body: { preset: '1d' },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/occurrences/{occurrenceId}/snooze?kind=appointment', (o) => ({
+      method: 'DELETE',
+      path: `${appointment(o)}/snooze`,
+      headers: ifMatch,
+    })),
+    e('GET /v1/reminders/{seriesId}?kind=appointment', (o) => ({
+      method: 'GET',
+      path: appointmentSeries(o),
+    })),
+    e('DELETE /v1/reminders/{seriesId}?kind=appointment', (o) => ({
+      method: 'DELETE',
+      path: appointmentSeries(o),
+      headers: ifMatch,
+    })),
+    e('POST /v1/reminders/{seriesId}/cancel?kind=appointment', (o) => ({
+      method: 'POST',
+      path: `${appointmentSeries(o)}/cancel`,
+      headers: ifMatch,
+    })),
+  ];
+}
+
 export const crossAccountRegistry: CrossAccountEntry[] = [
   {
     routeKey: 'GET /v1/me/exports/{exportId}',
@@ -242,6 +429,7 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
   },
   ...petEntries(),
   ...reminderEntries(),
+  ...recordEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -327,6 +515,9 @@ export const selfOnlyRoutes: readonly string[] = [
   'GET /v1/notifications',
   'GET /v1/notifications/unread-count',
   'POST /v1/notifications/read',
+  // 005: the dashboard reads the caller's partition only (no foreign id). The 10 `api-records` routes are entries above;
+  // the dev acceptance suite checks that user B's dashboard never lists user A's items.
+  'GET /v1/dashboard',
 ];
 
 /**

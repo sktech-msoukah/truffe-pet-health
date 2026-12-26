@@ -44,8 +44,10 @@
     "atTime": "at {time}",
     "petColour": "Colour of {name}",
     "label": "{title}, {petName}, {category}, {state}, on {date}",
+    "onDate": "on {date}",
     "more": "{count, plural, one {# more item} other {# more items}}",
-    "dayLabel": "{date}: {count, plural, =0 {no items} one {# item} other {# items}}"
+    "dayLabel": "{date}: {count, plural, =0 {no items} one {# item} other {# items}}",
+    "dose": "{title}, {dosageText}"
   },
   "loading": "Loading the calendar…",
   "error": "The calendar could not be loaded. Check your connection and try again.",
@@ -78,11 +80,20 @@
       "edit": "Edit",
       "openRecord": "Open record",
       "cancelSeries": "Cancel reminder",
-      "deleteSeries": "Delete reminder"
+      "deleteSeries": "Delete reminder",
+      "openAppointment": "Open appointment",
+      "openCourse": "Open course",
+      "given": "Given",
+      "skipped": "Skipped",
+      "tookPlace": "Took place",
+      "didNotTakePlace": "Cancelled"
     },
     "actionsLabel": "Actions on this item",
     "notFound": "This item no longer exists.",
-    "projectedHint": "This occurrence is calculated from the reminder’s repetition."
+    "projectedHint": "This occurrence is calculated from the reminder’s repetition.",
+    "dosage": "Dosage",
+    "kindLabel": "Type",
+    "record": "Health record"
   },
   "quickAdd": {
     "title": "Add a reminder",
@@ -105,5 +116,14 @@
   "announce": {
     "loaded": "Calendar updated: {range}.",
     "filtered": "Filters applied."
+  },
+  "kind": {
+    "reminder": "Reminder",
+    "appointment": "Appointment",
+    "dose": "Dose"
+  },
+  "managed": {
+    "dose": "Managed by a medication course",
+    "appointment": "Managed by a vet visit"
   }
 }
