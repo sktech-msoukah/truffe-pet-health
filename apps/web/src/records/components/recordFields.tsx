@@ -3,6 +3,7 @@
 import { type RecordView } from '@truffe-pet-health/shared/api/records';
 import { type TFunction } from 'i18next';
 import { type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { type UserFormat } from '../../account/useUserFormat.ts';
 import { Disc5Notice, UserText, type DescriptionItem } from '../../components/ui/index.ts';
 
@@ -50,13 +51,25 @@ function valenceLabels(record: Fields, t: DynamicT): string | undefined {
     .join(', ');
 }
 
-function rabiesLabel(record: RecordView, t: DynamicT): string | undefined {
+function rabiesLabel(record: RecordView, t: DynamicT): ReactNode {
   const c = record.rabiesClassification;
   if (!c) return undefined;
   const base = t(`rabies.${c.value}`);
-  return c.source === 'user'
-    ? t('rabies.userSuffix', { label: base })
-    : t('rabies.computedSuffix', { label: base });
+  if (c.source === 'user') return t('rabies.userSuffix', { label: base });
+  const label = t('rabies.computedSuffix', { label: base });
+  if (c.value !== 'unknown') return label;
+  // CL-04 "Previous validity unknown": prompt to enter the previous vaccination's "valid until".
+  return (
+    <>
+      {label}
+      <p className="records-rabies-prompt">
+        {t('rabies.unknownPrompt')}{' '}
+        <Link to={`/app/pets/${encodeURIComponent(record.petId)}/records?categories=vaccination`}>
+          {t('rabies.unknownPromptLink')}
+        </Link>
+      </p>
+    </>
+  );
 }
 
 /** The rows of the detail page (label + value), empty fields omitted. */

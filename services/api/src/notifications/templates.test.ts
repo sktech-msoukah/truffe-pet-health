@@ -86,6 +86,16 @@ describe('[FR-102] [FR-103] renderReminderEmail', () => {
     expect(mail.html).not.toContain('<vaccin>');
   });
 
+  it('[FR-103] [R-15] a multi-line title never reaches the plain-text or HTML line', () => {
+    const mail = renderReminderEmail({
+      ...base,
+      items: [item({ title: 'Annual\r\n check\n\nup' })],
+    });
+    expect(mail.text).toContain('- Annual check up: Due on March 15, 2027 (Due soon)');
+    expect(mail.text).not.toContain('Annual\n');
+    expect(mail.html).toContain('Annual check up');
+  });
+
   it('[FR-103] uses the singular plural form and French texts', () => {
     const mail = renderReminderEmail({ ...base, lang: 'fr', items: [item()] });
     expect(mail.subject.replace(/\s/g, ' ')).toBe('Truffe : 1 rappel de soin');

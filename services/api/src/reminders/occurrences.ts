@@ -612,7 +612,9 @@ async function markDose(p: DoseMarkParams, ctx: Ctx, attempt: 0 | 1): Promise<Do
     throw new ResourceReadOnlyError({ details: { reason: 'occurrence_closed' } });
   }
   assertWritable(ctx);
-  if (mode === 'skip' && attempt === 0 && p.expectedVersion !== undefined) {
+  // A7: a dose that is no longer stored (back to projected, version 0) cannot be compared with the client's stale
+  // If-Match; it is re-dispatched like "Given" (the handlers below classify it afresh), not answered 409.
+  if (mode === 'skip' && attempt === 0 && p.expectedVersion !== undefined && occ !== undefined) {
     assertVersion(ctx, p.expectedVersion);
   }
   const cls = classifyDose(ctx.series, ctx.ref.seq, ctx.today);

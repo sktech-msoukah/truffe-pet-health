@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, type RenderResult } from '@testing-library/react';
 import { type ReactElement } from 'react';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { queryKeys } from '../../api/queries.ts';
@@ -12,6 +13,20 @@ export const PET = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 export const REC = '01JAAAAAAAAAAAAAAAAAAAAA01';
 export const SERIES = '01JAAAAAAAAAAAAAAAAAAAAA02';
 export const TODAY = '2026-12-25';
+
+/**
+ * Pins the clock (Date only, so timers and `waitFor` keep working) to TODAY at noon UTC, so the tests never depend on
+ * the real date (CL-26). Call once at the top level of a test file.
+ */
+export function freezeToday(): void {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${TODAY}T12:00:00Z`));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+}
 
 export function course(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {

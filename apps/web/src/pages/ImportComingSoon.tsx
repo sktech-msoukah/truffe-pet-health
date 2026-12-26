@@ -11,7 +11,7 @@ export function ImportComingSoon(): ReactElement {
       <PageHeading>{t('importSoon.title')}</PageHeading>
       <p>{t('importSoon.body')}</p>
       <p>
-        <Link to="/app">{t('importSoon.back')}</Link>
+        <Link to="/app/pets/new">{t('importSoon.back')}</Link>
       </p>
     </section>
   );

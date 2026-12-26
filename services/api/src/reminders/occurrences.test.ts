@@ -813,9 +813,14 @@ describe('[FR-071] doses: reads and actions (CL-09)', () => {
     expect(out.occurrence).toMatchObject({ seq: 9, state: 'skipped', skipReason: 'vomi' });
     expect(out.next).toBeNull();
     expect(tx()[0]![1]!.Put!.ConditionExpression).toBe('attribute_not_exists(PK)');
-    await expect(
-      skipOccurrence({ sub: SUB, ref: doseRef(8), expectedVersion: 3, now: NOW }),
-    ).rejects.toBeInstanceOf(ConflictError);
+    // M-4 (A7): a dose that is no longer stored cannot match a stale If-Match; it is re-dispatched, not 409.
+    const stale = await skipOccurrence({
+      sub: SUB,
+      ref: doseRef(8),
+      expectedVersion: 3,
+      now: NOW,
+    });
+    expect(stale.occurrence).toMatchObject({ seq: 8, state: 'skipped' });
   });
 
   it('[NFR-034] A7: a second loss on the current dose answers 409 VERSION_CONFLICT', async () => {

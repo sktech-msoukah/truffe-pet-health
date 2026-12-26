@@ -120,7 +120,9 @@
     "primary": "Primary vaccination",
     "unknown": "Classification unknown",
     "computedSuffix": "{label} (computed)",
-    "userSuffix": "{label}, classification set by you",
+    "userSuffix": "{label} · classification set by you",
+    "unknownPrompt": "Enter the \"valid until\" date of the previous rabies vaccination so that Truffe can compute it.",
+    "unknownPromptLink": "Open the vaccinations",
     "provisional": "This classification is provisional and is not used for travel rules yet.",
     "label": "Rabies classification",
     "auto": "Let Truffe compute it"

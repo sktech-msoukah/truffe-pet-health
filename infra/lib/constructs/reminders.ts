@@ -128,7 +128,9 @@ export class Reminders extends Construct {
         'dynamodb:UpdateItem',
         'dynamodb:DeleteItem',
         'dynamodb:BatchWriteItem',
-        // TransactWriteItems is authorised through the per-item actions (Put/Update/Delete).
+        // TransactWriteItems has no IAM action of its own: it is authorised through the per-item actions
+        // (Put/Update/Delete), and a ConditionCheck entry needs ConditionCheckItem (005 dose chain, S-1).
+        'dynamodb:ConditionCheckItem',
       ],
       [mainTable.tableArn, ...indexArns],
     );

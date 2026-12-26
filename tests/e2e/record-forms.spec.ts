@@ -103,7 +103,7 @@ test.describe('[US-024] [US-025] vaccination', () => {
 });
 
 test.describe('[US-026] [US-027] antiparasitic', () => {
-  test('[US-027] [FR-068] the recurrence is empty by default and is sent only when asked', async ({ page, backend }) => {
+  test('[US-026] [FR-068] the recurrence is empty by default and is sent only when asked', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -176,8 +176,8 @@ test.describe('[US-026] [US-027] antiparasitic', () => {
   });
 });
 
-test.describe('[US-028] medication course', () => {
-  test('[US-028] [FR-070] [FR-073] the dosage is sent verbatim with DISC-5 and the fixed-times schedule', async ({
+test.describe('[US-027] medication course', () => {
+  test('[US-027] [FR-070] [FR-073] the dosage is sent verbatim with DISC-5 and the fixed-times schedule', async ({
     page,
     backend,
   }) => {
@@ -207,7 +207,7 @@ test.describe('[US-028] medication course', () => {
     expect(session.health.writes[0]?.body.start).toBeTruthy();
   });
 
-  test('[US-028] [FR-070] every-N-hours and weekday schedules show their own fields', async ({ page, backend }) => {
+  test('[US-027] [FR-070] every-N-hours and weekday schedules show their own fields', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -232,7 +232,7 @@ test.describe('[US-028] medication course', () => {
     await expect(page.getByLabel('Times 1')).toBeVisible();
   });
 
-  test('[US-028] [FR-070] a schedule without a time is refused on the field', async ({ page, backend }) => {
+  test('[US-027] [FR-070] a schedule without a time is refused on the field', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     await openCreate(page, rex?.petId ?? '');
@@ -245,8 +245,8 @@ test.describe('[US-028] medication course', () => {
   });
 });
 
-test.describe('[US-029] visits and conditions', () => {
-  test('[US-029] [FR-075] [FR-076] a planned appointment is sent with its reminder leads', async ({ page, backend }) => {
+test.describe('[US-028] [US-029] visits and conditions', () => {
+  test('[US-028] [FR-075] [FR-076] a planned appointment is sent with its reminder leads', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -267,7 +267,7 @@ test.describe('[US-029] visits and conditions', () => {
     expect(session.health.writes[0]?.body.reminder).toBeTruthy();
   });
 
-  test('[US-029] [FR-076] a planned appointment dated in the past offers to record a past visit instead', async ({
+  test('[US-028] [FR-076] a planned appointment dated in the past offers to record a past visit instead', async ({
     page,
     backend,
   }) => {
@@ -315,8 +315,8 @@ test.describe('[US-029] visits and conditions', () => {
   });
 });
 
-test.describe('[US-024] [FR-066] future-date offers', () => {
-  test('[US-024] [FR-066] a future vaccination date is refused with the offers; nothing is sent', async ({ page, backend }) => {
+test.describe('[US-024] [FR-064] future-date offers', () => {
+  test('[US-024] [FR-064] a future vaccination date is refused with the offers; nothing is sent', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -334,7 +334,7 @@ test.describe('[US-024] [FR-066] future-date offers', () => {
     await expect(page).toHaveURL(new RegExp(`/app/reminders/new\\?petId=${petId}&date=${date}`));
   });
 
-  test('[US-024] [FR-066] "Plan an appointment" turns the form into a planned visit', async ({ page, backend }) => {
+  test('[US-024] [FR-064] "Plan an appointment" turns the form into a planned visit', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     await openCreate(page, rex?.petId ?? '');
@@ -446,7 +446,7 @@ test.describe('[US-030] [FR-213] edit', () => {
     expect(session.health.writes).toHaveLength(1);
   });
 
-  test('[US-028] [FR-071] a course with recorded doses locks the schedule and the first day', async ({ page, backend }) => {
+  test('[US-027] [FR-071] a course with recorded doses locks the schedule and the first day', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';

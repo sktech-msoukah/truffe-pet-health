@@ -217,10 +217,10 @@ describe('create (005-A + 005-K)', () => {
     expect(txs()).toHaveLength(0);
   });
 
-  it('[FR-073] control characters other than line breaks are refused in the dosage', async () => {
-    await expect(create({ ...MEDICATION, dosageText: 'a\tb' })).rejects.toMatchObject({
-      details: { issues: [{ path: ['body', 'dosageText'], code: 'invalid_characters' }] },
-    });
+  it('[FR-073] control characters other than line breaks are refused in the dosage', () => {
+    // S-2: the shared schema now refuses it at the door, so the service never sees it.
+    const parsed = RecordCreateSchema.safeParse({ ...MEDICATION, dosageText: 'a\tb' });
+    expect(parsed.success).toBe(false);
     expect(txs()).toHaveLength(0);
   });
 
@@ -491,10 +491,12 @@ describe('edit (005-D, CL-08)', () => {
   });
 
   it('[FR-073] control characters other than line breaks are refused in an edited dosage', async () => {
+    // S-2: the shared schema refuses it before the service runs (the service check stays as a second line).
+    expect(
+      RecordPatchSchema.safeParse({ category: 'medication', dosageText: 'a\u0007b' }).success,
+    ).toBe(false);
     install();
-    await expect(edit({ dosageText: 'a\u0007b' })).rejects.toMatchObject({
-      details: { issues: [{ path: ['body', 'dosageText'], code: 'invalid_characters' }] },
-    });
+    await expect(edit({ dosageText: 'a\nb' })).resolves.toBeDefined();
   });
 });
 

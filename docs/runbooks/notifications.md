@@ -1,6 +1,6 @@
 # Runbook: notifications and the reminder sweep (feature 004)
 
-Last updated: 2026-12-24. Requirements: FR-101, FR-102, FR-105, FR-107, NFR-006, NFR-029, NFR-030 (plan CD-2 A, CD-3 A). Executor: technical-writer (T041). Open question OQ-1 (SES sender) is an owner gate and is **not enabled** by 004.
+Last updated: 2026-12-26 (section 9 added for feature 005, task T036). Requirements: FR-101, FR-102, FR-105, FR-107, NFR-006, NFR-029, NFR-030 (plan CD-2 A, CD-3 A). Executor: technical-writer (T041). Open question OQ-1 (SES sender) is an owner gate and is **not enabled** by 004.
 
 This runbook covers:
 
@@ -10,6 +10,7 @@ This runbook covers:
 4. Stuck `sending` email markers (section 5).
 5. Triage of the dead-letter queue `notifications-failed` (section 6).
 6. The alarm `truffe-pet-health-<env>-notification-sweep` (section 7).
+7. The dose chain of medication courses (feature 005): behaviour after an outage, the `DoseChainAdvanced` outcomes (section 9).
 7. The SES enablement checklist for OQ-1 (section 8). This section is a checklist for the owner. Nothing in it is done by 004.
 
 > **Rule for this runbook:** the sweep sends real email once SES is enabled. Read-only steps (probe, logs, `get-schedule`) are safe at any time. Steps that change state (pause, resume, manual run, marker edits) need the maintainer's own judgement. In prod, they need the owner's agreement.
@@ -401,7 +402,112 @@ If the bounce or complaint rate rises, or the owner asks you to stop all sending
 2. Turn off account-level sending in SES with the owner's agreement: `aws sesv2 put-account-sending-attributes --profile <maintainer-profile> --region eu-west-1 --no-sending-enabled`. Turn it back on with `--sending-enabled`. This stops all SES sending for both envs (account is shared).
 3. Addresses that bounced or complained are suppressed by SES and by the app (FR-105). Do not remove suppressions to "fix" a rate. Ask the owner first.
 
-## 9. Common pitfalls
+## 9. Dose chain (005)
+
+Feature 005 (medication courses) sends its dose reminders through the same sweep. This section covers the dose chain only. Requirements: FR-071, FR-072, FR-073, NFR-023, NFR-034, CL-08, CL-09 and plan R-2 of `specs/005-health-records-dashboard/`. The source files are `services/api/src/reminders/doses.ts` (chain logic), `services/api/src/notifications/sender.ts` (the hook call) and `services/api/src/notifications/sweep-handler.ts` (where the hook is registered), and `services/api/src/records/courses.ts` (course writes and repair).
+
+### 9.1 How the chain works
+
+- A medication course owns one dose series in the reminder engine. **Only the current dose is stored**, as one pending occurrence with one entry (in-app, plus email when the course has `doseEmails` on). Later doses are not stored. The dashboard and calendar compute them from the schedule (**projected**).
+- After the sweep processes the entry of dose k, the sender calls `advanceDoseChain`. It runs in one DynamoDB transaction: it moves `currentSeq` to the first dose whose send slot is after the current 5-minute slot, deletes the occurrence of dose k if it is still pending (the dose shows as "not recorded" again), and stores the occurrence and entry of the next dose.
+- The hook runs after every processed dose entry except three cases: `NOT_PENDING`, `PET_NOT_ACTIVE` and `USER_NOT_ACTIVE`. It runs whether the in-app notification was sent, skipped, or (for email) re-queued, moved aside or deferred. Dose emails are not retried.
+- When no dose is left after the course end, the series ends (`state = ended`).
+- A failing hook is logged and does not fail the sweep batch (section 9.4).
+
+### 9.2 After a sweep outage longer than 24 h
+
+The sweep reads only entries of the last 24 hours (R-2), so a chain whose current entry is older than that is never picked up again. The effects are:
+
+- **No dose notification is sent for the missed doses, and none is sent late.** When the chain re-seeds, it jumps to the first dose after now.
+- **The doses still show.** The dashboard and calendar keep computing them from the schedule. Past doses with no mark are "not recorded", and today's dose is "due".
+- **Nothing re-seeds the chain on its own.** `reseedDoseChain` is called only by course writes (`courses.ts`) and dose marks (`occurrences.ts`). The sweep does not call it.
+- **The chain re-seeds on the next course write** (create, edit or stop of the course, while it is active), **or on the next dose mark**. Since the R-2 fix, a mark on a later dose (later today, or a past dose) also re-seeds the chain, not only a mark on the current dose. Re-seeding is best effort: if it fails, the user's action still succeeds and a log line is written (section 9.4).
+- **Opening a course does not re-seed it.** Reading is not a write. The R-2 plan step "open each active course" does not match the code. The actual trigger is a course write or a dose mark.
+
+### 9.3 The repair action (not yet exposed)
+
+`repairCourse` exists in `services/api/src/records/courses.ts`, but **it has no API route yet**. No handler calls it, and `specs/005-health-records-dashboard/contracts/openapi.yaml` does not define it. This is a contract gap and a follow-up for the developer. Until the route exists, neither the UI nor an operator can call it.
+
+What the function does, once it is wired:
+
+- If the dose series is missing (a crash between the two steps of a course create, CL-08), it re-runs the series creation with the stored ids. The operation is idempotent. It logs `CourseRepaired`.
+- If the series exists, it re-seeds the chain, the same way as a course write.
+- It returns the course record.
+
+CL-08 describes a "repair" action on a course whose doses are unavailable. That UI action has no backend route to call today.
+
+**Operator action now:** there is none. Escalate a course with "doses unavailable" to the developer.
+
+### 9.4 Reading the `DoseChainAdvanced` outcomes
+
+`DoseChainAdvanced` lines come only from the sweep. `advanceDoseChain` is registered in `sweep-handler.ts`, so the lines are in the sweep log group, not in the API log group.
+
+Log group: `/aws/lambda/truffe-pet-health-<env>-notification-sweep`.
+
+| `outcome` | Level and where | Meaning | Operator action |
+|---|---|---|---|
+| `advanced` | info, `advanceDoseChain` | The chain moved on from dose `seq` to the next dose. The log line carries the processed dose, not the new one. | None. |
+| `ended` | info, `advanceDoseChain` | The processed dose was the last one. The series ended. | None for a normal course end. If a user says doses stopped early, check the course end date with them. This is a data question, not an operator fix. |
+| `superseded` | info, `advanceDoseChain` | The guard failed, so nothing changed. Either the series is no longer active (for example stopped), its owner differs, or `currentSeq` is no longer `seq`. A user mark or a course write during the sweep causes this, as the race in CL-09 describes. | None when rare. A burst of `superseded` for one series with no user activity is unexpected: escalate. |
+| `error` | Written twice for one storage error. First an info line from `advanceDoseChain` (with `correlationId`), then an error line from `sender.ts` with `errorName`. | A storage error in the chain transaction. The batch continues. | Check the sweep logs in the same window (section 7.3) and the `errorName`. Escalate to the developer if it repeats for the same series or across runs. The operator cannot re-drive the step. The chain heals on the next course write or dose mark (section 9.2). |
+
+All lines carry ids, sequence numbers and outcome codes. None carries dose text or dosage.
+
+Read the last 24 hours with the JSON filter (the logger writes JSON):
+
+```bash
+export MSYS_NO_PATHCONV=1
+
+START=$(( ($(date +%s) - 86400) * 1000 ))
+
+aws logs filter-log-events --profile <maintainer-profile> --region eu-west-1 \
+  --log-group-name /aws/lambda/truffe-pet-health-<env>-notification-sweep \
+  --start-time "$START" \
+  --filter-pattern '{ $.event = "DoseChainAdvanced" }' \
+  --query 'events[].message' --output text
+```
+
+To count the outcomes, open CloudWatch Logs Insights on the same log group and run:
+
+```text
+fields @timestamp, outcome, seq
+| filter event = "DoseChainAdvanced"
+| stats count(*) as lines by outcome, bin(1h)
+```
+
+**Expected** in a healthy hour: `advanced` lines for the doses that were sent, and no `error` lines.
+
+The related re-seed events are not `DoseChainAdvanced`. They come from the API:
+
+| Event | Outcome | Where | Meaning |
+|---|---|---|---|
+| `DoseChainReseeded` | `reseeded` or `ended` | info, `doses.ts` | A stale chain was moved (or ended) by a course write or a dose mark. |
+| `DoseChainReseeded` | `error` | warn, `occurrences.ts` | The re-seed on a dose mark failed. The mark still succeeded. |
+| `DoseChainReseedFailed` | (none) | warn, `courses.ts` | The re-seed on a course write failed. The write still succeeded. |
+| `CourseRepaired` | (none) | info, `courses.ts` | `repairCourse` re-created a missing dose series (no route yet, section 9.3). |
+
+These four lines come from the API (course and dose-mark handlers), not from the sweep. Search the log group of the API function that serves the reminders routes. Its name follows the `truffe-pet-health-<env>-...` pattern (section 1.2). The exact name is not in this runbook yet.
+
+### 9.5 Alarms and dashboard widgets
+
+What exists in `infra/lib/stacks/observability-stack.ts`:
+
+- **Alarm `truffe-pet-health-<env>-notification-sweep`** (section 7). It watches the sweep's Lambda `Errors` metric. It fires when the sweep errors, or does not run, in the last three 5-minute periods. A stopped sweep fires it. This is the signal for a sweep outage.
+- **Dashboard `truffe-pet-health-<env>-platform`**, with these widgets: `notification-sweep duration (ms)`, `notification-sweep invocations and errors`, `ses-events errors`, `notifications-failed depth`, and an alarm status widget that lists the notification-sweep alarm.
+
+What does **not** exist:
+
+- **No alarm covers a stuck dose chain.** The sweep keeps running after a 24 h outage, so its `Errors` metric stays at 0 and the alarm stays quiet. A dose-chain `error` is caught in the sender and never fails the batch, so it does not fire the alarm either.
+- **No metric filter and no dashboard widget for `DoseChainAdvanced` or `DoseChainReseeded`.** The stack has no `MetricFilter`.
+
+After an outage longer than 24 hours:
+
+1. Restore the sweep (section 3.2 for a pause, section 7.4 for a firing alarm).
+2. Probe until `lagSeconds` is back in the normal range (section 2).
+3. Read the `DoseChainAdvanced` lines for the window (section 9.4). Expect `error` lines only if the storage failed.
+4. Tell the owner that dose reminders may be missing for courses that no one has touched. Those courses re-seed when their next course write or dose mark happens. There is no automatic check and no operator repair (section 9.3).
+
+## 10. Common pitfalls
 
 - **`UpdateSchedule` without the full target** resets the target to defaults. Always start from `get-schedule` (section 3.1).
 - **`lastSlot: null` after a deploy** is normal until the first run completes. Do not invoke `run` only to fill it in. Check the schedule first.
@@ -412,7 +518,7 @@ If the bounce or complaint rate rises, or the owner asks you to stop all sending
 - **A move task on `notifications-failed`** fails: the queue is not an SQS redrive DLQ. Triage is receive, read, delete (section 6.5).
 - **An empty dev allow-list allows everyone.** Set it before enabling dev sending (section 8, step 5).
 
-## 10. Open items
+## 11. Open items
 
 - **OQ-1 (SES sender):** owner gate. Section 8 is the checklist. Until the owner enables SES, inbox delivery is environment-blocked, and the sweep writes markers with `skipped: NO_SENDER` on dev.
 - **CD-3 (SES reputation alarms):** create at enablement. The alarm names and the env they live in are not decided (section 8, step 10).

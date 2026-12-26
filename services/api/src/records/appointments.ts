@@ -16,12 +16,13 @@ import type {
   RecordView,
 } from '@truffe-pet-health/shared/api/records';
 import type { ReminderCreate } from '@truffe-pet-health/shared/api/reminders';
-import { ID_SCOPES, lsi1, lsi2 } from '@truffe-pet-health/shared/model/keys';
+import { ID_SCOPES, keys, lsi1, lsi2 } from '@truffe-pet-health/shared/model/keys';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import { addLocalYears } from '@truffe-pet-health/shared/reminders/limits';
 import { RECORD_LIMITS } from '@truffe-pet-health/shared/records/limits';
 import { localToUtc } from '@truffe-pet-health/shared/time/index';
 import { transact } from '../pets/common.ts';
+import { mainTableName } from '../platform/ddb.ts';
 import { cancellationReasons, type PlainItem } from '../platform/ddb-errors.ts';
 import { idFromKey } from '../platform/deterministic-id.ts';
 import { ResourceReadOnlyError } from '../platform/errors.ts';
@@ -76,8 +77,12 @@ export const appointmentSeriesId = (sub: string, idempotencyKey: string): string
   idFromKey(sub, ID_SCOPES.reminder, `${idempotencyKey}#appointment`);
 
 /** Title snapshot of the series: the reason, else the visit-type label (account language), at most 120 characters. */
-function appointmentTitle(item: PlainItem, language: Parameters<typeof renderTextRef>[1]): string {
-  const reason = str(item.reason)?.trim();
+export function appointmentTitle(
+  item: PlainItem,
+  language: Parameters<typeof renderTextRef>[1],
+): string {
+  // One line (004 rule): every whitespace run, line breaks included, becomes a single space.
+  const reason = str(item.reason)?.replace(/\s+/gu, ' ').trim();
   const text =
     reason !== undefined && reason !== ''
       ? reason
@@ -85,7 +90,7 @@ function appointmentTitle(item: PlainItem, language: Parameters<typeof renderTex
           { key: 'records.title.visit.type', params: { visitType: String(item.visitType) } },
           language,
         );
-  return [...text].slice(0, TITLE_MAX).join('');
+  return [...text].slice(0, TITLE_MAX).join('').trim();
 }
 
 /** Issues of a planned visit on the MERGED record: date window, `time` required, date-time after now. */
@@ -286,31 +291,133 @@ export async function updatePlannedVisit(
     now: nowIso,
   };
   const seriesId = str(stored.reminderSeriesId);
-  if (!moved || seriesId === undefined) {
+  const retitle =
+    'reason' in changes.set || changes.remove.includes('reason') || 'visitType' in changes.set;
+  if (seriesId === undefined || (!moved && !retitle)) {
     return { item: await updateRecordItem(update) };
   }
   const dueDate = String(merged.date);
   const dueTime = String(merged.time);
+  // R-15: the title snapshot follows the reason (else the visit type), on the series AND its pending occurrence, in
+  // the same transaction as the record.
+  const title = retitle ? appointmentTitle(merged, ctx.owner.language) : undefined;
   await writeWithAppointment({
     sub,
     petId,
     recordId,
     seriesId,
     recordItem: recordUpdateTransactItem(update),
-    seriesItems: (loaded) =>
-      appointmentRescheduleItems({
-        sub,
-        recordId,
-        series: loaded.series,
-        occurrence: loaded.occurrence,
-        dueDate,
-        dueTime,
-        now: ctx.now,
-      }),
-    occurrenceAfter: (occurrence) => ({ ...occurrence, dueDate, dueTime }),
+    seriesItems: (loaded) => {
+      const base = moved
+        ? appointmentRescheduleItems({
+            sub,
+            recordId,
+            series: loaded.series,
+            occurrence: loaded.occurrence,
+            dueDate,
+            dueTime,
+            now: ctx.now,
+          })
+        : [];
+      if (title === undefined) return base;
+      return moved
+        ? withTitle(base, title)
+        : titleItems({
+            sub,
+            recordId,
+            series: loaded.series,
+            occurrence: loaded.occurrence,
+            title,
+            now: ctx.now,
+          });
+    },
+    occurrenceAfter: (occurrence) => ({
+      ...occurrence,
+      ...(moved ? { dueDate, dueTime } : {}),
+      ...(title === undefined ? {} : { title }),
+    }),
     now: ctx.now,
   });
   return { item: applyRecordUpdate(stored, changes.set, changes.remove, nowIso) };
+}
+
+/** Adds `title` to the SET clause of the series and occurrence updates of a reschedule (one write per item). */
+function withTitle(items: TransactItems, title: string): TransactItems {
+  return items.map((item) => {
+    const u = item.Update;
+    if (u === undefined) return item;
+    return {
+      Update: {
+        ...u,
+        UpdateExpression: String(u.UpdateExpression).replace(/^SET /u, 'SET #title = :title, '),
+        ExpressionAttributeNames: { ...u.ExpressionAttributeNames, '#title': 'title' },
+        ExpressionAttributeValues: { ...u.ExpressionAttributeValues, ':title': title },
+      },
+    };
+  });
+}
+
+/** The series' and the pending occurrence's title updates when only the title changes (R-15). */
+function titleItems(input: {
+  sub: string;
+  recordId: string;
+  series: PlainItem;
+  occurrence: PlainItem;
+  title: string;
+  now: Date;
+}): TransactItems {
+  const { series, occurrence } = input;
+  const petId = String(series.petId);
+  const seriesId = String(series.SK).replace(/^RSER#/u, '');
+  const now = input.now.toISOString();
+  return [
+    {
+      Update: {
+        TableName: mainTableName(),
+        Key: keys.reminderSeries(petId, seriesId),
+        UpdateExpression: 'SET #title = :title, #updatedAt = :now, #version = #version + :one',
+        ConditionExpression: '#sourceRecordId = :rid AND #ownerId = :sub AND #state = :active',
+        ExpressionAttributeNames: {
+          '#title': 'title',
+          '#updatedAt': 'updatedAt',
+          '#version': 'version',
+          '#sourceRecordId': 'sourceRecordId',
+          '#ownerId': 'ownerId',
+          '#state': 'state',
+        },
+        ExpressionAttributeValues: {
+          ':title': input.title,
+          ':now': now,
+          ':one': 1,
+          ':rid': input.recordId,
+          ':sub': input.sub,
+          ':active': 'active',
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      },
+    },
+    {
+      Update: {
+        TableName: mainTableName(),
+        Key: keys.reminderOccurrence({ petId, seriesId, seq: Number(occurrence.seq) }),
+        UpdateExpression: 'SET #title = :title, #updatedAt = :now, #version = #version + :one',
+        ConditionExpression: '#state = :pending',
+        ExpressionAttributeNames: {
+          '#title': 'title',
+          '#updatedAt': 'updatedAt',
+          '#version': 'version',
+          '#state': 'state',
+        },
+        ExpressionAttributeValues: {
+          ':title': input.title,
+          ':now': now,
+          ':one': 1,
+          ':pending': 'pending',
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      },
+    },
+  ];
 }
 
 // ---------------------------------------------------------------------------

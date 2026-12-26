@@ -207,6 +207,41 @@ describe('[FR-077] visit and condition create', () => {
   });
 });
 
+describe('[FR-062] [FR-070] control characters in free texts (S-2, CL-02)', () => {
+  it('[FR-062] notes with NUL or ESC are refused as invalid_characters', () => {
+    expect(codes(RecordCreateSchema, { ...vacc, notes: 'a\u0000\u001b[31mb' })).toEqual([
+      'invalid_characters',
+    ]);
+  });
+  it('[FR-062] line breaks and tabs stay accepted', () => {
+    const r = RecordCreateSchema.safeParse({ ...vacc, notes: 'line1\nline2\r\n\tx' });
+    expect(r.success).toBe(true);
+    expect((r.data as { notes: string }).notes).toBe('line1\nline2\r\n\tx');
+  });
+  it('[FR-077] visit reason with BEL is refused, also on patch', () => {
+    const v = { category: 'visit', status: 'completed', date: '2026-04-01', visitType: 'check_up' };
+    expect(codes(RecordCreateSchema, { ...v, reason: 'a\u0007' })).toEqual(['invalid_characters']);
+    expect(codes(RecordPatchSchema, { category: 'visit', reason: 'a\u0007' })).toEqual([
+      'invalid_characters',
+    ]);
+    expect(RecordCreateSchema.safeParse({ ...v, reason: 'line1\nline2' }).success).toBe(true);
+  });
+  it('[FR-074] stop reason with NUL is refused', () => {
+    expect(codes(StopCourseInputSchema, { stoppedOn: '2026-03-05', reason: '\u0000' })).toEqual([
+      'invalid_characters',
+    ]);
+  });
+  it('[FR-073] dosageText: control characters refused, line breaks kept byte for byte', () => {
+    expect(codes(RecordCreateSchema, { ...med, dosageText: '1 ml\u0000' })).toEqual([
+      'invalid_characters',
+    ]);
+    expect(codes(RecordCreateSchema, { ...med, dosageText: 'a\tb' })).toEqual([
+      'invalid_characters',
+    ]);
+    expect(RecordCreateSchema.safeParse({ ...med, dosageText: ' a\r\nb ' }).success).toBe(true);
+  });
+});
+
 describe('[FR-082] [FR-213] patch', () => {
   it('[FR-082] needs category and at least one field', () => {
     expect(codes(RecordPatchSchema, { category: 'visit' })).toEqual(['no_changes']);

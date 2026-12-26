@@ -12,7 +12,9 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
 import type * as ClientModule from '../../api/client.ts';
 import { ApiClientError } from '../../api/client.ts';
 import { DoseList, canMarkDose } from './DoseList.tsx';
-import { PET, REC, SERIES, TODAY, course, dose, doseList, renderRecord } from './test-utils.tsx';
+import { PET, REC, SERIES, TODAY, course, dose, doseList, freezeToday, renderRecord } from './test-utils.tsx';
+
+freezeToday();
 import type { RecordView } from '@truffe-pet-health/shared/api/records';
 
 let doses: Record<string, unknown>;

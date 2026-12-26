@@ -74,6 +74,9 @@ const ICU = (
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** Formats an ISO date or instant as `{ date, time? }` for the locale and zone. Throws on an invalid value. */
+/** A title on one line: whitespace runs (line breaks included) become one space (004 rule, R-15). */
+const oneLine = (v: string): string => v.replace(/\s+/gu, ' ').trim();
+
 export function formatDue(
   dueDate: string,
   dueTime: string | undefined,
@@ -133,7 +136,7 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
             time: due.time,
           });
     return {
-      title: item.title,
+      title: oneLine(item.title),
       when,
       state: messages.reminderState[item.state],
       href: `${web}/app/calendar?occurrence=${encodeURIComponent(item.occurrenceId)}`,
@@ -164,7 +167,10 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     kind === 'digest'
       ? messages.digest.subject
       : single?.dosageText !== undefined
-        ? ICU(messages.dose.subject, lang, { title: single.title, petName: single.petName })
+        ? ICU(messages.dose.subject, lang, {
+            title: oneLine(single.title),
+            petName: single.petName,
+          })
         : ICU(messages.reminder.subject, lang, { count: items.length });
 
   // Sections in display order. `level` is the heading level (h1 title, h2 pet or digest, h3 under the digest).

@@ -852,8 +852,14 @@ export async function processUserGroup(
       keys.reminderSeries(ref.petId, ref.seriesId),
       keys.pet(ref.petId),
     ]),
-    'PK, SK, #state, #status, #name, title, dueDate, dueTime, snoozedUntil, ownerId, #kind, dosageText',
-    { '#state': 'state', '#status': 'status', '#name': 'name', '#kind': 'kind' },
+    'PK, SK, #state, #status, #name, title, dueDate, dueTime, snoozedUntil, ownerId, #kind, dosageText, #channels',
+    {
+      '#state': 'state',
+      '#status': 'status',
+      '#name': 'name',
+      '#kind': 'kind',
+      '#channels': 'channels',
+    },
   );
 
   const deliverable: Deliverable[] = [];
@@ -901,6 +907,12 @@ export async function processUserGroup(
           series.kind === 'dose'
             ? { petId: ref.petId, seriesId: ref.seriesId, seq: ref.seq }
             : undefined,
+        // M-2: the entry of a dose was planned with the channels of that moment; the owner may have turned the
+        // emails off since (course edit). Send only on the channels the series still has.
+        channels:
+          series.kind === 'dose' && series.channels instanceof Set
+            ? new Set([...e.channels].filter((c) => (series.channels as Set<string>).has(c)))
+            : undefined,
       };
     })();
     if (reason.reason !== undefined)
@@ -908,7 +920,10 @@ export async function processUserGroup(
     else if (reason.data !== undefined) {
       // NOT_PENDING and PET_NOT_ACTIVE never reach here: their entries are not registered, so the chain stays put.
       if (reason.dose !== undefined) ctx.doses.set(e.sk, reason.dose);
-      deliverable.push({ entry: e, data: reason.data });
+      deliverable.push({
+        entry: reason.channels === undefined ? e : { ...e, channels: reason.channels },
+        data: reason.data,
+      });
     }
   }
 

@@ -149,6 +149,19 @@ describe('dose delivery (sender)', () => {
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
+  it('[FR-072] [M-2] emails turned off on the course just before the entry is sent: the in-app notification only, no email', async () => {
+    // the entry was planned with email; the series (edited since) has `inapp` only
+    const e = seedDose(world.table, {
+      series: { channels: new Set(['inapp']) },
+      entry: { channels: new Set(['inapp', 'email']) },
+    });
+    await run(e.SK);
+    expect(world.deliver).not.toHaveBeenCalled();
+    expect(notifications(world.table)).toHaveLength(1);
+    expect(entry(world.table, e.SK)).toMatchObject({ status: 'sent' });
+    expect(hook).toHaveBeenCalledTimes(1);
+  });
+
   it('[FR-072] [NFR-006] a dose email carries the dosage verbatim and DISC-5', async () => {
     const e = seedDose(world.table, {
       series: {

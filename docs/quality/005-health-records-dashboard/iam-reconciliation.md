@@ -71,3 +71,7 @@ No part 5. Part 3 prod still has 272 characters left and is untouched.
 ## For T035 (security review)
 
 - Least privilege of `api-records`: the item actions are the full 004 reminders set. `ConditionCheckItem` and `BatchWriteItem` are justified by the transact writes and the reused `deleteSeries` loop. The grant is table + 3 literal indexes (no `index/*`, no GSI2). No audit, S3, SES or Cognito.
+
+## Correction (2026-12-26, security review S-1)
+
+The statement above that `notification-sweep` IAM was identical to 004 was wrong for the new dose-chain path. 004 needed no `dynamodb:ConditionCheckItem` in the sweep, but 005 added `advanceDoseChain` -> `moveChain` -> `checkPendingOcc` (`services/api/src/reminders/doses.ts`), a `TransactWriteItems` `ConditionCheck` run by the sweep's sender. The sweep role now has `dynamodb:ConditionCheckItem` on the main table and its indexes (`infra/lib/constructs/reminders.ts`). CDK grant only: it is inside the boundary `DdbItems` (`dynamodb:*Item`), so there is no JSON change and no `apply-iam.sh` run.

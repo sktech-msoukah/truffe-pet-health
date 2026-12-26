@@ -621,6 +621,14 @@ export async function stopCourse(input: StopCourseServiceInput): Promise<RecordV
     let series: PlainItem | undefined;
     try {
       series = await settleCourseTx(await run(), { sub, petId, recordId });
+      await reseedQuietly({
+        sub,
+        petId,
+        seriesId,
+        series,
+        now,
+        correlationId: input.correlationId,
+      });
     } catch (err) {
       if (!(err instanceof NotFoundError) || (await getSeriesItem(petId, seriesId)) !== undefined) {
         throw err;

@@ -931,6 +931,10 @@ export async function updateDoseSeries(input: UpdateDoseSeriesInput): Promise<Co
           },
         };
       }
+      // M-1: an `end` edit (a stop included) that does not delete the current dose is still conditioned on the chain
+      // position: a step committing meanwhile loses the condition and `runCourseTx` re-reads once and rebuilds (A7),
+      // so the new end is judged against the dose that is current NOW.
+      const guardChain = patch.courseEnd !== undefined && k !== undefined;
       return {
         items: [
           {
@@ -938,9 +942,21 @@ export async function updateDoseSeries(input: UpdateDoseSeriesInput): Promise<Co
               TableName: mainTableName(),
               Key: key,
               UpdateExpression: expression(b),
-              ConditionExpression: 'sourceRecordId = :rid AND ownerId = :sub',
-              ExpressionAttributeNames: b.names,
-              ExpressionAttributeValues: { ...b.values, ...ridValues },
+              ConditionExpression: guardChain
+                ? '#sourceRecordId = :rid AND #ownerId = :sub AND #state = :active AND #currentSeq = :k'
+                : 'sourceRecordId = :rid AND ownerId = :sub',
+              ExpressionAttributeNames: guardChain
+                ? {
+                    ...b.names,
+                    '#sourceRecordId': 'sourceRecordId',
+                    '#ownerId': 'ownerId',
+                    '#state': 'state',
+                    '#currentSeq': 'currentSeq',
+                  }
+                : b.names,
+              ExpressionAttributeValues: guardChain
+                ? { ...b.values, ...ridValues, ':active': 'active', ':k': k }
+                : { ...b.values, ...ridValues },
               ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
             },
           },

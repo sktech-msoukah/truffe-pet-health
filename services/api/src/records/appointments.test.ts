@@ -156,6 +156,15 @@ describe('plan (005-A, FR-076)', () => {
       { planAppointment },
     );
 
+  it('[FR-076] [S-5] a multi-line reason gives a one-line series title of at most 120 characters', async () => {
+    await plan({ ...PLANNED, reason: `Line one\r\n\r\n  line\ttwo ${'x'.repeat(200)}` });
+    const [, seriesTx] = txs();
+    const title = String(plain(seriesTx![1]!.Put!.Item).title);
+    expect(title).not.toMatch(/[\r\n\t]|\s{2}/u);
+    expect(title.startsWith('Line one line two xxx')).toBe(true);
+    expect([...title].length).toBeLessThanOrEqual(120);
+  });
+
   it('[FR-076] writes the planned visit, then its appointment series with the default reminder (1 day before)', async () => {
     const { record, replay } = await plan(PLANNED);
     expect(replay).toBe(false);
@@ -335,6 +344,60 @@ describe('reschedule (005-G, FR-076)', () => {
     expect(txs()).toHaveLength(0);
     expect(ddb.commandCalls(UpdateCommand)).toHaveLength(1);
     expect(out).toMatchObject({ clinic: 'Clinique du Lac', version: 2 });
+  });
+
+  const titleUpdates = () =>
+    txs()
+      .flat()
+      .map((i) => i.Update)
+      .filter((u) => u?.ExpressionAttributeValues?.[':title'] !== undefined);
+
+  it('[FR-076] [R-15] editing the reason refreshes the series AND occurrence title as one line, in the record transaction', async () => {
+    install();
+    await edit({ reason: '  Vaccin\n\n rage   et\tbilan ' });
+    expect(txs()).toHaveLength(1);
+    expect(txs()[0]).toHaveLength(3);
+    const updates = titleUpdates();
+    expect(updates).toHaveLength(2);
+    expect(updates[0]!.Key).toEqual({ PK: `PET#${PET}`, SK: `RSER#${APPT}` });
+    for (const u of updates) {
+      expect(u!.ExpressionAttributeValues).toMatchObject({ ':title': 'Vaccin rage et bilan' });
+    }
+  });
+
+  it('[FR-076] [R-15] clearing the reason falls back to the visit-type title', async () => {
+    install();
+    await edit({ reason: null });
+    expect(titleUpdates()[0]!.ExpressionAttributeValues?.[':title']).toBe(
+      renderTextRef({ key: 'records.title.visit.type', params: { visitType: 'check_up' } }, 'en'),
+    );
+  });
+
+  it('[FR-076] [R-15] editing the visit type refreshes the title when there is no reason', async () => {
+    install(planned({}, { reason: undefined }));
+    await edit({ visitType: 'dental' });
+    expect(titleUpdates()[0]!.ExpressionAttributeValues?.[':title']).toBe(
+      renderTextRef({ key: 'records.title.visit.type', params: { visitType: 'dental' } }, 'en'),
+    );
+  });
+
+  it('[FR-076] [R-15] an edit that touches neither reason nor type leaves the title alone', async () => {
+    install();
+    await edit({ notes: 'carnet' });
+    expect(titleUpdates()).toHaveLength(0);
+  });
+
+  it('[FR-076] [R-15] a reschedule and a title change share the same two writes', async () => {
+    install();
+    await edit({ date: '2026-12-31', reason: 'Contrôle' });
+    expect(txs()).toHaveLength(1);
+    expect(txs()[0]).toHaveLength(3);
+    const updates = titleUpdates();
+    expect(updates).toHaveLength(2);
+    expect(updates[0]!.ExpressionAttributeValues).toMatchObject({
+      ':title': 'Contrôle',
+      ':dd': '2026-12-31',
+    });
   });
 
   it('[FR-076] a new date in the past is date_in_past and nothing is written', async () => {

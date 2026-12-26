@@ -237,3 +237,39 @@ describe('stop against a recorded dose (FR-074)', () => {
     expect(doseNotifications(world)).toEqual(['2027-01-10 09:00', '2027-01-10 21:00']);
   });
 });
+
+describe('a chain step racing a stop (M-1, A7)', () => {
+  it('[FR-074] [NFR-034] the 21:00 chain step commits between the stop read and write: the stop re-reads once, deletes the new current dose, nothing is sent after the stop date', async () => {
+    await sweepSlot(world, '2027-01-10T08:00');
+    expect(doseView(world, id)).toMatchObject({ currentSeq: 2 });
+    beforeNextTransact(async () => {
+      await sweepSlot(world, '2027-01-10T20:00', 'req-2');
+    });
+    const view = await stopRec(id, 1, '2027-01-10', new Date('2027-01-10T19:30:00Z'));
+    expect(view.version).toBe(2);
+    expect(doseView(world, id)).toMatchObject({
+      state: 'ended',
+      pendingSeqs: [],
+      pendingSlots: [],
+      inActiveIndex: false,
+    });
+    await sweepSlot(world, '2027-01-11T08:00', 'req-3');
+    expect(doseNotifications(world)).toEqual(['2027-01-10 09:00', '2027-01-10 21:00']);
+  });
+});
+
+describe('"Skipped" with a stale If-Match on a dose that is no longer stored (M-4, A7)', () => {
+  it('[FR-071] [NFR-034] the chain left the dose (back to projected, version 0): the skip is re-dispatched and recorded, not 409', async () => {
+    const staleVersion = Number(stored(1)!.version);
+    await sweepSlot(world, '2027-01-10T08:00');
+    expect(stored(1)).toBeUndefined();
+    await skipOccurrence({
+      sub: SUB,
+      ref: ref(1),
+      expectedVersion: staleVersion,
+      now: new Date('2027-01-10T08:10:00Z'),
+    });
+    expect(stored(1)).toMatchObject({ state: 'skipped' });
+    expect(doseView(world, id)).toMatchObject({ currentSeq: 2 });
+  });
+});

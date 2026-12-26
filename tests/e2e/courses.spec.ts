@@ -1,5 +1,5 @@
 // Courses, appointments and the calendar re-runs with mocked network [US-027] [US-028] [US-031] [US-032] [US-034]
-// [FR-071] [FR-073] [FR-074] [FR-077] [FR-086] [FR-088] [NFR-022] [NFR-024]: the dose list (Given and Skipped only where
+// [FR-071] [FR-073] [FR-074] [FR-077] [FR-086] [FR-093] [NFR-022] [NFR-024]: the dose list (Given and Skipped only where
 // the server accepts them), stop the course, "Did this appointment take place?" (yes and no), the calendar items of the
 // managed kinds, open the record from the calendar, and "Done" on a reminder offering the record form. FR and EN, axe
 // (WCAG 2.1 A/AA) at 320 px and desktop. Calendar items are selected by their visible text (WCAG 2.5.3: the accessible
@@ -393,7 +393,7 @@ test.describe('[US-031] [US-032] [US-034] calendar re-runs', () => {
     await expect(page.getByText('Appointment cancelled.')).toBeVisible();
   });
 
-  test('[US-034] [FR-088] Done on a vaccination reminder offers the entry and opens the prefilled record form', async ({
+  test('[US-034] [FR-093] Done on a vaccination reminder offers the entry and opens the prefilled record form', async ({
     page,
     backend,
   }) => {

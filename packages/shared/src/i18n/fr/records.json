@@ -120,7 +120,9 @@
     "primary": "Primo-vaccination",
     "unknown": "Classification inconnue",
     "computedSuffix": "{label} (calculé)",
-    "userSuffix": "{label}, classification définie par vous",
+    "userSuffix": "{label} · classification définie par vous",
+    "unknownPrompt": "Indiquez la date « valable jusqu’au » de la vaccination antirabique précédente pour que Truffe puisse la calculer.",
+    "unknownPromptLink": "Ouvrir les vaccinations",
     "provisional": "Cette classification est provisoire et n’est pas encore utilisée pour les règles de voyage.",
     "label": "Classification de la vaccination antirabique",
     "auto": "Laisser Truffe la calculer"

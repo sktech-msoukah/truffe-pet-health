@@ -11,7 +11,9 @@ vi.mock('../../api/client.ts', async (importOriginal) => ({
 
 import type * as ClientModule from '../../api/client.ts';
 import { ApiClientError } from '../../api/client.ts';
-import { PET, REC, appointment, renderRecord } from './test-utils.tsx';
+import { PET, REC, appointment, freezeToday, renderRecord } from './test-utils.tsx';
+
+freezeToday();
 
 let record: Record<string, unknown>;
 let writeError: Error | null;

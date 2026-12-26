@@ -264,4 +264,41 @@ describe('RecordDetailPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Modifier' })).toBeInTheDocument();
   });
+
+  describe('[FR-063] [US-025] [CL-04] rabies classification labels', () => {
+    const cls = (value: string, source: 'user' | 'computed') =>
+      record({ rabiesClassification: { value, source, provisional: true } });
+
+    it.each([
+      ['booster', 'Booster (computed)'],
+      ['primary', 'Primary vaccination (computed)'],
+    ])('computed %s shows "%s"', async (value, text) => {
+      route(cls(value, 'computed'));
+      await show();
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(/valid until/)).toBeNull();
+    });
+
+    it('computed unknown shows the label and the prompt linking to the vaccinations; axe clean', async () => {
+      route(cls('unknown', 'computed'));
+      const { container } = await show();
+      expect(await screen.findByText(/Classification unknown \(computed\)/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Enter the "valid until" date of the previous rabies/),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open the vaccinations' })).toHaveAttribute(
+        'href',
+        `/app/pets/${PET}/records?categories=vaccination`,
+      );
+      expect(await axe(container)).toHaveNoViolations();
+    });
+
+    it('user value shows "<label> · classification set by you"', async () => {
+      route(cls('primary_dose_1', 'user'));
+      await show();
+      expect(
+        await screen.findByText('Primary vaccination, dose 1 · classification set by you'),
+      ).toBeInTheDocument();
+    });
+  });
 });

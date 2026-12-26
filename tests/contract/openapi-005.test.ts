@@ -1485,6 +1485,8 @@ describe('cross-account registry of slice 005 [NFR-010] [NFR-032] [US-018] [US-0
       recordId: '01HYYYYYYYYYYYYYYYYYYYYYYY',
       doseOccurrenceId: '01HZZZZZZZZZZZZZZZZZZZZZZZ.01HXXXXXXXXXXXXXXXXXXXXXXX.000001',
       appointmentOccurrenceId: '01HZZZZZZZZZZZZZZZZZZZZZZZ.01HWWWWWWWWWWWWWWWWWWWWWWW.000001',
+      doseSeriesId: '01HXXXXXXXXXXXXXXXXXXXXXXX',
+      appointmentSeriesId: '01HWWWWWWWWWWWWWWWWWWWWWWW',
     },
   };
   const records = crossAccountRegistry.filter((e) =>
@@ -1526,6 +1528,22 @@ describe('cross-account registry of slice 005 [NFR-010] [NFR-032] [US-018] [US-0
       .filter((e) => e.routeKey.endsWith('?kind=dose'))
       .map((e) => strip(e.routeKey));
     expect(doseKeys).toContain('POST /v1/occurrences/{occurrenceId}/snooze');
+    // S-4: read, snooze removal and the three series routes are covered for both kinds
+    for (const kind of ['dose', 'appointment']) {
+      const keys = branches
+        .filter((e) => e.routeKey.endsWith(`?kind=${kind}`))
+        .map((e) => strip(e.routeKey));
+      expect(keys, kind).toEqual(
+        expect.arrayContaining([
+          'GET /v1/occurrences/{occurrenceId}',
+          'DELETE /v1/occurrences/{occurrenceId}/snooze',
+          'POST /v1/occurrences/{occurrenceId}/snooze',
+          'GET /v1/reminders/{seriesId}',
+          'DELETE /v1/reminders/{seriesId}',
+          'POST /v1/reminders/{seriesId}/cancel',
+        ]),
+      );
+    }
     // every branch route exists in the 004 contract
     const contract004 = readFileSync(
       resolve(repoRoot, 'specs/004-reminders-calendar-email/contracts/openapi.yaml'),
@@ -1539,7 +1557,7 @@ describe('cross-account registry of slice 005 [NFR-010] [NFR-032] [US-018] [US-0
 
   it('[NFR-010] entries answer 404 and send valid input (the 404 must come from the ownership check)', () => {
     const needsIfMatch = (k: string): boolean =>
-      /^(PATCH |DELETE |POST \/v1\/pets\/\{petId\}\/records\/\{recordId\}\/(stop|complete|cancel)$|POST \/v1\/occurrences\/\{occurrenceId\}\/(snooze|skip|reschedule)$)/.test(
+      /^(PATCH |DELETE |POST \/v1\/pets\/\{petId\}\/records\/\{recordId\}\/(stop|complete|cancel)$|POST \/v1\/occurrences\/\{occurrenceId\}\/(snooze|skip|reschedule)$|POST \/v1\/reminders\/\{seriesId\}\/cancel$)/.test(
         strip(k),
       );
     for (const e of [...records, ...branches]) {
@@ -1550,6 +1568,8 @@ describe('cross-account registry of slice 005 [NFR-010] [NFR-032] [US-018] [US-0
         .replace(/\?.*$/, '')
         .replace(owner.resourceIds.doseOccurrenceId!, '{occurrenceId}')
         .replace(owner.resourceIds.appointmentOccurrenceId!, '{occurrenceId}')
+        .replace(owner.resourceIds.doseSeriesId!, '{seriesId}')
+        .replace(owner.resourceIds.appointmentSeriesId!, '{seriesId}')
         .replace(owner.resourceIds.recordId!, '{recordId}')
         .replace(owner.resourceIds.petId!, '{petId}');
       expect(`${req.method} ${keyPath}`, e.routeKey).toBe(strip(e.routeKey));

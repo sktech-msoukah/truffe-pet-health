@@ -6,12 +6,13 @@ import { Link } from 'react-router';
 import { useUserFormat } from '../account/useUserFormat.ts';
 import {
   normalizeNotificationType,
+  notificationKey,
   useMarkNotificationsRead,
   useNotifications,
   useNotificationText,
 } from '../api/notifications.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
-import { Alert, Button } from '../components/ui/index.ts';
+import { Alert, Button, Disc5Notice } from '../components/ui/index.ts';
 
 function NotificationItem({
   item,
@@ -33,6 +34,9 @@ function NotificationItem({
       data-type={normalizeNotificationType(item.type)}
     >
       <p className="notif-item__text">{text}</p>
+      {notificationKey(item.titleKey) === 'dose.due' ? (
+        <Disc5Notice label={t('dose.disc5Label')}>{t('dose.disc5')}</Disc5Notice>
+      ) : null}
       <p className="notif-item__meta">
         <span className="notif-item__status">
           {item.read ? t('status.read') : t('status.unread')}

@@ -137,6 +137,12 @@ const RL = {
 
 // eslint-disable-next-line no-control-regex
 const HAS_CONTROL = /[\u0000-\u001f\u007f]/;
+/** Control characters other than `\n`, `\r` and `\t` (free texts, CL-02 / CL-08; S-2). */
+// eslint-disable-next-line no-control-regex
+const HAS_CONTROL_EXCEPT_BREAKS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+/** Dosage (CL-08): every control character but line breaks, tab included; same rule as the course service. */
+// eslint-disable-next-line no-control-regex
+const HAS_CONTROL_DOSAGE = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/;
 
 /** A required field: a missing or null value gives issue `required`, then `schema` applies. */
 const required = <T extends z.ZodType>(schema: T) =>
@@ -158,8 +164,12 @@ const requiredLine = (max: number) =>
     }),
   );
 const ShortText = lineText(RL.shortTextMax);
-/** Free text (line breaks allowed) of at most `max` characters. Issue `too_long`. */
-const freeText = (max: number) => z.string().refine((v) => v.length <= max, code('too_long'));
+/** Free text (line breaks allowed) of at most `max` characters. Issues `too_long`, `invalid_characters`. */
+const freeText = (max: number) =>
+  z.string().superRefine((v, ctx) => {
+    if (v.length > max) addIssue(ctx, 'too_long');
+    else if (HAS_CONTROL_EXCEPT_BREAKS.test(v)) addIssue(ctx, 'invalid_characters');
+  });
 const NotesText = freeText(RL.notesMax);
 
 /** `YYYY`, `YYYY-MM` or `YYYY-MM-DD` (condition "since", CL-11). */
@@ -343,10 +353,11 @@ const medicationShape = {
 
 /** `dosageText` is kept byte for byte (no trim, no normalisation, never parsed; FR-073). */
 const DosageTextSchema = required(
-  z
-    .string()
-    .refine((v) => v.length >= 1, code('required'))
-    .refine((v) => v.length <= RL.dosageTextMax, code('too_long')),
+  z.string().superRefine((v, ctx) => {
+    if (v.length < 1) addIssue(ctx, 'required');
+    else if (v.length > RL.dosageTextMax) addIssue(ctx, 'too_long');
+    else if (HAS_CONTROL_DOSAGE.test(v)) addIssue(ctx, 'invalid_characters');
+  }),
 );
 
 function refineCourseEnd(

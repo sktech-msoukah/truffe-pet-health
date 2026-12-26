@@ -232,8 +232,13 @@ function reminderEntries(): CrossAccountEntry[] {
  * - The dose and appointment branches of the 004 occurrence routes (done, skip, snooze, edit, reschedule) are the same
  *   routes as 004 with a managed occurrence id: the `?kind=dose` / `?kind=appointment` suffix only keeps the keys
  *   unique (the request path carries no query). User B must get 404 before any `managed_by_record` answer (409).
+ * - Also read (`GET` occurrence), snooze removal (`DELETE .../snooze`), appointment snooze and the three series routes
+ *   (`GET`, `DELETE`, `POST .../cancel` on `/v1/reminders/{seriesId}`, the 004 contract has no series `PATCH`) with the
+ *   dose or appointment `seriesId` (`doseSeriesId`, `appointmentSeriesId`): user B must get 404 before any
+ *   `managed_by_record` answer.
  * Bodies, queries and headers are valid, so the 404 can only come from the ownership check.
- * `ACCEPTANCE_RESOURCE_IDS` must carry `petId`, `recordId`, `doseOccurrenceId` and `appointmentOccurrenceId` of user A.
+ * `ACCEPTANCE_RESOURCE_IDS` must carry `petId`, `recordId`, `doseOccurrenceId`, `appointmentOccurrenceId`,
+ * `doseSeriesId` and `appointmentSeriesId` of user A.
  */
 function recordEntries(): CrossAccountEntry[] {
   const rec = (o: OwnerIds): string => `/v1/pets/${o.resourceIds.petId}/records`;
@@ -247,6 +252,9 @@ function recordEntries(): CrossAccountEntry[] {
   const dose = (o: OwnerIds): string => `/v1/occurrences/${o.resourceIds.doseOccurrenceId}`;
   const appointment = (o: OwnerIds): string =>
     `/v1/occurrences/${o.resourceIds.appointmentOccurrenceId}`;
+  const doseSeries = (o: OwnerIds): string => `/v1/reminders/${o.resourceIds.doseSeriesId}`;
+  const appointmentSeries = (o: OwnerIds): string =>
+    `/v1/reminders/${o.resourceIds.appointmentSeriesId}`;
   return [
     e('GET /v1/pets/{petId}/records', (o) => ({ method: 'GET', path: rec(o) })),
     e('POST /v1/pets/{petId}/records', (o) => ({
@@ -328,6 +336,23 @@ function recordEntries(): CrossAccountEntry[] {
       body: { dueDate: '2030-02-01' },
       headers: ifMatch,
     })),
+    e('GET /v1/occurrences/{occurrenceId}?kind=dose', (o) => ({ method: 'GET', path: dose(o) })),
+    e('DELETE /v1/occurrences/{occurrenceId}/snooze?kind=dose', (o) => ({
+      method: 'DELETE',
+      path: `${dose(o)}/snooze`,
+      headers: ifMatch,
+    })),
+    e('GET /v1/reminders/{seriesId}?kind=dose', (o) => ({ method: 'GET', path: doseSeries(o) })),
+    e('DELETE /v1/reminders/{seriesId}?kind=dose', (o) => ({
+      method: 'DELETE',
+      path: doseSeries(o),
+      headers: ifMatch,
+    })),
+    e('POST /v1/reminders/{seriesId}/cancel?kind=dose', (o) => ({
+      method: 'POST',
+      path: `${doseSeries(o)}/cancel`,
+      headers: ifMatch,
+    })),
     // Appointment occurrences (managed by the record: done and skip answer managed_by_record to the owner).
     e('POST /v1/occurrences/{occurrenceId}/done?kind=appointment', (o) => ({
       method: 'POST',
@@ -351,6 +376,35 @@ function recordEntries(): CrossAccountEntry[] {
       method: 'POST',
       path: `${appointment(o)}/reschedule`,
       body: { dueDate: '2030-02-01' },
+      headers: ifMatch,
+    })),
+    e('GET /v1/occurrences/{occurrenceId}?kind=appointment', (o) => ({
+      method: 'GET',
+      path: appointment(o),
+    })),
+    e('POST /v1/occurrences/{occurrenceId}/snooze?kind=appointment', (o) => ({
+      method: 'POST',
+      path: `${appointment(o)}/snooze`,
+      body: { preset: '1d' },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/occurrences/{occurrenceId}/snooze?kind=appointment', (o) => ({
+      method: 'DELETE',
+      path: `${appointment(o)}/snooze`,
+      headers: ifMatch,
+    })),
+    e('GET /v1/reminders/{seriesId}?kind=appointment', (o) => ({
+      method: 'GET',
+      path: appointmentSeries(o),
+    })),
+    e('DELETE /v1/reminders/{seriesId}?kind=appointment', (o) => ({
+      method: 'DELETE',
+      path: appointmentSeries(o),
+      headers: ifMatch,
+    })),
+    e('POST /v1/reminders/{seriesId}/cancel?kind=appointment', (o) => ({
+      method: 'POST',
+      path: `${appointmentSeries(o)}/cancel`,
       headers: ifMatch,
     })),
   ];
