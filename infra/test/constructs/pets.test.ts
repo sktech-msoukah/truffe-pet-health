@@ -111,7 +111,7 @@ for (const env of ['dev', 'prod'] as const) {
       expect(text(targets[0]!.Arn)).toContain('DocProcessor');
       // One Lambda permission per rule at most; both rules exist and no vault key can match either pattern.
       const keys = resourcesOf(template, 'AWS::Events::Rule')
-        .map(([, r]) => text(((r.Properties as Json).EventPattern as Json | undefined) ?? {}))
+        .map(([, r]) => text((r.Properties as Json).EventPattern ?? {}))
         .filter((p) => p.includes('"wildcard"'));
       expect(keys.filter((k) => k.includes('uploads/*/photos/*'))).toHaveLength(1);
       expect(keys.filter((k) => k.includes('uploads/*/docs/*'))).toHaveLength(1);

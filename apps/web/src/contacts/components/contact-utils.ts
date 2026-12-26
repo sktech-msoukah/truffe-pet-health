@@ -25,7 +25,7 @@ export function currentMapsPlatform(): MapsPlatform {
 }
 
 // Same character classes as the shared `EMAIL` schema (no `?`, `&`, `#`, `%`): a header-injecting address never passes.
-const EMAIL = /^[^\s@<>()[\]\,;:"?&#%]+@[^\s@<>()[\]\,;:"?&#%]+\.[^\s@<>()[\]\,;:"?&#%]{2,}$/;
+const EMAIL = /^[^\s@<>()[\],;:"?&#%]+@[^\s@<>()[\],;:"?&#%]+\.[^\s@<>()[\],;:"?&#%]{2,}$/;
 
 /** `mailto:` link for a valid address (percent-encoded with `encodeURI`), or `undefined` so the caller shows text [L-2]. */
 export function mailtoHref(email: string): string | undefined {

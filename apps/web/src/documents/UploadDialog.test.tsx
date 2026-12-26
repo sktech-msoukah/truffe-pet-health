@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -316,10 +316,12 @@ describe('UploadDialog', () => {
   });
 });
 
-let setOpenExternal: (open: boolean) => void = () => undefined;
+const openControls: { current: (open: boolean) => void } = { current: () => undefined };
 function Harness(props: Partial<UploadDialogProps>): ReactElement {
   const [open, setOpen] = useState(true);
-  setOpenExternal = setOpen;
+  useEffect(() => {
+    openControls.current = setOpen;
+  }, [setOpen]);
   return (
     <UploadDialog
       open={open}
@@ -349,10 +351,10 @@ describe('UploadDialog sessions and unmount (MINOR-7)', () => {
       expect(onUploaded).toHaveBeenCalledWith([docId(1)]);
     });
     act(() => {
-      setOpenExternal(false);
+      openControls.current(false);
     });
     act(() => {
-      setOpenExternal(true);
+      openControls.current(true);
     });
     // The fresh session shows an empty form; the first batch was not aborted.
     expect(await screen.findByLabelText(/^Document type/)).toBeInTheDocument();

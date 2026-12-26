@@ -140,7 +140,7 @@ describe('006 design-system additions', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
-  it('[FR-118] [NFR-022] MINOR-8 ZoomControls keeps the focus on a button that reaches its limit (WCAG 2.4.3)', async () => {
+  it('[FR-118] [NFR-022] MINOR-8 ZoomControls keeps the focus on a button that reaches its limit (WCAG 2.4.3)', () => {
     const props = {
       onZoomChange: vi.fn(),
       groupLabel: 'Zoom',

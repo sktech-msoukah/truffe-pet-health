@@ -65,7 +65,7 @@ describe('ContactActions', () => {
     expect(mailtoHref('a@b.com%0Abcc=x')).toBeUndefined();
   });
 
-  it('[US-058] [FR-175] L-2 TapAction never links a mailto carrying a query', async () => {
+  it('[US-058] [FR-175] L-2 TapAction never links a mailto carrying a query', () => {
     render(
       <TapAction icon="email" href="mailto:a@b.com?subject=x" label="Email" value="a@b.com" />,
     );

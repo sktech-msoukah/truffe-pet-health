@@ -17,8 +17,8 @@ export function extensionForMime(mime: string): string {
 
 /** Removes control characters, quotes, `/` and `\`, collapses spaces, trims, caps at 100 characters. */
 export function sanitiseDownloadTitle(title: string): string {
-  // eslint-disable-next-line no-control-regex
   const cleaned = title
+    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f-\u009f"'`/\\]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
