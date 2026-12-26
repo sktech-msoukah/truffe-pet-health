@@ -63,10 +63,7 @@
       "Sid": "FailureQueueTriageBothEnvs",
       "Effect": "Allow",
       "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
-      "Resource": [
-        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-pets-failed",
-        "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-notifications-failed"
-      ]
+      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-*s-failed"
     },
     {
       "Sid": "RedriveDestinationQueues",
@@ -150,6 +147,12 @@
       "Effect": "Allow",
       "Action": ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"],
       "Resource": "arn:aws:ssm:eu-west-1:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/*"
+    },
+    {
+      "Sid": "DevBedrockWindowSwitch",
+      "Effect": "Allow",
+      "Action": "ssm:PutParameter",
+      "Resource": "arn:aws:ssm:eu-west-1:<AWS_ACCOUNT_ID>:parameter/truffe-pet-health/dev/imports/extractor-mode"
     },
     {
       "Sid": "NoDestructiveOrPrivilegedActions",

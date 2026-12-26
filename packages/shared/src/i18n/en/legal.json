@@ -55,5 +55,14 @@
     "intro": "Please read this important notice.",
     "acknowledge": "I understand",
     "failed": "Your acknowledgement could not be recorded. Try again."
-  }
+  },
+  "disc2": "Import uses artificial intelligence. Your documents are processed by {processor} in the European Union and are not used to train models. AI can make mistakes: nothing is saved until you have checked and confirmed each item.",
+  "disc2Gate": {
+    "title": "Before your first import",
+    "intro": "Please read this notice about the use of artificial intelligence.",
+    "acknowledge": "I understand",
+    "cancel": "Cancel",
+    "failed": "Your acknowledgement could not be recorded. Try again."
+  },
+  "disc3": "I confirm I have checked this information against my original documents."
 }

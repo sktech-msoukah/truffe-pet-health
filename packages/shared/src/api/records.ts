@@ -627,6 +627,10 @@ export const OriginSchema = z.strictObject({
   importId: Id26Schema.optional(),
   confirmedAt: InstantSchema.optional(),
   sourceDocumentId: Id26Schema.optional(),
+  /** 007 (CL-23), optional: the confirming user (owner's sub), the fields the user edited, the source page. */
+  confirmedBy: z.string().min(1).max(128).optional(),
+  editedFields: z.array(z.string().max(40)).max(30).optional(),
+  sourcePage: z.number().int().min(1).max(20).optional(),
 });
 export type RecordOrigin = z.infer<typeof OriginSchema>;
 

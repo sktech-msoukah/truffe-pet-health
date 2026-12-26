@@ -91,5 +91,18 @@
     "title": "Import is coming soon",
     "body": "Importing a passport or a vet document will arrive in a later version. You can already add your pets and their records by hand.",
     "back": "Add a pet"
+  },
+  "importsCard": {
+    "title": "Imports to review",
+    "reviewNow": "Review now",
+    "deletesOn": "Deleted on {date}",
+    "seeAll": "See all",
+    "more": "{count, plural, one {# more import} other {# more imports}}",
+    "forPet": "For {name}",
+    "newPet": "New pet from a passport",
+    "files": "{count, plural, one {# file} other {# files}}",
+    "saving": "Saving…",
+    "loading": "Loading your imports…",
+    "error": "Your imports could not be loaded."
   }
 }

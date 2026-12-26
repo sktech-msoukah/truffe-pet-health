@@ -17,6 +17,7 @@ import {
   AccountStateConflictError,
   StaffMfaRequiredError,
   LimitReachedError,
+  AcknowledgementRequiredError,
   ResourceReadOnlyError,
   InvalidCursorError,
   MethodNotAllowedError,
@@ -54,6 +55,7 @@ const SUBCLASSES: [new () => AppError, ErrorCode, number][] = [
   [StaffMfaRequiredError, ErrorCode.STAFF_MFA_REQUIRED, 409],
   [MfaAlreadyEnabledError, ErrorCode.MFA_ALREADY_ENABLED, 409],
   [LimitReachedError, ErrorCode.LIMIT_REACHED, 409],
+  [AcknowledgementRequiredError, ErrorCode.ACKNOWLEDGEMENT_REQUIRED, 409],
   [ResourceReadOnlyError, ErrorCode.RESOURCE_READ_ONLY, 409],
 ];
 

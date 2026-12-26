@@ -1,0 +1,15 @@
+{
+  "file": "always-unavailable.png",
+  "pages": [
+    {
+      "page": 1,
+      "script": {
+        "failures": {
+          "kind": "ServiceUnavailable",
+          "times": 4,
+          "thenFail": true
+        }
+      }
+    }
+  ]
+}

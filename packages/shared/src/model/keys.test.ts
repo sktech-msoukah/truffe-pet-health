@@ -20,6 +20,9 @@ import {
   documentS3Keys,
   documentSortDate,
   parseDocumentStagingKey,
+  parseImportStagingKey,
+  s3Keys,
+  ttl,
   decodeOccurrenceRef,
   encodeOccurrenceRef,
   fnv1a32,
@@ -855,5 +858,88 @@ describe('[FR-114] documents bucket keys (006)', () => {
     expect(
       files?.archivePath({ SK: `DOC#${docId}`, title: 'Carnet "Rex"/1', mime: 'application/pdf' }),
     ).toBe(`files/Document/${docId}/Carnet Rex1.pdf`);
+  });
+});
+
+describe('[FR-123] [FR-134] 007 import keys, TTL and registry', () => {
+  const importId = '01JH8Z3K6Q2W9V7R5T4N3M2P1A';
+  const fileId = '01JH8Z3K6Q2W9V7R5T4N3M2P1B';
+  it('[FR-126] reminder proposal key sorts after PROP# and uses the import partition', () => {
+    expect(keys.reminderProposal(importId, 'rp1')).toEqual({
+      PK: `IMPORT#${importId}`,
+      SK: 'RPROP#rp1',
+    });
+    expect(SK_PREFIX.reminderProposal).toBe('RPROP#');
+    const order = [
+      keys.importFile(importId, 'f1').SK,
+      keys.import(importId).SK,
+      keys.importPageResult(importId, 'f1', 1).SK,
+      keys.extractionProposal(importId, 'g1', 'vaccination', 'p1').SK,
+      keys.reminderProposal(importId, 'r1').SK,
+    ];
+    expect([...order].sort()).toEqual(order);
+    expect(() => keys.reminderProposal(importId, 'a#b')).toThrow(KeyFormatError);
+  });
+  it('[FR-126] S3 key families of an import', () => {
+    expect(s3Keys.importStaging(SUB, importId, fileId)).toBe(
+      `uploads/${SUB}/imports/${importId}/${fileId}`,
+    );
+    expect(s3Keys.importOriginal(SUB, importId, fileId)).toBe(
+      `imports/${SUB}/${importId}/${fileId}/original`,
+    );
+    expect(s3Keys.importPage(SUB, importId, fileId, 2)).toBe(
+      `imports/${SUB}/${importId}/${fileId}/pages/2.webp`,
+    );
+    expect(s3Keys.importFilePrefix(SUB, importId, fileId)).toBe(
+      `imports/${SUB}/${importId}/${fileId}/`,
+    );
+    expect(s3Keys.importPrefix(SUB, importId)).toBe(`imports/${SUB}/${importId}/`);
+    expect(s3Keys.accountImportsPrefix(SUB)).toBe(`imports/${SUB}/`);
+    expect(s3Keys.accountImportStagingPrefix(SUB)).toBe(`uploads/${SUB}/imports/`);
+    expect(() => s3Keys.importPage(SUB, importId, fileId, 0)).toThrow(KeyFormatError);
+    expect(() => s3Keys.importStaging('../x', importId, fileId)).toThrow(KeyFormatError);
+    expect(() => s3Keys.importStaging(SUB, 'lower', fileId)).toThrow(KeyFormatError);
+  });
+  it('[NFR-012] parses only exact import staging keys', () => {
+    expect(parseImportStagingKey(`uploads/${SUB}/imports/${importId}/${fileId}`)).toEqual({
+      sub: SUB,
+      importId,
+      fileId,
+    });
+    expect(parseImportStagingKey(`uploads/${SUB}/imports/${importId}/${fileId}/x`)).toBeUndefined();
+    expect(parseImportStagingKey(`uploads/${SUB}/imports/${importId}`)).toBeUndefined();
+    expect(parseImportStagingKey(`uploads/${SUB}/docs/${importId}/${fileId}`)).toBeUndefined();
+    expect(parseImportStagingKey(`imports/${SUB}/${importId}/${fileId}/original`)).toBeUndefined();
+    expect(parseImportStagingKey(`uploads/nope/imports/${importId}/${fileId}`)).toBeUndefined();
+    expect(parseImportStagingKey(`uploads/${SUB}/imports/${importId}/lower`)).toBeUndefined();
+    expect(parseImportStagingKey(`uploads/${SUB}/imports/lower/${fileId}`)).toBeUndefined();
+    expect(parseImportStagingKey(`uploads/${SUB}/imports/${importId}/${fileId}/`)).toBeUndefined();
+  });
+  it('[FR-134] import TTLs and id scopes', () => {
+    expect(ttl.importDraft).toBe(86_400);
+    expect(ttl.confirmedImportChildren).toBe(30 * 86_400);
+    expect(TTL_SECONDS.unconfirmedImport).toBe(30 * 86_400);
+    expect(ID_SCOPES.import).toBe('import');
+    expect(ID_SCOPES.importFile).toBe('import-file');
+  });
+  it('[FR-020] ReminderProposal is not exported; Import exports a metadata projection only', () => {
+    expect(ENTITY_TYPES).toContain('ReminderProposal');
+    expect(DATA_REGISTRY.ReminderProposal).toEqual({
+      location: 'import-partition',
+      exported: false,
+      purge: 'Query IMPORT#<id>',
+    });
+    const imp = DATA_REGISTRY.Import;
+    expect(imp.exported).toBe(true);
+    expect(imp.purge).toContain('imports/<sub>/');
+    expect(imp.projection).toEqual(
+      expect.arrayContaining(['importId', 'status', 'keepOriginals', 'processor', 'modelId']),
+    );
+    for (const hidden of ['groups', 'files', 'label', 'workerRequestId']) {
+      expect(imp.projection).not.toContain(hidden);
+    }
+    for (const t of ['ImportFile', 'ImportPageResult', 'ExtractionProposal'] as const) {
+      expect(DATA_REGISTRY[t].exported).toBe(false);
+    }
   });
 });

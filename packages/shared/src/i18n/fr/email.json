@@ -144,5 +144,17 @@
     "disc5": "« Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses. »",
     "openItem": "Ouvrir dans Truffe",
     "manage": "Gérer mes préférences de notification"
+  },
+  "importReady": {
+    "subject": "Votre import Truffe est prêt à vérifier",
+    "title": "Votre import est prêt",
+    "body": "L’analyse de vos documents est terminée. Vérifiez les propositions et confirmez-les : rien n’est enregistré avant. Ouvrir l’import : {url}",
+    "ignore": "Un import non confirmé est supprimé après 30 jours."
+  },
+  "importFailed": {
+    "subject": "Votre import Truffe n’a pas pu aboutir",
+    "title": "Votre import a échoué",
+    "body": "L’analyse de vos documents n’a pas abouti et rien n’a été enregistré. Vous pouvez réessayer ou saisir les informations à la main : {url}",
+    "ignore": "Un import en échec ne compte pas dans votre limite mensuelle."
   }
 }

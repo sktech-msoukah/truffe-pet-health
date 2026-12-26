@@ -575,3 +575,20 @@ describe('[FR-117] RecordView documents (006)', () => {
     expect(r.success).toBe(true);
   });
 });
+
+describe('[FR-143] 007 origin additions (optional)', () => {
+  it('[FR-143] 005 origins still parse; ai-import origin carries confirmedBy, editedFields, sourcePage', async () => {
+    const { OriginSchema } = await import('./records.ts');
+    expect(OriginSchema.safeParse({ type: 'manual' }).success).toBe(true);
+    expect(
+      OriginSchema.safeParse({
+        type: 'ai-import',
+        importId: '01JDX5K8Q2N3V4W5X6Y7Z8A9BC',
+        confirmedBy: 'sub-1',
+        editedFields: ['date'],
+        sourcePage: 2,
+      }).success,
+    ).toBe(true);
+    expect(OriginSchema.safeParse({ type: 'ai-import', sourcePage: 21 }).success).toBe(false);
+  });
+});

@@ -14,6 +14,7 @@ import {
 } from './reminders.ts';
 import * as contactsModule from './contacts.ts';
 import * as documentsModule from './documents.ts';
+import * as importsModule from './imports.ts';
 import { MarkReadInputSchema, UnsubscribeQuerySchema } from './notifications.ts';
 
 // ValidationIssue.code of contracts/openapi.yaml (004 list) plus the codes reused from 003 and small extensions.
@@ -406,5 +407,86 @@ describe('[FR-114] [FR-115] [FR-174] 006 issue codes reach the wire (D19)', () =
         for (const x of src.matchAll(re)) expect(known.has(x[1]!), x[1]).toBe(true);
       }
     }
+  });
+});
+
+describe('[FR-123] [FR-138] [FR-143] 007 import issue codes reach the wire (D19)', () => {
+  const ID = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+  const png = { mime: 'image/png', sizeBytes: 10 };
+  const cases: [string, z.ZodType, unknown, string][] = [
+    ['no source', importsModule.ImportCreateSchema, { target: { kind: 'new_pet' } }, 'no_files'],
+    [
+      '11 sources',
+      importsModule.ImportCreateSchema,
+      { target: { kind: 'new_pet' }, files: Array(10).fill(png), vaultDocIds: [ID] },
+      'too_many_files',
+    ],
+    [
+      '31 pages',
+      importsModule.ImportCreateSchema,
+      {
+        target: { kind: 'new_pet' },
+        files: [
+          { ...png, mime: 'application/pdf', estimatedPages: 20 },
+          { ...png, mime: 'application/pdf', estimatedPages: 11 },
+        ],
+      },
+      'too_many_pages',
+    ],
+    [
+      'duplicate vault doc',
+      importsModule.ImportCreateSchema,
+      { target: { kind: 'new_pet' }, vaultDocIds: [ID, ID] },
+      'duplicate_document',
+    ],
+    [
+      'file too large',
+      importsModule.ImportCreateSchema,
+      { target: { kind: 'new_pet' }, files: [{ ...png, sizeBytes: 10485761 }] },
+      'file_too_large',
+    ],
+    [
+      'empty file',
+      importsModule.ImportCreateSchema,
+      { target: { kind: 'new_pet' }, files: [{ ...png, sizeBytes: 0 }] },
+      'empty_file',
+    ],
+    [
+      'unsupported type',
+      importsModule.ImportCreateSchema,
+      { target: { kind: 'new_pet' }, files: [{ mime: 'text/plain', sizeBytes: 1 }] },
+      'unsupported_type',
+    ],
+    ['import patch empty', importsModule.ImportPatchSchema, {}, 'no_changes'],
+    ['proposal patch empty', importsModule.ProposalPatchSchema, {}, 'no_changes'],
+    ['disc3 false', importsModule.ConfirmRequestSchema, { disc3: false }, 'disc3_required'],
+  ];
+  for (const [name, schema, input, expected] of cases) {
+    it(`[FR-123] ${name} gives \`${expected}\``, () => {
+      const r = schema.safeParse(input);
+      expect(r.success).toBe(false);
+      const wired = r.error!.issues.map(wire);
+      expect(wired).toContain(expected);
+      expect(wired).not.toContain('custom');
+    });
+  }
+
+  it('[FR-123] source check: every refine of imports.ts names its code', () => {
+    const src = readFileSync(new URL('./imports.ts', import.meta.url), 'utf8');
+    expect(src.match(/\.(refine|superRefine|custom)\(/g)?.length ?? 0).toBeGreaterThan(0);
+    const allowed = new Set([
+      'no_files',
+      'too_many_files',
+      'too_many_pages',
+      'duplicate_document',
+      'file_too_large',
+      'empty_file',
+      'unsupported_type',
+      'disc3_required',
+      'no_changes',
+      'out_of_range',
+    ]);
+    for (const x of src.matchAll(/code\('([a-z_0-9]+)'\)/g))
+      expect(allowed.has(x[1]!), x[1]).toBe(true);
   });
 });

@@ -144,5 +144,17 @@
     "disc5": "Dosage as prescribed by your vet. Truffe does not check or calculate doses.",
     "openItem": "Open in Truffe",
     "manage": "Manage my notification preferences"
+  },
+  "importReady": {
+    "subject": "Your Truffe import is ready to review",
+    "title": "Your import is ready",
+    "body": "The analysis of your documents is finished. Review the proposals and confirm them: nothing is saved before you do. Open the import: {url}",
+    "ignore": "An import that is not confirmed is deleted after 30 days."
+  },
+  "importFailed": {
+    "subject": "Your Truffe import could not be completed",
+    "title": "Your import failed",
+    "body": "The analysis of your documents did not succeed and nothing was saved. You can try again or enter the information manually: {url}",
+    "ignore": "A failed import does not count in your monthly limit."
   }
 }

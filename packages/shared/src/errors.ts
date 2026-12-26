@@ -29,6 +29,7 @@ export const ErrorCode = {
   STAFF_MFA_REQUIRED: 'STAFF_MFA_REQUIRED',
   LIMIT_REACHED: 'LIMIT_REACHED',
   RESOURCE_READ_ONLY: 'RESOURCE_READ_ONLY',
+  ACKNOWLEDGEMENT_REQUIRED: 'ACKNOWLEDGEMENT_REQUIRED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -37,6 +38,20 @@ export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 export const ERROR_CODES = Object.values(ErrorCode) as [ErrorCode, ...ErrorCode[]];
 
 export const ErrorCodeSchema = z.enum(ERROR_CODES);
+
+/** 007 `ApiError.details.reason` values (RESOURCE_READ_ONLY) added by the imports contract. */
+export const IMPORT_READ_ONLY_REASONS = [
+  'pet_not_active',
+  'document_not_available',
+  'import_not_ready',
+  'import_confirming',
+  'import_confirmed',
+  'import_not_retryable',
+  'review_incomplete',
+  'already_decided',
+] as const;
+
+/** 007 `ApiError.details.limit` values (LIMIT_REACHED): see `IMPORT_LIMIT_NAMES` in `imports/limits.ts`. */
 
 /** Maximum length of `ApiError.message` (an i18n key, never a stack trace). */
 export const API_ERROR_MESSAGE_MAX_LENGTH = 200;

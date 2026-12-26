@@ -1,0 +1,13 @@
+{
+  "file": "owner-page.png",
+  "pages": [
+    {
+      "page": 1,
+      "extraction": {
+        "docType": "eu_passport_legacy",
+        "section": "owner",
+        "items": []
+      }
+    }
+  ]
+}

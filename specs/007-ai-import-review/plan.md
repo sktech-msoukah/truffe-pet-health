@@ -296,7 +296,7 @@ docs/runbooks/+ imports.md
 
 | Key | dev | prod | Notes |
 |---|---|---|---|
-| `ai.allowedModels` | 3 entries (Nova Lite, Nova 2 Lite, Haiku 4.5) with profile id, foundation model id, prices, `supportsCachePoint`, `toolChoice` mode | same | source of the IAM narrowing |
+| `ai.allowedModels` | 3 entries (Nova Lite, Nova 2 Lite, Haiku 4.5) with profile id, foundation model id, prices as integer micro-USD per 1M tokens (`input`, `output`, `cacheRead`, `cacheWrite`; e.g. Nova Lite input 69,000; T006 R-05), `supportsCachePoint`, `toolChoice` mode | same | source of the IAM narrowing |
 | `ai.defaultModelId` | `eu.amazon.nova-lite-v1:0` | `eu.amazon.nova-lite-v1:0` (CD-1) | pinned at submit |
 | `ai.spendGuardMicroUsd` | 250,000 | 10,000,000 | engineering guard (CD-3) |
 | `imports.extractorModeParameter` | `/truffe-pet-health/dev/imports/extractor-mode` | — (forced bedrock) | |

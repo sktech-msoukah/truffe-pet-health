@@ -62,7 +62,17 @@
     "invalid_phone": "This phone number is not valid.",
     "invalid_email": "Enter a valid email address.",
     "invalid_url": "Enter a web address starting with http:// or https://.",
-    "contact_not_found": "This contact could not be found."
+    "contact_not_found": "This contact could not be found.",
+    "no_files": "Add at least one file.",
+    "too_many_pages": "There are too many pages (30 at most).",
+    "duplicate_document": "This document is already in the import.",
+    "unsupported_type": "This file type is not supported.",
+    "disc3_required": "Confirm that you checked the information against your documents.",
+    "if_match_required": "This change cannot be saved. Reload the page and try again.",
+    "unknown_field": "This field does not exist.",
+    "unknown_group": "This group does not exist.",
+    "invalid_assignment": "This pet cannot be chosen for this group.",
+    "invalid_resolution": "This choice is not possible here."
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
@@ -116,12 +126,21 @@
     "notACourse": "This record is not a medication course.",
     "notAnAppointment": "This record is not an appointment.",
     "documentNotAvailable": "This document is not available yet: it is being checked.",
-    "documentDeleting": "This document is being deleted. Retry the deletion to finish it."
+    "documentDeleting": "This document is being deleted. Retry the deletion to finish it.",
+    "importNotReady": "This import is not ready yet.",
+    "importConfirming": "This import is being saved.",
+    "importConfirmed": "This import is already confirmed.",
+    "importNotRetryable": "This import cannot be retried.",
+    "reviewIncomplete": "Decide every proposal before confirming.",
+    "alreadyDecided": "This proposal was already decided."
   },
   "limit": {
     "storageQuota": "Not enough storage: {used} used of {quota}, {requested} to add.",
     "linksPerRecord": "This entry already has {max, number} linked documents.",
     "linksPerDocument": "This document is already linked to {max, number} entries.",
-    "contacts": "You have reached the maximum number of contacts ({max, number})."
-  }
+    "contacts": "You have reached the maximum number of contacts ({max, number}).",
+    "monthlyImports": "You have reached your monthly import limit ({max, number}).",
+    "activePets": "You have reached the maximum number of active pets ({max, number})."
+  },
+  "acknowledgementRequired": "Read and acknowledge the AI notice before importing."
 }

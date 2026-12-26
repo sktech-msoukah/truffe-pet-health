@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { REMINDER_FIELD_LIMITS as L } from '../reminders/limits.ts';
 import { Id26Schema, InstantSchema } from './pets.ts';
 
+export { ImportNotificationParamsSchema, type ImportNotificationParams } from './imports.ts';
 export {
   DocumentRejectedNotificationParamsSchema,
   type DocumentRejectedNotificationParams,
@@ -21,6 +22,9 @@ export const NOTIFICATION_TYPES = [
   'security_email_changed',
   'security_mfa_changed',
   'security_signed_out_all',
+  'import_ready',
+  'import_partially_completed',
+  'import_failed',
 ] as const;
 export type KnownNotificationType = (typeof NOTIFICATION_TYPES)[number];
 export const NotificationTypeSchema = z.string().min(1).max(64);

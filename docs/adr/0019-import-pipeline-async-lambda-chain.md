@@ -2,7 +2,7 @@
 
 - **Status**: Accepted for spec 007 (se-architect, 2026-12-26). Not a stack deviation: Lambda, EventBridge and SQS are default-stack services. Amends ADR-0003 for the `import-pipeline` only. The owner brief of 2026-12-26 asked for Standard Step Functions only if Express or a Lambda chain is not adequate.
 - **Date**: 2026-12-26
-- **Requirements**: FR-126, FR-133, FR-134, NFR-003, NFR-008, NFR-012, NFR-029, NFR-031, NFR-034
+- **Requirements**: FR-126, FR-133, FR-134, NFR-003, NFR-008, NFR-012, NFR-016, NFR-027, NFR-029, NFR-031, NFR-034
 - **Supersedes**: the `import-pipeline` bullet of ADR-0003 "Decision". The `account-purge` and `pet-purge` state machines are unchanged.
 
 ## Context

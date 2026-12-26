@@ -52,5 +52,10 @@
   },
   "document": {
     "rejected": "Document « {title} » refusé : {reason}"
+  },
+  "import": {
+    "ready": "Votre import est prêt à vérifier ({fileCount, plural, one {# fichier} other {# fichiers}})",
+    "partiallyCompleted": "Votre import est partiellement prêt : certains des {fileCount, plural, one {# fichier} other {# fichiers}} n’ont pas pu être lus",
+    "failed": "Votre import a échoué ({fileCount, plural, one {# fichier} other {# fichiers}}). Rien n’a été enregistré"
   }
 }

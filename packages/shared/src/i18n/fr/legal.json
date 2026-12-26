@@ -55,5 +55,14 @@
     "intro": "Veuillez lire cet avis important.",
     "acknowledge": "J’ai compris",
     "failed": "Votre confirmation n’a pas pu être enregistrée. Réessayez."
-  }
+  },
+  "disc2": "L’import utilise l’intelligence artificielle. Vos documents sont traités par {processor} dans l’Union européenne et ne servent pas à entraîner de modèles. L’IA peut se tromper : rien n’est enregistré tant que vous n’avez pas vérifié et confirmé chaque information.",
+  "disc2Gate": {
+    "title": "Avant votre premier import",
+    "intro": "Lisez cette information sur l’utilisation de l’intelligence artificielle.",
+    "acknowledge": "J’ai compris",
+    "cancel": "Annuler",
+    "failed": "Votre confirmation n’a pas pu être enregistrée. Réessayez."
+  },
+  "disc3": "Je confirme avoir vérifié ces informations par rapport à mes documents originaux."
 }

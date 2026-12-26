@@ -118,6 +118,7 @@ export const ENTITY_TYPES = [
   'ImportFile',
   'ImportPageResult',
   'ExtractionProposal',
+  'ReminderProposal', // 007: reminder proposals derived from confirmed import records
   // lookups (own partitions, owned by a user)
   'CalendarFeedLookup', // v1.1
   'ShareInvite', // v1.1
@@ -174,6 +175,9 @@ export const ID_SCOPES = {
   /** 006: `<docId>` / `<contactId>` are deterministic ids from the idempotency key (CL-01). */
   document: 'document',
   contact: 'contact',
+  /** 007: `importId` from the Idempotency-Key; `fileId` from `<importId>#<index>` (CL-01). */
+  import: 'import',
+  importFile: 'import-file',
 } as const;
 export type IdScope = (typeof ID_SCOPES)[keyof typeof ID_SCOPES];
 
@@ -210,6 +214,53 @@ export const documentS3Keys = {
   /** Prefix holding every vault object of an account. */
   accountVaultPrefix: (sub: string): string => `vault/${docSub(sub)}/`,
 } as const;
+
+// ---------------------------------------------------------------------------
+// Import bucket keys of 007 (CL-05, data-model 007 section 1)
+// ---------------------------------------------------------------------------
+
+function importSub(sub: string): string {
+  return docSub(sub);
+}
+function importId26(value: string, name: string): string {
+  if (!DOC_ID26.test(value)) throw new KeyFormatError(`invalid ${name}`);
+  return value;
+}
+
+/** S3 keys of the imports pipeline: browser staging (scanned) and processed outputs (`scan-status=clean`). */
+export const s3Keys = {
+  importStaging: (sub: string, importId: string, fileId: string): string =>
+    `uploads/${importSub(sub)}/imports/${importId26(importId, 'importId')}/${importId26(fileId, 'fileId')}`,
+  importOriginal: (sub: string, importId: string, fileId: string): string =>
+    `imports/${importSub(sub)}/${importId26(importId, 'importId')}/${importId26(fileId, 'fileId')}/original`,
+  /** `n` is the 1-based page number. */
+  importPage: (sub: string, importId: string, fileId: string, n: number): string => {
+    if (!Number.isInteger(n) || n < 1) throw new KeyFormatError('invalid page number');
+    return `imports/${importSub(sub)}/${importId26(importId, 'importId')}/${importId26(fileId, 'fileId')}/pages/${n}.webp`;
+  },
+  /** Prefix of every processed object of one uploaded file (deterministic delete, no listing needed beyond it). */
+  importFilePrefix: (sub: string, importId: string, fileId: string): string =>
+    `imports/${importSub(sub)}/${importId26(importId, 'importId')}/${importId26(fileId, 'fileId')}/`,
+  /** Prefix of every processed object of one import. */
+  importPrefix: (sub: string, importId: string): string =>
+    `imports/${importSub(sub)}/${importId26(importId, 'importId')}/`,
+  /** Account purge prefixes (CL-33): processed outputs and staging uploads of imports. */
+  accountImportsPrefix: (sub: string): string => `imports/${importSub(sub)}/`,
+  accountImportStagingPrefix: (sub: string): string => `uploads/${importSub(sub)}/imports/`,
+} as const;
+
+const IMPORT_STAGING_KEY = /^uploads\/([^/]+)\/imports\/([^/]+)\/([^/]+)$/;
+
+/** Parses an exact import staging key; anything else (extra segments, bad ids, other prefixes) gives undefined. */
+export function parseImportStagingKey(
+  key: string,
+): { sub: string; importId: string; fileId: string } | undefined {
+  const m = IMPORT_STAGING_KEY.exec(key);
+  const [, sub, importId, fileId] = m ?? [];
+  if (sub === undefined || importId === undefined || fileId === undefined) return undefined;
+  if (!DOC_SUB.test(sub) || !DOC_ID26.test(importId) || !DOC_ID26.test(fileId)) return undefined;
+  return { sub, importId, fileId };
+}
 
 const DOC_STAGING_KEY = /^uploads\/([^/]+)\/docs\/([^/]+)$/;
 
@@ -650,6 +701,7 @@ export const SK_PREFIX = {
   importFile: 'FILE#',
   importPage: 'PAGE#',
   proposal: 'PROP#',
+  reminderProposal: 'RPROP#',
   rulesVersion: 'VER#',
   rulesVerification: 'VERIFY#',
   referenceCase: 'CASE#',
@@ -809,6 +861,11 @@ export const keys = {
   ): PrimaryKey => ({
     PK: pk.import(importId),
     SK: `PROP#${seg(petGroup, 'petGroup')}#${seg(recordType, 'recordType')}#${seg(proposalId, 'proposalId')}`,
+  }),
+
+  reminderProposal: (importId: string, reminderProposalId: string): PrimaryKey => ({
+    PK: pk.import(importId),
+    SK: `RPROP#${seg(reminderProposalId, 'reminderProposalId')}`,
   }),
 
   // ----- lookups -----
@@ -1002,7 +1059,10 @@ export const gsi2 = {
     GSI2PK: `FEEDBACK#${status}`,
     GSI2SK: `${seg(createdAtIso, 'createdAt')}#${seg(ownerSub, 'sub')}#${seg(feedbackId, 'feedbackId')}`,
   }),
-  /** Unconfirmed import expiry day (AP-30 safety net, next to TTL). */
+  /**
+   * Unconfirmed import expiry day (AP-30 safety net, next to TTL).
+   * @deprecated 007 T002: the IMPEXP# bucket is dropped; expiry is TTL + isExpired.
+   */
   importExpiry: (expiryDate: string, importId: string): Gsi2Key => ({
     GSI2PK: `IMPEXP#${dateSeg(expiryDate, 'expiryDate')}`,
     GSI2SK: seg(importId, 'importId'),
@@ -1101,6 +1161,10 @@ export const TTL_SECONDS = {
   pendingEntry: 30 * 86_400,
   unconfirmedImport: 30 * 86_400,
   proposalsAfterConfirm: 30 * 86_400,
+  /** 007: META of a draft import (CL-04). */
+  importDraft: 86_400,
+  /** 007: FILE#, PAGE#, PROP#, RPROP# after `confirmedAt` (CL-27). */
+  confirmedImportChildren: 30 * 86_400,
   notification: 396 * 86_400, // 13 months
   aiQuota: 396 * 86_400,
   monthlyActive: 396 * 86_400,
@@ -1113,6 +1177,9 @@ export const TTL_SECONDS = {
   pushDeviceIdle: 90 * 86_400, // v1.1
   petPhotoUpload: 86_400, // 003
 } as const;
+
+/** Alias used by the 007 specification (`ttl.importDraft`, `ttl.confirmedImportChildren`). */
+export const ttl = TTL_SECONDS;
 
 export function ttlFrom(from: Date, seconds: number): number {
   return Math.floor(from.getTime() / 1000) + seconds;
@@ -1146,6 +1213,8 @@ export interface RegistryEntry {
   purge: string;
   /** Files stored outside the table that the export copies into the archive (002 data-model.md section 2.11). */
   files?: ExportFileSource;
+  /** Attributes copied into the export when only a metadata projection is exported (007 `Import`, CL-33). */
+  projection?: readonly string[];
 }
 
 /** Export file-source descriptor. 003 (photos) and 006 (vault originals) declare theirs. */
@@ -1250,11 +1319,25 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
   Import: {
     location: 'import-partition',
     exported: true,
-    purge: 'GSI1 IMPORT# -> Query IMPORT#<id>, META last + S3 uploads/<sub>/',
+    purge: 'GSI1 IMPORT# -> Query IMPORT#<id>, META last + S3 uploads/<sub>/ and imports/<sub>/',
+    projection: [
+      'importId',
+      'status',
+      'createdAt',
+      'submittedAt',
+      'confirmedAt',
+      'target',
+      'processor',
+      'modelId',
+      'pageCount',
+      'fileCount',
+      'keepOriginals',
+    ],
   },
   ImportFile: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
   ImportPageResult: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
   ExtractionProposal: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
+  ReminderProposal: { location: 'import-partition', exported: false, purge: 'Query IMPORT#<id>' },
   CalendarFeedLookup: {
     location: 'user-lookup',
     exported: false,

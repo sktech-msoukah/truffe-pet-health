@@ -75,3 +75,13 @@ export {
   type ZoomStep,
 } from './ZoomControls.tsx';
 export { AspectBox, type AspectBoxProps } from './AspectBox.tsx';
+export {
+  ConfidenceBadge,
+  type ConfidenceBadgeProps,
+  type ConfidenceLevel,
+} from './ConfidenceBadge.tsx';
+export { FieldFlag, type FieldFlagKind, type FieldFlagProps } from './FieldFlag.tsx';
+export { CheckToggle, type CheckToggleProps } from './CheckToggle.tsx';
+export { SplitView, type SplitViewPane, type SplitViewProps } from './SplitView.tsx';
+export { StepIndicator, type StepIndicatorProps, type StepItem } from './StepIndicator.tsx';
+export { CameraOrFileButtons, type CameraOrFileButtonsProps } from './CameraOrFileButtons.tsx';

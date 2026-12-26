@@ -1,0 +1,101 @@
+{
+  "file": "prescription-2p.pdf",
+  "pages": [
+    {
+      "page": 1,
+      "extraction": {
+        "docType": "prescription",
+        "items": [
+          {
+            "kind": "prescription",
+            "fields": {
+              "date": {
+                "status": "found",
+                "value": "12.06.2025",
+                "confidence": "high"
+              },
+              "prescriber": {
+                "status": "found",
+                "value": "Dr. Demo Veterinarian",
+                "confidence": "high"
+              },
+              "clinicName": {
+                "status": "found",
+                "value": "Demo Vet Clinic",
+                "confidence": "high"
+              },
+              "medication": {
+                "status": "found",
+                "value": "Demoxicillin 250 mg tablets",
+                "confidence": "high"
+              },
+              "dosageText": {
+                "status": "found",
+                "value": "1 tablet twice a day",
+                "confidence": "high"
+              },
+              "frequencyText": {
+                "status": "found",
+                "value": "2 times a day",
+                "confidence": "high"
+              },
+              "durationText": {
+                "status": "found",
+                "value": "7 days",
+                "confidence": "high"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "page": 2,
+      "extraction": {
+        "docType": "prescription",
+        "items": [
+          {
+            "kind": "prescription",
+            "fields": {
+              "date": {
+                "status": "found",
+                "value": "12.06.2025",
+                "confidence": "high"
+              },
+              "prescriber": {
+                "status": "found",
+                "value": "Dr. Demo Veterinarian",
+                "confidence": "high"
+              },
+              "clinicName": {
+                "status": "found",
+                "value": "Demo Vet Clinic",
+                "confidence": "high"
+              },
+              "medication": {
+                "status": "found",
+                "value": "Demodrops 5 ml eye drops",
+                "confidence": "high"
+              },
+              "dosageText": {
+                "status": "found",
+                "value": "1 drop in each eye",
+                "confidence": "high"
+              },
+              "frequencyText": {
+                "status": "found",
+                "value": "3 times a day",
+                "confidence": "high"
+              },
+              "durationText": {
+                "status": "found",
+                "value": "10 days",
+                "confidence": "high"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
