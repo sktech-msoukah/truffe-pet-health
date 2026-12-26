@@ -100,6 +100,18 @@ describe('SSM grants (D17)', () => {
     expectSsmRead(template, 'truffe-pet-health-dev-api-records', CURSOR_KEY);
   });
 
+  it('[NFR-011] api-documents reads api/email-hmac-key and api/cursor-hmac-key (006)', () => {
+    const template = result.template('Api');
+    expectSsmRead(template, 'truffe-pet-health-dev-api-documents', EMAIL_KEY);
+    expectSsmRead(template, 'truffe-pet-health-dev-api-documents', CURSOR_KEY);
+  });
+
+  it('[NFR-011] api-contacts reads api/email-hmac-key only (006, no signed cursor)', () => {
+    const template = result.template('Api');
+    expectSsmRead(template, 'truffe-pet-health-dev-api-contacts', EMAIL_KEY);
+    expect(hasSsmRead(template, 'truffe-pet-health-dev-api-contacts', CURSOR_KEY)).toBe(false);
+  });
+
   it('[NFR-011] the helper fails on a role without the grant (api-platform has no SSM statement)', () => {
     expect(
       hasSsmRead(result.template('Api'), 'truffe-pet-health-dev-api-platform', EMAIL_KEY),

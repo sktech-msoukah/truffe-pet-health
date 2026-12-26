@@ -526,6 +526,23 @@ export class ObservabilityStack extends AppStack {
       ]),
     );
 
+    // api-documents and api-contacts (006): widgets only, no new alarm and no new metric.
+    for (const [label, fn] of [
+      ['api-documents', this.api.documentsFunction.fn],
+      ['api-contacts', this.api.contactsFunction.fn],
+    ] as const) {
+      this.dashboard.addWidgets(
+        widget(`${label} errors`, [fn.metricErrors({ period, statistic: 'Sum', label: 'errors' })]),
+        widget(`${label} invocations`, [
+          fn.metricInvocations({ period, statistic: 'Sum', label: 'invocations' }),
+        ]),
+        widget(`${label} duration (ms)`, [
+          fn.metricDuration({ period, statistic: 'Average', label: 'average' }),
+          fn.metricDuration({ period, statistic: 'p95', label: 'p95' }),
+        ]),
+      );
+    }
+
     // --- Budgets (NFR-031) -------------------------------------------------------------------
     const subscribers: CfnBudget.SubscriberProperty[] = [
       { subscriptionType: 'SNS', address: topic.topicArn },

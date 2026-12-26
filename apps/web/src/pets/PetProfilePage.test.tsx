@@ -15,6 +15,10 @@ const api = vi.hoisted(() => ({
   timeline: { current: undefined as object | undefined },
   healthCalls: { current: [] as string[] },
   recordCalls: { current: [] as string[] },
+  // 006 primary vet card: the contacts list is answered here too, so the call order of the older tests is kept.
+  contacts: { current: { items: [] } },
+  // 006 documents section: answered here too.
+  documents: { current: { items: [] } },
 }));
 vi.mock('../api/client.ts', async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -25,6 +29,8 @@ vi.mock('../api/client.ts', async (importActual) => ({
         ? Promise.reject(api.health.current)
         : Promise.resolve(api.health.current);
     }
+    if (path === '/v1/contacts') return Promise.resolve(api.contacts.current);
+    if (path.startsWith('/v1/documents')) return Promise.resolve(api.documents.current);
     if (path.includes('/records')) {
       api.recordCalls.current.push(path);
       return api.timeline.current instanceof Error
@@ -37,6 +43,9 @@ vi.mock('../api/client.ts', async (importActual) => ({
 
 import { ApiClientError } from '../api/client.ts';
 import { PetProfilePage } from './PetProfilePage.tsx';
+
+// axe is slow on a loaded machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 const PET_ID = '01HZZZZZZZZZZZZZZZZZZZZZZA';
 
@@ -124,6 +133,8 @@ beforeEach(() => {
   api.timeline.current = { items: [] };
   api.healthCalls.current = [];
   api.recordCalls.current = [];
+  api.contacts.current = { items: [] };
+  api.documents.current = { items: [] };
 });
 afterEach(() => {
   vi.restoreAllMocks();

@@ -15,6 +15,13 @@ import { DOCUMENT_REASONS, deriveDocumentState } from './reasons.ts';
 import { CONTACT_LIMITS, CONTACT_RATE_LIMITS, CONTACT_RATE_SCOPES } from '../contacts/limits.ts';
 
 describe('document limits', () => {
+  it('[FR-114] [FR-118] T002 page cap and processing timings derive from existing constants', () => {
+    expect(DOCUMENT_MAX_PAGES).toBe(20);
+    expect(DOCUMENT_MAX_PAGES).toBe(DOCUMENT_LIMITS.maxPdfPages);
+    expect(PROCESSING_FAILED_AFTER_MS).toBe(15 * 60_000);
+    expect(PROCESSING_TAKEOVER_AFTER_MS).toBe(5 * 60_000);
+  });
+
   it('[FR-114] [FR-118] T002 page cap and processing timings derive from the existing constants', () => {
     expect(DOCUMENT_MAX_PAGES).toBe(20);
     expect(DOCUMENT_MAX_PAGES).toBe(DOCUMENT_LIMITS.maxPdfPages);

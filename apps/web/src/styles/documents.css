@@ -1,0 +1,408 @@
+/*
+ * Documents vault and upload [US-042] [NFR-002] [NFR-022]: list cards with reserved thumbnails (AspectBox, no layout
+ * shift), statuses, filters, upload dialog. Grids use minmax(0, 1fr) and wrap long user texts (320 px).
+ */
+.documents-page {
+  min-width: 0;
+}
+
+.documents-page__add {
+  margin: 0 0 var(--space-4);
+}
+
+.documents-usage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-height: 3.5rem;
+  margin: 0 0 var(--space-4);
+}
+
+.documents-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.documents-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.documents-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.documents-card__thumb {
+  background: var(--color-accent-soft);
+}
+
+.documents-card__thumb .ui-aspect__content > img {
+  object-fit: cover;
+}
+
+.documents-card__placeholder {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--color-text-muted);
+}
+
+.documents-card__placeholder svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.documents-card__body {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.documents-card__title {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+/* The whole card is the target of the link (touch), the other controls stay above it. */
+.documents-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.documents-card__meta,
+.documents-card__pets {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.documents-card__actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.documents-card__error {
+  margin: 0;
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.documents-status {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.documents-status__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: start;
+  padding: var(--space-1) var(--space-2);
+  border-radius: 999px;
+  background: var(--color-info-soft);
+  color: var(--color-info);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.documents-status--rejected .documents-status__badge {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.documents-status--deleting .documents-status__badge {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.documents-status__icon {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.documents-status__reason,
+.documents-status__hint {
+  margin: 0;
+  font-size: var(--font-size-small);
+}
+
+.documents-status__hint {
+  color: var(--color-text-muted);
+}
+
+.documents-empty {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  min-height: 9rem;
+  padding: var(--space-6);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+}
+
+.documents-empty > * {
+  margin: 0;
+}
+
+/* Upload dialog */
+.ui-dialog.documents-upload {
+  width: min(40rem, calc(100vw - 2 * var(--space-4)));
+}
+
+.documents-upload__form,
+.documents-upload__tracking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.documents-upload__entries {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.documents-upload__entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.documents-upload__notices {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.documents-upload__notices p {
+  margin: var(--space-1) 0;
+}
+
+.documents-upload__pets {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.documents-upload__notes {
+  width: 100%;
+  min-height: 6rem;
+  box-sizing: border-box;
+}
+
+.documents-upload__summary {
+  margin: 0;
+}
+
+/* Document picker of the record page (T020) */
+.documents-picker__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.documents-picker__choice {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.documents-picker__choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.documents-picker__title {
+  font-weight: 600;
+}
+
+.documents-picker__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+/*
+ * Viewer and detail [US-043] [FR-116] [NFR-022] (CL-07): the page sits in a reserved AspectBox inside a scrollable
+ * frame; the zoom steps are `.ui-zoom--*` classes (width 100/150/200/300 %). No inline style.
+ */
+.documents-viewer {
+  min-width: 0;
+}
+
+.documents-viewer__back {
+  margin: 0 0 var(--space-3);
+}
+
+.documents-viewer__tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.documents-viewer__bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.documents-viewer__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.documents-viewer__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.documents-viewer__frame {
+  min-height: 12rem;
+  max-height: 80vh;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-accent-soft);
+}
+
+.documents-viewer__frame:focus-visible {
+  outline: 3px solid var(--color-focus, currentcolor);
+  outline-offset: 2px;
+}
+
+.documents-viewer__actions,
+.documents-edit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.documents-viewer__details,
+.documents-viewer__links,
+.documents-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0 0 var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.documents-page-image {
+  width: 100%;
+}
+
+.documents-page-image__failed {
+  display: grid;
+  place-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3);
+  text-align: center;
+}
+
+.documents-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.documents-links__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.documents-links__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.documents-links__item a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.pets-documents__empty {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+}
+
+/* T025: plain text links (back, linked records) are 44 px high touch targets [NFR-022]. */
+.documents-viewer a:not(.button):not(.ui-button),
+.documents-page a:not(.button):not(.ui-button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}

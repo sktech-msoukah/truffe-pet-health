@@ -13,6 +13,8 @@ export type PageTitleKey =
   | 'nav.calendar'
   | 'nav.notifications'
   | 'records:title'
+  | 'documents:title'
+  | 'contacts:title'
   | 'dashboard:importSoon.title'
   | 'notifications:unsubscribe.title'
   | 'auth:signUp.title'

@@ -8,6 +8,7 @@ import { fieldId, type EndKind } from './form-model.ts';
 import { DoseScheduleEditor } from './DoseScheduleEditor.tsx';
 import { type SectionProps } from './section.ts';
 import { useT } from './useT.ts';
+import { VetPick } from './VetPick.tsx';
 
 export interface MedicationFieldsProps extends SectionProps {
   /** A dose is already recorded: schedule and first day are locked (CL-08). */
@@ -74,6 +75,7 @@ export function MedicationFields({
         </div>
         <Disc5Notice label={t('records:dosage.label')}>{t('records:disc5')}</Disc5Notice>
       </div>
+      <VetPick values={values} change={change} target="prescriber" />
       <div className="record-form__row">
         <Select
           id={fieldId('route')}

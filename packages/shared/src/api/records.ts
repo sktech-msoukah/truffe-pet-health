@@ -676,6 +676,7 @@ export const RecordViewSchema = z.looseObject({
   origin: OriginSchema,
   documents: z.array(RecordDocumentSummarySchema),
   vetContact: RecordVetContactSchema.optional(),
+  vetContactId: Id26Schema.optional(),
   linkedReminders: z.array(LinkedReminderSchema).max(3),
   warnings: z.array(z.enum(RECORD_WARNINGS)),
   rabiesClassification: RabiesClassificationViewSchema.optional(),

@@ -224,6 +224,58 @@ export const REMINDERS_TABLE_ACTIONS = [
  */
 export const RECORDS_TABLE_ACTIONS = REMINDERS_TABLE_ACTIONS;
 
+/** The 10 routes of `api-documents` (contracts/openapi.yaml of 006), all on the JWT authorizer. */
+export const DOCUMENTS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/documents' },
+  { method: HttpMethod.POST, path: '/v1/documents/uploads' },
+  { method: HttpMethod.GET, path: '/v1/documents/usage' },
+  { method: HttpMethod.GET, path: '/v1/documents/{docId}' },
+  { method: HttpMethod.PATCH, path: '/v1/documents/{docId}' },
+  { method: HttpMethod.DELETE, path: '/v1/documents/{docId}' },
+  { method: HttpMethod.GET, path: '/v1/documents/{docId}/view' },
+  { method: HttpMethod.GET, path: '/v1/documents/{docId}/download' },
+  { method: HttpMethod.PUT, path: '/v1/pets/{petId}/records/{recordId}/documents/{docId}' },
+  { method: HttpMethod.DELETE, path: '/v1/pets/{petId}/records/{recordId}/documents/{docId}' },
+];
+
+/** The 6 routes of `api-contacts` (contracts/openapi.yaml of 006), all on the JWT authorizer. */
+export const CONTACTS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/contacts' },
+  { method: HttpMethod.POST, path: '/v1/contacts' },
+  { method: HttpMethod.GET, path: '/v1/contacts/{contactId}' },
+  { method: HttpMethod.PATCH, path: '/v1/contacts/{contactId}' },
+  { method: HttpMethod.DELETE, path: '/v1/contacts/{contactId}' },
+  { method: HttpMethod.PUT, path: '/v1/pets/{petId}/primary-vet' },
+];
+
+/** Document upload route: rate 2 / burst 5 (plan 006, NFR-011); the stage default stays 10/20. */
+export const DOCUMENT_UPLOAD_ROUTE_KEY = 'POST /v1/documents/uploads';
+export const DOCUMENT_UPLOAD_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
+
+/**
+ * Main table actions of `api-documents` (006 iam-precheck section 9). No Scan, no PartiQL, and no
+ * `TransactWriteItems` (not an IAM action).
+ */
+export const DOCUMENTS_TABLE_ACTIONS = [
+  'dynamodb:GetItem',
+  'dynamodb:BatchGetItem',
+  'dynamodb:Query',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+  'dynamodb:ConditionCheckItem',
+] as const;
+
+/** Main table actions of `api-contacts` (006 iam-precheck section 9): no BatchWriteItem, no S3, no KMS. */
+export const CONTACTS_TABLE_ACTIONS = [
+  'dynamodb:GetItem',
+  'dynamodb:Query',
+  'dynamodb:PutItem',
+  'dynamodb:UpdateItem',
+  'dynamodb:DeleteItem',
+  'dynamodb:ConditionCheckItem',
+] as const;
+
 /** Cognito admin actions of `api-account` (pool ARN only). No `AdminDeleteUser` (001 D19). */
 export const ACCOUNT_COGNITO_ACTIONS = [
   'cognito-idp:AdminGetUser',
@@ -302,6 +354,10 @@ export class ApiStack extends AppStack {
   /** Calendar, reminders, occurrences, notification centre, public unsubscribe (004). */
   public readonly remindersFunction: AppFunction;
   public readonly recordsFunction: AppFunction;
+  /** Documents vault: upload, list, view, link (006). */
+  public readonly documentsFunction: AppFunction;
+  /** Vet and care contacts, primary vet (006). */
+  public readonly contactsFunction: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -410,6 +466,10 @@ export class ApiStack extends AppStack {
       [PET_PHOTO_UPLOAD_ROUTE_KEY]: {
         ThrottlingRateLimit: PET_PHOTO_UPLOAD_THROTTLE.rateLimit,
         ThrottlingBurstLimit: PET_PHOTO_UPLOAD_THROTTLE.burstLimit,
+      },
+      [DOCUMENT_UPLOAD_ROUTE_KEY]: {
+        ThrottlingRateLimit: DOCUMENT_UPLOAD_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: DOCUMENT_UPLOAD_THROTTLE.burstLimit,
       },
       ...Object.fromEntries(
         ADMIN_ROUTES.map(({ method, path }) => [
@@ -992,6 +1052,118 @@ export class ApiStack extends AppStack {
       this.routes.addRoute({ method, path, integration: recordsIntegration });
     }
 
+    // --- api-documents (006): 10 JWT routes, one function ------------------------------------------
+    this.documentsFunction = new AppFunction(this, 'DocumentsFunction', {
+      config,
+      name: 'api-documents',
+      metricsContext: 'Documents',
+      entry: 'services/api/src/documents/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(10),
+      description: 'Document vault: presigned upload, list, view, download, record links (006).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        DOCUMENTS_BUCKET: documentsBucket.bucketName,
+      },
+    });
+    const documentsFn = this.documentsFunction.fn;
+    // Table + LSI1 only (pet partition reads): literal ARNs. No LSI2, no GSI1.
+    documentsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...DOCUMENTS_TABLE_ACTIONS],
+        resources: [mainTable.tableArn, `${mainTable.tableArn}/index/${MAIN_INDEX.LSI1}`],
+      }),
+    );
+    // Presigned POST signer: staging keys of documents only. No PutObjectTagging (the scan gate forbids tags on put).
+    documentsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:PutObject'],
+        resources: [documentsBucket.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/docs/*`)],
+      }),
+    );
+    // Presigned GET of vault objects. No GetObject on uploads/, no ListBucket.
+    documentsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:GetObject'],
+        resources: [documentsBucket.arnForObjects(`${DOCUMENT_PREFIXES.vault}*`)],
+      }),
+    );
+    // Deletion without version id (a noncurrent version is kept by the bucket lifecycle).
+    documentsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['s3:DeleteObject'],
+        resources: [
+          documentsBucket.arnForObjects(`${DOCUMENT_PREFIXES.vault}*`),
+          documentsBucket.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/docs/*`),
+        ],
+      }),
+    );
+    documentsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['kms:GenerateDataKey', 'kms:Decrypt'],
+        resources: [props.data.foundation.userContentKey.keyArn],
+        conditions: { StringEquals: { 'kms:ViaService': `s3.${config.region}.amazonaws.com` } },
+      }),
+    );
+    documentsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        // cursor-hmac-key: list cursors. email-hmac-key: rate-limit subject hash (NFR-011).
+        resources: hmacKeyArns,
+      }),
+    );
+    const documentsIntegration = new HttpLambdaIntegration('DocumentsIntegration', documentsFn);
+    for (const { method, path } of DOCUMENTS_ROUTES) {
+      const route = this.routes.addRoute({ method, path, integration: documentsIntegration });
+      // RouteSettings name the throttled upload route by key only: order the stage after it.
+      this.httpApi.defaultStage?.node.addDependency(route);
+    }
+
+    // --- api-contacts (006): 6 JWT routes, one function --------------------------------------------
+    this.contactsFunction = new AppFunction(this, 'ContactsFunction', {
+      config,
+      name: 'api-contacts',
+      metricsContext: 'Contacts',
+      entry: 'services/api/src/contacts/handler.ts',
+      memorySize: 512,
+      timeout: Duration.seconds(10),
+      description: 'Vet and care contacts, primary vet (006).',
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+      },
+    });
+    const contactsFn = this.contactsFunction.fn;
+    // Table + LSI1 (contact list, consistent) + GSI1 (pets of a contact): literal ARNs. No S3, no KMS.
+    contactsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: [...CONTACTS_TABLE_ACTIONS],
+        resources: [
+          mainTable.tableArn,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.LSI1}`,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.GSI1}`,
+        ],
+      }),
+    );
+    contactsFn.addToRolePolicy(
+      new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ['ssm:GetParameter'],
+        // email-hmac-key only: rate-limit subject hash (no signed cursor, 006-O lists every contact).
+        resources: [ssmArn(ssmPath(config, 'api', 'email-hmac-key'))],
+      }),
+    );
+    const contactsIntegration = new HttpLambdaIntegration('ContactsIntegration', contactsFn);
+    for (const { method, path } of CONTACTS_ROUTES) {
+      this.routes.addRoute({ method, path, integration: contactsIntegration });
+    }
+
     // --- Alias record (domain mode) ----------------------------------------------------------
     if (this.domainName && zone && apiHost) {
       new ARecord(this, 'ApiAliasRecord', {
@@ -1018,6 +1190,14 @@ export class ApiStack extends AppStack {
     new CfnOutput(this, 'RecordsApiFunctionName', {
       value: this.recordsFunction.fn.functionName,
       description: 'Name of the api-records Lambda function (smoke test, runbooks).',
+    });
+    new CfnOutput(this, 'DocumentsApiFunctionName', {
+      value: this.documentsFunction.fn.functionName,
+      description: 'Name of the api-documents Lambda function (smoke test, runbooks).',
+    });
+    new CfnOutput(this, 'ContactsApiFunctionName', {
+      value: this.contactsFunction.fn.functionName,
+      description: 'Name of the api-contacts Lambda function (smoke test, runbooks).',
     });
     new CfnOutput(this, 'ApiExecuteUrl', {
       value: this.httpApi.url ?? '',

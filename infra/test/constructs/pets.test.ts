@@ -2,6 +2,8 @@
 // machine, account-jobs access. [US-020] [US-022] [FR-055] [FR-056] [NFR-012] [NFR-013] [NFR-029] [NFR-031]
 import { Match, type Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
+import { nativeModulesCommands } from '../../lib/constructs/app-function.ts';
+import { DOC_PROCESSOR_NODE_MODULES } from '../../lib/constructs/pets.ts';
 import { synth } from '../helpers/synth.ts';
 
 type Json = Record<string, unknown>;
@@ -36,7 +38,7 @@ for (const env of ['dev', 'prod'] as const) {
     const template = result.template('Workflows');
     const prefix = `truffe-pet-health-${env}`;
 
-    it('[FR-056] [NFR-013] doc-processor: reserved role name with the boundary, 1,536 MB / 60 s / 1,024 MB, arm64', () => {
+    it('[FR-056] [NFR-013] doc-processor: reserved role name with the boundary, 2,048 MB / 120 s / 1,024 MB, arm64 (006 R-1)', () => {
       template.hasResourceProperties('AWS::IAM::Role', {
         RoleName: `${prefix}-doc-processor-role`,
         PermissionsBoundary: Match.anyValue(),
@@ -45,8 +47,8 @@ for (const env of ['dev', 'prod'] as const) {
         FunctionName: `${prefix}-doc-processor`,
         Architectures: ['arm64'],
         Runtime: 'nodejs22.x',
-        MemorySize: 1536,
-        Timeout: 60,
+        MemorySize: 2048,
+        Timeout: 120,
         EphemeralStorage: { Size: 1024 },
         TracingConfig: { Mode: 'Active' },
         Role: { 'Fn::GetAtt': [Match.stringLikeRegexp('DocProcessorServiceRole'), 'Arn'] },
@@ -81,6 +83,46 @@ for (const env of ['dev', 'prod'] as const) {
           },
         },
       });
+    });
+
+    it('[FR-116] [NFR-012] D24 rule scan-completed-documents: exact pattern on uploads/*/docs/*, env-scoped, disjoint from the photo rule', () => {
+      template.hasResourceProperties('AWS::Events::Rule', {
+        Name: `${prefix}-scan-completed-documents`,
+        EventPattern: {
+          source: ['truffe.av'],
+          'detail-type': ['ScanCompleted'],
+          detail: {
+            env: [env],
+            bucket: [`${prefix}-documents-${ACCOUNT}`],
+            key: [{ wildcard: 'uploads/*/docs/*' }],
+          },
+        },
+      });
+      const rule = resourcesOf(template, 'AWS::Events::Rule').find(
+        ([, r]) => (r.Properties as Json).Name === `${prefix}-scan-completed-documents`,
+      )!;
+      const targets = (rule[1].Properties as Json).Targets as Json[];
+      expect(targets).toHaveLength(1);
+      expect(targets[0]!.RetryPolicy).toEqual({
+        MaximumRetryAttempts: 2,
+        MaximumEventAgeInSeconds: 3600,
+      });
+      expect(text(targets[0]!.DeadLetterConfig)).toContain('PetsFailedQueue');
+      expect(text(targets[0]!.Arn)).toContain('DocProcessor');
+      // One Lambda permission per rule at most; both rules exist and no vault key can match either pattern.
+      const keys = resourcesOf(template, 'AWS::Events::Rule')
+        .map(([, r]) => text(((r.Properties as Json).EventPattern as Json | undefined) ?? {}))
+        .filter((p) => p.includes('"wildcard"'));
+      expect(keys.filter((k) => k.includes('uploads/*/photos/*'))).toHaveLength(1);
+      expect(keys.filter((k) => k.includes('uploads/*/docs/*'))).toHaveLength(1);
+      expect(keys.some((k) => k.includes('vault'))).toBe(false);
+    });
+
+    it('[FR-116] R-05 doc-processor bundles sharp, pdfjs-dist and @napi-rs/canvas as arm64 native modules', () => {
+      expect([...DOC_PROCESSOR_NODE_MODULES]).toEqual(['sharp', 'pdfjs-dist', '@napi-rs/canvas']);
+      const commands = nativeModulesCommands('/out', DOC_PROCESSOR_NODE_MODULES);
+      expect(commands).toHaveLength(1);
+      expect(commands[0]).toMatch(/ sharp@[\d.]+ pdfjs-dist@[\d.]+ @napi-rs\/canvas@[\d.]+$/);
     });
 
     it('[NFR-031] rule target: doc-processor, 2 retries, 1 h max age, DLQ pets-failed', () => {
@@ -176,23 +218,48 @@ for (const env of ['dev', 'prod'] as const) {
       const del = statements.find((st) => actionsOf(st).includes('s3:DeleteObjectVersion'))!;
       expect(text(del.Resource)).toContain('/photos/*');
       expect(text(del.Resource)).toContain('/uploads/*/photos/*');
-      expect(text(del.Resource)).not.toContain('/vault/');
+      // 006 documents unit: vault files and unprocessed document staging, deterministic keys (still no listing there).
+      expect(text(del.Resource)).toContain('/vault/*');
+      expect(text(del.Resource)).toContain('/uploads/*/docs/*');
+      expect(actionsOf(del).sort()).toEqual(['s3:DeleteObject', 's3:DeleteObjectVersion']);
+      expect(del.Condition).toBeUndefined();
+      expect(list.Resource).toBeDefined();
+      expect(text(list.Resource)).not.toContain('vault');
     });
 
     it('[FR-056] [NFR-012] [NFR-013] doc-processor grants exact: tagged put on photos/*, staging read, KMS via S3, no Scan', () => {
       const statements = statementsOf(template, 'DocProcessorServiceRoleDefaultPolicy');
       expect(text(statements)).not.toMatch(/dynamodb:Scan|dynamodb:PartiQL|s3:\*|dynamodb:\*/);
       const table = statements.find((st) => actionsOf(st).includes('dynamodb:UpdateItem'))!;
-      expect(actionsOf(table).sort()).toEqual(['dynamodb:GetItem', 'dynamodb:UpdateItem']);
+      // 006: the vault commit is a transaction (Update, ConditionCheck, Put PDOC#/NOTIF#) and removes items.
+      expect(actionsOf(table).sort()).toEqual([
+        'dynamodb:ConditionCheckItem',
+        'dynamodb:GetItem',
+        'dynamodb:PutItem',
+        'dynamodb:UpdateItem',
+      ]);
+      // [FR-056] F-3 (iam-reconciliation): vault commit and notifications never delete table items
+      expect(actionsOf(table)).not.toContain('dynamodb:DeleteItem');
       expect(text(table.Resource)).not.toContain('/index/');
-      const put = statements.find((st) => actionsOf(st).includes('s3:PutObject'))!;
-      expect(actionsOf(put).sort()).toEqual(['s3:PutObject', 's3:PutObjectTagging']);
-      expect(put.Condition).toEqual({
-        'ForAllValues:StringEquals': { 's3:RequestObjectTagKeys': ['scan-status'] },
-      });
-      expect(text(put.Resource)).toContain('/photos/*');
-      expect(text(put.Resource)).not.toContain('uploads');
-      const staging = statements.find((st) => actionsOf(st).includes('s3:DeleteObjectVersion'))!;
+      const puts = statements.filter((st) => actionsOf(st).includes('s3:PutObject'));
+      expect(puts).toHaveLength(2);
+      for (const put of puts) {
+        expect(actionsOf(put).sort()).toEqual(['s3:PutObject', 's3:PutObjectTagging']);
+        expect(put.Condition).toEqual({
+          'ForAllValues:StringEquals': { 's3:RequestObjectTagKeys': ['scan-status'] },
+        });
+        expect(text(put.Resource)).not.toContain('uploads');
+      }
+      const photoPut = puts.find((st) => text(st.Resource).includes('/photos/*'))!;
+      const vaultPut = puts.find((st) => text(st.Resource).includes('/vault/*'))!;
+      expect(photoPut).toBeDefined();
+      expect(vaultPut).toBeDefined();
+      expect(text(vaultPut.Resource)).not.toContain('/photos/');
+      const staging = statements.find(
+        (st) =>
+          actionsOf(st).includes('s3:DeleteObjectVersion') &&
+          text(st.Resource).includes('/photos/*'),
+      )!;
       expect(actionsOf(staging).sort()).toEqual([
         's3:DeleteObject',
         's3:DeleteObjectVersion',
@@ -208,6 +275,31 @@ for (const env of ['dev', 'prod'] as const) {
       )!;
       expect(text(renditions.Resource)).toContain('/photos/*');
       expect(text(renditions.Resource)).not.toContain('uploads');
+      // 006 documents: staging read + clean-up on uploads/*/docs/* (with versions), vault delete only (no vault read).
+      const docStaging = statements.find(
+        (st) =>
+          actionsOf(st).includes('s3:DeleteObjectVersion') &&
+          text(st.Resource).includes('uploads/*/docs/*'),
+      )!;
+      expect(actionsOf(docStaging).sort()).toEqual([
+        's3:DeleteObject',
+        's3:DeleteObjectVersion',
+        's3:GetObject',
+        's3:GetObjectVersion',
+      ]);
+      expect(text(docStaging.Resource)).not.toContain('/photos/');
+      const vaultDelete = statements.find(
+        (st) =>
+          actionsOf(st).join() === 's3:DeleteObject' && text(st.Resource).includes('/vault/*'),
+      )!;
+      expect(vaultDelete).toBeDefined();
+      expect(vaultDelete.Condition).toBeUndefined();
+      const vaultActions = statements
+        .filter((st) => text(st.Resource).includes('/vault/'))
+        .flatMap((st) => actionsOf(st))
+        .sort();
+      expect(vaultActions).toEqual(['s3:DeleteObject', 's3:PutObject', 's3:PutObjectTagging']);
+      expect(text(statements)).not.toMatch(/ListBucket|BatchGetItem|BatchWriteItem|TransactWrite/);
       for (const st of statements.filter((s) => actionsOf(s).includes('kms:Decrypt'))) {
         expect(st.Condition).toEqual({
           StringEquals: { 'kms:ViaService': 's3.eu-west-1.amazonaws.com' },

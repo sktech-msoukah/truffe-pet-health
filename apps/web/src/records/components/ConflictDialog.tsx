@@ -66,6 +66,8 @@ export interface ConflictDialogProps {
   onOverwrite: () => void;
   /** While the overwrite is sent. */
   busy?: boolean;
+  /** Label of a field key; default: the record field labels (`records:detail.field.*`). */
+  fieldLabel?: (key: string) => string;
 }
 
 /** Escape does not choose for the user: the dialog stays until "Reload" or "Overwrite". */
@@ -76,14 +78,17 @@ export function ConflictDialog({
   onReload,
   onOverwrite,
   busy = false,
+  fieldLabel,
 }: ConflictDialogProps): ReactElement {
   const { t, i18n } = useTranslation('records');
   const reloadRef = useRef<HTMLButtonElement>(null);
   const differences = diffFields(mine, current);
   const label = (key: string): string =>
-    i18n.exists(`records:detail.field.${key}`)
-      ? (t as unknown as (k: string) => string)(`detail.field.${key}`)
-      : key;
+    fieldLabel
+      ? fieldLabel(key)
+      : i18n.exists(`records:detail.field.${key}`)
+        ? (t as unknown as (k: string) => string)(`detail.field.${key}`)
+        : key;
   const empty = t('conflict.empty');
   return (
     <Dialog

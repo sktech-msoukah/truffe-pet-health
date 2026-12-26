@@ -321,7 +321,7 @@ const DIFFS_ADDED_BY_006: ReadonlySet<string> = new Set([
   ]),
   'DocumentLink: properties differ; only in contract=[] only in zod=[docDate,docType,pages,status,title]',
   'DocumentLink: strictness contract=false zod=true',
-  'RecordView: properties differ; only in contract=[] only in zod=[vetContact]',
+  'RecordView: properties differ; only in contract=[] only in zod=[vetContact,vetContactId]',
   'RecordView.documents[]: properties differ; only in contract=[] only in zod=[docDate,docType,pages,status,title]',
   'RecordView.documents[]: strictness contract=false zod=true',
 ]);
@@ -1508,8 +1508,11 @@ describe('cross-account registry of slice 005 [NFR-010] [NFR-032] [US-018] [US-0
       appointmentSeriesId: '01HWWWWWWWWWWWWWWWWWWWWWWW',
     },
   };
-  const records = crossAccountRegistry.filter((e) =>
-    /^\w+ \/v1\/pets\/\{petId\}\/(records|health-status)/.test(e.routeKey),
+  // The 006 document link routes live under `/records/{recordId}/documents` and are checked by openapi-006.test.ts.
+  const records = crossAccountRegistry.filter(
+    (e) =>
+      /^\w+ \/v1\/pets\/\{petId\}\/(records|health-status)/.test(e.routeKey) &&
+      !e.routeKey.includes('/documents/'),
   );
   const branches = crossAccountRegistry.filter((e) =>
     /\?kind=(dose|appointment)$/.test(e.routeKey),

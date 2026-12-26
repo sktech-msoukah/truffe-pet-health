@@ -410,6 +410,252 @@ function recordEntries(): CrossAccountEntry[] {
   ];
 }
 
+/**
+ * 006 [NFR-010] [FR-114..FR-118] [FR-121] [FR-174] [US-042] [US-043] [US-058]: user B on user A's `petId`, `recordId`,
+ * `docId` and `contactId`. The 16 routes of 006 are covered once each:
+ * - 13 routes are foreign-id entries below (`GET /v1/documents?petId` stands for the list with a foreign pet; the
+ *   upload names user A's pet in `petIds`; `POST /v1/contacts` names it in `primaryForPetIds`), and
+ * - 3 routes take no foreign id and read the caller's partition only: `GET /v1/documents`, `GET /v1/documents/usage`
+ *   and `GET /v1/contacts` are in `selfOnlyRoutes`; `listIsolationRegistry` checks that user B's lists never show
+ *   user A's items.
+ * Bodies, queries and headers are valid, so the 404 can only come from the ownership check.
+ * `ACCEPTANCE_RESOURCE_IDS` must carry `petId`, `recordId`, `docId` and `contactId` of user A.
+ */
+function documentEntries(): CrossAccountEntry[] {
+  const doc = (o: OwnerIds): string => `/v1/documents/${o.resourceIds.docId}`;
+  const link = (o: OwnerIds): string =>
+    `/v1/pets/${o.resourceIds.petId}/records/${o.resourceIds.recordId}/documents/${o.resourceIds.docId}`;
+  const ifMatch = { 'if-match': '"v1"' };
+  const e = (routeKey: string, build: (o: OwnerIds) => CrossAccountRequest): CrossAccountEntry => ({
+    routeKey,
+    buildRequest: build,
+    expectedStatus: 404,
+  });
+  return [
+    e('GET /v1/documents?petId={petId}', (o) => ({
+      method: 'GET',
+      path: `/v1/documents?petId=${o.resourceIds.petId}`,
+    })),
+    e('POST /v1/documents/uploads', (o) => ({
+      method: 'POST',
+      path: '/v1/documents/uploads',
+      body: {
+        files: [
+          {
+            mime: 'image/jpeg',
+            sizeBytes: 1000,
+            title: 'Cross-account',
+            docType: 'other',
+            petIds: [o.resourceIds.petId],
+          },
+        ],
+      },
+      headers: { 'idempotency-key': 'cross-account-key-0009' },
+    })),
+    e('GET /v1/documents/{docId}', (o) => ({ method: 'GET', path: doc(o) })),
+    e('PATCH /v1/documents/{docId}', (o) => ({
+      method: 'PATCH',
+      path: doc(o),
+      body: { title: 'Renamed' },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/documents/{docId}', (o) => ({
+      method: 'DELETE',
+      path: doc(o),
+      headers: ifMatch,
+    })),
+    e('GET /v1/documents/{docId}/view', (o) => ({ method: 'GET', path: `${doc(o)}/view` })),
+    e('GET /v1/documents/{docId}/download', (o) => ({
+      method: 'GET',
+      path: `${doc(o)}/download`,
+    })),
+    e('PUT /v1/pets/{petId}/records/{recordId}/documents/{docId}', (o) => ({
+      method: 'PUT',
+      path: link(o),
+    })),
+    e('DELETE /v1/pets/{petId}/records/{recordId}/documents/{docId}', (o) => ({
+      method: 'DELETE',
+      path: link(o),
+    })),
+  ];
+}
+
+function contactEntries(): CrossAccountEntry[] {
+  const contact = (o: OwnerIds): string => `/v1/contacts/${o.resourceIds.contactId}`;
+  const ifMatch = { 'if-match': '"v1"' };
+  const e = (routeKey: string, build: (o: OwnerIds) => CrossAccountRequest): CrossAccountEntry => ({
+    routeKey,
+    buildRequest: build,
+    expectedStatus: 404,
+  });
+  return [
+    e('POST /v1/contacts', (o) => ({
+      method: 'POST',
+      path: '/v1/contacts',
+      body: { clinicName: 'Cross-account clinic', primaryForPetIds: [o.resourceIds.petId] },
+      headers: { 'idempotency-key': 'cross-account-key-0010' },
+    })),
+    e('GET /v1/contacts/{contactId}', (o) => ({ method: 'GET', path: contact(o) })),
+    e('PATCH /v1/contacts/{contactId}', (o) => ({
+      method: 'PATCH',
+      path: contact(o),
+      body: { notes: 'cross-account' },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/contacts/{contactId}', (o) => ({
+      method: 'DELETE',
+      path: contact(o),
+      headers: ifMatch,
+    })),
+    e('PUT /v1/pets/{petId}/primary-vet', (o) => ({
+      method: 'PUT',
+      path: `/v1/pets/${o.resourceIds.petId}/primary-vet`,
+      body: { contactId: o.resourceIds.contactId },
+    })),
+  ];
+}
+
+/**
+ * 006 [NFR-010] [CL-17] [CL-23]: user B on B's OWN pet and record, naming a resource of user A. The ownership of the
+ * pet and the record passes, so the answer comes from the reference check, and it must not reveal anything:
+ * - `vetContactId` of user A's contact on a record create or patch: 400 with the issue `contact_not_found` on
+ *   `body.vetContactId` (never a 404 on the record, never the contact);
+ * - `PUT .../primary-vet` with user A's contact: 404 (the service answers `details.reason: contact_not_found`);
+ * - a link to user A's document from B's own record: 404.
+ * `ACCEPTANCE_USER_B_RESOURCE_IDS` must carry `petId` (an active pet of user B) and `recordId` (a `visit` record of
+ * that pet, the patch body below uses the `visit` branch); `ACCEPTANCE_RESOURCE_IDS` carries `contactId` and `docId`
+ * of user A.
+ */
+export interface ForeignReferenceEntry {
+  readonly routeKey: string;
+  readonly buildRequest: (owner: OwnerIds, own: OwnerIds) => CrossAccountRequest;
+  readonly expectedStatus: 400 | 404;
+  /** Validation issue expected in `details.issues` (400 only). */
+  readonly expectedIssue?: { readonly path: readonly (string | number)[]; readonly code: string };
+}
+
+export const foreignReferenceRegistry: ForeignReferenceEntry[] = (() => {
+  const ifMatch = { 'if-match': '"v1"' };
+  const ownRecords = (own: OwnerIds): string => `/v1/pets/${own.resourceIds.petId}/records`;
+  const issue = { path: ['body', 'vetContactId'], code: 'contact_not_found' } as const;
+  return [
+    {
+      routeKey: 'POST /v1/pets/{petId}/records?vetContactId=foreign',
+      buildRequest: (o, own) => ({
+        method: 'POST',
+        path: ownRecords(own),
+        body: {
+          category: 'visit',
+          status: 'completed',
+          date: '2020-01-01',
+          visitType: 'check_up',
+          vetContactId: o.resourceIds.contactId,
+        },
+        headers: { 'idempotency-key': 'cross-account-key-0011' },
+      }),
+      expectedStatus: 400,
+      expectedIssue: issue,
+    },
+    {
+      routeKey: 'PATCH /v1/pets/{petId}/records/{recordId}?vetContactId=foreign',
+      buildRequest: (o, own) => ({
+        method: 'PATCH',
+        path: `${ownRecords(own)}/${own.resourceIds.recordId}`,
+        body: { category: 'visit', vetContactId: o.resourceIds.contactId },
+        headers: ifMatch,
+      }),
+      expectedStatus: 400,
+      expectedIssue: issue,
+    },
+    {
+      routeKey: 'PUT /v1/pets/{petId}/primary-vet?contactId=foreign',
+      buildRequest: (o, own) => ({
+        method: 'PUT',
+        path: `/v1/pets/${own.resourceIds.petId}/primary-vet`,
+        body: { contactId: o.resourceIds.contactId },
+      }),
+      expectedStatus: 404,
+    },
+    {
+      routeKey: 'PUT /v1/pets/{petId}/records/{recordId}/documents/{docId}?docId=foreign',
+      buildRequest: (o, own) => ({
+        method: 'PUT',
+        path: `${ownRecords(own)}/${own.resourceIds.recordId}/documents/${o.resourceIds.docId}`,
+      }),
+      expectedStatus: 404,
+    },
+  ];
+})();
+
+/**
+ * 006 [NFR-010] [US-042] [US-058]: lists act on the caller's partition only, so user B's lists answer 200 and never
+ * contain an id of user A (`foreignIds`). `GET /v1/documents?ids=` names user A's document: unknown ids are omitted.
+ */
+export interface ListIsolationEntry {
+  readonly routeKey: string;
+  readonly buildRequest: (owner: OwnerIds) => CrossAccountRequest;
+  readonly expectedStatus: 200;
+  /** Key of the array in the response body. */
+  readonly itemsKey: 'items';
+  /** Key of the item holding its id. */
+  readonly idKey: 'docId' | 'contactId';
+  /** Ids of user A that must not appear. */
+  readonly foreignIds: (owner: OwnerIds) => string[];
+}
+
+export const listIsolationRegistry: ListIsolationEntry[] = [
+  {
+    routeKey: 'GET /v1/documents',
+    buildRequest: () => ({ method: 'GET', path: '/v1/documents' }),
+    expectedStatus: 200,
+    itemsKey: 'items',
+    idKey: 'docId',
+    foreignIds: (o) => [o.resourceIds.docId!],
+  },
+  {
+    routeKey: 'GET /v1/documents?ids={docId}',
+    buildRequest: (o) => ({ method: 'GET', path: `/v1/documents?ids=${o.resourceIds.docId}` }),
+    expectedStatus: 200,
+    itemsKey: 'items',
+    idKey: 'docId',
+    foreignIds: (o) => [o.resourceIds.docId!],
+  },
+  {
+    routeKey: 'GET /v1/contacts',
+    buildRequest: () => ({ method: 'GET', path: '/v1/contacts' }),
+    expectedStatus: 200,
+    itemsKey: 'items',
+    idKey: 'contactId',
+    foreignIds: (o) => [o.resourceIds.contactId!],
+  },
+];
+
+/** Throws with every problem of the 006 reference and list entries (unique keys, status, issue for a 400). */
+export function assertForeignReferencesValid(
+  refs: readonly ForeignReferenceEntry[],
+  lists: readonly ListIsolationEntry[],
+): void {
+  const problems: string[] = [];
+  const keys = [...refs, ...lists].map((x) => x.routeKey);
+  for (const k of new Set(keys.filter((x, i) => keys.indexOf(x) !== i))) {
+    problems.push(`duplicate routeKey "${k}"`);
+  }
+  for (const r of refs) {
+    if (!isValidRouteKey(r.routeKey))
+      problems.push(`routeKey "${r.routeKey}" is not "METHOD /path"`);
+    if ((r.expectedStatus === 400) !== (r.expectedIssue !== undefined)) {
+      problems.push(`${r.routeKey}: a 400 entry names its issue, a 404 entry names none`);
+    }
+  }
+  for (const l of lists) {
+    if (!isValidRouteKey(l.routeKey))
+      problems.push(`routeKey "${l.routeKey}" is not "METHOD /path"`);
+  }
+  if (problems.length > 0) {
+    throw new Error(`Invalid cross-account 006 entries:\n- ${problems.join('\n- ')}`);
+  }
+}
+
 export const crossAccountRegistry: CrossAccountEntry[] = [
   {
     routeKey: 'GET /v1/me/exports/{exportId}',
@@ -430,6 +676,8 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
   ...petEntries(),
   ...reminderEntries(),
   ...recordEntries(),
+  ...documentEntries(),
+  ...contactEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -518,6 +766,11 @@ export const selfOnlyRoutes: readonly string[] = [
   // 005: the dashboard reads the caller's partition only (no foreign id). The 10 `api-records` routes are entries above;
   // the dev acceptance suite checks that user B's dashboard never lists user A's items.
   'GET /v1/dashboard',
+  // 006: the lists and the usage read the caller's partition only (no foreign id). The 13 other routes are entries
+  // above; `listIsolationRegistry` checks that user B's lists never show user A's items.
+  'GET /v1/documents',
+  'GET /v1/documents/usage',
+  'GET /v1/contacts',
 ];
 
 /**

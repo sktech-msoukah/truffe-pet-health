@@ -78,15 +78,18 @@ let species: string;
 let petStatus: string;
 let stored: object;
 let writeError: Error | null;
+let contactsList: object;
 
 beforeEach(() => {
   species = 'dog';
   petStatus = 'active';
   stored = savedRecord();
   writeError = null;
+  contactsList = {};
   api.apiRequest.mockReset();
   api.apiRequest.mockImplementation((path: string, init?: Init) => {
     if (path === '/v1/me/preferences') return Promise.resolve(PREFS);
+    if (path === '/v1/contacts') return Promise.resolve(contactsList);
     if (path === `/v1/pets/${PET}`) return Promise.resolve(petDetail(species, petStatus));
     if (path === `/v1/pets/${PET}/records` && init?.method === 'POST') {
       return writeError ? Promise.reject(writeError) : Promise.resolve(stored);
@@ -514,5 +517,78 @@ describe('RecordFormPage accessibility', () => {
     await user.click(screen.getByRole('button', { name: 'Save the record' }));
     await screen.findByRole('alert');
     expect(await axe(view.container)).toHaveNoViolations();
+  });
+});
+
+describe('RecordFormPage vet contact (006, FR-176)', () => {
+  const C1 = '01JAAAAAAAAAAAAAAAAAAAAA01';
+  const contactItem = {
+    contactId: C1,
+    clinicName: 'Clinique du Parc',
+    vetName: 'Dr Martin',
+    emergency: false,
+    primaryForPetIds: [],
+    createdAt: '2026-01-01T10:00:00Z',
+    updatedAt: '2026-01-01T10:00:00Z',
+    version: 1,
+  };
+
+  it('[US-058] [FR-176] picking a contact fills vet and clinic and sends vetContactId on create', async () => {
+    contactsList = { items: [contactItem] };
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(await screen.findByLabelText('Distemper'));
+    const picker = await screen.findByLabelText('Vet or clinic');
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+    });
+    await user.selectOptions(picker, 'Clinique du Parc – Dr Martin');
+    expect(screen.getByLabelText('Vet')).toHaveValue('Dr Martin');
+    expect(screen.getByLabelText('Clinic')).toHaveValue('Clinique du Parc');
+    await user.click(screen.getByRole('button', { name: 'Save the record' }));
+    await screen.findByText('detail page');
+    expect(writes('POST')[0]?.body).toMatchObject({
+      category: 'vaccination',
+      vetContactId: C1,
+      vetName: 'Dr Martin',
+      clinic: 'Clinique du Parc',
+    });
+  });
+
+  it('[US-058] [FR-176] removing the contact on an edit clears vetContactId with null', async () => {
+    contactsList = { items: [contactItem] };
+    stored = savedRecord({ vetContactId: C1, vetName: 'Dr Martin', clinic: 'Clinique du Parc' });
+    const user = userEvent.setup();
+    await renderPage(`/app/pets/${PET}/records/${REC}/edit`);
+    const picker = await screen.findByLabelText('Vet or clinic');
+    await waitFor(() => {
+      expect(picker).toHaveValue(C1);
+    });
+    await user.selectOptions(picker, 'No contact');
+    await user.click(screen.getByRole('button', { name: 'Save the record' }));
+    await screen.findByText('detail page');
+    expect(writes('PATCH')[0]?.body).toEqual({ category: 'vaccination', vetContactId: null });
+  });
+
+  it('[US-058] [FR-176] the medication picker fills the prescriber', async () => {
+    contactsList = { items: [contactItem] };
+    const user = userEvent.setup();
+    await renderPage();
+    await pickCategory(user, 'Medication');
+    const picker = await screen.findByLabelText('Vet or clinic');
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+    });
+    await user.selectOptions(picker, 'Clinique du Parc – Dr Martin');
+    expect(screen.getByLabelText('Prescribed by')).toHaveValue('Dr Martin');
+  });
+
+  it('[US-058] [FR-176] a planned appointment (visit) offers the picker', async () => {
+    contactsList = { items: [contactItem] };
+    const user = userEvent.setup();
+    await renderPage();
+    await pickCategory(user, 'Vet visit');
+    await user.click(await screen.findByLabelText('Planned appointment'));
+    expect(await screen.findByLabelText('Vet or clinic')).toBeInTheDocument();
   });
 });

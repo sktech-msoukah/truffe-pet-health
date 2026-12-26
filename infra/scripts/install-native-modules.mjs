@@ -32,10 +32,21 @@ const REQUIRED = {
     /^@img\/sharp-linux-arm64\/lib\/sharp-linux-arm64-[\d.]+\.node$/,
     /^@img\/sharp-libvips-linux-arm64\/lib\/libvips-cpp\.so/,
   ],
+  // 006 R-1: PDF pages are drawn by pdfjs on a native canvas (arm64 glibc addon).
+  '@napi-rs/canvas': [/^@napi-rs\/canvas-linux-arm64-gnu\/[^/]+\.node$/],
+  // pdfjs loads its worker, fonts, cmaps and wasm by path at run time: they must ship with the module.
+  'pdfjs-dist': [
+    /^pdfjs-dist\/legacy\/build\/pdf\.mjs$/,
+    /^pdfjs-dist\/legacy\/build\/pdf\.worker\.mjs$/,
+    /^pdfjs-dist\/standard_fonts\/[^/]+/,
+    /^pdfjs-dist\/cmaps\/[^/]+/,
+    /^pdfjs-dist\/wasm\/[^/]+\.wasm$/,
+  ],
 };
 /** Packages that must NOT be present (binaries of another platform would bloat and break nothing, but flag a bad install). */
 const FORBIDDEN = [
   /^@img\/sharp-(win32|darwin|linux-x64|linuxmusl|linux-arm$|libvips-(win32|darwin|linux-x64|linuxmusl|linux-arm$))/,
+  /^@napi-rs\/canvas-(win32|darwin|android|linux-x64|linux-arm-|linux-riscv64|linux-arm64-musl)/,
 ];
 
 function listFiles(dir, base = dir) {
@@ -57,13 +68,13 @@ export function verify(nodeModulesDir, names) {
         problems.push(`missing linux-arm64 binary matching ${re} for "${name}"`);
     }
   }
-  const dirs =
-    existsSync(nodeModulesDir) && existsSync(path.join(nodeModulesDir, '@img'))
-      ? readdirSync(path.join(nodeModulesDir, '@img'))
-      : [];
-  for (const d of dirs) {
-    if (FORBIDDEN.some((re) => re.test(`@img/${d}`)))
-      problems.push(`foreign-platform package installed: @img/${d}`);
+  for (const scope of ['@img', '@napi-rs']) {
+    const scopeDir = path.join(nodeModulesDir, scope);
+    const dirs = existsSync(scopeDir) ? readdirSync(scopeDir) : [];
+    for (const d of dirs) {
+      if (FORBIDDEN.some((re) => re.test(`${scope}/${d}`)))
+        problems.push(`foreign-platform package installed: ${scope}/${d}`);
+    }
   }
   return problems;
 }
@@ -84,6 +95,12 @@ export function verifyIntegrity(nodeModulesDir, rootLockFile) {
     problems.push('integrity: @img/sharp-linux-arm64 is not in the installed lockfile');
   if (!keys.some((k) => k.startsWith('node_modules/@img/sharp-libvips-linux-arm64')))
     problems.push('integrity: @img/sharp-libvips-linux-arm64 is not in the installed lockfile');
+  // The canvas binary is required only when the bundle asked for @napi-rs/canvas.
+  if (
+    keys.some((k) => k === 'node_modules/@napi-rs/canvas') &&
+    !keys.some((k) => k.startsWith('node_modules/@napi-rs/canvas-linux-arm64-gnu'))
+  )
+    problems.push('integrity: @napi-rs/canvas-linux-arm64-gnu is not in the installed lockfile');
   for (const key of keys) {
     const got = installed[key];
     // Same name@version anywhere in the root lockfile (hoisting differs between the two trees).

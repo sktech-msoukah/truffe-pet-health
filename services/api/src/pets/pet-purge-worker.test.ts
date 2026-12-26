@@ -211,13 +211,18 @@ describe('[FR-055] pet purge units', () => {
   });
 
   it('[FR-055] the documents unit is registered by 006 at module load, trips stay a no-op until 010', async () => {
-    // 006: the default `documents` unit queries the PDOC# prefix of the pet (strongly consistent), nothing else.
+    // 006: the default `documents` unit queries the PDOC# prefix of the pet (strongly consistent), then the owner's deleting
+    // documents of the pet (fix R-13), nothing else.
     await expect(purgePetUnit(ev('documents'), deps())).resolves.toEqual({ done: true });
     const queries = ddb.commandCalls(QueryCommand).map((c) => c.args[0].input);
-    expect(queries).toHaveLength(1);
+    expect(queries).toHaveLength(2);
     expect(queries[0]).toMatchObject({
       ConsistentRead: true,
       ExpressionAttributeValues: { ':pk': `PET#${PET}`, ':prefix': 'PDOC#' },
+    });
+    expect(queries[1]).toMatchObject({
+      ConsistentRead: true,
+      ExpressionAttributeValues: { ':pk': `USER#${SUB}`, ':prefix': 'DOC#' },
     });
     expect(s3.calls()).toHaveLength(0);
     ddb.reset();

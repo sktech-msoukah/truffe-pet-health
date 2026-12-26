@@ -348,6 +348,22 @@ describe('DetailPanel by kind [CL-18]', () => {
     expect(screen.getByTestId('loc')).toHaveTextContent(`/records/${REC}`);
   });
 
+  it('[US-029] [FR-076] the appointment detail shows the clinic of the record (006)', async () => {
+    current = detail({ category: 'appointment', title: 'Vet visit' }, ['snooze', 'open_record'], {
+      kind: 'appointment',
+      sourceRecordId: REC,
+    });
+    Object.assign(record, { clinic: 'Clinique du Parc' });
+    try {
+      await show();
+      const dialog = screen.getByRole('dialog', { name: 'Item details' });
+      expect(await within(dialog).findByText('Clinique du Parc')).toBeInTheDocument();
+      expect(within(dialog).getByText('Clinic')).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(record, 'clinic');
+    }
+  });
+
   it('[FR-071] appointment once past: Took place opens the prefilled completion form (R-18), Cancelled asks first', async () => {
     current = detail(
       { category: 'appointment', title: 'Vet visit' },

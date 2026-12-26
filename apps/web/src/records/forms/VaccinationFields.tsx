@@ -8,6 +8,7 @@ import { fieldId } from './form-model.ts';
 import { BoosterProposal } from './BoosterProposal.tsx';
 import { type SectionProps } from './section.ts';
 import { useT } from './useT.ts';
+import { VetPick } from './VetPick.tsx';
 
 const RABIES_VALUES = ['primary_single', 'primary_dose_1', 'primary_dose_2', 'booster'] as const;
 
@@ -136,6 +137,7 @@ export function VaccinationFields(props: VaccinationFieldsProps): ReactElement {
           ))}
         </Select>
       ) : null}
+      <VetPick values={values} change={change} />
       <div className="record-form__row">
         <TextField
           id={fieldId('vetName')}

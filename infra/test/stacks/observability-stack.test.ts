@@ -188,6 +188,25 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     }
   });
 
+  it('[NFR-029] dashboard widgets of api-documents and api-contacts (006); no new alarm for them', () => {
+    const body = JSON.stringify(template.toJSON());
+    for (const needle of [
+      'api-documents errors',
+      'api-documents invocations',
+      'api-documents duration',
+      'api-contacts errors',
+      'api-contacts invocations',
+      'api-contacts duration',
+    ]) {
+      expect(body, needle).toContain(needle);
+    }
+    for (const alarm of Object.values(template.findResources('AWS::CloudWatch::Alarm'))) {
+      expect(JSON.stringify(alarm)).not.toMatch(
+        /DocumentsFunction|ContactsFunction|api-documents|api-contacts/,
+      );
+    }
+  });
+
   it('[NFR-029] dashboard widgets of 003: api-pets, doc-processor, pet-purge, pets-failed', () => {
     const body = JSON.stringify(template.toJSON());
     for (const needle of [

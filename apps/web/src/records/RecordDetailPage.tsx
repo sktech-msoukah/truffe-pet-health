@@ -13,7 +13,9 @@ import { Alert, Button, DescriptionList, Skeleton } from '../components/ui/index
 import { useNetworkStatus } from '../pwa/network-status.ts';
 import { DeleteRecordDialog } from './components/DeleteRecordDialog.tsx';
 import { OriginLine } from './components/OriginLine.tsx';
+import { RecordDocuments } from './components/RecordDocuments.tsx';
 import { RecordExtraSections } from './components/RecordExtraSections.tsx';
+import { RecordVetCard } from './components/RecordVetCard.tsx';
 import { recordRows } from './components/recordFields.tsx';
 import '../styles/records.css';
 
@@ -136,6 +138,14 @@ export function RecordDetailPage(): ReactElement {
 
       <LinkedReminders record={data} />
       <RecordExtraSections petId={petId} record={data} pet={pet.data} readOnly={readOnly} />
+      <RecordVetCard contact={data.vetContact} />
+      <RecordDocuments
+        petId={petId}
+        petName={pet.data.pet.name}
+        record={data}
+        readOnly={readOnly}
+        online={online}
+      />
 
       {readOnly ? null : (
         <div className="page-actions records-actions">

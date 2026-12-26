@@ -29,7 +29,7 @@ function only(template: Template, type: string): [string, Resource] {
   return entries[0]!;
 }
 
-/** The EventBridge rule with this physical name (003 adds `scan-completed-photos`, tested in pets.test.ts). */
+/** The EventBridge rule with this physical name (003 adds `scan-completed-photos`, 006 `scan-completed-documents`, tested in pets.test.ts). */
 function ruleNamed(template: Template, name: string): [string, Resource] {
   const entries = Object.entries(
     template.findResources('AWS::Events::Rule') as Record<string, Resource>,
@@ -38,6 +38,7 @@ function ruleNamed(template: Template, name: string): [string, Resource] {
     [
       name,
       name.replace('scan-completed-log', 'scan-completed-photos'),
+      name.replace('scan-completed-log', 'scan-completed-documents'),
       name.replace('scan-completed-log', 'pet-purge-failed'),
       name.replace('scan-completed-log', 'ses-events'),
     ].sort(),

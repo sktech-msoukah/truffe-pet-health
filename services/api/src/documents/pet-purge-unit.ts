@@ -8,6 +8,8 @@
 //   (b) a document shared with other pets: `TransactWriteItems` [Update `DOC#` `SET petIds = remaining`, `ADD version 1`,
 //       `ADD linkCount -n` (n = this pet's links), Delete `PDOC#`], `#version = :v`; a lost condition re-reads and retries;
 //   (c) a document already `deleting` (a user delete in progress): resumed from its `deleteStep`;
+//   (c') (fix R-13) a `deleting` document of this pet whose `PDOC#` the user delete already removed (step 1): a second pass
+//       `Query USER# DOC#` filtered on status and `contains(petIds)` resumes it; the cursor carries a phase marker;
 //   (d) `pending_upload` / `processing` documents have no `PDOC#` (the processor rejects them `pet_unavailable`), `rejected`
 //       ones keep the pet id until their 7-day TTL.
 // The unit stops after the budget of the purge context and returns the key of the last finished item as its cursor.
@@ -44,19 +46,41 @@ interface Key {
   SK: string;
 }
 
-const encodeKey = (key: Key | undefined): string =>
-  Buffer.from(JSON.stringify(key ?? {})).toString('base64url');
+/** Cursor: the key of the last `PDOC#` done (phase 1), or `{ phase: 'deleting', key }` once the `DOC#` pass runs (fix R-13). */
+interface Cursor {
+  phase: 'pdoc' | 'deleting';
+  key: Key | undefined;
+}
 
-const decodeKey = (cursor: string | undefined, petId: string): Key | undefined => {
-  if (cursor === undefined) return undefined;
+const encodeCursor = (phase: Cursor['phase'], key: Key | undefined): string =>
+  Buffer.from(
+    JSON.stringify(phase === 'pdoc' ? (key ?? {}) : { phase, key: key ?? null }),
+  ).toString('base64url');
+
+const isKey = (k: Partial<Key> | null | undefined): k is Key =>
+  typeof k?.PK === 'string' && typeof k.SK === 'string';
+
+const decodeCursor = (cursor: string | undefined, petId: string, sub: string): Cursor => {
+  if (cursor === undefined) return { phase: 'pdoc', key: undefined };
   try {
-    const parsed: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    const k = parsed as Partial<Key> | null;
-    return typeof k?.PK === 'string' && typeof k.SK === 'string' && k.PK === keys.pet(petId).PK
-      ? { PK: k.PK, SK: k.SK }
-      : undefined;
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as
+      (Partial<Key> & { phase?: unknown; key?: Partial<Key> | null }) | null;
+    if (parsed?.phase === 'deleting') {
+      const k = parsed.key;
+      return {
+        phase: 'deleting',
+        key: isKey(k) && k.PK === keys.userCounters(sub).PK ? { PK: k.PK, SK: k.SK } : undefined,
+      };
+    }
+    return {
+      phase: 'pdoc',
+      key:
+        isKey(parsed) && parsed.PK === keys.pet(petId).PK
+          ? { PK: parsed.PK, SK: parsed.SK }
+          : undefined,
+    };
   } catch {
-    return undefined;
+    return { phase: 'pdoc', key: undefined };
   }
 };
 
@@ -207,14 +231,80 @@ async function purgeDocument(
   await detachPet(ctx, sub, petId, docId, doc);
 }
 
+/**
+ * Fix R-13: a user delete removes the `PDOC#` in its step 1, so a document interrupted after it is not reachable from the
+ * pet partition. Second pass: `Query USER#<sub>, begins_with(SK, 'DOC#')` (main table, strongly consistent, paginated, no
+ * Scan) filtered on `#status = deleting AND contains(#petIds, :pet)`, each hit resumed through `purgeDocument`.
+ */
+async function resumeDeletingDocuments(
+  ctx: PurgeCtx,
+  event: PetPurgeEvent,
+  start: Key | undefined,
+): Promise<PetPurgeResult> {
+  let startKey = start;
+  let processed = 0;
+  for (;;) {
+    if (expired(ctx)) return { done: false, cursor: encodeCursor('deleting', startKey) };
+    const page = await getDocClient().send(
+      new QueryCommand({
+        TableName: mainTableName(),
+        KeyConditionExpression: '#pk = :pk AND begins_with(#sk, :prefix)',
+        FilterExpression: '#status = :deleting AND contains(#petIds, :pet)',
+        ExpressionAttributeNames: {
+          '#pk': 'PK',
+          '#sk': 'SK',
+          '#status': 'status',
+          '#petIds': 'petIds',
+        },
+        ExpressionAttributeValues: {
+          ':pk': keys.userCounters(event.sub).PK,
+          ':prefix': 'DOC#',
+          ':deleting': 'deleting',
+          ':pet': event.petId,
+        },
+        ProjectionExpression: '#pk, #sk',
+        ConsistentRead: true,
+        Limit: PAGE_SIZE,
+        ...(startKey !== undefined && { ExclusiveStartKey: startKey }),
+      }),
+    );
+    for (const row of page.Items ?? []) {
+      if (expired(ctx)) return { done: false, cursor: encodeCursor('deleting', startKey) };
+      if (!String(row.SK).startsWith('DOC#')) continue;
+      const docId = String(row.SK).replace(/^DOC#/, '');
+      try {
+        await purgeDocument(ctx, event.sub, event.petId, docId);
+      } catch (err) {
+        if (err instanceof ServiceUnavailableError && expired(ctx)) {
+          return { done: false, cursor: encodeCursor('deleting', startKey) };
+        }
+        throw err;
+      }
+      processed += 1;
+      startKey = { PK: String(row.PK), SK: String(row.SK) };
+    }
+    if (page.LastEvaluatedKey === undefined) {
+      logger.info('document purge unit done', {
+        event: 'DocumentPurgeUnit',
+        petId: event.petId,
+        resumedDeleting: processed,
+      });
+      return { done: true };
+    }
+    startKey = page.LastEvaluatedKey as Key;
+  }
+}
+
 export async function purgeDocumentsUnit(
   ctx: PurgeCtx,
   event: PetPurgeEvent,
 ): Promise<PetPurgeResult> {
-  let startKey: Key | undefined = decodeKey(event.cursor, event.petId);
+  const cursor = decodeCursor(event.cursor, event.petId, event.sub);
+  if (cursor.phase === 'deleting') return resumeDeletingDocuments(ctx, event, cursor.key);
+  let startKey: Key | undefined = cursor.key;
   let processed = 0;
   for (;;) {
-    if (expired(ctx)) return { done: false, cursor: encodeKey(startKey) };
+    if (expired(ctx)) return { done: false, cursor: encodeCursor('pdoc', startKey) };
     const page = await getDocClient().send(
       new QueryCommand({
         TableName: mainTableName(),
@@ -228,14 +318,14 @@ export async function purgeDocumentsUnit(
       }),
     );
     for (const row of page.Items ?? []) {
-      if (expired(ctx)) return { done: false, cursor: encodeKey(startKey) };
+      if (expired(ctx)) return { done: false, cursor: encodeCursor('pdoc', startKey) };
       const docId = String(row.SK).replace(/^PDOC#/, '');
       try {
         await purgeDocument(ctx, event.sub, event.petId, docId);
       } catch (err) {
         // The delete flow ran out of budget: the next invocation resumes the same document.
         if (err instanceof ServiceUnavailableError && expired(ctx)) {
-          return { done: false, cursor: encodeKey(startKey) };
+          return { done: false, cursor: encodeCursor('pdoc', startKey) };
         }
         throw err;
       }
@@ -246,12 +336,12 @@ export async function purgeDocumentsUnit(
       startKey = page.LastEvaluatedKey as Key;
     }
     if (page.LastEvaluatedKey === undefined) {
-      logger.info('document purge unit done', {
+      logger.info('document purge unit pet pass done', {
         event: 'DocumentPurgeUnit',
         petId: event.petId,
         documents: processed,
       });
-      return { done: true };
+      return resumeDeletingDocuments(ctx, event, undefined);
     }
   }
 }

@@ -182,11 +182,42 @@ describe('[FR-055] pet purge of documents (006-S)', () => {
     expect(first.done).toBe(false);
     expect(JSON.parse(Buffer.from(first.cursor!, 'base64url').toString())).toEqual(pdoc(DOC));
     clock = NOW.getTime();
+    ddb.on(TransactWriteCommand).resolves({});
     ddb.on(QueryCommand).resolves({ Items: [pdoc(DOC2)] });
     await expect(purgeDocumentsUnit(ctx(), event(first.cursor))).resolves.toEqual({ done: true });
-    expect(ddb.commandCalls(QueryCommand).at(-1)!.args[0].input.ExclusiveStartKey).toEqual(
-      pdoc(DOC),
-    );
+    expect(ddb.commandCalls(QueryCommand)[1]!.args[0].input.ExclusiveStartKey).toEqual(pdoc(DOC));
+  });
+
+  it('[FR-055] (fix R-13) after the PDOC# pass the unit queries the owner DOC# partition for deleting documents of the pet and resumes them', async () => {
+    serve(ddb, [profile(), docItem({ petIds: [PET], status: 'deleting', deleteStep: 'objects' })]);
+    ddb
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [] })
+      .resolvesOnce({ Items: [{ PK: `USER#${SUB}`, SK: `DOC#${DOC}` }] });
+    await expect(purgeDocumentsUnit(ctx(), event())).resolves.toEqual({ done: true });
+    const second = ddb.commandCalls(QueryCommand)[1]!.args[0].input;
+    expect(second).toMatchObject({
+      KeyConditionExpression: '#pk = :pk AND begins_with(#sk, :prefix)',
+      FilterExpression: '#status = :deleting AND contains(#petIds, :pet)',
+      ExpressionAttributeValues: {
+        ':pk': `USER#${SUB}`,
+        ':prefix': 'DOC#',
+        ':deleting': 'deleting',
+        ':pet': PET,
+      },
+      ConsistentRead: true,
+    });
+    expect(second.IndexName).toBeUndefined();
+    expect(txs().some((t) => t[0]!.Delete?.Key?.SK === `DOC#${DOC}`)).toBe(true);
+  });
+
+  it('[NFR-029] (fix R-13) a cursor with the deleting phase skips the PDOC# pass and continues after its key', async () => {
+    const key = { PK: `USER#${SUB}`, SK: `DOC#${DOC}` };
+    const cursor = Buffer.from(JSON.stringify({ phase: 'deleting', key })).toString('base64url');
+    await expect(purgeDocumentsUnit(ctx(), event(cursor))).resolves.toEqual({ done: true });
+    const calls = ddb.commandCalls(QueryCommand);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args[0].input.ExclusiveStartKey).toEqual(key);
   });
 
   it('[NFR-010] a cursor of another pet is ignored (the unit starts from the beginning)', async () => {

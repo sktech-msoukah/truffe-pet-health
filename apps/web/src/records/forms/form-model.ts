@@ -32,6 +32,8 @@ export interface FormValues {
   batch: string;
   vetName: string;
   clinic: string;
+  /** Id of the saved vet contact ('' = none; 006 FR-176). Sent with the text copies `vetName`/`clinic`/`prescriber`. */
+  vetContactId: string;
   validFrom: string;
   validUntil: string;
   /** '' lets the server compute it (CL-04). */
@@ -89,6 +91,7 @@ export const EMPTY_VALUES: FormValues = {
   batch: '',
   vetName: '',
   clinic: '',
+  vetContactId: '',
   validFrom: '',
   validUntil: '',
   rabiesClassification: '',
@@ -298,6 +301,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         batch: opt('batch'),
         vetName: opt('vetName'),
         clinic: opt('clinic'),
+        vetContactId: opt('vetContactId'),
         validFrom: opt('validFrom'),
         validUntil: opt('validUntil'),
         rabiesClassification:
@@ -318,6 +322,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         time: opt('time'),
         vetName: opt('vetName'),
         clinic: opt('clinic'),
+        vetContactId: opt('vetContactId'),
         notes: opt('notes'),
       });
       break;
@@ -328,6 +333,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         dosageText: values.dosageText,
         route: opt('route'),
         prescriber: opt('prescriber'),
+        vetContactId: opt('vetContactId'),
         doseEmails: values.doseEmails,
         schedule: scheduleOf(values),
         start: when(values.start),
@@ -343,6 +349,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         reason: opt('reason'),
         vetName: opt('vetName'),
         clinic: opt('clinic'),
+        vetContactId: opt('vetContactId'),
         notes: opt('notes'),
       });
       break;
@@ -540,6 +547,7 @@ export function valuesFromRecord(record: RecordView): FormValues {
   values.product = str(r, 'product');
   values.vetName = str(r, 'vetName');
   values.clinic = str(r, 'clinic');
+  values.vetContactId = str(r, 'vetContactId');
   switch (record.category) {
     case 'vaccination': {
       values.valences = Array.isArray(r.valences) ? (r.valences as string[]) : [];

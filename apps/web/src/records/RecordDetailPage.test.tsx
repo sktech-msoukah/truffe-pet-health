@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 
 const api = vi.hoisted(() => ({ apiRequest: vi.fn() }));
@@ -300,5 +300,217 @@ describe('RecordDetailPage', () => {
         await screen.findByText('Primary vaccination, dose 1 · classification set by you'),
       ).toBeInTheDocument();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 006 T020: documents section, vet contact card
+// ---------------------------------------------------------------------------
+describe('RecordDetailPage documents and vet contact (006)', () => {
+  const DOC1 = '01JAAAAAAAAAAAAAAAAAAAAA11';
+  const DOC2 = '01JAAAAAAAAAAAAAAAAAAAAA12';
+  const linkPath = (docId: string): string => `/v1/pets/${PET}/records/${REC}/documents/${docId}`;
+  const linked = {
+    docId: DOC1,
+    title: 'Vaccination card',
+    docType: 'vaccination_record',
+    docDate: '2026-11-20',
+    status: 'available',
+  };
+  const available = (docId: string, title: string) => ({
+    docId,
+    title,
+    docType: 'invoice',
+    petIds: [PET],
+    status: 'available',
+    createdAt: '2026-11-28T10:00:00Z',
+    updatedAt: '2026-11-28T10:00:00Z',
+    version: 1,
+  });
+
+  function routeDocs(rec: unknown, vault: unknown[] = []): void {
+    route(rec);
+    const base = api.apiRequest.getMockImplementation()!;
+    api.apiRequest.mockImplementation((path: string, options?: { method?: string }) => {
+      if (
+        path.includes('/documents/') &&
+        (options?.method === 'PUT' || options?.method === 'DELETE')
+      ) {
+        return Promise.resolve(
+          options.method === 'PUT' ? { docId: path.split('/').pop() } : undefined,
+        );
+      }
+      if (path.startsWith('/v1/documents/usage')) {
+        return Promise.resolve({ usedBytes: 0, quotaBytes: 500 * 1_048_576 });
+      }
+      if (path.startsWith('/v1/documents')) return Promise.resolve({ items: vault });
+      if (path.startsWith('/v1/pets?') || path === '/v1/pets') {
+        return Promise.resolve({
+          items: [
+            {
+              petId: PET,
+              name: 'Rex',
+              species: 'dog',
+              status: 'active',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+          limits: { activePets: 1, maxActivePets: 5 },
+        });
+      }
+      return base(path, options) as unknown;
+    });
+  }
+  const calls = (method: string): string[] =>
+    api.apiRequest.mock.calls
+      .filter(([, o]) => (o as { method?: string } | undefined)?.method === method)
+      .map(([p]) => p as string);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('[US-043] [FR-117] (CL-10) lists the linked documents with their type and date; empty state otherwise; axe clean', async () => {
+    routeDocs(record({ documents: [linked] }));
+    const { container } = await show();
+    const link = await screen.findByRole('link', { name: 'Vaccination card' });
+    expect(link).toHaveAttribute('href', `/app/documents/${DOC1}`);
+    expect(link.closest('li')).toHaveTextContent('Vaccination record');
+    expect(screen.getByRole('button', { name: 'Unlink “Vaccination card”' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-043] [FR-117] no document: "No linked documents." and both actions', async () => {
+    routeDocs(record());
+    await show();
+    expect(await screen.findByText('No linked documents.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Link a document' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload and link' })).toBeInTheDocument();
+  });
+
+  it('[US-043] [FR-117] (CL-10) "Link a document" picks from the vault and links it with PUT', async () => {
+    routeDocs(record(), [available(DOC2, 'Invoice June')]);
+    const user = userEvent.setup();
+    await show();
+    await user.click(await screen.findByRole('button', { name: 'Link a document' }));
+    await user.click(await screen.findByRole('button', { name: /Invoice June/ }));
+    await waitFor(() => {
+      expect(calls('PUT')).toEqual([linkPath(DOC2)]);
+    });
+    expect(await screen.findByText('Document linked to the entry.')).toBeInTheDocument();
+  });
+
+  it('[US-043] [FR-117] (CL-10) a 21st link shows the limit message', async () => {
+    routeDocs(record(), [available(DOC2, 'Invoice June')]);
+    const base = api.apiRequest.getMockImplementation()!;
+    api.apiRequest.mockImplementation((path: string, options?: { method?: string }) =>
+      options?.method === 'PUT'
+        ? Promise.reject(
+            new ApiClientError({
+              status: 409,
+              code: 'LIMIT_REACHED',
+              messageKey: 'errors.limit',
+              details: { limit: 'links_per_record' },
+            }),
+          )
+        : (base(path, options) as unknown),
+    );
+    const user = userEvent.setup();
+    await show();
+    await user.click(await screen.findByRole('button', { name: 'Link a document' }));
+    await user.click(await screen.findByRole('button', { name: /Invoice June/ }));
+    expect(
+      await screen.findByText('This entry already has 20 linked documents.'),
+    ).toBeInTheDocument();
+  });
+
+  it('[US-043] [FR-117] (CL-10) unlink needs no confirmation and Undo links the document again', async () => {
+    routeDocs(record({ documents: [linked] }));
+    const user = userEvent.setup();
+    await show();
+    await user.click(await screen.findByRole('button', { name: 'Unlink “Vaccination card”' }));
+    await waitFor(() => {
+      expect(calls('DELETE')).toEqual([linkPath(DOC1)]);
+    });
+    expect(await screen.findByText('Document unlinked from the entry.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(calls('PUT')).toEqual([linkPath(DOC1)]);
+    });
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('[US-043] [FR-117] (CL-10) the undo offer ends after 10 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    routeDocs(record({ documents: [linked] }));
+    await show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink “Vaccination card”' }));
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(9_000);
+    });
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1_500);
+    });
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('[US-043] [FR-117] an archived pet shows the documents without link actions', async () => {
+    routeDocs(record({ documents: [linked] }));
+    route(record({ documents: [linked] }), true);
+    await show();
+    expect(await screen.findByRole('link', { name: 'Vaccination card' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Link a document' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Unlink/ })).toBeNull();
+  });
+
+  it('[US-043] [FR-117] "Upload and link" opens the upload dialog for this pet', async () => {
+    routeDocs(record());
+    const user = userEvent.setup();
+    await show();
+    await user.click(await screen.findByRole('button', { name: 'Upload and link' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Upload a document and link it' });
+    expect(await within(dialog).findByRole('checkbox', { name: 'Rex' })).toBeChecked();
+  });
+
+  it('[US-058] [FR-175] [FR-176] the vet card shows the contact with call and email actions', async () => {
+    routeDocs(
+      record({
+        vetContact: {
+          contactId: '01JAAAAAAAAAAAAAAAAAAAAA21',
+          clinicName: 'Clinique du Parc',
+          vetName: 'Dr Martin',
+          phoneE164: '+33478000000',
+          email: 'clinique@example.org',
+          emergency: true,
+        },
+      }),
+    );
+    const { container } = await show();
+    const card = (
+      await screen.findByRole('heading', { name: 'Clinique du Parc – Dr Martin' })
+    ).closest('article')!;
+    expect(within(card).getByText('Emergency')).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: /Call/ })).toHaveAttribute(
+      'href',
+      'tel:+33478000000',
+    );
+    expect(within(card).getByRole('link', { name: /Email/ })).toHaveAttribute(
+      'href',
+      'mailto:clinique@example.org',
+    );
+    expect(within(card).getByRole('link', { name: 'View contact' })).toHaveAttribute(
+      'href',
+      '/app/contacts/01JAAAAAAAAAAAAAAAAAAAAA21',
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-058] [FR-176] a deleted contact (no vetContact) shows no vet card', async () => {
+    routeDocs(record({ vetName: 'Dr Martin' }));
+    await show();
+    await screen.findByText('No reminder');
+    expect(screen.queryByRole('heading', { name: 'Vet', level: 2 })).toBeNull();
   });
 });

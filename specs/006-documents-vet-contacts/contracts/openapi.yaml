@@ -435,7 +435,11 @@ paths:
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: 'Unknown pet (`NOT_FOUND`), or a contact that is not the caller''s or does not exist (`NOT_FOUND` with `details.reason: contact_not_found`).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -703,7 +707,7 @@ components:
         recordId: { $ref: '#/components/schemas/Id26' }
         category: { type: string, enum: [vaccination, antiparasitic, medication, visit, condition] }
         date: { $ref: '#/components/schemas/LocalDate' }
-        title: { type: string, description: Rendered like the 005 timeline title, in the account language. }
+        title: { type: string, description: 'Rendered like the 005 timeline title, in the account language.' }
     DocumentView:
       allOf:
         - $ref: '#/components/schemas/DocumentListItem'
@@ -745,7 +749,7 @@ components:
       required: [n, url, width, height]
       properties:
         n: { type: integer, minimum: 1, maximum: 20 }
-        url: { type: string, format: uri, description: Presigned GET of `pages/<n>.webp`, valid 300 s. }
+        url: { type: string, format: uri, description: 'Presigned GET of `pages/<n>.webp`, valid 300 s.' }
         width: { type: integer, minimum: 1 }
         height: { type: integer, minimum: 1 }
     ViewerUrls:
@@ -864,7 +868,7 @@ components:
       required: [contactId]
       properties:
         contactId:
-          description: 'A contact of the caller (issue `contact_not_found`), or null to clear.'
+          description: 'A contact of the caller, or null to clear. A foreign or unknown contact answers 404 `NOT_FOUND` with `details.reason: contact_not_found` (not a 400 issue).'
           oneOf:
             - $ref: '#/components/schemas/Id26'
             - type: 'null'
@@ -879,14 +883,30 @@ components:
     RecordVetContactField:
       description: |
         Added to the create and patch bodies of the record categories vaccination, antiparasitic, medication
-        (prescriber) and visit (completed and planned). Patch: nullable to clear. Issue `contact_not_found` when
-        the contact is not the caller's. The free texts (`vetName`, `clinic`, `prescriber`) stay the history.
+        (prescriber) and visit (completed and planned). Create: not nullable (null is refused); the patch variant
+        is `RecordVetContactPatchField`. Issue `contact_not_found` when the contact is not the caller's. The free
+        texts (`vetName`, `clinic`, `prescriber`) stay the history.
+      type: object
+      properties:
+        vetContactId: { $ref: '#/components/schemas/Id26' }
+    RecordVetContactPatchField:
+      description: |
+        Patch variant of `RecordVetContactField` (record categories vaccination, antiparasitic, medication and
+        visit): `vetContactId` is nullable, null clears the link. Issue `contact_not_found` when the contact is
+        not the caller's.
       type: object
       properties:
         vetContactId:
           oneOf:
             - $ref: '#/components/schemas/Id26'
             - type: 'null'
+    RecordViewVetContactField:
+      description: |
+        Optional `RecordView.vetContactId`: the stored link to the contact (005 `RecordView`), read by the web
+        form next to the resolved `RecordView.vetContact`.
+      type: object
+      properties:
+        vetContactId: { $ref: '#/components/schemas/Id26' }
     RecordDocumentSummary:
       description: 'Item of `RecordView.documents` (005 `DocumentLink`), newest link first. Only `docId` is required, so 005 payloads stay valid.'
       type: object
@@ -941,6 +961,15 @@ components:
         - PAYLOAD_TOO_LARGE
         - SERVICE_UNAVAILABLE
         - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
         - LIMIT_REACHED
         - RESOURCE_READ_ONLY
     ValidationIssue:
@@ -957,7 +986,7 @@ components:
         code:
           type: string
           description: |
-            Zod issue codes, plus the 006 refine codes: empty_file, file_too_large, too_many_files,
+            Zod issue codes, plus the 006 refine codes: required, too_long, empty_file, file_too_large, too_many_files,
             too_many_pets, duplicate_pet, invalid_type, duplicate_type, ids_exclusive, date_in_future,
             out_of_range, invalid_characters, name_required, invalid_phone, invalid_email, invalid_url,
             contact_not_found, invalid_id, invalid_date, no_changes.
@@ -979,7 +1008,8 @@ components:
               items: { $ref: '#/components/schemas/ValidationIssue' }
             reason:
               type: string
-              enum: [pet_not_active, document_not_available, document_deleting]
+              description: '`RESOURCE_READ_ONLY` reasons, and `contact_not_found` on a `NOT_FOUND` (primary vet with a foreign or unknown contact).'
+              enum: [pet_not_active, document_not_available, document_deleting, contact_not_found]
             limit:
               type: string
               enum: [storage_quota, links_per_record, links_per_document, contacts]

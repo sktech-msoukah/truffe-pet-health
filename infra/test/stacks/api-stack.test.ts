@@ -21,6 +21,12 @@ import {
   ACCOUNT_SENSITIVE_THROTTLE,
   PETS_ROUTES,
   PETS_TABLE_ACTIONS,
+  CONTACTS_ROUTES,
+  CONTACTS_TABLE_ACTIONS,
+  DOCUMENTS_ROUTES,
+  DOCUMENTS_TABLE_ACTIONS,
+  DOCUMENT_UPLOAD_ROUTE_KEY,
+  DOCUMENT_UPLOAD_THROTTLE,
   RECORDS_ROUTES,
   RECORDS_TABLE_ACTIONS,
   REMINDERS_ROUTES,
@@ -111,6 +117,8 @@ function commonSuite(template: Template, env: Env): void {
         ...REMINDERS_ROUTES.map((r) => r.method + ' ' + r.path),
         'GET /v1/dashboard',
         ...RECORDS_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...DOCUMENTS_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...CONTACTS_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [
@@ -846,6 +854,178 @@ function commonSuite(template: Template, env: Env): void {
     // api-reminders: unchanged (table + GSI1 only, no S3/KMS).
     const rem = JSON.stringify(statementsOfFunction('RemindersFunction'));
     expect(rem).not.toMatch(/s3:|kms:|LSI2/);
+  });
+
+  it('[NFR-009] [NFR-013] 006: api-documents (10) and api-contacts (6) routes equal the contract, every one on the JWT authorizer', () => {
+    const contract = readFileSync(
+      new URL('../../../specs/006-documents-vet-contacts/contracts/openapi.yaml', import.meta.url),
+      'utf8',
+    );
+    const expected: string[] = [];
+    let path = '';
+    for (const line of contract.split(/\r?\n/)) {
+      const p = /^ {2}(\/[^:]+):\s*$/.exec(line);
+      if (p) path = p[1]!;
+      const m = /^ {4}(get|post|put|patch|delete):\s*$/.exec(line);
+      if (m && path !== '') expected.push(m[1]!.toUpperCase() + ' /v1' + path);
+    }
+    const actual = [...DOCUMENTS_ROUTES, ...CONTACTS_ROUTES].map((r) => r.method + ' ' + r.path);
+    expect(DOCUMENTS_ROUTES).toHaveLength(10);
+    expect(CONTACTS_ROUTES).toHaveLength(6);
+    expect([...actual].sort()).toEqual([...expected].sort());
+    const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
+      (r) => r.Properties as Json,
+    );
+    for (const key of actual) {
+      const found = routes.filter((r) => r.RouteKey === key);
+      expect(found, key).toHaveLength(1);
+      expect(found[0]!.AuthorizationType, key).toBe('JWT');
+      expect(found[0]!.AuthorizerId, key).toBeDefined();
+    }
+    // Each function owns its own routes (no route of one integration on the other).
+    const integrationOf = (key: string): string =>
+      JSON.stringify(routes.find((r) => r.RouteKey === key)!.Target);
+    for (const { method, path: pth } of DOCUMENTS_ROUTES)
+      expect(integrationOf(method + ' ' + pth)).toContain('DocumentsIntegration');
+    for (const { method, path: pth } of CONTACTS_ROUTES)
+      expect(integrationOf(method + ' ' + pth)).toContain('ContactsIntegration');
+    template.hasOutput('DocumentsApiFunctionName', {});
+    template.hasOutput('ContactsApiFunctionName', {});
+  });
+
+  it('[NFR-011] POST /v1/documents/uploads is throttled 2/5 and is the only document or contact route with its own throttle', () => {
+    const settings = props(template, 'AWS::ApiGatewayV2::Stage').RouteSettings as Record<
+      string,
+      Json
+    >;
+    expect(DOCUMENT_UPLOAD_ROUTE_KEY).toBe('POST /v1/documents/uploads');
+    expect(settings[DOCUMENT_UPLOAD_ROUTE_KEY]).toEqual({
+      ThrottlingRateLimit: DOCUMENT_UPLOAD_THROTTLE.rateLimit,
+      ThrottlingBurstLimit: DOCUMENT_UPLOAD_THROTTLE.burstLimit,
+    });
+    expect(DOCUMENT_UPLOAD_THROTTLE).toEqual({ rateLimit: 2, burstLimit: 5 });
+    expect(
+      Object.keys(settings).filter((k) => k.includes('/documents') || k.includes('/contacts')),
+    ).toEqual([DOCUMENT_UPLOAD_ROUTE_KEY]);
+  });
+
+  it('[NFR-001] api-documents: 512 MB / 10 s, arm64, Node 22, X-Ray, env; api-contacts: 512 MB / 10 s, no bucket env', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'truffe-pet-health-' + env + '-api-documents',
+      Runtime: 'nodejs22.x',
+      Architectures: ['arm64'],
+      MemorySize: 512,
+      Timeout: 10,
+      TracingConfig: { Mode: 'Active' },
+      Environment: {
+        Variables: Match.objectLike({
+          MAIN_TABLE_NAME: Match.anyValue(),
+          DOCUMENTS_BUCKET: Match.anyValue(),
+          APP_ENV: env,
+          POWERTOOLS_SERVICE_NAME: 'api-documents',
+        }),
+      },
+    });
+    const contacts = Object.values(template.findResources('AWS::Lambda::Function')).find(
+      (r) => (r.Properties as Json).FunctionName === 'truffe-pet-health-' + env + '-api-contacts',
+    )!.Properties as Json;
+    expect(contacts.Runtime).toBe('nodejs22.x');
+    expect(contacts.Architectures).toEqual(['arm64']);
+    expect(contacts.MemorySize).toBe(512);
+    expect(contacts.Timeout).toBe(10);
+    expect(contacts.TracingConfig).toEqual({ Mode: 'Active' });
+    const vars = (contacts.Environment as { Variables: Record<string, unknown> }).Variables;
+    expect(vars.MAIN_TABLE_NAME).toBeDefined();
+    expect(vars.DOCUMENTS_BUCKET).toBeUndefined();
+    expect(vars.POWERTOOLS_SERVICE_NAME).toBe('api-contacts');
+  });
+
+  it('[NFR-013] [NFR-014] [NFR-012] api-documents grants exact (D21): table + LSI1 only, PutObject on uploads/*/docs/*, GetObject on vault/*, deletes on both, KMS via S3, both HMAC keys; nothing else', () => {
+    const statements = statementsOfFunction('DocumentsFunction');
+    const json = JSON.stringify(statements);
+    const byAction = (action: string): typeof statements =>
+      statements.filter((st) => [st.Action].flat().includes(action));
+    // DynamoDB
+    const main = byAction('dynamodb:GetItem');
+    expect(main).toHaveLength(1);
+    expect([main[0]!.Action].flat().sort()).toEqual([...DOCUMENTS_TABLE_ACTIONS].sort());
+    // F-1 (iam-reconciliation): BatchWriteItem is used only by the pet purge, never by api-documents
+    expect([main[0]!.Action].flat()).not.toContain('dynamodb:BatchWriteItem');
+    expect(json).not.toContain('dynamodb:BatchWriteItem');
+    const tableResources = main[0]!.Resource as unknown[];
+    expect(tableResources).toHaveLength(2);
+    expect(JSON.stringify(tableResources)).toContain('/index/LSI1');
+    expect(JSON.stringify(tableResources)).not.toMatch(/LSI2|GSI1|GSI2|\/index\/\*/);
+    // S3: one statement per action set, each on its prefixes only
+    const put = byAction('s3:PutObject');
+    expect(put).toHaveLength(1);
+    expect([put[0]!.Action].flat()).toEqual(['s3:PutObject']);
+    expect(JSON.stringify(put[0]!.Resource)).toContain('uploads/*/docs/*');
+    expect(JSON.stringify(put[0]!.Resource)).not.toMatch(/photos|vault/);
+    const get = byAction('s3:GetObject');
+    expect(get).toHaveLength(1);
+    expect([get[0]!.Action].flat()).toEqual(['s3:GetObject']);
+    expect(JSON.stringify(get[0]!.Resource)).toContain('/vault/*');
+    expect(JSON.stringify(get[0]!.Resource)).not.toContain('uploads');
+    const del = byAction('s3:DeleteObject');
+    expect(del).toHaveLength(1);
+    expect([del[0]!.Action].flat()).toEqual(['s3:DeleteObject']);
+    expect(JSON.stringify(del[0]!.Resource)).toContain('/vault/*');
+    expect(JSON.stringify(del[0]!.Resource)).toContain('uploads/*/docs/*');
+    expect(JSON.stringify(del[0]!.Resource)).not.toContain('photos');
+    // KMS via S3 only
+    const kms = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith('kms:')));
+    expect(kms).toHaveLength(1);
+    expect([kms[0]!.Action].flat().sort()).toEqual(['kms:Decrypt', 'kms:GenerateDataKey']);
+    expect(kms[0]!.Condition).toEqual({
+      StringEquals: { 'kms:ViaService': 's3.eu-west-1.amazonaws.com' },
+    });
+    // SSM
+    const ssm = JSON.stringify(byAction('ssm:GetParameter').map((st) => st.Resource));
+    expect(ssm).toContain('api/cursor-hmac-key');
+    expect(ssm).toContain('api/email-hmac-key');
+    // Assert-absent list (iam-precheck section 9)
+    expect(json).not.toMatch(
+      /dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*|TransactWriteItems|s3:\*|s3:PutObjectTagging|s3:DeleteObjectVersion|s3:GetObjectVersion|s3:ListBucket|s3:GetObjectTagging|ses:|cognito-idp:|lambda:InvokeFunction|states:/,
+    );
+  });
+
+  it('[NFR-013] api-contacts grants exact (D21): table + LSI1 + GSI1, no BatchWriteItem, email HMAC key only, no S3 and no KMS', () => {
+    const statements = statementsOfFunction('ContactsFunction');
+    const json = JSON.stringify(statements);
+    const main = statements.filter((st) => [st.Action].flat().includes('dynamodb:GetItem'));
+    expect(main).toHaveLength(1);
+    expect([main[0]!.Action].flat().sort()).toEqual([...CONTACTS_TABLE_ACTIONS].sort());
+    expect([main[0]!.Action].flat()).toContain('dynamodb:ConditionCheckItem');
+    // F-2 (iam-reconciliation): api-contacts has no BatchGetItem use (R-07)
+    expect([main[0]!.Action].flat()).not.toContain('dynamodb:BatchGetItem');
+    expect(json).not.toContain('dynamodb:BatchGetItem');
+    const resources = JSON.stringify(main[0]!.Resource);
+    expect(resources).toContain('/index/LSI1');
+    expect(resources).toContain('/index/GSI1');
+    expect(resources).not.toMatch(/LSI2|GSI2|\/index\/\*/);
+    expect(main[0]!.Resource as unknown[]).toHaveLength(3);
+    const ssm = JSON.stringify(
+      statements
+        .filter((st) => [st.Action].flat().includes('ssm:GetParameter'))
+        .map((st) => st.Resource),
+    );
+    expect(ssm).toContain('api/email-hmac-key');
+    expect(ssm).not.toContain('api/cursor-hmac-key');
+    expect(json).not.toMatch(
+      /dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*|dynamodb:BatchWriteItem|s3:|kms:|ses:|cognito-idp:|lambda:InvokeFunction|states:/,
+    );
+  });
+
+  it('[NFR-013] D1 api-records keeps no S3 and no KMS statement after 006, and its table grant is unchanged', () => {
+    const statements = statementsOfFunction('RecordsFunction');
+    expect(JSON.stringify(statements)).not.toMatch(/s3:|kms:/);
+    const main = statements.filter((st) => [st.Action].flat().includes('dynamodb:GetItem'));
+    expect([main[0]!.Action].flat().sort()).toEqual([...RECORDS_TABLE_ACTIONS].sort());
+    expect(main[0]!.Resource as unknown[]).toHaveLength(4);
+    // api-pets reads CONTACT# with its existing GetItem on the table; it gains no S3 action beyond 003.
+    const pets = JSON.stringify(statementsOfFunction('PetsFunction'));
+    expect(pets).not.toMatch(/\/vault\/|\/docs\//);
   });
 
   it('[FR-099] [FR-098] [FR-100] changed 001-003 grants: BatchWriteItem on api-pets and api-account; api-identity unchanged (Put/Update cover writeNotification)', () => {

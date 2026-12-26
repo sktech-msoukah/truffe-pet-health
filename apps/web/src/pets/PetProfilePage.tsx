@@ -33,6 +33,8 @@ import { ActiveCourses } from './components/ActiveCourses.tsx';
 import { DeletePetDialog } from './components/DeletePetDialog.tsx';
 import { LatestRecords } from './components/LatestRecords.tsx';
 import { OfflineNote } from './components/OfflineNote.tsx';
+import { PetDocuments } from './components/PetDocuments.tsx';
+import { PrimaryVetCard } from './components/PrimaryVetCard.tsx';
 import { VaccinationStatus } from './components/VaccinationStatus.tsx';
 import '../styles/pets.css';
 
@@ -610,6 +612,13 @@ function ProfileBody({
       <VaccinationStatus petId={pet.petId} />
       <ActiveCourses petId={pet.petId} />
       <LatestRecords petId={pet.petId} readOnly={derived.readOnly} />
+      <PetDocuments petId={pet.petId} petName={name} />
+      <PrimaryVetCard
+        petId={pet.petId}
+        petName={name}
+        primaryVetContactId={pet.primaryVetContactId}
+        readOnly={derived.readOnly}
+      />
       <div className="page-actions">
         {derived.readOnly ? null : (
           <Link to={`/app/pets/${encodeURIComponent(pet.petId)}/edit`} className="button">
