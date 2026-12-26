@@ -157,8 +157,12 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
 
     it('[005 S-1] sweep: ConditionCheckItem on the table (dose chain transaction); no Scan, PartiQL or TransactWriteItems action', () => {
       const statements = statementsOf(template, sweepName, 'x');
-      const dynamo = statements.filter((st) => actionsOf(st).some((a) => a.startsWith('dynamodb:')));
-      const withCheck = dynamo.filter((st) => actionsOf(st).includes('dynamodb:ConditionCheckItem'));
+      const dynamo = statements.filter((st) =>
+        actionsOf(st).some((a) => a.startsWith('dynamodb:')),
+      );
+      const withCheck = dynamo.filter((st) =>
+        actionsOf(st).includes('dynamodb:ConditionCheckItem'),
+      );
       expect(withCheck.length).toBeGreaterThan(0);
       expect(text(withCheck.map((st) => st.Resource))).toContain('FnGetAttTablesMain');
       const actions = dynamo.flatMap(actionsOf);

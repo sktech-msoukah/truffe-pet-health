@@ -45,7 +45,9 @@ test.describe('[US-024] [US-025] vaccination', () => {
     acceptCreates(session, petId);
     await openCreate(page, petId);
     // No validity end yet: only the hint.
-    await expect(page.getByText('Enter a “valid until” date to plan a booster reminder.')).toBeVisible();
+    await expect(
+      page.getByText('Enter a “valid until” date to plan a booster reminder.'),
+    ).toBeVisible();
     await page.getByLabel('Rabies', { exact: true }).check();
     const until = shiftDay(session.today, 300);
     await page.getByLabel('Valid until (optional)').fill(until);
@@ -66,7 +68,10 @@ test.describe('[US-024] [US-025] vaccination', () => {
     });
   });
 
-  test('[US-024] [FR-065] switching the booster off leaves it out of the body', async ({ page, backend }) => {
+  test('[US-024] [FR-065] switching the booster off leaves it out of the body', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -81,17 +86,25 @@ test.describe('[US-024] [US-025] vaccination', () => {
     expect(session.health.writes[0]?.body.booster).toBeUndefined();
   });
 
-  test('[US-024] [FR-065] a validity end in the past turns the booster off and says why', async ({ page, backend }) => {
+  test('[US-024] [FR-065] a validity end in the past turns the booster off and says why', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     await openCreate(page, rex?.petId ?? '');
     await page.getByLabel('Rabies', { exact: true }).check();
     await page.getByLabel('Valid until (optional)').fill(shiftDay(session.today, -10));
-    await expect(page.getByText('This date has passed: the reminder would be overdue straight away.')).toBeVisible();
+    await expect(
+      page.getByText('This date has passed: the reminder would be overdue straight away.'),
+    ).toBeVisible();
     await expect(page.getByRole('switch', { name: 'Remind me of the booster' })).not.toBeChecked();
   });
 
-  test('[US-024] [FR-062] saving without a disease shows the error summary on the field', async ({ page, backend }) => {
+  test('[US-024] [FR-062] saving without a disease shows the error summary on the field', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     await openCreate(page, rex?.petId ?? '');
@@ -103,7 +116,10 @@ test.describe('[US-024] [US-025] vaccination', () => {
 });
 
 test.describe('[US-026] [US-027] antiparasitic', () => {
-  test('[US-026] [FR-068] the recurrence is empty by default and is sent only when asked', async ({ page, backend }) => {
+  test('[US-026] [FR-068] the recurrence is empty by default and is sent only when asked', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -129,7 +145,10 @@ test.describe('[US-026] [US-027] antiparasitic', () => {
     });
   });
 
-  test('[US-026] [FR-068] without repetition the body carries no recurrence nor reminder', async ({ page, backend }) => {
+  test('[US-026] [FR-068] without repetition the body carries no recurrence nor reminder', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -152,7 +171,9 @@ test.describe('[US-026] [US-027] antiparasitic', () => {
     const [rex, miso] = addPets(session, 2);
     await openCreate(page, miso?.petId ?? '');
     await page.getByLabel('Category').selectOption('antiparasitic');
-    await expect(page.getByLabel('Type of treatment').locator('option[value="echinococcus"]')).toHaveCount(0);
+    await expect(
+      page.getByLabel('Type of treatment').locator('option[value="echinococcus"]'),
+    ).toHaveCount(0);
     await openCreate(page, rex?.petId ?? '');
     await page.getByLabel('Category').selectOption('antiparasitic');
     await page.getByLabel('Type of treatment').selectOption('echinococcus');
@@ -165,7 +186,10 @@ test.describe('[US-026] [US-027] antiparasitic', () => {
     await checkPage(page);
   });
 
-  test('[US-026] [FR-069] a vet-given echinococcus treatment shows no owner warning', async ({ page, backend }) => {
+  test('[US-026] [FR-069] a vet-given echinococcus treatment shows no owner warning', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     await openCreate(page, rex?.petId ?? '');
@@ -190,7 +214,9 @@ test.describe('[US-027] medication course', () => {
     await page.getByLabel(req('Medication')).fill('Amoxicilline');
     const dosage = '1/2 tablet  twice a day, with food ';
     await page.getByLabel('Dosage as prescribed').fill(dosage);
-    await expect(page.getByText('Dosage as prescribed by your vet. Truffe does not check or calculate doses.')).toBeVisible();
+    await expect(
+      page.getByText('Dosage as prescribed by your vet. Truffe does not check or calculate doses.'),
+    ).toBeVisible();
     await page.getByLabel('Times 1').fill('08:00');
     await page.getByRole('button', { name: 'Add a time' }).click();
     await page.getByLabel('Times 2').fill('20:00');
@@ -207,7 +233,10 @@ test.describe('[US-027] medication course', () => {
     expect(session.health.writes[0]?.body.start).toBeTruthy();
   });
 
-  test('[US-027] [FR-070] every-N-hours and weekday schedules show their own fields', async ({ page, backend }) => {
+  test('[US-027] [FR-070] every-N-hours and weekday schedules show their own fields', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -232,7 +261,10 @@ test.describe('[US-027] medication course', () => {
     await expect(page.getByLabel('Times 1')).toBeVisible();
   });
 
-  test('[US-027] [FR-070] a schedule without a time is refused on the field', async ({ page, backend }) => {
+  test('[US-027] [FR-070] a schedule without a time is refused on the field', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     await openCreate(page, rex?.petId ?? '');
@@ -246,7 +278,10 @@ test.describe('[US-027] medication course', () => {
 });
 
 test.describe('[US-028] [US-029] visits and conditions', () => {
-  test('[US-028] [FR-075] [FR-076] a planned appointment is sent with its reminder leads', async ({ page, backend }) => {
+  test('[US-028] [FR-075] [FR-076] a planned appointment is sent with its reminder leads', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -262,7 +297,11 @@ test.describe('[US-028] [US-029] visits and conditions', () => {
     await save(page).click();
     await expect(page).toHaveURL(new RegExp(`/records/${rid(20)}$`));
     expect(session.health.writes[0]?.body).toMatchObject({
-      category: 'visit', status: 'planned', date, visitType: 'check_up', vetName: 'Dr Martin',
+      category: 'visit',
+      status: 'planned',
+      date,
+      visitType: 'check_up',
+      vetName: 'Dr Martin',
     });
     expect(session.health.writes[0]?.body.reminder).toBeTruthy();
   });
@@ -276,7 +315,14 @@ test.describe('[US-028] [US-029] visits and conditions', () => {
     const petId = rex?.petId ?? '';
     session.health.onWrite = (w) =>
       w.method === 'POST'
-        ? { status: 400, body: { code: 'VALIDATION_FAILED', message: 'errors.validation', details: { issues: [{ path: 'date', code: 'date_in_past' }] } } }
+        ? {
+            status: 400,
+            body: {
+              code: 'VALIDATION_FAILED',
+              message: 'errors.validation',
+              details: { issues: [{ path: 'date', code: 'date_in_past' }] },
+            },
+          }
         : undefined;
     await openCreate(page, petId);
     await page.getByLabel('Category').selectOption('visit');
@@ -310,13 +356,20 @@ test.describe('[US-028] [US-029] visits and conditions', () => {
     await save(page).click();
     await expect(page).toHaveURL(new RegExp(`/records/${rid(20)}$`));
     expect(session.health.writes[0]?.body).toMatchObject({
-      category: 'condition', name: 'Allergie au poulet', conditionType: 'allergy', since: '2025-03', status: 'active',
+      category: 'condition',
+      name: 'Allergie au poulet',
+      conditionType: 'allergy',
+      since: '2025-03',
+      status: 'active',
     });
   });
 });
 
 test.describe('[US-024] [FR-064] future-date offers', () => {
-  test('[US-024] [FR-064] a future vaccination date is refused with the offers; nothing is sent', async ({ page, backend }) => {
+  test('[US-024] [FR-064] a future vaccination date is refused with the offers; nothing is sent', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
@@ -327,14 +380,19 @@ test.describe('[US-024] [FR-064] future-date offers', () => {
     await save(page).click();
     const warning = page.getByText('This date is in the future');
     await expect(warning).toBeVisible();
-    await expect(page.getByText('A vaccination or treatment cannot be recorded before it happens.')).toBeVisible();
+    await expect(
+      page.getByText('A vaccination or treatment cannot be recorded before it happens.'),
+    ).toBeVisible();
     expect(session.health.writes).toHaveLength(0);
     await expectNoAxeViolations(page, { pageStaysInUse: true });
     await page.getByRole('button', { name: 'Create a reminder' }).click();
     await expect(page).toHaveURL(new RegExp(`/app/reminders/new\\?petId=${petId}&date=${date}`));
   });
 
-  test('[US-024] [FR-064] "Plan an appointment" turns the form into a planned visit', async ({ page, backend }) => {
+  test('[US-024] [FR-064] "Plan an appointment" turns the form into a planned visit', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     await openCreate(page, rex?.petId ?? '');
@@ -355,20 +413,34 @@ test.describe('[US-030] [FR-213] edit', () => {
     session.health.records.set(
       rid(4),
       recordBase(petId, 4, 'vaccination', {
-        date: shiftDay(session.today, -100), valences: ['rabies'], product: 'Nobivac', vetName: 'Dr Martin',
-        clinic: 'Clinique du Parc', version: 4,
+        date: shiftDay(session.today, -100),
+        valences: ['rabies'],
+        product: 'Nobivac',
+        vetName: 'Dr Martin',
+        clinic: 'Clinique du Parc',
+        version: 4,
       }),
     );
   }
 
-  test('[US-030] [FR-213] clearing an optional field sends null (R-16) with If-Match', async ({ page, backend }) => {
+  test('[US-030] [FR-213] clearing an optional field sends null (R-16) with If-Match', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
     seedVaccination(session, petId);
     session.health.onWrite = (w) =>
       w.method === 'PATCH'
-        ? { status: 200, body: recordBase(petId, 4, 'vaccination', { valences: ['rabies'], product: 'Nobivac', version: 5 }) }
+        ? {
+            status: 200,
+            body: recordBase(petId, 4, 'vaccination', {
+              valences: ['rabies'],
+              product: 'Nobivac',
+              version: 5,
+            }),
+          }
         : undefined;
     await page.goto(`/app/pets/${petId}/records/${rid(4)}/edit`);
     await expect(page.getByRole('heading', { level: 1, name: 'Edit the record' })).toBeVisible();
@@ -392,15 +464,22 @@ test.describe('[US-030] [FR-213] edit', () => {
     const petId = rex?.petId ?? '';
     seedVaccination(session, petId);
     const current = recordBase(petId, 4, 'vaccination', {
-      date: shiftDay(session.today, -100), valences: ['rabies'], product: 'Changed elsewhere', vetName: 'Dr Martin',
-      clinic: 'Clinique du Parc', version: 5,
+      date: shiftDay(session.today, -100),
+      valences: ['rabies'],
+      product: 'Changed elsewhere',
+      vetName: 'Dr Martin',
+      clinic: 'Clinique du Parc',
+      version: 5,
     });
     let attempts = 0;
     session.health.onWrite = (w) => {
       if (w.method !== 'PATCH') return undefined;
       attempts += 1;
       return attempts === 1
-        ? { status: 409, body: { code: 'VERSION_CONFLICT', message: 'errors.conflict', details: { current } } }
+        ? {
+            status: 409,
+            body: { code: 'VERSION_CONFLICT', message: 'errors.conflict', details: { current } },
+          }
         : { status: 200, body: { ...current, version: 6 } };
     };
     await page.goto(`/app/pets/${petId}/records/${rid(4)}/edit`);
@@ -427,11 +506,17 @@ test.describe('[US-030] [FR-213] edit', () => {
     const petId = rex?.petId ?? '';
     seedVaccination(session, petId);
     const current = recordBase(petId, 4, 'vaccination', {
-      date: shiftDay(session.today, -100), valences: ['rabies'], product: 'Changed elsewhere', version: 5,
+      date: shiftDay(session.today, -100),
+      valences: ['rabies'],
+      product: 'Changed elsewhere',
+      version: 5,
     });
     session.health.onWrite = (w) =>
       w.method === 'PATCH'
-        ? { status: 409, body: { code: 'VERSION_CONFLICT', message: 'errors.conflict', details: { current } } }
+        ? {
+            status: 409,
+            body: { code: 'VERSION_CONFLICT', message: 'errors.conflict', details: { current } },
+          }
         : undefined;
     await page.goto(`/app/pets/${petId}/records/${rid(4)}/edit`);
     await page.getByLabel('Vaccine').fill('My product');
@@ -446,29 +531,42 @@ test.describe('[US-030] [FR-213] edit', () => {
     expect(session.health.writes).toHaveLength(1);
   });
 
-  test('[US-027] [FR-071] a course with recorded doses locks the schedule and the first day', async ({ page, backend }) => {
+  test('[US-027] [FR-071] a course with recorded doses locks the schedule and the first day', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     const petId = rex?.petId ?? '';
     session.health.records.set(
       rid(1),
       recordBase(petId, 1, 'medication', {
-        medication: 'Amoxicilline', dosageText: '1 tablet', start: shiftDay(session.today, -3),
-        schedule: { kind: 'times', times: ['08:00'] }, end: { ongoing: true },
+        medication: 'Amoxicilline',
+        dosageText: '1 tablet',
+        start: shiftDay(session.today, -3),
+        schedule: { kind: 'times', times: ['08:00'] },
+        end: { ongoing: true },
         course: { state: 'active', hasRecordedDoses: true },
       }),
     );
     await page.goto(`/app/pets/${petId}/records/${rid(1)}/edit`);
-    await expect(page.getByText('The schedule and the first day cannot change once a dose is recorded.')).toBeVisible();
+    await expect(
+      page.getByText('The schedule and the first day cannot change once a dose is recorded.'),
+    ).toBeVisible();
     await expect(page.getByLabel('First day')).toBeDisabled();
-    await expect(page.getByRole('link', { name: 'Stop this course and record a new one' })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Stop this course and record a new one' }),
+    ).toBeVisible();
     await checkPage(page);
   });
 });
 
 for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
   test.describe(`[NFR-022] [NFR-024] forms accessibility (${lang})`, () => {
-    test(`[NFR-022] every category form passes axe without horizontal scroll (${lang})`, async ({ page, backend }) => {
+    test(`[NFR-022] every category form passes axe without horizontal scroll (${lang})`, async ({
+      page,
+      backend,
+    }) => {
       const session = await signInWithHealth(page, backend, lang);
       const [rex] = addPets(session, 1);
       await page.goto(`/app/pets/${rex?.petId}/records/new`);

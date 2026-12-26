@@ -167,10 +167,7 @@ async function installOccurrenceActions(page: Page): Promise<OccurrenceMock> {
         : { occurrence, series: seriesDoc(petId, series) };
     return route.fulfill({ status: 200, headers: cors, body: JSON.stringify(payload) });
   };
-  await page.route(
-    new RegExp(`^${API_ORIGIN.replace(/[.]/g, '\\.')}/v1/occurrences/`),
-    handle,
-  );
+  await page.route(new RegExp(`^${API_ORIGIN.replace(/[.]/g, '\\.')}/v1/occurrences/`), handle);
   return state;
 }
 
@@ -209,14 +206,19 @@ export function dashItem(i: ItemInput): Record<string, unknown> {
     petId: i.petId,
     category:
       i.category ??
-      (i.kind === 'appointment' ? 'appointment' : i.kind === 'reminder' ? 'vaccination' : 'medication'),
+      (i.kind === 'appointment'
+        ? 'appointment'
+        : i.kind === 'reminder'
+          ? 'vaccination'
+          : 'medication'),
     title: i.title,
     dueDate: shiftDay(todayLocal(), i.dayOffset),
     state,
     version: 1,
     actions: i.actions ?? defaults[i.kind],
   };
-  if (i.kind !== 'course') item.occurrenceId = occId(Number(i.id.replace(/\D/g, '') || 1), i.seriesId);
+  if (i.kind !== 'course')
+    item.occurrenceId = occId(Number(i.id.replace(/\D/g, '') || 1), i.seriesId);
   if (i.time) item.dueTime = i.time;
   if (i.recordId) item.recordId = i.recordId;
   if (i.dosageText) item.dosageText = i.dosageText;

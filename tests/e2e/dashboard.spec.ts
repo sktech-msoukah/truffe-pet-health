@@ -28,14 +28,30 @@ async function seedFull(session: HealthSession, page: Page): Promise<{ petId: st
   const petId = rex?.petId ?? '';
   const other = miso?.petId ?? '';
   const dose = dashItem({
-    id: 'd1', kind: 'dose', petId, title: LONG, dayOffset: 0, time: '20:00',
-    recordId: rid(1), dosageText: DOSAGE,
+    id: 'd1',
+    kind: 'dose',
+    petId,
+    title: LONG,
+    dayOffset: 0,
+    time: '20:00',
+    recordId: rid(1),
+    dosageText: DOSAGE,
   });
   const visit = dashItem({
-    id: 'a2', kind: 'appointment', petId, title: 'Annual check', dayOffset: -1, time: '10:30', recordId: rid(2),
+    id: 'a2',
+    kind: 'appointment',
+    petId,
+    title: 'Annual check',
+    dayOffset: -1,
+    time: '10:30',
+    recordId: rid(2),
   });
   const reminder = dashItem({
-    id: 'r3', kind: 'reminder', petId, title: 'Rabies booster', dayOffset: -3,
+    id: 'r3',
+    kind: 'reminder',
+    petId,
+    title: 'Rabies booster',
+    dayOffset: -3,
   });
   session.dashboard.dashboard = {
     today: session.today,
@@ -49,8 +65,24 @@ async function seedFull(session: HealthSession, page: Page): Promise<{ petId: st
       {
         weekStart: session.today,
         items: [
-          dashItem({ id: 'w4', kind: 'appointment', petId, title: 'Dental check', dayOffset: 3, time: '09:00', recordId: rid(2) }),
-          dashItem({ id: 'w5', kind: 'course', petId, title: 'Amoxicilline', dayOffset: 2, doseCount: 14, recordId: rid(1) }),
+          dashItem({
+            id: 'w4',
+            kind: 'appointment',
+            petId,
+            title: 'Dental check',
+            dayOffset: 3,
+            time: '09:00',
+            recordId: rid(2),
+          }),
+          dashItem({
+            id: 'w5',
+            kind: 'course',
+            petId,
+            title: 'Amoxicilline',
+            dayOffset: 2,
+            doseCount: 14,
+            recordId: rid(1),
+          }),
         ],
       },
     ],
@@ -62,18 +94,35 @@ async function seedFull(session: HealthSession, page: Page): Promise<{ petId: st
 for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
   const L = {
     en: {
-      attention: 'Needs attention', pets: 'My pets', upcoming: 'Next 30 days', welcome: 'Welcome to Truffe',
-      addPet: 'Add a pet', count: '3 items need attention', rabies: 'Rabies validity: not computed yet',
-      nothing: 'Nothing planned for now.', week: 'Week of', courseDoses: 'Amoxicilline: 14 doses this week',
+      attention: 'Needs attention',
+      pets: 'My pets',
+      upcoming: 'Next 30 days',
+      welcome: 'Welcome to Truffe',
+      addPet: 'Add a pet',
+      count: '3 items need attention',
+      rabies: 'Rabies validity: not computed yet',
+      nothing: 'Nothing planned for now.',
+      week: 'Week of',
+      courseDoses: 'Amoxicilline: 14 doses this week',
       disc5: 'Dosage as prescribed by your vet. Truffe does not check or calculate doses.',
-      overdue: '2 overdue', question: 'Did this appointment take place?',
+      overdue: '2 overdue',
+      question: 'Did this appointment take place?',
     },
     fr: {
-      attention: 'À traiter', pets: 'Mes animaux', upcoming: '30 prochains jours', welcome: 'Bienvenue sur Truffe',
-      addPet: 'Ajouter un animal', count: '3 éléments à traiter', rabies: 'Validité de la rage : pas encore calculée',
-      nothing: 'Rien de prévu pour l’instant.', week: 'Semaine du', courseDoses: 'Amoxicilline : 14 prises cette semaine',
-      disc5: 'Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses.',
-      overdue: '2 en retard', question: 'Ce rendez-vous a-t-il eu lieu ?',
+      attention: 'À traiter',
+      pets: 'Mes animaux',
+      upcoming: '30 prochains jours',
+      welcome: 'Bienvenue sur Truffe',
+      addPet: 'Ajouter un animal',
+      count: '3 éléments à traiter',
+      rabies: 'Validité de la rage : pas encore calculée',
+      nothing: 'Rien de prévu pour l’instant.',
+      week: 'Semaine du',
+      courseDoses: 'Amoxicilline : 14 prises cette semaine',
+      disc5:
+        'Posologie telle que prescrite par votre vétérinaire. Truffe ne vérifie ni ne calcule les doses.',
+      overdue: '2 en retard',
+      question: 'Ce rendez-vous a-t-il eu lieu ?',
     },
   }[lang];
 
@@ -86,7 +135,10 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
       session.dashboard.dashboard = { ...session.dashboard.dashboard, pets: [] };
       await page.goto('/app');
       await expect(page.getByRole('heading', { level: 2, name: L.welcome })).toBeVisible();
-      await expect(page.getByRole('link', { name: L.addPet })).toHaveAttribute('href', '/app/pets/new');
+      await expect(page.getByRole('link', { name: L.addPet })).toHaveAttribute(
+        'href',
+        '/app/pets/new',
+      );
       await expect(page.locator('a[href="/app/imports/new"]')).toBeVisible();
       await checkPage(page);
     });
@@ -102,12 +154,19 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
       await expect(page.getByRole('heading', { level: 2, name: L.pets })).toBeVisible();
       await expect(page.getByRole('heading', { level: 2, name: L.upcoming })).toBeVisible();
       // One card per pet: name, rabies slot (unknown in 005), overdue count, next items, link to the profile.
-      const rex = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Rex' }) });
+      const rex = page
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: 'Rex' }) });
       await expect(rex.getByText(L.rabies)).toBeVisible();
       await expect(rex.getByText(L.overdue)).toBeVisible();
       await expect(rex.locator('.dashboard-card__next-item')).toHaveCount(2);
-      await expect(rex.locator('a.dashboard-card__link')).toHaveAttribute('href', `/app/pets/${petId}`);
-      const miso = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Miso' }) });
+      await expect(rex.locator('a.dashboard-card__link')).toHaveAttribute(
+        'href',
+        `/app/pets/${petId}`,
+      );
+      const miso = page
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: 'Miso' }) });
       await expect(miso.getByText(L.nothing)).toBeVisible();
       // A dose shows its dosage verbatim with DISC-5 next to it; a long name must not overflow.
       const doseRow = page.locator('li.dashboard-item[data-kind="dose"]');
@@ -115,9 +174,13 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
       await expect(doseRow.getByText(L.disc5)).toBeVisible();
       await expect(doseRow.getByText(LONG)).toBeVisible();
       // The appointment shows the question; the week group lists the course once with its dose count.
-      await expect(page.locator('li.dashboard-item[data-kind="appointment"]').getByText(L.question)).toBeVisible();
+      await expect(
+        page.locator('li.dashboard-item[data-kind="appointment"]').getByText(L.question),
+      ).toBeVisible();
       await expect(page.locator('.dashboard-week').getByText(L.courseDoses)).toBeVisible();
-      await expect(page.locator('.dashboard-week').getByRole('heading', { name: new RegExp(L.week) })).toBeVisible();
+      await expect(
+        page.locator('.dashboard-week').getByRole('heading', { name: new RegExp(L.week) }),
+      ).toBeVisible();
       await checkPage(page);
     });
   });
@@ -135,22 +198,37 @@ test.describe('[US-018] [FR-043] quick actions', () => {
     await expect(group.getByRole('button', { name: 'Skipped' })).toBeVisible();
     await expect(group.getByRole('button', { name: 'Open course' })).toBeVisible();
     await group.getByRole('button', { name: 'Given' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Dose recorded as given.' })).toBeAttached();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Dose recorded as given.' }),
+    ).toBeAttached();
     expect(session.occurrences.callsTo('done')).toHaveLength(1);
     expect(session.occurrences.callsTo('done')[0]?.headers['idempotency-key']).toBeTruthy();
-    await page.getByRole('group', { name: `Actions for ${LONG}` }).getByRole('button', { name: 'Skipped' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Dose recorded as skipped.' })).toBeAttached();
+    await page
+      .getByRole('group', { name: `Actions for ${LONG}` })
+      .getByRole('button', { name: 'Skipped' })
+      .click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Dose recorded as skipped.' }),
+    ).toBeAttached();
     const skip = session.occurrences.callsTo('skip');
     expect(skip).toHaveLength(1);
     expect(skip[0]?.headers['if-match']).toContain('1');
   });
 
-  test('[US-018] [FR-043] a failed action shows an alert and keeps the item', async ({ page, backend }) => {
+  test('[US-018] [FR-043] a failed action shows an alert and keeps the item', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     await seedFull(session, page);
     session.occurrences.failNext = 503;
-    await page.getByRole('group', { name: `Actions for ${LONG}` }).getByRole('button', { name: 'Given' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'The action failed. Try again.' })).toBeVisible();
+    await page
+      .getByRole('group', { name: `Actions for ${LONG}` })
+      .getByRole('button', { name: 'Given' })
+      .click();
+    await expect(
+      page.getByRole('alert').filter({ hasText: 'The action failed. Try again.' }),
+    ).toBeVisible();
     await expect(page.locator('li.dashboard-item[data-kind="dose"]')).toBeVisible();
   });
 
@@ -161,13 +239,21 @@ test.describe('[US-018] [FR-043] quick actions', () => {
     const session = await signInWithHealth(page, backend);
     const { petId } = await seedFull(session, page);
     session.occurrences.donePrefill = {
-      petId, category: 'vaccination', date: session.today, title: 'Rabies booster',
+      petId,
+      category: 'vaccination',
+      date: session.today,
+      title: 'Rabies booster',
     };
-    await page.getByRole('group', { name: 'Actions for Rabies booster' }).getByRole('button', { name: 'Done' }).click();
+    await page
+      .getByRole('group', { name: 'Actions for Rabies booster' })
+      .getByRole('button', { name: 'Done' })
+      .click();
     await expect(page.getByText('Save to the health record?')).toBeVisible();
     await page.getByRole('button', { name: 'Prepare the entry' }).click();
     await expect(page).toHaveURL(new RegExp(`/app/pets/${petId}/records/new$`));
-    await expect(page.getByText('Prepared from your reminder “Rabies booster”. Check it, then save.')).toBeVisible();
+    await expect(
+      page.getByText('Prepared from your reminder “Rabies booster”. Check it, then save.'),
+    ).toBeVisible();
     await expect(page.getByLabel('Vaccine')).toHaveValue('Rabies booster');
   });
 
@@ -180,13 +266,24 @@ test.describe('[US-018] [FR-043] quick actions', () => {
     session.health.records.set(
       rid(2),
       recordBase(petId, 2, 'visit', {
-        status: 'planned', date: shiftDay(session.today, -1),
-        time: '10:30', visitType: 'check_up', reason: 'Annual check', vetName: 'Dr Martin', clinic: 'Clinique du Parc',
-        linkedReminders: [{ seriesId: rid(9), kind: 'appointment', state: 'active', managed: true }],
+        status: 'planned',
+        date: shiftDay(session.today, -1),
+        time: '10:30',
+        visitType: 'check_up',
+        reason: 'Annual check',
+        vetName: 'Dr Martin',
+        clinic: 'Clinique du Parc',
+        linkedReminders: [
+          { seriesId: rid(9), kind: 'appointment', state: 'active', managed: true },
+        ],
         version: 3,
       }),
     );
-    await page.getByRole('group', { name: 'Actions for Annual check' }).first().getByRole('button', { name: 'Yes' }).click();
+    await page
+      .getByRole('group', { name: 'Actions for Annual check' })
+      .first()
+      .getByRole('button', { name: 'Yes' })
+      .click();
     await expect(page).toHaveURL(new RegExp(`/app/pets/${petId}/records/${rid(2)}$`));
     const dialog = page.getByRole('dialog', { name: 'Confirm the visit' });
     await expect(dialog).toBeVisible();
@@ -196,17 +293,33 @@ test.describe('[US-018] [FR-043] quick actions', () => {
     await expect(dialog.getByLabel('Reason')).toHaveValue('Annual check');
   });
 
-  test('[US-018] [FR-043] No on a past appointment cancels it with the record version', async ({ page, backend }) => {
+  test('[US-018] [FR-043] No on a past appointment cancels it with the record version', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const { petId } = await seedFull(session, page);
     session.health.records.set(
       rid(2),
-      recordBase(petId, 2, 'visit', { status: 'planned', visitType: 'check_up', version: 3, time: '10:30' }),
+      recordBase(petId, 2, 'visit', {
+        status: 'planned',
+        visitType: 'check_up',
+        version: 3,
+        time: '10:30',
+      }),
     );
     session.health.onWrite = (w) =>
-      w.action === 'cancel' ? { status: 200, body: recordBase(petId, 2, 'visit', { status: 'cancelled', version: 4 }) } : undefined;
-    await page.getByRole('group', { name: 'Actions for Annual check' }).first().getByRole('button', { name: 'No' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Appointment cancelled.' })).toBeAttached();
+      w.action === 'cancel'
+        ? { status: 200, body: recordBase(petId, 2, 'visit', { status: 'cancelled', version: 4 }) }
+        : undefined;
+    await page
+      .getByRole('group', { name: 'Actions for Annual check' })
+      .first()
+      .getByRole('button', { name: 'No' })
+      .click();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Appointment cancelled.' }),
+    ).toBeAttached();
     expect(session.health.writes).toHaveLength(1);
     expect(session.health.writes[0]?.headers['if-match']).toContain('3');
   });
@@ -214,18 +327,34 @@ test.describe('[US-018] [FR-043] quick actions', () => {
   test('[US-018] [FR-043] Open course goes to the record', async ({ page, backend }) => {
     const session = await signInWithHealth(page, backend);
     const { petId } = await seedFull(session, page);
-    session.health.records.set(rid(1), recordBase(petId, 1, 'medication', { medication: LONG, dosageText: DOSAGE, start: session.today }));
-    await page.getByRole('group', { name: `Actions for ${LONG}` }).getByRole('button', { name: 'Open course' }).click();
+    session.health.records.set(
+      rid(1),
+      recordBase(petId, 1, 'medication', {
+        medication: LONG,
+        dosageText: DOSAGE,
+        start: session.today,
+      }),
+    );
+    await page
+      .getByRole('group', { name: `Actions for ${LONG}` })
+      .getByRole('button', { name: 'Open course' })
+      .click();
     await expect(page).toHaveURL(new RegExp(`/app/pets/${petId}/records/${rid(1)}$`));
   });
 });
 
 test.describe('[US-018] error state', () => {
-  test('[US-018] [NFR-022] a failed load shows the error with a retry that recovers', async ({ page, backend }) => {
+  test('[US-018] [NFR-022] a failed load shows the error with a retry that recovers', async ({
+    page,
+    backend,
+  }) => {
     const session = await signInWithHealth(page, backend);
     const [rex] = addPets(session, 1);
     session.dashboard.dashboard = {
-      today: session.today, hasArchivedPets: false, needsAttention: [], upcoming: [],
+      today: session.today,
+      hasArchivedPets: false,
+      needsAttention: [],
+      upcoming: [],
       pets: [{ petId: rex?.petId ?? '', rabies: { status: 'unknown' }, overdueCount: 0, next: [] }],
     };
     // Always 503 (the client retries) until the flag is cleared.
@@ -234,12 +363,17 @@ test.describe('[US-018] error state', () => {
       if (route.request().method() === 'OPTIONS' || !down) return route.fallback();
       return route.fulfill({
         status: 503,
-        headers: { 'access-control-allow-origin': route.request().headers().origin ?? '*', 'content-type': 'application/json' },
+        headers: {
+          'access-control-allow-origin': route.request().headers().origin ?? '*',
+          'content-type': 'application/json',
+        },
         body: JSON.stringify({ code: 'SERVICE_UNAVAILABLE', message: 'errors.serviceUnavailable' }),
       });
     });
     await page.goto('/app');
-    await expect(page.getByText('Your home could not be loaded. Check your connection and try again.')).toBeVisible();
+    await expect(
+      page.getByText('Your home could not be loaded. Check your connection and try again.'),
+    ).toBeVisible();
     await checkPage(page);
     down = false;
     await page.getByRole('button', { name: 'Try again' }).click();
@@ -248,7 +382,11 @@ test.describe('[US-018] error state', () => {
 });
 
 test.describe('[NFR-002] layout stability', () => {
-  test('[NFR-002] [US-018] CLS stays within 0.1 with 3 pets and 20 items', async ({ page, backend, browserName }) => {
+  test('[NFR-002] [US-018] CLS stays within 0.1 with 3 pets and 20 items', async ({
+    page,
+    backend,
+    browserName,
+  }) => {
     test.skip(browserName !== 'chromium', 'Layout-shift entries exist in Chromium only');
     await observeLayoutShift(page);
     const session = await signInWithHealth(page, backend);
@@ -256,14 +394,25 @@ test.describe('[NFR-002] layout stability', () => {
     const items = Array.from({ length: 20 }, (_, i) => {
       const petId = pets[i % 3]?.petId ?? '';
       return dashItem({
-        id: `x${i + 1}`, kind: i % 3 === 0 ? 'dose' : i % 3 === 1 ? 'reminder' : 'appointment', petId,
-        title: i % 3 === 0 ? LONG : `Item number ${i + 1}`, dayOffset: i < 12 ? -((i % 4) + 1) : 0,
-        time: '08:30', recordId: rid(10 + i), dosageText: i % 3 === 0 ? DOSAGE : undefined,
+        id: `x${i + 1}`,
+        kind: i % 3 === 0 ? 'dose' : i % 3 === 1 ? 'reminder' : 'appointment',
+        petId,
+        title: i % 3 === 0 ? LONG : `Item number ${i + 1}`,
+        dayOffset: i < 12 ? -((i % 4) + 1) : 0,
+        time: '08:30',
+        recordId: rid(10 + i),
+        dosageText: i % 3 === 0 ? DOSAGE : undefined,
       });
     });
     session.dashboard.dashboard = {
-      today: session.today, hasArchivedPets: false,
-      pets: pets.map((p, i) => ({ petId: p.petId, rabies: { status: 'unknown' }, overdueCount: 3, next: items.filter((_, k) => k % 3 === i).slice(0, 3) })),
+      today: session.today,
+      hasArchivedPets: false,
+      pets: pets.map((p, i) => ({
+        petId: p.petId,
+        rabies: { status: 'unknown' },
+        overdueCount: 3,
+        next: items.filter((_, k) => k % 3 === i).slice(0, 3),
+      })),
       needsAttention: items,
       upcoming: [{ weekStart: session.today, items: items.slice(0, 5) }],
     };

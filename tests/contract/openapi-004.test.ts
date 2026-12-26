@@ -210,7 +210,9 @@ describe('openapi 004 component schemas vs Zod [NFR-032]', () => {
         unrepresentable: 'any',
       }) as Json;
       const contract = flatten(schemas[name]);
-      const expectedProps = [...new Set([...contract.props, ...(FIELDS_ADDED_BY_005[name] ?? [])])].sort();
+      const expectedProps = [
+        ...new Set([...contract.props, ...(FIELDS_ADDED_BY_005[name] ?? [])]),
+      ].sort();
       expect(
         Object.keys((generated.properties as Json | undefined) ?? {}).sort(),
         `${name} props (004 contract + 005 additions)`,
@@ -407,7 +409,8 @@ describe('openapi 004 routes vs router, API stack and PUBLIC_ROUTES [NFR-032] [N
 
   it('[NFR-032] the 005 contract documents every field allowed by FIELDS_ADDED_BY_005', () => {
     const changes = asObj(
-      asObj(asObj(openapi005.components, 'components (005)').schemas, 'schemas (005)').ChangesTo004Schemas,
+      asObj(asObj(openapi005.components, 'components (005)').schemas, 'schemas (005)')
+        .ChangesTo004Schemas,
       'ChangesTo004Schemas',
     );
     const doc = typeof changes.description === 'string' ? changes.description : '';

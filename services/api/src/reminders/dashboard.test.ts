@@ -1,6 +1,6 @@
 // Tests of the dashboard read [US-018] [US-019] [FR-042] [FR-043] [FR-044] [FR-045] [FR-071] [FR-076] [NFR-001]
 // [NFR-023] (CL-16, CL-17; AP-18).
- 
+
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DynamoDBDocumentClient,
@@ -424,9 +424,7 @@ describe('GET /v1/dashboard route', () => {
         input.Key.SK === 'PROFILE' ? { Item: profile() } : {},
       );
     const handler = withPlatform(getDashboardRoute);
-    const res = asStructured(
-      await handler(jwtEvent({ path: '/v1/dashboard' }), lambdaContext()),
-    );
+    const res = asStructured(await handler(jwtEvent({ path: '/v1/dashboard' }), lambdaContext()));
     expect(res.statusCode).toBe(200);
     expect(DashboardResponseSchema.safeParse(bodyOf(res)).success).toBe(true);
   });
