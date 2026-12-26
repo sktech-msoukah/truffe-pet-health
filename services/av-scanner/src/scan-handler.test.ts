@@ -600,6 +600,24 @@ describe('[PLT-05] [PFR-009] [PFR-019] scan handler: review fixes (CR-02, CR-03,
     expect(publishedDetails()[0]).toMatchObject({ status: 'infected' });
   });
 
+  it('[PFR-009] R-17: an encrypted verdict is tagged infected and published, but records no metric', async () => {
+    serveDefinitions();
+    serveDocument('a protected pdf');
+    const reply: FakeReply = (request) =>
+      request.command === 'INSTREAM'
+        ? 'stream: Heuristics.Encrypted.PDF FOUND'
+        : defaultReply(request);
+    const { deps, single } = await harness({ reply });
+    await createScanHandler(deps)(sqsEvent(s3Notification()));
+    expect(putTagSets()[0]).toContainEqual({ Key: 'scan-status', Value: 'infected' });
+    expect(publishedDetails()[0]).toMatchObject({
+      status: 'infected',
+      signature: 'Heuristics.Encrypted.PDF',
+    });
+    expect(single.addMetric).not.toHaveBeenCalledWith(AvMetric.SCAN_RESULT, 'Count', 1);
+    expect(single.addMetric).not.toHaveBeenCalledWith(AvMetric.SELFTEST_SCAN_RESULT, 'Count', 1);
+  });
+
   it('[PFR-019] CR-04: real uploads keep the ScanResult metric', async () => {
     serveDefinitions();
     serveDocument('fake-EICAR-marker');

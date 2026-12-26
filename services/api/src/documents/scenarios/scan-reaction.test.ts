@@ -87,6 +87,18 @@ describe('[FR-119] [NFR-012] infected and scan error', () => {
     expect(doc(world, docId)).toMatchObject({ status: 'rejected', version: 3 });
   });
 
+  it('[FR-119] [NFR-034] an encrypted PDF verdict ends password_protected, notified once on a retried event', async () => {
+    const { docId, versionId } = await uploadDocument(world, { bytes: jpeg });
+    const event = scanEvent(docId, versionId, 'infected', undefined, 'Heuristics.Encrypted.PDF');
+    await expect(deliver(event)).resolves.toEqual({ outcome: 'password_protected' });
+    await deliver(event);
+    expect(doc(world, docId)).toMatchObject({ status: 'rejected', reason: 'password_protected' });
+    expect(world.s3.deletedVersions).toContain(versionId);
+    expect(world.s3.keys()).toEqual([]);
+    expect(notifications(world)).toHaveLength(1);
+    expect(notifications(world)[0]!.params).toMatchObject({ docId, reason: 'password_protected' });
+  });
+
   it('[FR-119] a docx renamed to PDF is rejected unsupported_format with a notification', async () => {
     const { docId, versionId } = await uploadDocument(world, {
       bytes: makeZip(),

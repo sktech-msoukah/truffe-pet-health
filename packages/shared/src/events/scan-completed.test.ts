@@ -10,6 +10,10 @@ import {
   ScanCompletedDetailSchema,
   ScanCompletedEventSchema,
   ScanStatus,
+  ENCRYPTED_PDF_SIGNATURE,
+  ENCRYPTED_SIGNATURE_PREFIX,
+  isEncryptedSignature,
+  scanRejectionKind,
 } from './scan-completed.ts';
 import * as shared from '../index.ts';
 
@@ -158,5 +162,35 @@ describe('ScanCompletedDetailSchema', () => {
     expect(shared.ScanCompletedDetailSchema).toBe(ScanCompletedDetailSchema);
     expect(shared.AV_EVENT_SOURCE).toBe(AV_EVENT_SOURCE);
     expect(shared.SCAN_TAG).toBe(SCAN_TAG);
+  });
+});
+
+describe('[US-042] [FR-119] [PFR-009] scanRejectionKind (R-17)', () => {
+  it('exposes the clamd encrypted signature constants', () => {
+    expect(ENCRYPTED_SIGNATURE_PREFIX).toBe('Heuristics.Encrypted.');
+    expect(ENCRYPTED_PDF_SIGNATURE).toBe('Heuristics.Encrypted.PDF');
+  });
+
+  it.each([
+    ['infected', 'Heuristics.Encrypted.PDF', 'encrypted_pdf'],
+    ['infected', 'Heuristics.Encrypted.Zip', 'encrypted_other'],
+    ['infected', 'Heuristics.Encrypted.DOC', 'encrypted_other'],
+    ['infected', 'Eicar-Test-Signature', 'infected'],
+    ['infected', undefined, 'infected'],
+    ['clean', undefined, undefined],
+    ['error', 'Heuristics.Encrypted.PDF', 'error'],
+    ['error', undefined, 'error'],
+  ] as const)('%s + %s -> %s', (status, signature, kind) => {
+    expect(scanRejectionKind(status, signature)).toBe(kind);
+  });
+
+  it('isEncryptedSignature matches only the Encrypted prefix', () => {
+    expect(isEncryptedSignature('Heuristics.Encrypted.Zip')).toBe(true);
+    expect(isEncryptedSignature('Heuristics.Limits.Exceeded')).toBe(false);
+    expect(isEncryptedSignature()).toBe(false);
+  });
+
+  it('is exported through the shared index', () => {
+    expect(shared.scanRejectionKind).toBe(scanRejectionKind);
   });
 });

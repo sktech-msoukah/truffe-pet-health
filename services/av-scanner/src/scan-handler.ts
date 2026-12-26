@@ -14,6 +14,7 @@ import {
   DOCUMENTS_BUCKET_PATTERN,
   SCANNED_KEY_PATTERN,
   ScanStatus,
+  isEncryptedSignature,
   type ScanCompletedDetail,
 } from '@truffe-pet-health/shared/events/scan-completed';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
@@ -217,7 +218,11 @@ export function createScanHandler(deps: ScanHandlerDeps): ScanHandler {
     };
     await publishScanCompleted(detail, deps.eventBridge);
     // Self-test objects must not trip the infected alarm: separate metric, same log line (CR-04).
-    recordScan(status, deps.now() - startedAt, deps.metrics, ref.key.startsWith(SELFTEST_PREFIX));
+    // R-17: an encrypted file (password-protected PDF) is rejected but is not an infection: no metric at all (owner cost
+    // rule: no new custom metric), so it never counts toward `av-infected-detected`. The warn log below keeps it visible.
+    if (!(verdict.result === 'FOUND' && isEncryptedSignature(verdict.signature))) {
+      recordScan(status, deps.now() - startedAt, deps.metrics, ref.key.startsWith(SELFTEST_PREFIX));
+    }
 
     const summary = {
       ...logRef,

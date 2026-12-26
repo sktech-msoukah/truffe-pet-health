@@ -84,6 +84,10 @@ Note: T019 and T021 both touch `apps/web/src/pets/PetProfilePage.tsx` (one secti
 - [ ] T037 [P] Traceability matrix: rows for FR-114 to FR-121, FR-174 to FR-176, US-042, US-043, US-058 and the re-runs, with test files, the manual step and the later-slice hand-offs (docs/quality/traceability-matrix.md) (deps: T036) → executor: technical-writer · model: haiku · test: none
 - [ ] T038 [P] Mark the tasks and checklist items done after verifying each file exists and each test passes (specs/006-documents-vet-contacts/{tasks.md,checklists/requirements.md}) (deps: T036) → executor: test-writer · model: haiku · test: none
 
+## Dev run fixes
+
+- [X] T039 [US-042] [FR-119] [NFR-012] [PFR-009] Encrypted-file classification (R-17, plan D26, updated after dev run, 2026-12-26): shared `scanRejectionKind` + `ENCRYPTED_SIGNATURE_PREFIX` / `ENCRYPTED_PDF_SIGNATURE` (packages/shared/src/events/scan-completed.ts), .ts), scanner metric routing (services/av-scanner/src/{metrics,scan-handler}.ts), vault mapping (services/api/src/doc-processor/{handler,vault}.ts) (deps: none) → executor: backend-developer · model: sonnet · test: packages/shared/src/events/scan-completed.test.ts, services/av-scanner/src/{clamd-client,metrics,scan-handler}.test.ts, services/api/src/doc-processor/{vault,handler}.test.ts, services/api/src/doc-processor/photo.test.ts unchanged green; then T035 rerun of tests/acceptance/documents/us-042 "Rejected file" on dev **Done 2026-12-26: no new metric (owner cost rule); encrypted verdicts are counted by no metric, the warn log keeps them visible (the `AvMetric.ENCRYPTED_SCAN_RESULT` mentioned above was not added).** → Artifacts: [scan-completed.ts](../../packages/shared/src/events/scan-completed.ts), [scan-handler.ts](../../services/av-scanner/src/scan-handler.ts), [vault.ts](../../services/api/src/doc-processor/vault.ts), [handler.ts](../../services/api/src/doc-processor/handler.ts)
+
 ## Dependencies
 
 | Task | Depends on |

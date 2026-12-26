@@ -175,7 +175,7 @@ describe.skipIf(!enabled)('US-058 acceptance (dev)', { timeout: 300_000 }, () =>
     const visits = await api<{ items: { recordId: string; category: string }[] }>(
       s.rt,
       'GET',
-      `/v1/pets/${rexId}/records?category=visit&limit=50`,
+      `/v1/pets/${rexId}/records?categories=visit&limit=50`,
       { token: token(s) },
     );
     const withContact = [];

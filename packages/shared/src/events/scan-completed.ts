@@ -33,6 +33,29 @@ export const SCAN_STATUSES = Object.values(ScanStatus) as [ScanStatus, ...ScanSt
 
 export const ScanStatusSchema = z.enum(SCAN_STATUSES);
 
+/** clamd heuristic signatures for encrypted content (`AlertEncrypted yes`), reported as `infected` [R-17, D26]. */
+export const ENCRYPTED_SIGNATURE_PREFIX = 'Heuristics.Encrypted.';
+export const ENCRYPTED_PDF_SIGNATURE = 'Heuristics.Encrypted.PDF';
+
+/** Why a scan verdict rejects a file; `undefined` (from `scanRejectionKind`) means clean. */
+export type ScanRejectionKind = 'encrypted_pdf' | 'encrypted_other' | 'infected' | 'error';
+
+export function isEncryptedSignature(signature?: string): boolean {
+  return signature?.startsWith(ENCRYPTED_SIGNATURE_PREFIX) === true;
+}
+
+/** User-facing classification of a verdict: the gate stays closed, only the reason differs. */
+export function scanRejectionKind(
+  status: ScanStatus,
+  signature?: string,
+): ScanRejectionKind | undefined {
+  if (status === ScanStatus.CLEAN) return undefined;
+  if (status === ScanStatus.ERROR) return 'error';
+  if (signature?.startsWith(ENCRYPTED_PDF_SIGNATURE) === true) return 'encrypted_pdf';
+  if (isEncryptedSignature(signature)) return 'encrypted_other';
+  return 'infected';
+}
+
 /** Prefixes of the documents bucket that are scanned (data-model §2.2). */
 export const SCANNED_PREFIXES = ['uploads/', 'vault/'] as const;
 

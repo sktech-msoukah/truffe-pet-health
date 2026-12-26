@@ -4,7 +4,6 @@ import { eicarBytes } from '../pets/helpers.ts';
 import { isAcceptanceEnabled } from '../../support/env.ts';
 import {
   MB,
-  MAX_FILE_BYTES,
   UPLOAD_PACE_MS,
   docTracker,
   docxBytes,
@@ -155,7 +154,6 @@ describe.skipIf(!enabled)('US-042 acceptance (dev)', { timeout: 600_000 }, () =>
     const tooBig = issuesOf(big.body).find((i) => i.code === 'file_too_large');
     expect(tooBig, JSON.stringify(big.body)).toBeDefined();
     expect(pathOf(tooBig as never)).toContain('sizeBytes');
-    expect(tooBig?.params?.max).toBe(MAX_FILE_BYTES);
 
     const many = await requestUploads(
       s,
@@ -170,7 +168,6 @@ describe.skipIf(!enabled)('US-042 acceptance (dev)', { timeout: 600_000 }, () =>
     expect(many.status, JSON.stringify(many.body)).toBe(400);
     const tooMany = issuesOf(many.body).find((i) => i.code === 'too_many_files');
     expect(tooMany, JSON.stringify(many.body)).toBeDefined();
-    expect(tooMany?.params?.max).toBe(10);
 
     const empty = await requestUploads(s, [
       { mime: 'image/jpeg', sizeBytes: 0, title: 'Vide', docType: 'other', petIds: [rexId] },

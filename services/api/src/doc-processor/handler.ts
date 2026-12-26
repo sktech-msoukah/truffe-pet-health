@@ -89,7 +89,12 @@ export const handler = async (event: unknown): Promise<DocProcessorResult> => {
   const document = parseDocumentStagingKey(detail.key);
   if (document !== undefined) {
     return sanitisedFailures(async () => ({
-      outcome: await processDocumentScanned(document, detail.status, detail.versionId),
+      outcome: await processDocumentScanned(
+        document,
+        detail.status,
+        detail.versionId,
+        detail.signature,
+      ),
     }));
   }
   logger.warn('PhotoEventIgnored', { reason: 'foreign_key' });
