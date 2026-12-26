@@ -7,9 +7,9 @@
 
 | ID | Decision | Default used by this plan (build is not blocked) | Who / when |
 |---|---|---|---|
-| **CD-1** | Default active Bedrock model (`ai.defaultModelId`, deploy config, NFR-027) | **`eu.amazon.nova-lite-v1:0`** for prod and for the gated dev step: cheapest, fits the USD 10 default AI cap at month 12 (≈ USD 3/month). Alternative **`eu.amazon.nova-2-lite-v1:0`** (newer, likely better on handwriting and stamps, ≈ 7 times the price: ≈ USD 22/month at month 12, above the USD 10 cap; NFR-031 total still ≤ USD 60). `eu.anthropic.claude-haiku-4-5-20251001-v1:0` is allowed in IAM and config but inactive (≈ USD 47/month at month 12; needs the Anthropic first-use form). The final choice needs the NFR-026 benchmark (011); the T043 run gives a first comparison on 10 pages per model | owner, before the first prod release of 007 |
-| **CD-2** | Gated real-Bedrock dev acceptance (T043) | **Not run** until the owner approves a run. Each run: ≤ 3 imports, ≤ 12 pages per model, ≈ USD 0.01 (Nova Lite) to USD 0.07 (Haiku); the window (`extractor-mode = bedrock-until:<now+1h>`) is opened by the owner with `tools/imports/open-bedrock-window.sh` and closes itself | owner, per run |
-| CD-3 | Dev engineering spend guard (`ai.spendGuardMicroUsd`) | **USD 1/month** on dev, USD 10/month on prod (FR-149 cap enforcement and alarm are 008) | owner may change in config |
+| **CD-1** | Default active Bedrock model (`ai.defaultModelId`, deploy config, NFR-027) | **Decided by the owner 2026-12-26: the cheapest model that works for the case; it is a deploy-config parameter, changeable later without code change.** **`eu.amazon.nova-lite-v1:0`** for prod and for the gated dev step: cheapest, fits the USD 10 default AI cap at month 12 (≈ USD 3/month). Alternative **`eu.amazon.nova-2-lite-v1:0`** (newer, likely better on handwriting and stamps, ≈ 7 times the price: ≈ USD 22/month at month 12, above the USD 10 cap; NFR-031 total still ≤ USD 60). `eu.anthropic.claude-haiku-4-5-20251001-v1:0` is allowed in IAM and config but inactive (≈ USD 47/month at month 12; needs the Anthropic first-use form). The final choice needs the NFR-026 benchmark (011); the T043 run gives a first comparison on 10 pages per model | owner, before the first prod release of 007 |
+| **CD-2** | Gated real-Bedrock dev acceptance (T043) | **Approved in principle by the owner 2026-12-26**; each run still needs the owner to open the window. Each run: ≤ 3 imports, ≤ 12 pages per model, ≈ USD 0.01 (Nova Lite) to USD 0.07 (Haiku); the window (`extractor-mode = bedrock-until:<now+1h>`) is opened by the owner with `tools/imports/open-bedrock-window.sh` and closes itself | owner, per run |
+| CD-3 | Dev engineering spend guard (`ai.spendGuardMicroUsd`) | **USD 0.25/month** on dev (owner decision 2026-12-26), USD 10/month on prod (FR-149 cap enforcement and alarm are 008) | owner, decided |
 | CD-4 | Alarms for NFR-029 (import failure rate, AI spend 80 %) | **Not created** (each alarm ≈ USD 0.10/month; the account's 10 free alarms are used). Structured log events + a free Logs Insights widget instead; FU7-01 (failure-rate alarm, prod only) and FU7-02 (spend alarm, with 008) | owner, at release |
 | CD-5 | Account Lambda concurrency quota increase (FU6-05) | Not needed to build or run 007 on dev (one worker per import, asynchronous retries absorb throttling, ADR-0019). Needed for the NFR-008 peak of 50 concurrent imports in prod | owner, before go-live |
 
@@ -298,7 +298,7 @@ docs/runbooks/+ imports.md
 |---|---|---|---|
 | `ai.allowedModels` | 3 entries (Nova Lite, Nova 2 Lite, Haiku 4.5) with profile id, foundation model id, prices, `supportsCachePoint`, `toolChoice` mode | same | source of the IAM narrowing |
 | `ai.defaultModelId` | `eu.amazon.nova-lite-v1:0` | `eu.amazon.nova-lite-v1:0` (CD-1) | pinned at submit |
-| `ai.spendGuardMicroUsd` | 1,000,000 | 10,000,000 | engineering guard (CD-3) |
+| `ai.spendGuardMicroUsd` | 250,000 | 10,000,000 | engineering guard (CD-3) |
 | `imports.extractorModeParameter` | `/truffe-pet-health/dev/imports/extractor-mode` | — (forced bedrock) | |
 | `imports.monthlyImportQuota` | 500 | 20 | FR-148 default lives in 008's `CONFIG#ai`; until then deploy config |
 | `imports.pageConcurrency` | 2 | 3 | in-process |
