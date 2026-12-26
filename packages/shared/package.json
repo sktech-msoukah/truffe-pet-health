@@ -31,6 +31,7 @@
     "i18n:check": "tsx scripts/check-i18n.ts"
   },
   "dependencies": {
+    "libphonenumber-js": "^1.13.19",
     "luxon": "3.7.2",
     "zod": "^4.6.7"
   },

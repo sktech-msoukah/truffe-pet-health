@@ -1,0 +1,994 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 006 documents vault and vet contacts
+  version: 0.6.0
+  description: |
+    Slice 006 (F-025 FR-114 to FR-121, F-035 FR-174 to FR-176). Conventions of 000 to 005 apply:
+    - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance,
+      account status). Documents and contacts are read and written only in the caller's own user
+      partition, so another user's id answers 404 (NFR-010). Pet-scoped routes call `loadOwnedPet`
+      (404 for a missing pet, another owner, or a pet in `deleting`).
+    - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]`
+      with `path` and `code`, where `code` is the refine `params.code` or the Zod issue code.
+    - Writes on a pet that is not active answer 409 `RESOURCE_READ_ONLY` with `details.reason = pet_not_active`.
+    - Updates and deletes need `If-Match: "v<version>"`. Creates need `Idempotency-Key`.
+    - Ids are `Id26` (26 Crockford characters, not necessarily a ULID).
+    - Local dates are `YYYY-MM-DD` in the owner's time zone (`PROFILE.timeZone`).
+    - No new `ErrorCode`. New `RESOURCE_READ_ONLY` reasons, `LIMIT_REACHED` limits and validation issue
+      codes are listed in the components below.
+    - Presigned URLs are S3 capability URLs: download and page URLs expire after 300 s, thumbnails after
+      900 s. They are never logged and must be kept in memory only by the client.
+    Zod mirrors: `packages/shared/src/api/documents.ts`, `packages/shared/src/api/contacts.ts`, and the
+    additive changes in `packages/shared/src/api/{records,pets,notifications}.ts` (section "Changes to 003
+    and 005 schemas" below).
+    Changes to 005 operations (no new path): `POST /v1/pets/{petId}/records` and
+    `PATCH /v1/pets/{petId}/records/{recordId}` accept `vetContactId` on the categories vaccination,
+    antiparasitic, medication and visit (`RecordVetContactField`; patch: nullable to clear; issue
+    `contact_not_found`). `RecordView.documents` items are `RecordDocumentSummary`; `RecordView.vetContact`
+    is optional (`RecordVetContact`). `DELETE /v1/pets/{petId}/records/{recordId}` also deletes the record's
+    document links (documents are kept).
+    Changes to 003 operations: `PetView.primaryVetContactId` (optional).
+    Changes to 004 schemas: notification type `document_rejected` (the type enum is open).
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: documents
+  - name: document-links
+  - name: contacts
+paths:
+  /documents:
+    get:
+      tags: [documents]
+      operationId: listDocuments
+      summary: Vault list, newest first (FR-114, FR-115; CL-13). Lambda api-documents.
+      parameters:
+        - name: petId
+          in: query
+          required: false
+          description: Documents attached to this pet (ownership checked; 404 otherwise).
+          schema: { $ref: '#/components/schemas/Id26' }
+        - name: types
+          in: query
+          required: false
+          description: Comma-separated subset of `DocumentType` (issues `invalid_type`, `duplicate_type`).
+          schema: { type: string, maxLength: 200 }
+        - name: ids
+          in: query
+          required: false
+          description: 1-10 comma-separated document ids (upload polling). Exclusive with the other filters and the cursor (issue `ids_exclusive`). Unknown ids are omitted.
+          schema: { type: string, maxLength: 300 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          required: false
+          description: Signed cursor from `nextCursor` (bound to the caller and the filters).
+          schema: { type: string, maxLength: 2048 }
+      responses:
+        '200':
+          description: One page of documents.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /documents/uploads:
+    post:
+      tags: [documents]
+      operationId: requestDocumentUploads
+      summary: Create pending documents and their presigned POSTs (FR-114, FR-115, FR-120; CL-02 to CL-04, CL-08)
+      description: |
+        Checks the limits, the pets (active, owned), the rate limits (`documents-upload-sub`,
+        `documents-upload-ip`) and the quota (fast refusal), then writes one `pending_upload` document per
+        file. Each presigned POST pins the exact key, the declared `Content-Type` and the exact declared size
+        (`content-length-range`), expires after 600 s and accepts no tagging or ACL field. Route throttle:
+        rate 2, burst 5.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UploadRequest' }
+      responses:
+        '201':
+          description: Pending documents with their upload forms.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadResponse' }
+        '200':
+          description: 'Replay of the same `Idempotency-Key` (header `Idempotent-Replay: true`); forms re-issued for documents still `pending_upload`.'
+          headers:
+            Idempotent-Replay: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /documents/usage:
+    get:
+      tags: [documents]
+      operationId: getStorageUsage
+      summary: Storage usage and quota (FR-120; CL-08)
+      responses:
+        '200':
+          description: Usage.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StorageUsage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /documents/{docId}:
+    parameters:
+      - $ref: '#/components/parameters/DocId'
+    get:
+      tags: [documents]
+      operationId: getDocument
+      summary: Document metadata, status and linked records (FR-115, FR-117; CL-10, CL-13)
+      responses:
+        '200':
+          description: The document.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [documents]
+      operationId: updateDocument
+      summary: Edit title, type, date, pets and notes (FR-115; CL-03, CL-12, CL-26)
+      description: Removing a pet also removes that pet's record links to the document. Only `available` documents can be edited.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentPatch' }
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      tags: [documents]
+      operationId: deleteDocument
+      summary: Delete a document after confirmation; linked records keep their data (FR-118; CL-11)
+      description: |
+        Resumable. `If-Match` is required unless the document is already `deleting` (a retry resumes it).
+        A `pending_upload` or `rejected` document is deleted at once (no usage to release).
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string, pattern: '^"v[0-9]+"$' }
+      responses:
+        '204': { description: Deleted. }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /documents/{docId}/view:
+    parameters:
+      - $ref: '#/components/parameters/DocId'
+    get:
+      tags: [documents]
+      operationId: getDocumentViewUrls
+      summary: Short-lived page image URLs for the in-app viewer (FR-116, FR-121; CL-07, CL-09)
+      responses:
+        '200':
+          description: One URL per page, valid 300 s.
+          headers:
+            Cache-Control: { schema: { type: string, enum: ['no-store'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ViewerUrls' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /documents/{docId}/download:
+    parameters:
+      - $ref: '#/components/parameters/DocId'
+    get:
+      tags: [documents]
+      operationId: getDocumentDownloadUrl
+      summary: Short-lived download URL of the stored original (FR-116, FR-121; CL-07, CL-09)
+      description: '`Content-Disposition: attachment; filename*=UTF-8''''<sanitised title>.<ext>`, the stored `Content-Type`, `X-Amz-Expires=300`.'
+      responses:
+        '200':
+          description: Download URL.
+          headers:
+            Cache-Control: { schema: { type: string, enum: ['no-store'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DownloadUrl' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /pets/{petId}/records/{recordId}/documents/{docId}:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+      - $ref: '#/components/parameters/RecordId'
+      - $ref: '#/components/parameters/DocId'
+    put:
+      tags: [document-links]
+      operationId: linkDocumentToRecord
+      summary: Link a document and a record (idempotent) (FR-117; CL-10). Lambda api-documents.
+      description: |
+        Requires an active pet, an existing record of that pet and an `available` document. Adds the pet to
+        the document's pets when missing (≤ 10). At most 20 documents per record and 20 records per document.
+        No request body. Does not change the record's version.
+      responses:
+        '200':
+          description: Linked (also when the link already existed).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecordDocumentLink' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      tags: [document-links]
+      operationId: unlinkDocumentFromRecord
+      summary: Unlink a document and a record (idempotent) (FR-117; CL-10)
+      responses:
+        '204': { description: Unlinked (also when no link existed on the caller's own record). }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /contacts:
+    get:
+      tags: [contacts]
+      operationId: listContacts
+      summary: Vet contacts, emergency first, then by name (FR-174; CL-14, CL-15). Lambda api-contacts.
+      responses:
+        '200':
+          description: All contacts of the caller (≤ 100, no pagination).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [contacts]
+      operationId: createContact
+      summary: Create a vet contact, optionally primary vet of pets (FR-174; CL-14, CL-15)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactView' }
+        '200':
+          description: 'Replay of the same `Idempotency-Key` (header `Idempotent-Replay: true`).'
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Idempotent-Replay: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /contacts/{contactId}:
+    parameters:
+      - $ref: '#/components/parameters/ContactId'
+    get:
+      tags: [contacts]
+      operationId: getContact
+      summary: One contact (FR-174, FR-175)
+      responses:
+        '200':
+          description: The contact.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [contacts]
+      operationId: updateContact
+      summary: Edit a contact; `primaryForPetIds` replaces the set of pets it is the primary vet of (FR-174; CL-14, CL-15, CL-26)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactPatch' }
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      tags: [contacts]
+      operationId: deleteContact
+      summary: Delete a contact; pets lose it as primary vet, records keep the names as text (FR-174; CL-19)
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204': { description: Deleted. }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /pets/{petId}/primary-vet:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+    put:
+      tags: [contacts]
+      operationId: setPrimaryVet
+      summary: Set or clear the primary vet of a pet (FR-174; CL-15). Lambda api-contacts.
+      description: 'Idempotent, last write wins. Setting requires an active pet; clearing (`contactId: null`) works on any non-deleting pet. Does not change the pet''s version.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PrimaryVetRequest' }
+      responses:
+        '200':
+          description: The pet's primary vet after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrimaryVetResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    CorrelationId:
+      schema: { type: string }
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '`"v<version>"`'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    RecordId:
+      name: recordId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    DocId:
+      name: docId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    ContactId:
+      name: contactId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token (gateway or handler).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` or `INVALID_CURSOR`, with `details.issues[]` (codes in `ValidationIssue`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: '`NOT_FOUND` (also for resources of another user, a record of another pet, a pet in `deleting`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: |
+        `VERSION_CONFLICT` (`details.current` holds the current `DocumentView` or `ContactView`, FR-213),
+        `RESOURCE_READ_ONLY` (`details.reason`: pet_not_active, document_not_available, document_deleting) or
+        `LIMIT_REACHED` (`details.limit`: storage_quota with `usedBytes`, `quotaBytes`, `requestedBytes`;
+        links_per_record; links_per_document; contacts).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED` (scopes `documents-upload-sub`, `documents-upload-ip`, `documents-write-sub`, `contacts-write-sub`).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsAcceptanceRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED` or `FORBIDDEN` (account not active).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Throttled:
+      description: Gateway throttling.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE` after bounded retries of a transaction conflict or throttle.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    InternalError:
+      description: '`INTERNAL_ERROR`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    Instant:
+      type: string
+      format: date-time
+    Notes:
+      type: string
+      maxLength: 2000
+    DocumentType:
+      type: string
+      description: FR-115 types (`packages/shared/src/documents/doc-types.ts`); `official_proof` = "permit or official proof".
+      enum: [eu_passport, vaccination_record, prescription, invoice, lab_result, insurance_certificate, official_proof, other]
+    DocumentStatus:
+      type: string
+      description: '`processing` older than 15 minutes is answered as `rejected` with reason `processing_failed` (derived).'
+      enum: [pending_upload, processing, available, rejected, deleting]
+    RejectionReason:
+      type: string
+      enum:
+        - infected
+        - scan_error
+        - unsupported_format
+        - empty_file
+        - corrupted
+        - password_protected
+        - too_many_pages
+        - image_too_large
+        - quota_exceeded
+        - pet_unavailable
+        - processing_failed
+    DeclaredMime:
+      type: string
+      enum: [image/jpeg, image/png, image/webp, image/heic, image/heif, application/pdf]
+    StoredMime:
+      type: string
+      enum: [image/jpeg, image/png, image/webp, application/pdf]
+    DocumentTitle:
+      type: string
+      minLength: 1
+      maxLength: 120
+      description: Trimmed; no control characters (issue `invalid_characters`).
+    PetIdList:
+      type: array
+      maxItems: 10
+      uniqueItems: true
+      description: 'Pets of the caller (issues `too_many_pets`, `duplicate_pet`); empty = account-level document. Each pet must be active (409 `pet_not_active`).'
+      items: { $ref: '#/components/schemas/Id26' }
+    UploadFile:
+      type: object
+      additionalProperties: false
+      required: [mime, sizeBytes, title, docType, petIds]
+      properties:
+        mime: { $ref: '#/components/schemas/DeclaredMime' }
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+          description: 'Exact file size; issues `empty_file` (0), `file_too_large` (params.max = 10485760).'
+        title: { $ref: '#/components/schemas/DocumentTitle' }
+        docType: { $ref: '#/components/schemas/DocumentType' }
+        docDate:
+          $ref: '#/components/schemas/LocalDate'
+          description: 'From 1980-01-01 to today in the owner zone (issues `date_in_future`, `out_of_range`).'
+        petIds: { $ref: '#/components/schemas/PetIdList' }
+        notes: { $ref: '#/components/schemas/Notes' }
+    UploadRequest:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: 'Issue `too_many_files` (params.max = 10). One document per file (CL-03).'
+          items: { $ref: '#/components/schemas/UploadFile' }
+    PresignedPost:
+      type: object
+      additionalProperties: false
+      required: [url, fields, expiresAt]
+      properties:
+        url: { type: string, format: uri, description: The documents bucket endpoint. }
+        fields:
+          type: object
+          description: Form fields to send before the file (key, Content-Type, policy, signature fields).
+          additionalProperties: { type: string }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+    UploadedDocument:
+      type: object
+      additionalProperties: false
+      required: [docId, status]
+      properties:
+        docId: { $ref: '#/components/schemas/Id26' }
+        status: { $ref: '#/components/schemas/DocumentStatus' }
+        upload:
+          $ref: '#/components/schemas/PresignedPost'
+          description: Present while the document is `pending_upload`.
+    UploadResponse:
+      type: object
+      additionalProperties: false
+      required: [documents, usage]
+      properties:
+        documents:
+          type: array
+          items: { $ref: '#/components/schemas/UploadedDocument' }
+        usage: { $ref: '#/components/schemas/StorageUsage' }
+    StorageUsage:
+      type: object
+      additionalProperties: false
+      required: [usedBytes, quotaBytes]
+      properties:
+        usedBytes: { type: integer, minimum: 0 }
+        quotaBytes: { type: integer, minimum: 1 }
+    DocumentListItem:
+      type: object
+      additionalProperties: false
+      required: [docId, title, docType, petIds, status, createdAt, updatedAt, version]
+      properties:
+        docId: { $ref: '#/components/schemas/Id26' }
+        title: { $ref: '#/components/schemas/DocumentTitle' }
+        docType: { $ref: '#/components/schemas/DocumentType' }
+        docDate: { $ref: '#/components/schemas/LocalDate' }
+        petIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id26' }
+        status: { $ref: '#/components/schemas/DocumentStatus' }
+        reason: { $ref: '#/components/schemas/RejectionReason' }
+        mime: { $ref: '#/components/schemas/StoredMime' }
+        sizeBytes: { type: integer, minimum: 0 }
+        pages: { type: integer, minimum: 1, maximum: 20 }
+        thumbUrl:
+          type: string
+          format: uri
+          description: Presigned GET of the thumbnail, valid 900 s, signing time rounded to the quarter hour. Only for `available` documents.
+        linkCount: { type: integer, minimum: 0, maximum: 20 }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        updatedAt: { $ref: '#/components/schemas/Instant' }
+        version: { type: integer, minimum: 1 }
+    DocumentPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DocumentListItem' }
+        nextCursor: { type: string }
+    LinkedRecord:
+      type: object
+      additionalProperties: false
+      required: [petId, recordId, category, date, title]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        recordId: { $ref: '#/components/schemas/Id26' }
+        category: { type: string, enum: [vaccination, antiparasitic, medication, visit, condition] }
+        date: { $ref: '#/components/schemas/LocalDate' }
+        title: { type: string, description: Rendered like the 005 timeline title, in the account language. }
+    DocumentView:
+      allOf:
+        - $ref: '#/components/schemas/DocumentListItem'
+        - type: object
+          required: [linkedRecords]
+          properties:
+            notes: { $ref: '#/components/schemas/Notes' }
+            pageSizes:
+              type: array
+              maxItems: 20
+              items:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items: { type: integer, minimum: 1 }
+            linkedRecords:
+              type: array
+              maxItems: 20
+              items: { $ref: '#/components/schemas/LinkedRecord' }
+    DocumentPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { $ref: '#/components/schemas/DocumentTitle' }
+        docType: { $ref: '#/components/schemas/DocumentType' }
+        docDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+        petIds: { $ref: '#/components/schemas/PetIdList' }
+        notes:
+          oneOf:
+            - $ref: '#/components/schemas/Notes'
+            - type: 'null'
+    ViewerPage:
+      type: object
+      additionalProperties: false
+      required: [n, url, width, height]
+      properties:
+        n: { type: integer, minimum: 1, maximum: 20 }
+        url: { type: string, format: uri, description: Presigned GET of `pages/<n>.webp`, valid 300 s. }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+    ViewerUrls:
+      type: object
+      additionalProperties: false
+      required: [docId, kind, pages, expiresAt]
+      properties:
+        docId: { $ref: '#/components/schemas/Id26' }
+        kind: { type: string, enum: [image, pdf] }
+        pages:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: '#/components/schemas/ViewerPage' }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+    DownloadUrl:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt, fileName, mime, sizeBytes]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+        fileName: { type: string, maxLength: 110 }
+        mime: { $ref: '#/components/schemas/StoredMime' }
+        sizeBytes: { type: integer, minimum: 1 }
+    RecordDocumentLink:
+      type: object
+      additionalProperties: false
+      required: [petId, recordId, docId, linkedAt]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        recordId: { $ref: '#/components/schemas/Id26' }
+        docId: { $ref: '#/components/schemas/Id26' }
+        linkedAt: { $ref: '#/components/schemas/Instant' }
+    PhoneText:
+      type: string
+      maxLength: 30
+      description: 'Possible phone number (libphonenumber-js, default region = home country); issue `invalid_phone`.'
+    ContactFields:
+      type: object
+      description: 'At least one of `clinicName`, `vetName` (issue `name_required`). Texts trimmed; control characters refused except line breaks in `address` and `notes` (`invalid_characters`).'
+      properties:
+        clinicName: { type: string, maxLength: 120 }
+        vetName: { type: string, maxLength: 120 }
+        phone: { $ref: '#/components/schemas/PhoneText' }
+        email: { type: string, maxLength: 254, format: email, description: 'Issue `invalid_email`.' }
+        address: { type: string, maxLength: 300 }
+        website: { type: string, maxLength: 300, format: uri, description: 'http or https only (issue `invalid_url`).' }
+        notes: { $ref: '#/components/schemas/Notes' }
+        emergency: { type: boolean, default: false }
+    ContactCreate:
+      allOf:
+        - $ref: '#/components/schemas/ContactFields'
+        - type: object
+          properties:
+            primaryForPetIds:
+              type: array
+              maxItems: 20
+              uniqueItems: true
+              description: Active pets of the caller whose primary vet becomes this contact.
+              items: { $ref: '#/components/schemas/Id26' }
+      unevaluatedProperties: false
+    ContactPatch:
+      description: Every field optional; optional texts nullable to clear; `primaryForPetIds` replaces the whole set.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        clinicName: { oneOf: [{ type: string, maxLength: 120 }, { type: 'null' }] }
+        vetName: { oneOf: [{ type: string, maxLength: 120 }, { type: 'null' }] }
+        phone: { oneOf: [{ $ref: '#/components/schemas/PhoneText' }, { type: 'null' }] }
+        email: { oneOf: [{ type: string, maxLength: 254, format: email }, { type: 'null' }] }
+        address: { oneOf: [{ type: string, maxLength: 300 }, { type: 'null' }] }
+        website: { oneOf: [{ type: string, maxLength: 300, format: uri }, { type: 'null' }] }
+        notes: { oneOf: [{ $ref: '#/components/schemas/Notes' }, { type: 'null' }] }
+        emergency: { type: boolean }
+        primaryForPetIds:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id26' }
+    ContactView:
+      type: object
+      additionalProperties: false
+      required: [contactId, emergency, primaryForPetIds, createdAt, updatedAt, version]
+      properties:
+        contactId: { $ref: '#/components/schemas/Id26' }
+        clinicName: { type: string }
+        vetName: { type: string }
+        phone: { type: string }
+        phoneE164: { type: string, pattern: '^\+[1-9][0-9]{4,14}$', description: For `tel:` links. }
+        email: { type: string }
+        address: { type: string }
+        website: { type: string }
+        notes: { type: string }
+        emergency: { type: boolean }
+        primaryForPetIds:
+          type: array
+          description: Derived from the pets' `primaryVetContactId`.
+          items: { $ref: '#/components/schemas/Id26' }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        updatedAt: { $ref: '#/components/schemas/Instant' }
+        version: { type: integer, minimum: 1 }
+    ContactList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ContactView' }
+    PrimaryVetRequest:
+      type: object
+      additionalProperties: false
+      required: [contactId]
+      properties:
+        contactId:
+          description: 'A contact of the caller (issue `contact_not_found`), or null to clear.'
+          oneOf:
+            - $ref: '#/components/schemas/Id26'
+            - type: 'null'
+    PrimaryVetResponse:
+      type: object
+      additionalProperties: false
+      required: [petId]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        primaryVetContactId: { $ref: '#/components/schemas/Id26' }
+    # --- Changes to 003 and 005 schemas (additive) ----------------------------------------------------
+    RecordVetContactField:
+      description: |
+        Added to the create and patch bodies of the record categories vaccination, antiparasitic, medication
+        (prescriber) and visit (completed and planned). Patch: nullable to clear. Issue `contact_not_found` when
+        the contact is not the caller's. The free texts (`vetName`, `clinic`, `prescriber`) stay the history.
+      type: object
+      properties:
+        vetContactId:
+          oneOf:
+            - $ref: '#/components/schemas/Id26'
+            - type: 'null'
+    RecordDocumentSummary:
+      description: 'Item of `RecordView.documents` (005 `DocumentLink`), newest link first. Only `docId` is required, so 005 payloads stay valid.'
+      type: object
+      additionalProperties: false
+      required: [docId]
+      properties:
+        docId: { $ref: '#/components/schemas/Id26' }
+        title: { $ref: '#/components/schemas/DocumentTitle' }
+        docType: { $ref: '#/components/schemas/DocumentType' }
+        docDate: { $ref: '#/components/schemas/LocalDate' }
+        status: { $ref: '#/components/schemas/DocumentStatus' }
+        pages: { type: integer, minimum: 1, maximum: 20 }
+    RecordVetContact:
+      description: Optional `RecordView.vetContact`, resolved at read time; absent when the contact was deleted.
+      type: object
+      additionalProperties: false
+      required: [contactId, emergency]
+      properties:
+        contactId: { $ref: '#/components/schemas/Id26' }
+        clinicName: { type: string }
+        vetName: { type: string }
+        phoneE164: { type: string }
+        email: { type: string }
+        emergency: { type: boolean }
+    PetViewPrimaryVet:
+      description: Optional `PetView.primaryVetContactId` (003 schema).
+      type: object
+      properties:
+        primaryVetContactId: { $ref: '#/components/schemas/Id26' }
+    DocumentRejectedNotificationParams:
+      description: '`Notification.params` when `type = document_rejected` (`titleKey notifications.document.rejected`).'
+      type: object
+      additionalProperties: false
+      required: [docId, title, reason]
+      properties:
+        docId: { $ref: '#/components/schemas/Id26' }
+        title: { $ref: '#/components/schemas/DocumentTitle' }
+        reason: { $ref: '#/components/schemas/RejectionReason' }
+    # --- Errors ---------------------------------------------------------------------------------------
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        code:
+          type: string
+          description: |
+            Zod issue codes, plus the 006 refine codes: empty_file, file_too_large, too_many_files,
+            too_many_pets, duplicate_pet, invalid_type, duplicate_type, ids_exclusive, date_in_future,
+            out_of_range, invalid_characters, name_required, invalid_phone, invalid_email, invalid_url,
+            contact_not_found.
+        params:
+          type: object
+          additionalProperties: true
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              enum: [pet_not_active, document_not_available, document_deleting]
+            limit:
+              type: string
+              enum: [storage_quota, links_per_record, links_per_document, contacts]
+            usedBytes: { type: integer, minimum: 0 }
+            quotaBytes: { type: integer, minimum: 1 }
+            requestedBytes: { type: integer, minimum: 1 }
+            max: { type: integer, minimum: 1 }
+            current:
+              description: Current resource on VERSION_CONFLICT (DocumentView or ContactView).
+              type: object
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
