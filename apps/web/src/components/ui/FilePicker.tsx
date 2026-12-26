@@ -1,11 +1,18 @@
-import { useId, useRef, type ChangeEvent, type ReactElement } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type ReactElement,
+} from 'react';
 import { Button } from './Button.tsx';
 
 export interface FilePickerProps {
   /** Called with the selected files (camera or gallery/files). */
   onFiles: (files: File[]) => void;
-  /** Translated label of the "Take photo" action. */
-  takePhotoLabel: string;
+  /** Translated label of the "Take photo" action. Omit it to hide the camera action [006]. */
+  takePhotoLabel?: string;
   /** Translated label of the "Choose files" action. */
   chooseFilesLabel: string;
   /** Translated accessible name of the group. */
@@ -16,6 +23,11 @@ export interface FilePickerProps {
   disabled?: boolean;
   /** Optional translated hint (accepted formats, size). */
   hint?: string;
+  /**
+   * Translated text of a drag and drop zone [006] [FR-116]. When set, files dropped on the zone
+   * are passed to `onFiles` (the buttons stay the keyboard path). Omit it for no zone.
+   */
+  dropLabel?: string;
 }
 
 /**
@@ -32,10 +44,21 @@ export function FilePicker({
   multiple = false,
   disabled = false,
   hint,
+  dropLabel,
 }: FilePickerProps): ReactElement {
   const hintId = useId();
   const cameraRef = useRef<HTMLInputElement>(null);
   const filesRef = useRef<HTMLInputElement>(null);
+
+  const [dragging, setDragging] = useState(false);
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>): void => {
+    event.preventDefault();
+    setDragging(false);
+    if (disabled) return;
+    const dropped = Array.from(event.dataTransfer.files);
+    if (dropped.length > 0) onFiles(multiple ? dropped : dropped.slice(0, 1));
+  };
 
   const handle = (event: ChangeEvent<HTMLInputElement>): void => {
     const input = event.currentTarget;
@@ -49,18 +72,38 @@ export function FilePicker({
       role="group"
       aria-label={groupLabel}
       aria-describedby={hint ? hintId : undefined}
-      className="ui-filepicker"
+      className={['ui-filepicker', dragging ? 'ui-filepicker--dragging' : '']
+        .filter(Boolean)
+        .join(' ')}
     >
-      <div className="ui-filepicker__actions">
-        <Button
-          variant="secondary"
-          disabled={disabled}
-          onClick={() => {
-            cameraRef.current?.click();
+      {dropLabel ? (
+        <div
+          className="ui-filepicker__drop"
+          data-testid="filepicker-drop"
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!disabled) setDragging(true);
           }}
+          onDragLeave={() => {
+            setDragging(false);
+          }}
+          onDrop={handleDrop}
         >
-          {takePhotoLabel}
-        </Button>
+          {dropLabel}
+        </div>
+      ) : null}
+      <div className="ui-filepicker__actions">
+        {takePhotoLabel ? (
+          <Button
+            variant="secondary"
+            disabled={disabled}
+            onClick={() => {
+              cameraRef.current?.click();
+            }}
+          >
+            {takePhotoLabel}
+          </Button>
+        ) : null}
         <Button
           variant="secondary"
           disabled={disabled}
@@ -76,18 +119,20 @@ export function FilePicker({
           {hint}
         </p>
       ) : null}
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="visually-hidden"
-        tabIndex={-1}
-        aria-hidden="true"
-        disabled={disabled}
-        data-testid="filepicker-camera"
-        onChange={handle}
-      />
+      {takePhotoLabel ? (
+        <input
+          ref={cameraRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="visually-hidden"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={disabled}
+          data-testid="filepicker-camera"
+          onChange={handle}
+        />
+      ) : null}
       <input
         ref={filesRef}
         type="file"

@@ -12,6 +12,8 @@ import {
   ReminderCreateSchema,
   SkipInputSchema,
 } from './reminders.ts';
+import * as contactsModule from './contacts.ts';
+import * as documentsModule from './documents.ts';
 import { MarkReadInputSchema, UnsubscribeQuerySchema } from './notifications.ts';
 
 // ValidationIssue.code of contracts/openapi.yaml (004 list) plus the codes reused from 003 and small extensions.
@@ -287,6 +289,122 @@ describe('[FR-062] [FR-070] 005 record issue codes reach the wire (D19)', () => 
     const src = readFileSync(new URL('./records.ts', import.meta.url), 'utf8');
     for (const re of [/addIssue\(\s*ctx,\s*'([a-z_]+)'/g, /code\('([a-z_]+)'\)/g]) {
       for (const x of src.matchAll(re)) expect(known.has(x[1]!), x[1]).toBe(true);
+    }
+  });
+});
+
+// 006: every custom refine of documents.ts and contacts.ts carries `params.code` that is a ValidationIssue code of the
+// 006 contract, and no custom issue falls back to the raw code.
+describe('[FR-114] [FR-115] [FR-174] 006 issue codes reach the wire (D19)', () => {
+  const ID = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+  const file = {
+    mime: 'application/pdf',
+    sizeBytes: 1,
+    title: 'T',
+    docType: 'other',
+    petIds: [] as string[],
+  };
+  const cases: [string, 'documents' | 'contacts', string, unknown, string][] = [
+    [
+      'empty file',
+      'documents',
+      'UploadRequestSchema',
+      { files: [{ ...file, sizeBytes: 0 }] },
+      'empty_file',
+    ],
+    [
+      'file too large',
+      'documents',
+      'UploadRequestSchema',
+      { files: [{ ...file, sizeBytes: 10_485_761 }] },
+      'file_too_large',
+    ],
+    [
+      'too many files',
+      'documents',
+      'UploadRequestSchema',
+      { files: Array.from({ length: 11 }, () => file) },
+      'too_many_files',
+    ],
+    [
+      'duplicate pet',
+      'documents',
+      'UploadRequestSchema',
+      { files: [{ ...file, petIds: [ID, ID] }] },
+      'duplicate_pet',
+    ],
+    ['invalid type', 'documents', 'ListDocumentsQuerySchema', { types: 'zzz' }, 'invalid_type'],
+    [
+      'ids exclusive',
+      'documents',
+      'ListDocumentsQuerySchema',
+      { ids: ID, petId: ID },
+      'ids_exclusive',
+    ],
+    ['patch empty', 'documents', 'DocumentPatchSchema', {}, 'no_changes'],
+    [
+      'bad doc date',
+      'documents',
+      'UploadRequestSchema',
+      { files: [{ ...file, docDate: '2026-02-30' }] },
+      'invalid_date',
+    ],
+    [
+      'old doc date',
+      'documents',
+      'UploadRequestSchema',
+      { files: [{ ...file, docDate: '1970-01-01' }] },
+      'out_of_range',
+    ],
+    ['name required', 'contacts', 'ContactCreateSchema', {}, 'name_required'],
+    [
+      'invalid phone',
+      'contacts',
+      'ContactCreateSchema',
+      { clinicName: 'C', phone: '12' },
+      'invalid_phone',
+    ],
+    [
+      'invalid email',
+      'contacts',
+      'ContactCreateSchema',
+      { clinicName: 'C', email: 'x' },
+      'invalid_email',
+    ],
+    [
+      'invalid url',
+      'contacts',
+      'ContactCreateSchema',
+      { clinicName: 'C', website: 'ftp://x.io' },
+      'invalid_url',
+    ],
+    ['contact patch empty', 'contacts', 'ContactPatchSchema', {}, 'no_changes'],
+  ];
+  for (const [name, mod, schemaName, input, expected] of cases) {
+    it(`[FR-115] ${name} gives \`${expected}\``, () => {
+      const m = (mod === 'documents' ? documentsModule : contactsModule) as unknown as Record<
+        string,
+        z.ZodType
+      >;
+      const r = m[schemaName]!.safeParse(input);
+      expect(r.success).toBe(false);
+      const wired = r.error!.issues.map(wire);
+      expect(wired).toContain(expected);
+      expect(wired).not.toContain('custom');
+    });
+  }
+
+  it('[FR-115] source check: every code named in documents.ts and contacts.ts is a known issue code', () => {
+    const known = new Set<string>([
+      ...documentsModule.DOCUMENT_ISSUE_CODES,
+      ...contactsModule.CONTACT_ISSUE_CODES,
+    ]);
+    for (const file of ['documents.ts', 'contacts.ts']) {
+      const src = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+      expect(src.match(/\.(refine|superRefine)\(/g)?.length ?? 0, file).toBeGreaterThan(0);
+      for (const re of [/addIssue\(\s*ctx,\s*'([a-z_]+)'/g, /code\('([a-z_]+)'\)/g]) {
+        for (const x of src.matchAll(re)) expect(known.has(x[1]!), x[1]).toBe(true);
+      }
     }
   });
 });

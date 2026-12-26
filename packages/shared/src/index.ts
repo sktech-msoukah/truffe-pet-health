@@ -34,3 +34,5 @@ export * from './api/reminders.ts';
 export * from './api/notifications.ts';
 export * from './api/records.ts';
 export * from './api/dashboard.ts';
+export * from './api/documents.ts';
+export * from './api/contacts.ts';

@@ -1,0 +1,100 @@
+{
+  "title": "Vets",
+  "intro": "Contact details of your clinics and vets.",
+  "loading": "Loading contacts…",
+  "error": "Contacts could not be loaded. Try again.",
+  "retry": "Try again",
+  "count": "{count, plural, one {# contact} other {# contacts}}",
+  "add": "Add a vet",
+  "edit": "Edit",
+  "delete": "Delete",
+  "open": "Open {name}",
+  "unnamed": "Unnamed contact",
+  "field": {
+    "clinicName": "Clinic",
+    "vetName": "Vet",
+    "phone": "Phone",
+    "email": "Email",
+    "website": "Website",
+    "address": "Address",
+    "notes": "Notes",
+    "emergency": "Emergency clinic",
+    "primaryFor": "Primary vet of"
+  },
+  "form": {
+    "addTitle": "Add a vet",
+    "editTitle": "Edit contact",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "saved": "Contact saved.",
+    "failed": "The contact could not be saved. Try again.",
+    "phoneHint": "Without a country code, the number is read for your home country.",
+    "emergencyHint": "Emergency clinics are listed first.",
+    "primaryPets": "Primary vet of",
+    "conflict": "This contact was changed on another device. Reload it or overwrite the current version."
+  },
+  "validation": {
+    "nameRequired": "Enter the clinic or vet name.",
+    "invalidPhone": "This phone number is not valid.",
+    "invalidEmail": "Enter a valid email address.",
+    "invalidUrl": "Enter a web address starting with http:// or https://.",
+    "tooLong": "This text is too long.",
+    "invalidCharacters": "This field contains characters that are not allowed."
+  },
+  "emergency": {
+    "badge": "Emergency",
+    "list": "Emergency clinics"
+  },
+  "primary": {
+    "badge": "Primary vet",
+    "title": "Primary vet",
+    "none": "No primary vet",
+    "set": "Set as {petName}’s primary vet",
+    "unset": "Remove as {petName}’s primary vet",
+    "changed": "{name} is now {petName}’s primary vet.",
+    "cleared": "{petName} no longer has a primary vet.",
+    "failed": "The primary vet could not be changed. Try again.",
+    "choose": "Choose a primary vet"
+  },
+  "actions": {
+    "call": "Call {phone}",
+    "callLabel": "Call {name}",
+    "email": "Email {email}",
+    "emailLabel": "Send an email to {name}",
+    "maps": "Open in maps",
+    "mapsLabel": "Open {name}’s address in maps",
+    "website": "Open website",
+    "websiteLabel": "Open {name}’s website"
+  },
+  "deleteDialog": {
+    "title": "Delete this contact?",
+    "body": "“{name}” will be deleted. Visits and appointments linked to it keep its name as text, without the contact actions.",
+    "primaryWarning": "It is the primary vet of {petNames}.",
+    "confirm": "Delete contact",
+    "cancel": "Keep contact",
+    "deleting": "Deleting…",
+    "success": "Contact deleted.",
+    "failed": "The contact could not be deleted. Try again."
+  },
+  "picker": {
+    "label": "Vet or clinic",
+    "placeholder": "Choose a contact",
+    "none": "No contact",
+    "clear": "Remove the contact",
+    "searchLabel": "Search for a contact",
+    "empty": "No saved contacts.",
+    "addNew": "Add a new contact",
+    "selected": "Selected contact: {name}",
+    "removedHint": "This contact was deleted: the name stays shown as text."
+  },
+  "empty": {
+    "title": "No vets saved",
+    "body": "Add your clinic to call it in one tap from the health record.",
+    "cta": "Add a vet"
+  },
+  "limit": {
+    "reached": "You have reached the maximum number of contacts ({max, number}). Delete one to add another."
+  },
+  "offline": "Contacts cannot be edited offline."
+}

@@ -1,0 +1,200 @@
+{
+  "title": "Documents",
+  "intro": "Tous les papiers de vos animaux au même endroit.",
+  "allDocuments": "Tous les documents",
+  "forPet": "Documents de {petName}",
+  "accountLevel": "Sans animal (compte)",
+  "loading": "Chargement des documents…",
+  "error": "Les documents n’ont pas pu être chargés. Réessayez.",
+  "retry": "Réessayer",
+  "loadMore": "Afficher plus",
+  "count": "{count, plural, one {# document} other {# documents}}",
+  "type": {
+    "label": "Type",
+    "eu_passport": "Passeport européen",
+    "vaccination_record": "Carnet de vaccination",
+    "prescription": "Ordonnance",
+    "invoice": "Facture",
+    "lab_result": "Résultat d’analyse",
+    "insurance_certificate": "Attestation d’assurance",
+    "official_proof": "Autorisation ou justificatif officiel",
+    "other": "Autre"
+  },
+  "status": {
+    "pending_upload": "Envoi en cours",
+    "processing": "Vérification du fichier",
+    "checking": "Vérification du fichier",
+    "available": "Disponible",
+    "rejected": "Refusé",
+    "deleting": "Suppression en cours"
+  },
+  "reason": {
+    "infected": "Ce fichier contient un virus et a été supprimé",
+    "scan_error": "Le fichier n’a pas pu être vérifié et a été supprimé. Envoyez-le de nouveau.",
+    "unsupported_format": "Ce type de fichier n’est pas accepté : utilisez JPEG, PNG, HEIC, WebP ou PDF",
+    "empty_file": "Ce fichier est vide",
+    "corrupted": "Ce fichier est endommagé et ne peut pas être lu",
+    "password_protected": "Ce PDF est protégé par un mot de passe : retirez le mot de passe puis envoyez-le de nouveau",
+    "too_many_pages": "Ce PDF compte plus de 20 pages",
+    "image_too_large": "Cette image est trop grande (50 mégapixels au maximum)",
+    "quota_exceeded": "Espace de stockage plein",
+    "pet_unavailable": "L’animal choisi n’est plus disponible",
+    "processing_failed": "Le traitement du fichier a échoué. Envoyez-le de nouveau."
+  },
+  "rejectedHint": "Ce fichier sera retiré automatiquement dans 7 jours.",
+  "dismiss": "Retirer de la liste",
+  "stillChecking": "Vérification toujours en cours : le document apparaîtra dans votre coffre dès qu’il sera prêt.",
+  "limits": {
+    "maxFileSize": "Maximum {max} par fichier",
+    "maxFiles": "Maximum {max, number} fichiers à la fois",
+    "maxPages": "PDF : 20 pages au maximum",
+    "formats": "Formats acceptés : JPEG, PNG, WebP, HEIC et PDF",
+    "fileTooLarge": "« {name} » dépasse {max}.",
+    "tooManyFiles": "Vous pouvez envoyer {max, number} fichiers à la fois au maximum.",
+    "emptyFile": "« {name} » est vide.",
+    "unsupportedFormat": "« {name} » : type de fichier non accepté."
+  },
+  "usage": {
+    "title": "Espace utilisé",
+    "label": "{used} utilisés sur {quota}",
+    "barLabel": "Espace de stockage utilisé",
+    "nearFull": "Votre espace est presque plein. Supprimez des documents pour faire de la place.",
+    "full": "Votre espace est plein. Supprimez des documents pour en ajouter.",
+    "error": "L’espace utilisé n’a pas pu être chargé."
+  },
+  "upload": {
+    "open": "Ajouter des documents",
+    "title": "Ajouter des documents",
+    "files": "Fichiers",
+    "chooseFiles": "Choisir des fichiers",
+    "dropHint": "ou déposez-les ici",
+    "selected": "{count, plural, one {# fichier sélectionné} other {# fichiers sélectionnés}}",
+    "removeFile": "Retirer {name}",
+    "fileTitle": "Titre",
+    "docType": "Type de document",
+    "docDate": "Date du document",
+    "pets": "Animaux concernés",
+    "petsHint": "Laissez vide pour un document du compte (par exemple un contrat d’assurance).",
+    "notes": "Notes",
+    "submit": "Envoyer",
+    "submitting": "Envoi…",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "progress": "{name} : {percent, number, percent}",
+    "uploading": "Envoi en cours",
+    "done": "{count, plural, one {# document envoyé.} other {# documents envoyés.}}",
+    "checkingNote": "Chaque fichier est vérifié avant de pouvoir être consulté.",
+    "failed": "« {name} » n’a pas pu être envoyé. Réessayez.",
+    "retryFile": "Réessayer l’envoi",
+    "requestFailed": "L’envoi n’a pas pu démarrer. Réessayez.",
+    "petArchived": "Cet animal est archivé : choisissez un autre animal.",
+    "quotaRefused": "Espace insuffisant : {used} utilisés sur {quota}, {requested} à ajouter.",
+    "titleRequired": "Saisissez un titre.",
+    "typeRequired": "Choisissez un type de document."
+  },
+  "viewer": {
+    "title": "Document",
+    "back": "Retour aux documents",
+    "loading": "Chargement du document…",
+    "error": "Le document n’a pas pu être affiché. Réessayez.",
+    "notAvailable": "Ce document n’est pas encore disponible : il est en cours de vérification.",
+    "download": "Télécharger l’original",
+    "downloadFailed": "Le téléchargement n’a pas pu démarrer. Réessayez.",
+    "page": "Page {page} sur {total}",
+    "previousPage": "Page précédente",
+    "nextPage": "Page suivante",
+    "pageInput": "Aller à la page",
+    "imageAlt": "Document : {title}",
+    "pdfPageAlt": "{title}, page {page} sur {total}",
+    "details": "Informations",
+    "uploadedOn": "Ajouté le {date}",
+    "size": "Taille : {size}",
+    "documentDate": "Date du document : {date}",
+    "pets": "Animaux",
+    "noPets": "Aucun animal (document du compte)"
+  },
+  "zoom": {
+    "label": "Zoom",
+    "in": "Zoom avant",
+    "out": "Zoom arrière",
+    "reset": "Réinitialiser",
+    "level": "{percent, number, percent}",
+    "shortcutHint": "Touches + et − pour zoomer, 0 pour réinitialiser"
+  },
+  "edit": {
+    "open": "Modifier les informations",
+    "title": "Modifier le document",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "cancel": "Annuler",
+    "saved": "Document enregistré.",
+    "failed": "Le document n’a pas pu être enregistré. Réessayez.",
+    "conflict": "Ce document a été modifié sur un autre appareil. Rechargez-le ou écrasez la version actuelle."
+  },
+  "links": {
+    "title": "Éléments liés",
+    "empty": "Ce document n’est lié à aucune entrée du carnet de santé.",
+    "recordLine": "{title} · {date}",
+    "open": "Ouvrir l’entrée",
+    "link": "Lier un document",
+    "linkTitle": "Lier un document",
+    "pick": "Choisir un document",
+    "searchLabel": "Rechercher un document",
+    "noneAvailable": "Aucun document disponible à lier.",
+    "uploadAndLink": "Envoyer et lier",
+    "unlink": "Délier",
+    "unlinkLabel": "Délier « {title} »",
+    "linked": "Document lié.",
+    "unlinked": "Document délié.",
+    "linkFailed": "Le lien n’a pas pu être créé. Réessayez.",
+    "unlinkFailed": "Le lien n’a pas pu être retiré. Réessayez.",
+    "waitingForFile": "Le document sera lié dès que la vérification sera terminée.",
+    "limitRecord": "Cette entrée a déjà {max, number} documents liés.",
+    "limitDocument": "Ce document est déjà lié à {max, number} entrées."
+  },
+  "delete": {
+    "open": "Supprimer",
+    "title": "Supprimer ce document ?",
+    "body": "« {title} » sera supprimé définitivement. Les entrées du carnet de santé qui y sont liées gardent toutes leurs données.",
+    "confirm": "Supprimer le document",
+    "cancel": "Garder le document",
+    "deleting": "Suppression…",
+    "success": "Document supprimé.",
+    "failed": "Le document n’a pas pu être supprimé. Réessayez."
+  },
+  "deleting": {
+    "title": "Suppression en cours",
+    "body": "La suppression de ce document n’est pas terminée.",
+    "retry": "Réessayer",
+    "retrying": "Nouvelle tentative…"
+  },
+  "empty": {
+    "all": {
+      "title": "Aucun document pour le moment",
+      "body": "Ajoutez le passeport, les ordonnances ou les factures de vos animaux pour les retrouver en quelques secondes."
+    },
+    "pet": {
+      "title": "Aucun document pour {petName}",
+      "body": "Ajoutez ses papiers pour les retrouver facilement."
+    },
+    "filtered": {
+      "title": "Aucun résultat",
+      "body": "Aucun document ne correspond à ces filtres."
+    },
+    "cta": "Ajouter des documents"
+  },
+  "filters": {
+    "label": "Filtres",
+    "pet": "Animal",
+    "allPets": "Tous les animaux",
+    "types": "Types",
+    "allTypes": "Tous les types",
+    "clear": "Effacer les filtres"
+  },
+  "list": {
+    "label": "Liste des documents",
+    "open": "Ouvrir {title}",
+    "meta": "{type} · {date}"
+  },
+  "offline": "Les documents ne sont pas disponibles hors connexion."
+}

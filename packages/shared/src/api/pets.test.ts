@@ -394,3 +394,34 @@ describe('[FR-053] [FR-054] [FR-057] responses', () => {
     expect(PetDetailSchema.safeParse({ pet: {}, derived: {}, warnings: [] }).success).toBe(false);
   });
 });
+
+describe('[FR-174] primaryVetContactId on the pet view (006)', () => {
+  const pet = {
+    petId: PET,
+    name: 'Rex',
+    species: 'dog',
+    status: 'active',
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 1,
+  };
+  const detail = (p: object) => ({
+    pet: p,
+    derived: { frenchCategoryApplicable: false, readOnly: false },
+    warnings: [],
+  });
+  it('[FR-174] is optional and must be an id', () => {
+    expect(PetDetailSchema.safeParse(detail(pet)).success).toBe(true);
+    expect(PetDetailSchema.safeParse(detail({ ...pet, primaryVetContactId: PET })).success).toBe(
+      true,
+    );
+    expect(PetDetailSchema.safeParse(detail({ ...pet, primaryVetContactId: 'x' })).success).toBe(
+      false,
+    );
+  });
+  it('[FR-174] is not writable through the pet update (set through PUT /primary-vet)', () => {
+    expect(PetUpdateSchema.safeParse({ name: 'Rex', primaryVetContactId: PET }).success).toBe(
+      false,
+    );
+  });
+});

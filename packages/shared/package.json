@@ -16,6 +16,8 @@
     "./pets/*": "./src/pets/*.ts",
     "./reminders/*": "./src/reminders/*.ts",
     "./records/*": "./src/records/*.ts",
+    "./documents/*": "./src/documents/*.ts",
+    "./contacts/*": "./src/contacts/*.ts",
     "./time/*": "./src/time/*.ts",
     "./legal/*": "./src/legal/*.ts",
     "./reference/*": "./src/reference/*.ts",

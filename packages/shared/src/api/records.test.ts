@@ -84,7 +84,7 @@ describe('[FR-062] vaccination create', () => {
     expect(RecordCreateSchema.safeParse({ ...vacc, booster: null }).success).toBe(true);
   });
   it('[FR-062] unknown keys are refused', () => {
-    expect(codes(RecordCreateSchema, { ...vacc, vetContactId: 'x' })).toContain(
+    expect(codes(RecordCreateSchema, { ...vacc, unknownField: 'x' })).toContain(
       'unrecognized_keys',
     );
   });
@@ -500,5 +500,78 @@ describe('[FR-070] [FR-074] course length bound (T002 A2)', () => {
     expect(
       RecordPatchSchema.safeParse({ category: 'medication', date: '2026-03-02' }).success,
     ).toBe(false);
+  });
+});
+
+// 006: additive changes [FR-117] [FR-176].
+describe('[FR-176] vetContactId on records', () => {
+  const CONTACT = '01JDX5K8Q2N3V4W5X6Y7Z8A9BD';
+  const bodies = [
+    { category: 'vaccination', date: '2026-03-01', valences: ['lyme'] },
+    { category: 'antiparasitic', date: '2026-03-01', type: 'internal', administeredBy: 'owner' },
+    {
+      category: 'medication',
+      medication: 'M',
+      dosageText: 'd',
+      schedule: { kind: 'times', times: ['08:00'] },
+      start: '2026-03-01',
+      end: { type: 'ongoing' },
+    },
+    { category: 'visit', status: 'completed', date: '2026-03-01', visitType: 'check_up' },
+  ];
+  for (const b of bodies) {
+    it(`[FR-176] ${b.category}: create accepts vetContactId, rejects a malformed id`, () => {
+      expect(RecordCreateSchema.safeParse({ ...b, vetContactId: CONTACT }).success).toBe(true);
+      expect(RecordCreateSchema.safeParse({ ...b, vetContactId: 'x' }).success).toBe(false);
+      expect(RecordCreateSchema.safeParse(b).success).toBe(true);
+    });
+    it(`[FR-176] ${b.category}: patch accepts vetContactId and null to clear`, () => {
+      expect(
+        RecordPatchSchema.safeParse({ category: b.category, vetContactId: CONTACT }).success,
+      ).toBe(true);
+      expect(
+        RecordPatchSchema.safeParse({ category: b.category, vetContactId: null }).success,
+      ).toBe(true);
+    });
+  }
+  it('[FR-176] a condition has no vet contact', () => {
+    expect(
+      RecordCreateSchema.safeParse({
+        category: 'condition',
+        name: 'N',
+        conditionType: 'allergy',
+        vetContactId: CONTACT,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('[FR-117] RecordView documents (006)', () => {
+  const ID = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+  const NOW = '2026-12-26T10:00:00Z';
+  const view = {
+    recordId: ID,
+    petId: ID,
+    category: 'visit',
+    date: '2026-03-01',
+    origin: { type: 'manual' },
+    documents: [] as unknown[],
+    linkedReminders: [],
+    warnings: [],
+    createdAt: NOW,
+    updatedAt: NOW,
+    version: 1,
+  };
+  it('[FR-117] 005 payloads with `documents: []` and `{ docId }` items still parse', () => {
+    expect(RecordViewSchema.safeParse(view).success).toBe(true);
+    expect(RecordViewSchema.safeParse({ ...view, documents: [{ docId: ID }] }).success).toBe(true);
+  });
+  it('[FR-117] documents carry the summary and vetContact is optional', () => {
+    const r = RecordViewSchema.safeParse({
+      ...view,
+      documents: [{ docId: ID, title: 'T', docType: 'invoice', status: 'available', pages: 2 }],
+      vetContact: { contactId: ID, clinicName: 'C', emergency: false },
+    });
+    expect(r.success).toBe(true);
   });
 });

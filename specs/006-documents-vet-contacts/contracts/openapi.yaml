@@ -199,6 +199,9 @@ paths:
       description: |
         Resumable. `If-Match` is required unless the document is already `deleting` (a retry resumes it).
         A `pending_upload` or `rejected` document is deleted at once (no usage to release).
+        A `processing` document is deletable only when it is shown as `processing_failed` (derived: older than
+        15 minutes, F-11). A fresh `processing` document answers 409 `RESOURCE_READ_ONLY` with
+        `details.reason: document_not_available`.
       parameters:
         - name: If-Match
           in: header
@@ -957,7 +960,7 @@ components:
             Zod issue codes, plus the 006 refine codes: empty_file, file_too_large, too_many_files,
             too_many_pets, duplicate_pet, invalid_type, duplicate_type, ids_exclusive, date_in_future,
             out_of_range, invalid_characters, name_required, invalid_phone, invalid_email, invalid_url,
-            contact_not_found.
+            contact_not_found, invalid_id, invalid_date, no_changes.
         params:
           type: object
           additionalProperties: true

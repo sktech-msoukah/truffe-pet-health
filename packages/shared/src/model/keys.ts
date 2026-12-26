@@ -9,6 +9,8 @@
 // - Local dates are 'YYYY-MM-DD', months 'YYYY-MM', instants ISO-8601 UTC with 'Z'.
 // - TTL attribute `expiresAt` is epoch SECONDS (Number).
 
+import { downloadFileName } from '../documents/filename.ts';
+
 // ---------------------------------------------------------------------------
 // Attribute and index names
 // ---------------------------------------------------------------------------
@@ -169,8 +171,62 @@ export const ID_SCOPES = {
   reminder: 'reminder',
   record: 'record',
   dose: 'dose',
+  /** 006: `<docId>` / `<contactId>` are deterministic ids from the idempotency key (CL-01). */
+  document: 'document',
+  contact: 'contact',
 } as const;
 export type IdScope = (typeof ID_SCOPES)[keyof typeof ID_SCOPES];
+
+// ---------------------------------------------------------------------------
+// Documents bucket keys of 006 (data-model.md section 2.10) [FR-114] [FR-119]
+// ---------------------------------------------------------------------------
+
+const DOC_SUB = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const DOC_ID26 = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+function docSub(sub: string): string {
+  if (!DOC_SUB.test(sub)) throw new KeyFormatError('invalid sub');
+  return sub;
+}
+function docId26(docId: string): string {
+  if (!DOC_ID26.test(docId)) throw new KeyFormatError('invalid docId');
+  return docId;
+}
+
+/** S3 keys of one document: staging (browser upload) and vault (processed, scan-status=clean). */
+export const documentS3Keys = {
+  staging: (sub: string, docId: string): string => `uploads/${docSub(sub)}/docs/${docId26(docId)}`,
+  original: (sub: string, docId: string): string =>
+    `vault/${docSub(sub)}/${docId26(docId)}/original`,
+  /** `n` is the 1-based page number. */
+  page: (sub: string, docId: string, n: number): string => {
+    if (!Number.isInteger(n) || n < 1) throw new KeyFormatError('invalid page number');
+    return `vault/${docSub(sub)}/${docId26(docId)}/pages/${n}.webp`;
+  },
+  thumb: (sub: string, docId: string): string =>
+    `vault/${docSub(sub)}/${docId26(docId)}/thumb.webp`,
+  /** Prefix holding every vault object of one document (delete, purge). */
+  vaultPrefix: (sub: string, docId: string): string => `vault/${docSub(sub)}/${docId26(docId)}/`,
+  /** Prefix holding every vault object of an account. */
+  accountVaultPrefix: (sub: string): string => `vault/${docSub(sub)}/`,
+} as const;
+
+const DOC_STAGING_KEY = /^uploads\/([^/]+)\/docs\/([^/]+)$/;
+
+/** Parses an exact document staging key; anything else (extra segments, bad ids, other prefixes) gives undefined. */
+export function parseDocumentStagingKey(key: string): { sub: string; docId: string } | undefined {
+  const m = DOC_STAGING_KEY.exec(key);
+  const [, sub, docId] = m ?? [];
+  if (sub === undefined || docId === undefined) return undefined;
+  if (!DOC_SUB.test(sub) || !DOC_ID26.test(docId)) return undefined;
+  return { sub, docId };
+}
+
+/** `sortDate` of a Document (LSI1): the document date, else the owner's local date at creation (data-model 2.1). */
+export function documentSortDate(docDate: string | undefined, ownerLocalDate: string): string {
+  return docDate ?? ownerLocalDate;
+}
+
 export type ReminderCategory =
   'vaccination' | 'antiparasitic' | 'medication' | 'appointment' | 'travel' | 'weight' | 'other';
 export type OccurrenceState = 'pending' | 'done' | 'skipped' | 'cancelled';
@@ -980,6 +1036,10 @@ export const lsi1 = {
   documentByDate: (docDate: string, docId: string): Lsi1Key => ({
     LSI1SK: `DOC#${dateSeg(docDate, 'docDate')}#${seg(docId, 'docId')}`,
   }),
+  /** PetDocumentLink (PET#<petId>/PDOC#<docId>): sortDate = Document sortDate (006-C pet list). */
+  petDocumentByDate: (sortDate: string, docId: string): Lsi1Key => ({
+    LSI1SK: `PDOC#${dateSeg(sortDate, 'sortDate')}#${seg(docId, 'docId')}`,
+  }),
   contactByName: (clinicName: string, contactId: string): Lsi1Key => ({
     LSI1SK: `CONTACT#${normaliseName(clinicName)}#${seg(contactId, 'contactId')}`,
   }),
@@ -1115,6 +1175,15 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     location: 'user-partition',
     exported: true,
     purge: 'Query USER#<sub> + S3 vault/<sub>/',
+    files: {
+      bucket: 'documents',
+      keyAttribute: 's3Key',
+      archivePath: (item) =>
+        `files/Document/${String(item.SK).replace(/^DOC#/, '')}/${downloadFileName(
+          typeof item.title === 'string' ? item.title : '',
+          typeof item.mime === 'string' ? item.mime : '',
+        )}`,
+    },
   },
   VetContact: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
   TravelPlan: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },

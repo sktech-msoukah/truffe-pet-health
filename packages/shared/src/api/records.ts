@@ -12,6 +12,8 @@ import { ALL_VACCINE_VALENCES } from '../records/valences.ts';
 import { localDaysBetween } from '../reminders/limits.ts';
 import { courseLastDay, type CourseEnd as CourseEndType } from '../time/doses.ts';
 import { Id26Schema, InstantSchema } from './pets.ts';
+import { RecordVetContactSchema } from './contacts.ts';
+import { RecordDocumentSummarySchema } from './documents.ts';
 import {
   DoseScheduleSchema,
   OccurrenceIdSchema,
@@ -260,6 +262,7 @@ const vaccinationShape = {
   validFrom: ReminderLocalDateSchema.optional(),
   validUntil: ReminderLocalDateSchema.optional(),
   rabiesClassification: RabiesClassificationValueSchema.nullable().optional(),
+  vetContactId: Id26Schema.optional(),
   notes: NotesText.optional(),
 };
 
@@ -314,6 +317,7 @@ const antiparasiticShape = {
   time: ReminderLocalTimeSchema.optional(),
   vetName: ShortText.optional(),
   clinic: ShortText.optional(),
+  vetContactId: Id26Schema.optional(),
   notes: NotesText.optional(),
 };
 
@@ -347,6 +351,7 @@ export const AntiparasiticCreateSchema = z
 const medicationShape = {
   route: z.enum(MEDICATION_ROUTES).optional(),
   prescriber: ShortText.optional(),
+  vetContactId: Id26Schema.optional(),
   doseEmails: z.boolean().optional(),
   notes: NotesText.optional(),
 };
@@ -392,6 +397,7 @@ const visitShape = {
   reason: freeText(RL.reasonMax).optional(),
   vetName: ShortText.optional(),
   clinic: ShortText.optional(),
+  vetContactId: Id26Schema.optional(),
   notes: NotesText.optional(),
 };
 
@@ -454,6 +460,7 @@ export const VaccinationPatchSchema = z
     batch: clearable(vaccinationShape.batch),
     vetName: clearable(vaccinationShape.vetName),
     clinic: clearable(vaccinationShape.clinic),
+    vetContactId: clearable(Id26Schema),
     validFrom: clearable(ReminderLocalDateSchema),
     validUntil: clearable(ReminderLocalDateSchema),
     notes: clearable(NotesText),
@@ -473,6 +480,7 @@ export const AntiparasiticPatchSchema = z
     time: clearable(ReminderLocalTimeSchema),
     vetName: clearable(ShortText),
     clinic: clearable(ShortText),
+    vetContactId: clearable(Id26Schema),
     notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
@@ -490,6 +498,7 @@ export const MedicationPatchSchema = z
     ...medicationShape,
     route: clearable(z.enum(MEDICATION_ROUTES)),
     prescriber: clearable(ShortText),
+    vetContactId: clearable(Id26Schema),
     notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
@@ -506,6 +515,7 @@ export const VisitPatchSchema = z
     reason: clearable(freeText(RL.reasonMax)),
     vetName: clearable(ShortText),
     clinic: clearable(ShortText),
+    vetContactId: clearable(Id26Schema),
     notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
@@ -634,7 +644,9 @@ export const LinkedReminderSchema = z.strictObject({
   nextDueDate: ReminderLocalDateSchema.optional(),
 });
 
-export const DocumentLinkSchema = z.looseObject({ docId: Id26Schema });
+/** 005 `DocumentLink`, replaced in 006 by `RecordDocumentSummary` (only `docId` required). */
+export { RecordDocumentSummarySchema };
+export const DocumentLinkSchema = RecordDocumentSummarySchema;
 
 export const CourseStatusSchema = z.strictObject({
   state: z.enum(['active', 'ended', 'stopped']),
@@ -662,7 +674,8 @@ export const RecordViewSchema = z.looseObject({
   category: RecordCategorySchema,
   date: ReminderLocalDateSchema,
   origin: OriginSchema,
-  documents: z.array(DocumentLinkSchema),
+  documents: z.array(RecordDocumentSummarySchema),
+  vetContact: RecordVetContactSchema.optional(),
   linkedReminders: z.array(LinkedReminderSchema).max(3),
   warnings: z.array(z.enum(RECORD_WARNINGS)),
   rabiesClassification: RabiesClassificationViewSchema.optional(),

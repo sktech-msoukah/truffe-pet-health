@@ -1,0 +1,100 @@
+{
+  "title": "Vétérinaires",
+  "intro": "Les coordonnées de vos cliniques et vétérinaires.",
+  "loading": "Chargement des contacts…",
+  "error": "Les contacts n’ont pas pu être chargés. Réessayez.",
+  "retry": "Réessayer",
+  "count": "{count, plural, one {# contact} other {# contacts}}",
+  "add": "Ajouter un vétérinaire",
+  "edit": "Modifier",
+  "delete": "Supprimer",
+  "open": "Ouvrir {name}",
+  "unnamed": "Contact sans nom",
+  "field": {
+    "clinicName": "Clinique",
+    "vetName": "Vétérinaire",
+    "phone": "Téléphone",
+    "email": "E-mail",
+    "website": "Site web",
+    "address": "Adresse",
+    "notes": "Notes",
+    "emergency": "Clinique d’urgences",
+    "primaryFor": "Vétérinaire principal de"
+  },
+  "form": {
+    "addTitle": "Ajouter un vétérinaire",
+    "editTitle": "Modifier le contact",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "cancel": "Annuler",
+    "saved": "Contact enregistré.",
+    "failed": "Le contact n’a pas pu être enregistré. Réessayez.",
+    "phoneHint": "Sans indicatif, le numéro est interprété selon votre pays.",
+    "emergencyHint": "Les cliniques d’urgences sont affichées en premier.",
+    "primaryPets": "Vétérinaire principal de",
+    "conflict": "Ce contact a été modifié sur un autre appareil. Rechargez-le ou écrasez la version actuelle."
+  },
+  "validation": {
+    "nameRequired": "Saisissez le nom de la clinique ou du vétérinaire.",
+    "invalidPhone": "Ce numéro de téléphone n’est pas valide.",
+    "invalidEmail": "Saisissez une adresse e-mail valide.",
+    "invalidUrl": "Saisissez une adresse web commençant par http:// ou https://.",
+    "tooLong": "Ce texte est trop long.",
+    "invalidCharacters": "Ce champ contient des caractères non autorisés."
+  },
+  "emergency": {
+    "badge": "Urgences",
+    "list": "Cliniques d’urgences"
+  },
+  "primary": {
+    "badge": "Vétérinaire principal",
+    "title": "Vétérinaire principal",
+    "none": "Aucun vétérinaire principal",
+    "set": "Définir comme vétérinaire principal de {petName}",
+    "unset": "Retirer comme vétérinaire principal de {petName}",
+    "changed": "{name} est le vétérinaire principal de {petName}.",
+    "cleared": "{petName} n’a plus de vétérinaire principal.",
+    "failed": "Le vétérinaire principal n’a pas pu être modifié. Réessayez.",
+    "choose": "Choisir un vétérinaire principal"
+  },
+  "actions": {
+    "call": "Appeler {phone}",
+    "callLabel": "Appeler {name}",
+    "email": "Écrire à {email}",
+    "emailLabel": "Envoyer un e-mail à {name}",
+    "maps": "Ouvrir dans les cartes",
+    "mapsLabel": "Ouvrir l’adresse de {name} dans les cartes",
+    "website": "Ouvrir le site web",
+    "websiteLabel": "Ouvrir le site de {name}"
+  },
+  "deleteDialog": {
+    "title": "Supprimer ce contact ?",
+    "body": "« {name} » sera supprimé. Les visites et rendez-vous qui y sont liés gardent son nom en texte, sans les actions d’appel.",
+    "primaryWarning": "Il est le vétérinaire principal de {petNames}.",
+    "confirm": "Supprimer le contact",
+    "cancel": "Garder le contact",
+    "deleting": "Suppression…",
+    "success": "Contact supprimé.",
+    "failed": "Le contact n’a pas pu être supprimé. Réessayez."
+  },
+  "picker": {
+    "label": "Vétérinaire ou clinique",
+    "placeholder": "Choisir un contact",
+    "none": "Aucun contact",
+    "clear": "Retirer le contact",
+    "searchLabel": "Rechercher un contact",
+    "empty": "Aucun contact enregistré.",
+    "addNew": "Ajouter un nouveau contact",
+    "selected": "Contact sélectionné : {name}",
+    "removedHint": "Ce contact a été supprimé : le nom reste affiché en texte."
+  },
+  "empty": {
+    "title": "Aucun vétérinaire enregistré",
+    "body": "Ajoutez votre clinique pour l’appeler en un geste depuis le carnet de santé.",
+    "cta": "Ajouter un vétérinaire"
+  },
+  "limit": {
+    "reached": "Vous avez atteint le nombre maximal de contacts ({max, number}). Supprimez-en un pour en ajouter."
+  },
+  "offline": "Les contacts ne sont pas modifiables hors connexion."
+}

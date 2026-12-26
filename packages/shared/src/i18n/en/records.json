@@ -487,5 +487,35 @@
   "profile": {
     "healthRecord": "Health record",
     "latestEmpty": "No health record yet."
+  },
+  "documents": {
+    "title": "Documents",
+    "empty": "No linked documents.",
+    "open": "Open document",
+    "meta": "{type} · {date}",
+    "loading": "Loading documents…",
+    "error": "Linked documents could not be loaded.",
+    "count": "{count, plural, one {# linked document} other {# linked documents}}"
+  },
+  "link": {
+    "link": "Link a document",
+    "upload": "Upload and link",
+    "unlink": "Unlink",
+    "unlinkLabel": "Unlink “{title}”",
+    "pickerTitle": "Link a document to this entry",
+    "uploadTitle": "Upload a document and link it",
+    "linked": "Document linked to the entry.",
+    "unlinked": "Document unlinked from the entry.",
+    "failed": "The link could not be changed. Try again.",
+    "pending": "The document will be linked once the check is finished.",
+    "limit": "This entry already has {max, number} linked documents.",
+    "petRule": "The document will also be attached to {petName}."
+  },
+  "vetContact": {
+    "title": "Vet",
+    "none": "No linked contact",
+    "removed": "Deleted contact",
+    "call": "Call",
+    "open": "View contact"
   }
 }

@@ -49,7 +49,20 @@
     "reminders_choice_required": "Choose what happens to the linked reminder.",
     "invalid_category": "This category is not valid.",
     "duplicate_category": "Each category can only be chosen once.",
-    "unrecognized_keys": "This record contains a field that is not accepted."
+    "unrecognized_keys": "This record contains a field that is not accepted.",
+    "empty_file": "This file is empty.",
+    "file_too_large": "This file is too large (maximum {max} bytes).",
+    "too_many_files": "Too many files: {max} at most at once.",
+    "too_many_pets": "Too many pets selected.",
+    "duplicate_pet": "Each pet can only be chosen once.",
+    "invalid_type": "This document type is not valid.",
+    "duplicate_type": "Each type can only be chosen once.",
+    "ids_exclusive": "Searching by ids cannot be combined with other filters.",
+    "name_required": "Enter the clinic or vet name.",
+    "invalid_phone": "This phone number is not valid.",
+    "invalid_email": "Enter a valid email address.",
+    "invalid_url": "Enter a web address starting with http:// or https://.",
+    "contact_not_found": "This contact could not be found."
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
@@ -101,6 +114,14 @@
     "appointmentNotPlanned": "This appointment is no longer planned.",
     "appointmentNotDue": "This appointment cannot be confirmed before its day.",
     "notACourse": "This record is not a medication course.",
-    "notAnAppointment": "This record is not an appointment."
+    "notAnAppointment": "This record is not an appointment.",
+    "documentNotAvailable": "This document is not available yet: it is being checked.",
+    "documentDeleting": "This document is being deleted. Retry the deletion to finish it."
+  },
+  "limit": {
+    "storageQuota": "Not enough storage: {used} used of {quota}, {requested} to add.",
+    "linksPerRecord": "This entry already has {max, number} linked documents.",
+    "linksPerDocument": "This document is already linked to {max, number} entries.",
+    "contacts": "You have reached the maximum number of contacts ({max, number})."
   }
 }

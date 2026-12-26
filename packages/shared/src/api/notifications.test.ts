@@ -112,3 +112,10 @@ describe('[FR-098] [FR-105] extended 002 schemas', () => {
     );
   });
 });
+
+describe('[FR-114] document_rejected notification type (006)', () => {
+  it('[FR-114] is a known type', async () => {
+    const { NOTIFICATION_TYPES } = await import('./notifications.ts');
+    expect(NOTIFICATION_TYPES).toContain('document_rejected');
+  });
+});

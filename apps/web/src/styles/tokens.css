@@ -274,3 +274,286 @@
 .ui-skeleton--line .ui-skeleton__block {
   min-height: 1.5rem;
 }
+
+/* Documents and contacts design-system additions [T007] [006] [NFR-022]. */
+.ui-usage {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ui-usage__text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.ui-usage__label {
+  font-weight: 600;
+}
+
+.ui-usage__state {
+  font-weight: 600;
+}
+
+.ui-usage[data-level='high'] .ui-usage__state {
+  color: var(--color-warning);
+}
+
+.ui-usage[data-level='full'] .ui-usage__state {
+  color: var(--color-danger);
+}
+
+.ui-usage__meter {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.ui-usage__meter::-webkit-meter-bar {
+  background: var(--color-surface);
+  border: 0;
+  height: 100%;
+}
+
+.ui-usage__meter::-webkit-meter-optimum-value,
+.ui-usage__meter::-webkit-meter-suboptimum-value,
+.ui-usage__meter::-webkit-meter-even-less-good-value {
+  background: var(--color-accent);
+}
+
+.ui-usage__meter::-moz-meter-bar {
+  background: var(--color-accent);
+}
+
+.ui-usage[data-level='high'] .ui-usage__meter::-webkit-meter-optimum-value,
+.ui-usage[data-level='high'] .ui-usage__meter::-webkit-meter-suboptimum-value,
+.ui-usage[data-level='high'] .ui-usage__meter::-webkit-meter-even-less-good-value {
+  background: var(--color-warning);
+}
+
+.ui-usage[data-level='high'] .ui-usage__meter::-moz-meter-bar {
+  background: var(--color-warning);
+}
+
+.ui-usage[data-level='full'] .ui-usage__meter::-webkit-meter-optimum-value,
+.ui-usage[data-level='full'] .ui-usage__meter::-webkit-meter-suboptimum-value,
+.ui-usage[data-level='full'] .ui-usage__meter::-webkit-meter-even-less-good-value {
+  background: var(--color-danger);
+}
+
+.ui-usage[data-level='full'] .ui-usage__meter::-moz-meter-bar {
+  background: var(--color-danger);
+}
+
+.ui-filepicker__drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--target-min) * 2);
+  margin-bottom: var(--space-2);
+  padding: var(--space-4);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.ui-filepicker--dragging .ui-filepicker__drop {
+  border-style: solid;
+  border-color: var(--color-focus);
+  background: var(--color-info-soft);
+  color: var(--color-text);
+}
+
+.ui-progress-list__items {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-progress-list__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.ui-progress-list__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-progress-list__status {
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.ui-progress-list__bar {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--color-accent);
+}
+
+.ui-progress-list__error {
+  grid-column: 1 / -1;
+  color: var(--color-danger);
+  font-size: var(--font-size-small);
+}
+
+.ui-progress-list__item[data-status='error'] {
+  border-color: var(--color-danger);
+}
+
+.ui-tap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  max-width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+a.ui-tap:hover {
+  background: var(--color-accent-soft);
+}
+
+.ui-tap__icon,
+.ui-emergency__icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-tap__text {
+  display: grid;
+  min-width: 0;
+}
+
+.ui-tap__label {
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.ui-tap__value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ui-emergency {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--font-size-small);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.ui-zoom-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.ui-zoom-controls__button {
+  box-sizing: border-box;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ui-zoom-controls__button:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.ui-zoom-controls__level {
+  font-weight: 600;
+}
+
+.ui-zoom-controls__hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+/* Zoom by class, never by inline style: the viewer scrolls inside its own frame. */
+.ui-zoom--100 {
+  width: 100%;
+}
+
+.ui-zoom--150 {
+  width: 150%;
+}
+
+.ui-zoom--200 {
+  width: 200%;
+}
+
+.ui-zoom--300 {
+  width: 300%;
+}
+
+.ui-aspect {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.ui-aspect__sizer {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ui-aspect__content {
+  position: absolute;
+  inset: 0;
+}
+
+.ui-aspect__content > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
