@@ -158,6 +158,31 @@
 
 .shell-header__inner > .language-switcher {
   order: 2;
+  /* Always its own row on small screens: the session-dependent items (bell) that join the first row
+     after load can no longer push it onto another line (no header height change, CLS). */
+  flex-basis: 100%;
+}
+
+/* Below 48rem the first header row (brand, bell, menu toggle) must fit in 320 px: the bell joins it once
+   the session loads, and a wrap there would push everything down (CLS). */
+@media (max-width: 47.99rem) {
+  .shell-header__inner {
+    column-gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+
+  .shell-menu-toggle {
+    padding-inline: var(--space-3);
+  }
+
+  .shell-header__inner > .shell-bell {
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+  }
+
+  .shell-header__inner .shell-bell__badge {
+    width: 2.25rem;
+  }
 }
 
 @media (min-width: 48rem) {
@@ -178,6 +203,7 @@
 
   .shell-header__inner > .language-switcher {
     order: 0;
+    flex-basis: auto;
   }
 
   .shell-header__inner {

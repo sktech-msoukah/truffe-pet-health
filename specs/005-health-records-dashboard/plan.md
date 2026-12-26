@@ -55,7 +55,7 @@ New runtime pieces: `api-records` (10 routes) and `GET /v1/dashboard` in `api-re
 | `GET /v1/pets/{petId}/health-status` | `api-records` |
 | `GET /v1/dashboard` | `api-reminders` (004) |
 
-Changed 004 contracts (additive, optional fields only): `CalendarItem` (`kind` values `appointment` and `dose`, optional `recordId`, `dosageText`), `ReminderSeries` (`kind` enum `reminder | dose | appointment`, optional `doseSchedule`, `courseEnd`, `dosageText`, `managed`), `Occurrence` (optional `completedAt`), `OccurrenceDetail` (optional `record`; action values `complete_appointment`, `cancel_appointment`, `open_course`), `RESOURCE_READ_ONLY` reasons `managed_by_record`, `dose_in_future`, `dose_not_current`.
+Changed 004 contracts (additive, optional fields only): `CalendarItem` (`kind` values `appointment` and `dose`, optional `recordId`, `dosageText`), `ReminderSeries` (`kind` enum `reminder | dose | appointment`, optional `doseSchedule`, `courseStart`, `courseEnd`, `dosageText`, `managed`), `Occurrence` (optional `completedAt`), `OccurrenceDetail` (optional `record`; action values `complete_appointment`, `cancel_appointment`, `open_course`), `RESOURCE_READ_ONLY` reasons `managed_by_record`, `dose_in_future`, `dose_not_current`.
 
 **Lambda** (all through `AppFunction`: Node 22, arm64, explicit log group 30 d, boundary, active tracing like the other API functions):
 

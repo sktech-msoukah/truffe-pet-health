@@ -366,3 +366,10 @@
   flex: 1 1 8rem;
   min-height: var(--target-min);
 }
+
+/* T028: the month count badge fills the whole day cell width (it shrank to its text, 8 px wide) [NFR-022]. */
+.calendar-grid .calendar-grid__badge {
+  align-self: stretch;
+  width: auto;
+  min-width: var(--target-min);
+}

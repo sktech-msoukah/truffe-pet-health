@@ -50,9 +50,14 @@ const CONTRACT_004 = new URL(
   import.meta.url,
 );
 
+const CONTRACT_005 = new URL(
+  '../../specs/005-health-records-dashboard/contracts/openapi.yaml',
+  import.meta.url,
+);
+
 /** 004 contract paths have no `/v1` prefix (the server URL carries it); `/me/*` there only extends 001/002 routes. */
-function contractRoutes004(): Set<string> {
-  const yaml = readFileSync(CONTRACT_004, 'utf8');
+function contractRoutes004(spec: URL = CONTRACT_004): Set<string> {
+  const yaml = readFileSync(spec, 'utf8');
   const routes = new Set<string>();
   let currentPath = '';
   for (const line of yaml.split('\n')) {
@@ -120,17 +125,19 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
           r.includes(' /v1/pets') ||
           r.includes(' /v1/calendar') ||
           r.includes(' /v1/reminders') ||
-          r.includes(' /v1/notifications'),
+          r.includes(' /v1/notifications') ||
+          r.includes(' /v1/dashboard'),
       ),
     ).toBe(true);
   });
 
-  it('[NFR-010] every self-only route exists in the 001, 002 or 003 contract (same method)', () => {
+  it('[NFR-010] every self-only route exists in the 001 to 005 contract (same method)', () => {
     const known = new Set([
       ...contractRoutes(CONTRACT_001),
       ...contractRoutes(CONTRACT_002),
       ...contractRoutes(CONTRACT_003),
       ...contractRoutes004(),
+      ...contractRoutes004(CONTRACT_005),
     ]);
     for (const route of selfOnlyRoutes) {
       expect(known.has(route), route).toBe(true);
@@ -175,7 +182,10 @@ const IF_MATCH_ROUTES = [
 describe('pet routes of slice 003 [NFR-010] [US-020] [US-021] [US-022] [US-023]', () => {
   const contract003 = [...contractRoutes(CONTRACT_003)].sort();
   const registryKeys = crossAccountRegistry.map((e) => e.routeKey);
-  const petEntries = registryKeys.filter((k) => k.includes(' /v1/pets'));
+  // 005 records and health-status routes live under /v1/pets too: they have their own tests (openapi-005.test.ts).
+  const petEntries = registryKeys.filter(
+    (k) => k.includes(' /v1/pets') && !/\/(records|health-status)/.test(k),
+  );
   const petSelfOnly = selfOnlyRoutes.filter((k) => k.includes(' /v1/pets'));
 
   it('[NFR-010] the 003 contract has 19 routes, all under /v1/pets', () => {
@@ -202,7 +212,7 @@ describe('pet routes of slice 003 [NFR-010] [US-020] [US-021] [US-022] [US-023]'
         photoId: '01HXXXXXXXXXXXXXXXXXXXXXXX',
       },
     };
-    for (const e of crossAccountRegistry.filter((x) => x.routeKey.includes(' /v1/pets'))) {
+    for (const e of crossAccountRegistry.filter((x) => petEntries.includes(x.routeKey))) {
       expect(e.expectedStatus, e.routeKey).toBe(404);
       const req = e.buildRequest(owner);
       expect(req.path, e.routeKey).not.toContain('undefined');
@@ -227,7 +237,10 @@ describe('reminder routes of slice 004 [NFR-010] [US-031] [US-032] [US-033] [US-
   const contract004 = [...contractRoutes004()].sort();
   const PUBLIC_UNSUBSCRIBE = 'POST /v1/email/unsubscribe';
   const registryKeys = crossAccountRegistry.map((e) => e.routeKey);
-  const reminderEntries = registryKeys.filter((k) => /^\w+ \/v1\/(reminders|occurrences)/.test(k));
+  // The `?kind=dose|appointment` entries are the 005 branches of the same occurrence routes (openapi-005.test.ts).
+  const reminderEntries = registryKeys.filter(
+    (k) => /^\w+ \/v1\/(reminders|occurrences)/.test(k) && !k.includes('?kind='),
+  );
   const reminderSelfOnly = selfOnlyRoutes.filter((k) =>
     /^\w+ \/v1\/(calendar|reminders|notifications)/.test(k),
   );

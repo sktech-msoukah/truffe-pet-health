@@ -33,3 +33,6 @@ test-results/
 
 # Local Lighthouse CI output
 .lighthouseci/
+
+# vitest cache
+.vitest/

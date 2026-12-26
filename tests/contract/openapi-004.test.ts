@@ -53,9 +53,43 @@ const asObj = (v: unknown, what: string): Json => {
   return v;
 };
 
+const contract005Path = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../specs/005-health-records-dashboard/contracts/openapi.yaml',
+);
+
 const openapi = parse(readFileSync(contractPath, 'utf8')) as Json;
 const schemas = asObj(asObj(openapi.components, 'components').schemas, 'schemas');
 const paths = asObj(openapi.paths, 'paths');
+const openapi005 = parse(readFileSync(contract005Path, 'utf8')) as Json;
+const paths005 = asObj(openapi005.paths, 'paths (005)');
+
+/**
+ * Additive optional fields that 005 adds to 004 object schemas. The source of truth is the 005 contract's
+ * `components.schemas.ChangesTo004Schemas` (documentation block, mirrored in packages/shared/src/api/reminders.ts).
+ * The check below is exact in both directions: a 005 field missing from the mirror, or a new undocumented
+ * field, fails. Required keys, strictness and every other field stay checked as before.
+ */
+const FIELDS_ADDED_BY_005: Record<string, readonly string[]> = {
+  ReminderSeries: ['courseEnd', 'courseStart', 'dosageText', 'doseSchedule', 'managed'],
+  Occurrence: ['completedAt'],
+  OccurrenceDetail: ['record'],
+  CalendarItem: ['dosageText', 'recordId'],
+};
+
+/** Operations that 005 assigns to the `api-reminders` Lambda (summary "Lambda api-reminders"). */
+const operations005ForReminders = (): string[] =>
+  Object.entries(paths005)
+    .flatMap(([p, item]) =>
+      Object.entries(asObj(item, p))
+        .filter(([m, op]) => ['get', 'post', 'put', 'patch', 'delete'].includes(m) && isObj(op))
+        .filter(([, op]) => {
+          const summary = (op as Json).summary;
+          return typeof summary === 'string' && summary.includes('Lambda api-reminders');
+        })
+        .map(([m]) => `${m.toUpperCase()} /v1${p}`),
+    )
+    .sort();
 
 /** Object component schemas -> Zod mirror (property names, required keys, strictness). */
 const OBJECT_MIRRORS: Record<string, z.ZodType> = {
@@ -176,10 +210,11 @@ describe('openapi 004 component schemas vs Zod [NFR-032]', () => {
         unrepresentable: 'any',
       }) as Json;
       const contract = flatten(schemas[name]);
+      const expectedProps = [...new Set([...contract.props, ...(FIELDS_ADDED_BY_005[name] ?? [])])].sort();
       expect(
         Object.keys((generated.properties as Json | undefined) ?? {}).sort(),
-        `${name} props`,
-      ).toEqual(contract.props);
+        `${name} props (004 contract + 005 additions)`,
+      ).toEqual(expectedProps);
       const drift = KNOWN_REQUIRED_DRIFT[name] ?? [];
       expect(
         [...((generated.required as string[] | undefined) ?? [])].sort(),
@@ -363,9 +398,22 @@ describe('openapi 004 routes vs router, API stack and PUBLIC_ROUTES [NFR-032] [N
   const PUBLIC_004 = 'POST /v1/email/unsubscribe';
   const authenticated = contractOps.filter((k) => k !== PUBLIC_004);
 
-  it('[NFR-032] the contract has 19 operations and the Lambda router serves exactly them', () => {
+  it('[NFR-032] the contract has 19 operations and the Lambda router serves exactly them (+ 005 api-reminders routes)', () => {
     expect(contractOps).toHaveLength(19);
-    expect(reminderRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(contractOps);
+    const expectedRouter = [...contractOps, ...operations005ForReminders()].sort();
+    expect(expectedRouter).toEqual([...contractOps, 'GET /v1/dashboard'].sort());
+    expect(reminderRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(expectedRouter);
+  });
+
+  it('[NFR-032] the 005 contract documents every field allowed by FIELDS_ADDED_BY_005', () => {
+    const changes = asObj(
+      asObj(asObj(openapi005.components, 'components (005)').schemas, 'schemas (005)').ChangesTo004Schemas,
+      'ChangesTo004Schemas',
+    );
+    const doc = typeof changes.description === 'string' ? changes.description : '';
+    for (const [name, fields] of Object.entries(FIELDS_ADDED_BY_005)) {
+      for (const f of fields) expect(doc, `${name}.${f} documented in 005`).toContain(f);
+    }
   });
 
   it('[NFR-032] the API stack route table equals the contract', () => {

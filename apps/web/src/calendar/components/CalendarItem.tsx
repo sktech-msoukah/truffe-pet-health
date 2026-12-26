@@ -37,15 +37,19 @@ export function CalendarItem({
   const kindLabel =
     item.kind === 'dose' || item.kind === 'appointment' ? t(`calendar:kind.${item.kind}`) : '';
   const dose = item.kind === 'dose' && item.dosageText ? item.dosageText : '';
-  const baseLabel = t('calendar:item.label', {
-    title: item.title,
-    petName: `${item.petName}${time ? ` · ${time}` : ''}`,
-    category,
-    state,
-    date: format.formatDate(item.dueDate),
-  });
-  // Managed items carry their kind (and the dosage, verbatim) in the accessible name, not only in an icon.
-  const label = [baseLabel, kindLabel, dose].filter(Boolean).join(', ');
+  const petText = `${item.petName}${time ? ` · ${time}` : ''}`;
+  const dateText = t('calendar:item.onDate', { date: format.formatDate(item.dueDate) });
+  // Label in Name (WCAG 2.5.3): managed items start with the visible strings in their visible order
+  // (title, pet, kind, dosage, category, state), the date comes last. Plain reminders keep their 004 name.
+  const label = managed
+    ? [item.title, petText, kindLabel, dose, category, state, dateText].filter(Boolean).join(', ')
+    : t('calendar:item.label', {
+        title: item.title,
+        petName: petText,
+        category,
+        state,
+        date: format.formatDate(item.dueDate),
+      });
   const dragProps = (managed ? undefined : drag)?.getItemProps({
     occurrenceId: itemKey(item),
     kind: item.kind,

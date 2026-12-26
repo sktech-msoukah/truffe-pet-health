@@ -170,6 +170,9 @@ export const PartialDateSchema = z.string().refine((v) => {
   return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v) && isValidLocalDate(v);
 }, code('invalid_date'));
 
+/** Patch only (R-16): an optional field accepts `null` to clear it; `undefined` leaves it untouched. */
+const clearable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
+
 const intIn = (min: number, max: number) =>
   z
     .number()
@@ -253,11 +256,12 @@ const vaccinationShape = {
 interface VaccinationLike {
   date?: string | undefined;
   valences?: readonly string[] | undefined;
-  validFrom?: string | undefined;
-  validUntil?: string | undefined;
+  validFrom?: string | null | undefined;
+  validUntil?: string | null | undefined;
   rabiesClassification?: string | null | undefined;
 }
-const okDate = (v: string | undefined): v is string => v !== undefined && isValidLocalDate(v);
+const okDate = (v: string | null | undefined): v is string =>
+  v !== undefined && v !== null && isValidLocalDate(v);
 
 function refineVaccination(v: VaccinationLike, ctx: z.RefinementCtx): void {
   if (okDate(v.validFrom) && okDate(v.date) && v.validFrom < v.date) {
@@ -433,6 +437,15 @@ export const VaccinationPatchSchema = z
     date: ReminderLocalDateSchema.optional(),
     valences: ValencesSchema.optional(),
     ...vaccinationShape,
+    otherLabel: clearable(vaccinationShape.otherLabel),
+    product: clearable(vaccinationShape.product),
+    manufacturer: clearable(vaccinationShape.manufacturer),
+    batch: clearable(vaccinationShape.batch),
+    vetName: clearable(vaccinationShape.vetName),
+    clinic: clearable(vaccinationShape.clinic),
+    validFrom: clearable(ReminderLocalDateSchema),
+    validUntil: clearable(ReminderLocalDateSchema),
+    notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
     if (refineNotEmpty(v, ctx)) refineVaccination(v, ctx);
@@ -445,6 +458,11 @@ export const AntiparasiticPatchSchema = z
     type: z.enum(ANTIPARASITIC_RECORD_TYPES).optional(),
     administeredBy: z.enum(ADMINISTERED_BY).optional(),
     ...antiparasiticShape,
+    product: clearable(ShortText),
+    time: clearable(ReminderLocalTimeSchema),
+    vetName: clearable(ShortText),
+    clinic: clearable(ShortText),
+    notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
     refineNotEmpty(v, ctx);
@@ -459,6 +477,9 @@ export const MedicationPatchSchema = z
     start: ReminderLocalDateSchema.optional(),
     end: CourseEndSchema.optional(),
     ...medicationShape,
+    route: clearable(z.enum(MEDICATION_ROUTES)),
+    prescriber: clearable(ShortText),
+    notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
     if (refineNotEmpty(v, ctx)) refineCourseEnd(v, ctx);
@@ -470,6 +491,11 @@ export const VisitPatchSchema = z
     date: ReminderLocalDateSchema.optional(),
     visitType: z.enum(VISIT_TYPES).optional(),
     ...visitShape,
+    time: clearable(ReminderLocalTimeSchema),
+    reason: clearable(freeText(RL.reasonMax)),
+    vetName: clearable(ShortText),
+    clinic: clearable(ShortText),
+    notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
     refineNotEmpty(v, ctx);
@@ -482,6 +508,9 @@ export const ConditionPatchSchema = z
     conditionType: z.enum(CONDITION_TYPES).optional(),
     status: z.enum(CONDITION_STATUSES).optional(),
     ...conditionShape,
+    since: clearable(PartialDateSchema),
+    resolvedOn: clearable(ReminderLocalDateSchema),
+    notes: clearable(NotesText),
   })
   .superRefine((v, ctx) => {
     refineNotEmpty(v, ctx);

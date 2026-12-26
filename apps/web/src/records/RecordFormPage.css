@@ -88,3 +88,21 @@
   align-items: center;
   gap: var(--space-4);
 }
+
+/* T028: back and cancel links are 44 px high touch targets [NFR-022]. */
+.record-form a:not(.ui-button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}
+
+/* T028: at 320 px the page already pads the content; do not pad twice, so fields keep their width [NFR-022]. */
+@media (max-width: 30rem) {
+  .record-form {
+    padding-inline: 0;
+  }
+
+  .record-form__section {
+    padding: var(--space-3);
+  }
+}

@@ -677,6 +677,155 @@ components:
         status: { type: string, enum: [active, resolved], default: active }
         resolvedOn: { $ref: '#/components/schemas/LocalDate' }
         notes: { $ref: '#/components/schemas/Notes' }
+    VaccinationPatchFields:
+      description: PATCH body fields. An optional field set to `null` is cleared (R-16); an absent field is left untouched. Required fields of the category stay non-null.
+      type: object
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        valences:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Valence' }
+        otherLabel:
+          oneOf:
+            - { type: string, maxLength: 60 }
+            - type: 'null'
+        product:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        manufacturer:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        batch:
+          oneOf:
+            - { type: string, maxLength: 40 }
+            - type: 'null'
+        vetName:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        clinic:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        validFrom:
+          oneOf:
+            - { $ref: '#/components/schemas/LocalDate' }
+            - type: 'null'
+        validUntil:
+          oneOf:
+            - { $ref: '#/components/schemas/LocalDate' }
+            - type: 'null'
+        rabiesClassification:
+          oneOf:
+            - $ref: '#/components/schemas/RabiesClassificationValue'
+            - type: 'null'
+        notes:
+          oneOf:
+            - { $ref: '#/components/schemas/Notes' }
+            - type: 'null'
+    AntiparasiticPatchFields:
+      description: PATCH body fields. An optional field set to `null` is cleared (R-16); an absent field is left untouched. Required fields of the category stay non-null.
+      type: object
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        type: { type: string, enum: [internal, external, combined, echinococcus] }
+        product:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        time:
+          oneOf:
+            - { $ref: '#/components/schemas/LocalTime' }
+            - type: 'null'
+        administeredBy: { type: string, enum: [owner, vet] }
+        vetName:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        clinic:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        notes:
+          oneOf:
+            - { $ref: '#/components/schemas/Notes' }
+            - type: 'null'
+    MedicationPatchFields:
+      description: PATCH body fields. An optional field set to `null` is cleared (R-16); an absent field is left untouched. Required fields of the category stay non-null.
+      type: object
+      properties:
+        medication: { $ref: '#/components/schemas/ShortText' }
+        dosageText:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Stored and returned byte for byte (no trim, no normalisation, never parsed; FR-073).
+        route:
+          oneOf:
+            - { type: string, enum: [oral, topical, injection, eye, ear, other] }
+            - type: 'null'
+        schedule: { $ref: '#/components/schemas/DoseSchedule' }
+        start: { $ref: '#/components/schemas/LocalDate' }
+        end: { $ref: '#/components/schemas/CourseEnd' }
+        prescriber:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        doseEmails: { type: boolean, default: false }
+        notes:
+          oneOf:
+            - { $ref: '#/components/schemas/Notes' }
+            - type: 'null'
+    VisitPatchFields:
+      description: PATCH body fields. An optional field set to `null` is cleared (R-16); an absent field is left untouched. Required fields of the category stay non-null.
+      type: object
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        time:
+          oneOf:
+            - { $ref: '#/components/schemas/LocalTime' }
+            - type: 'null'
+        visitType: { type: string, enum: [check_up, consultation, emergency, surgery, dental, test, other] }
+        reason:
+          oneOf:
+            - { type: string, maxLength: 500 }
+            - type: 'null'
+        vetName:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        clinic:
+          oneOf:
+            - { $ref: '#/components/schemas/ShortText' }
+            - type: 'null'
+        notes:
+          oneOf:
+            - { $ref: '#/components/schemas/Notes' }
+            - type: 'null'
+    ConditionPatchFields:
+      description: PATCH body fields. An optional field set to `null` is cleared (R-16); an absent field is left untouched. Required fields of the category stay non-null.
+      type: object
+      properties:
+        name: { $ref: '#/components/schemas/ShortText' }
+        conditionType: { type: string, enum: [allergy, intolerance, chronic, other] }
+        since:
+          oneOf:
+            - { $ref: '#/components/schemas/PartialDate' }
+            - type: 'null'
+        status: { type: string, enum: [active, resolved], default: active }
+        resolvedOn:
+          oneOf:
+            - { $ref: '#/components/schemas/LocalDate' }
+            - type: 'null'
+        notes:
+          oneOf:
+            - { $ref: '#/components/schemas/Notes' }
+            - type: 'null'
     RecordCreate:
       description: |
         Discriminated by `category`. Unknown keys are refused (`vetContactId` and document links arrive in 006).
@@ -735,33 +884,34 @@ components:
         (409 `course_has_recorded_doses`); `end` not before the latest recorded dose, a shortening into the past
         answers `use_stop`. Planned visits: a date or time change reschedules the appointment reminder.
         Conditions: `status: resolved` sets `resolvedOn` (default today).
+        Clearing (R-16): every OPTIONAL field accepts `null` to remove it; required fields stay non-null.
       oneOf:
         - allOf:
-            - $ref: '#/components/schemas/VaccinationFields'
+            - $ref: '#/components/schemas/VaccinationPatchFields'
             - type: object
               required: [category]
               properties:
                 category: { const: vaccination }
         - allOf:
-            - $ref: '#/components/schemas/AntiparasiticFields'
+            - $ref: '#/components/schemas/AntiparasiticPatchFields'
             - type: object
               required: [category]
               properties:
                 category: { const: antiparasitic }
         - allOf:
-            - $ref: '#/components/schemas/MedicationFields'
+            - $ref: '#/components/schemas/MedicationPatchFields'
             - type: object
               required: [category]
               properties:
                 category: { const: medication }
         - allOf:
-            - $ref: '#/components/schemas/VisitFields'
+            - $ref: '#/components/schemas/VisitPatchFields'
             - type: object
               required: [category]
               properties:
                 category: { const: visit }
         - allOf:
-            - $ref: '#/components/schemas/ConditionFields'
+            - $ref: '#/components/schemas/ConditionPatchFields'
             - type: object
               required: [category]
               properties:
@@ -1121,7 +1271,8 @@ components:
             valid_from_before_date, valid_until_not_after_date, valid_until_not_after_valid_from,
             classification_not_rabies, booster_without_valid_until, type_not_for_species, date_in_past,
             end_before_start, times_too_close, too_many_doses_per_day, stop_before_recorded_dose, use_stop,
-            reminders_choice_required, invalid_category, duplicate_category; reused from 004: required, too_long,
+            reminders_choice_required, invalid_category, duplicate_category, invalid_date (PartialDateSchema, condition
+            `since`, also `since` on patch); reused from 004: required, too_long,
             invalid_characters, out_of_range, date_in_future, lead_exceeds_interval, duplicate_lead, range_inverted,
             range_too_large, no_changes.
     ApiError:

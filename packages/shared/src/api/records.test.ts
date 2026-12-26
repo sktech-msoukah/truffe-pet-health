@@ -228,6 +228,38 @@ describe('[FR-082] [FR-213] patch', () => {
   it('[FR-082] category-specific fields only', () => {
     expect(RecordPatchSchema.safeParse({ category: 'visit', medication: 'x' }).success).toBe(false);
   });
+  it('[FR-082] R-16: null clears an optional field, per category', () => {
+    const ok = (body: Record<string, unknown>) => RecordPatchSchema.safeParse(body).success;
+    expect(ok({ category: 'vaccination', validUntil: null, validFrom: null, batch: null })).toBe(
+      true,
+    );
+    expect(ok({ category: 'vaccination', rabiesClassification: null, notes: null })).toBe(true);
+    expect(ok({ category: 'antiparasitic', time: null, product: null, vetName: null })).toBe(true);
+    expect(ok({ category: 'medication', route: null, prescriber: null, notes: null })).toBe(true);
+    expect(ok({ category: 'visit', time: null, reason: null, clinic: null })).toBe(true);
+    expect(ok({ category: 'condition', since: null, resolvedOn: null, notes: null })).toBe(true);
+  });
+  it('[FR-082] R-16: null is a change, and cross-field refines treat it as absent', () => {
+    expect(codes(RecordPatchSchema, { category: 'visit', time: null })).toEqual([]);
+    expect(
+      codes(RecordPatchSchema, {
+        category: 'vaccination',
+        date: '2026-02-01',
+        validUntil: null,
+        validFrom: null,
+      }),
+    ).toEqual([]);
+  });
+  it('[FR-082] R-16: required fields stay non-null and create refuses null', () => {
+    const ok = (body: Record<string, unknown>) => RecordPatchSchema.safeParse(body).success;
+    expect(ok({ category: 'vaccination', date: null })).toBe(false);
+    expect(ok({ category: 'vaccination', valences: null })).toBe(false);
+    expect(ok({ category: 'medication', dosageText: null })).toBe(false);
+    expect(ok({ category: 'medication', end: null })).toBe(false);
+    expect(ok({ category: 'visit', visitType: null })).toBe(false);
+    expect(ok({ category: 'condition', name: null })).toBe(false);
+    expect(RecordCreateSchema.safeParse({ ...vacc, validUntil: null }).success).toBe(false);
+  });
   it('[FR-074] medication patch keeps dosageText verbatim', () => {
     const r = RecordPatchSchema.safeParse({ category: 'medication', dosageText: ' 1 ' });
     expect((r.data as { dosageText: string }).dosageText).toBe(' 1 ');

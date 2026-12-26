@@ -419,7 +419,7 @@ export const remKey = (s: PetsSuite, label = 'r'): string =>
   `acc4-${s.runId}-${label}-${Date.now().toString(36)}-${(keyCounter += 1)}`;
 
 /** Waits until >= 3 s have passed since the previous reminder create of ANY file of this run. */
-async function pace(): Promise<void> {
+export async function pace(): Promise<void> {
   const state = readState();
   const last = Math.max(state?.lastCreateAt ?? 0, lastCreateInProcess);
   const wait = last + REMINDER_PACE_MS - Date.now();

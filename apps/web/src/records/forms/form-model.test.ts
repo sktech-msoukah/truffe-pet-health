@@ -7,6 +7,7 @@ import {
   fieldOfPath,
   recurrenceLeadOptions,
   validateCreate,
+  validatePatch,
   type FormContext,
   type FormValues,
 } from './form-model.ts';
@@ -89,7 +90,43 @@ describe('form-model', () => {
     expect(buildPatchBody(edited, initial)).toEqual({
       category: 'vaccination',
       product: 'C',
-      batch: '',
+      batch: null,
+    });
+  });
+
+  it('[FR-213] R-16: clearing validUntil or time sends null, an untouched empty field is not sent', () => {
+    const vaccination = base({
+      category: 'vaccination',
+      date: '2026-05-01',
+      valences: ['distemper'],
+      validUntil: '2027-05-01',
+    });
+    expect(buildPatchBody({ ...vaccination, validUntil: '' }, vaccination)).toEqual({
+      category: 'vaccination',
+      validUntil: null,
+    });
+    const antiparasitic = base({
+      category: 'antiparasitic',
+      date: '2026-05-01',
+      type: 'internal',
+      administeredBy: 'owner',
+      time: '09:30',
+    });
+    const cleared = buildPatchBody({ ...antiparasitic, time: '', notes: '' }, antiparasitic);
+    expect(cleared).toEqual({ category: 'antiparasitic', time: null });
+    expect(validatePatch({ ...antiparasitic, time: '' }, antiparasitic)).toEqual({
+      ok: true,
+      body: { category: 'antiparasitic', time: null },
+    });
+    const visit = base({
+      category: 'visit',
+      date: '2026-05-01',
+      visitType: 'check_up',
+      reason: 'r',
+    });
+    expect(buildPatchBody({ ...visit, reason: '' }, visit)).toEqual({
+      category: 'visit',
+      reason: null,
     });
   });
 

@@ -256,3 +256,21 @@
 .pets-health__placeholder {
   min-height: 4.5rem;
 }
+
+/* T028: text links of the profile (back, see all, open the record or course) are 44 px high touch targets [NFR-022]. */
+.pets-page__switch a,
+.pets-health__item a,
+.pets-health__actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}
+
+.pets-health__actions {
+  align-items: center;
+}
+
+/* T028: the condition badges area keeps one badge row of height whether or not a condition exists (CLS) [NFR-002]. */
+.pets-health__badges-wrap {
+  min-height: calc(2.75rem + var(--space-4));
+}

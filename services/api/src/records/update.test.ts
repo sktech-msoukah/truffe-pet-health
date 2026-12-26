@@ -2,6 +2,7 @@
 // [NFR-019] [NFR-034].
 import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { RecordPatchSchema, type RecordPatch } from '@truffe-pet-health/shared/api/records';
+import { vaccinationStatus } from '@truffe-pet-health/shared/records/vaccination-status';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -124,6 +125,50 @@ describe('fields and search text (CL-14)', () => {
     install(makeRecord({ attributes: { rabiesClassification: 'booster' } }));
     await run(patch({ category: 'vaccination', rabiesClassification: null }));
     expect(removes()).toContain('rabiesClassification');
+  });
+
+  it('[FR-064] R-16: validUntil null removes the attribute and the view status follows', async () => {
+    const view = await run(patch({ category: 'vaccination', validUntil: null }));
+    expect(removes()).toContain('validUntil');
+    expect(sets()).not.toHaveProperty('validUntil');
+    expect(view).not.toHaveProperty('validUntil');
+    // The validity status is derived at read time from the stored `validUntil`: with none left it is `no_end_date`.
+    const statuses = vaccinationStatus(
+      [
+        {
+          recordId: RECORD_ID,
+          date: String(view.date),
+          valences: ['rabies'],
+          validUntil: view.validUntil as string | undefined,
+        },
+      ],
+      'dog',
+      '2026-12-01',
+    );
+    expect(statuses[0]?.status).toBe('no_end_date');
+  });
+
+  it('[FR-067] R-16: time null on an antiparasitic record removes the time and its zone', async () => {
+    install(
+      buildRecordItem({
+        sub: SUB,
+        petId: PET,
+        recordId: RECORD_ID,
+        category: 'antiparasitic',
+        date: '2026-11-01',
+        attributes: {
+          type: 'external',
+          administeredBy: 'owner',
+          time: '09:30',
+          zone: 'Europe/Paris',
+        },
+        now: '2026-11-01T08:00:00.000Z',
+      }),
+    );
+    const view = await run(patch({ category: 'antiparasitic', time: null }));
+    expect(removes()).toEqual(expect.arrayContaining(['time', 'zone']));
+    expect(sets()).not.toHaveProperty('time');
+    expect(view).not.toHaveProperty('time');
   });
 
   it('[FR-062] changing the valences rewrites isRabies and drops otherLabel without "other"', async () => {

@@ -68,8 +68,14 @@ export function Dialog({
   }, [open, initialFocusRef]);
 
   function onCancel(event: SyntheticEvent): void {
+    if (event.target !== event.currentTarget) return; // a nested dialog's Escape (bubbled by React)
     event.preventDefault();
     if (!busy) onClose();
+  }
+
+  // React bubbles the native `close` of a nested <dialog> up the React tree: only react to our own.
+  function onNativeClose(event: SyntheticEvent): void {
+    if (event.target === event.currentTarget) onClose();
   }
 
   function onBackdropClick(event: MouseEvent<HTMLDialogElement>): void {
@@ -86,7 +92,7 @@ export function Dialog({
       aria-busy={busy || undefined}
       className={['ui-dialog', className].filter(Boolean).join(' ')}
       onCancel={onCancel}
-      onClose={onClose}
+      onClose={onNativeClose}
       onClick={onBackdropClick}
     >
       {open ? (

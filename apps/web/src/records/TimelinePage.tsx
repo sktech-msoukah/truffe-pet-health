@@ -193,10 +193,10 @@ export function TimelinePage(): ReactElement {
       <p>
         <Link to={`/app/pets/${encodeURIComponent(petId)}`}>{t('pets:weight.backToProfile')}</Link>
       </p>
-      {name ? <p>{t('timeline.intro', { petName: name })}</p> : null}
+      <p className="records-page__intro">{name ? t('timeline.intro', { petName: name }) : null}</p>
       {deleted ? <Alert tone="success">{t('delete.success')}</Alert> : null}
       {readOnly ? <Alert tone="info">{t('detail.readOnlyPet')}</Alert> : null}
-      {addLink && items.length > 0 ? <p className="records-page__add">{addLink}</p> : null}
+      {addLink ? <p className="records-page__add">{items.length > 0 ? addLink : null}</p> : null}
 
       <form className="records-filters" onSubmit={apply} aria-label={t('timeline.filters.title')}>
         <FilterChips

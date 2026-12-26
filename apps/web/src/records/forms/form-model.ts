@@ -280,11 +280,12 @@ export interface BuildOptions {
 /** The editable fields of a category (the create body without the create-only parts). */
 function categoryFields(values: FormValues, editing: boolean, initial: FormValues | null): Body {
   const body: Body = {};
-  // On an edit a cleared text is sent as '' so it is cleared; on a create it is left out.
-  const opt = (key: keyof FormValues): string | undefined => {
+  // R-16: on an edit an optional field the user emptied (and that had a value) is sent as `null` so it is cleared;
+  // an untouched empty field is left out. On a create an empty field is left out.
+  const opt = (key: keyof FormValues): string | null | undefined => {
     const value = text(String(values[key]));
     if (value !== undefined) return value;
-    return editing && initial && text(String(initial[key])) !== undefined ? '' : undefined;
+    return editing && initial && text(String(initial[key])) !== undefined ? null : undefined;
   };
   switch (values.category) {
     case 'vaccination':
@@ -297,12 +298,14 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         batch: opt('batch'),
         vetName: opt('vetName'),
         clinic: opt('clinic'),
-        validFrom: when(values.validFrom),
-        validUntil: when(values.validUntil),
+        validFrom: opt('validFrom'),
+        validUntil: opt('validUntil'),
         rabiesClassification:
           values.valences.includes('rabies') && values.rabiesClassification !== ''
             ? values.rabiesClassification
-            : undefined,
+            : editing && initial && initial.rabiesClassification !== ''
+              ? null
+              : undefined,
         notes: opt('notes'),
       });
       break;
@@ -312,7 +315,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         type: values.type === '' ? undefined : values.type,
         administeredBy: values.administeredBy === '' ? undefined : values.administeredBy,
         product: opt('product'),
-        time: when(values.time),
+        time: opt('time'),
         vetName: opt('vetName'),
         clinic: opt('clinic'),
         notes: opt('notes'),
@@ -323,7 +326,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         medication: values.medication,
         // Verbatim: never trimmed, normalised or parsed (FR-073).
         dosageText: values.dosageText,
-        route: values.route === '' ? undefined : values.route,
+        route: opt('route'),
         prescriber: opt('prescriber'),
         doseEmails: values.doseEmails,
         schedule: scheduleOf(values),
@@ -336,7 +339,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
       assign(body, {
         date: values.date,
         visitType: values.visitType === '' ? undefined : values.visitType,
-        time: when(values.time),
+        time: opt('time'),
         reason: opt('reason'),
         vetName: opt('vetName'),
         clinic: opt('clinic'),
@@ -347,8 +350,8 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
       assign(body, {
         name: values.name,
         conditionType: values.conditionType === '' ? undefined : values.conditionType,
-        since: when(values.since),
-        resolvedOn: values.conditionStatus === 'resolved' ? when(values.resolvedOn) : undefined,
+        since: opt('since'),
+        resolvedOn: values.conditionStatus === 'resolved' ? opt('resolvedOn') : undefined,
         notes: opt('notes'),
       });
       break;

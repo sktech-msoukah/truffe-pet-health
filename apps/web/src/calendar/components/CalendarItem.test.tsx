@@ -39,7 +39,7 @@ describe('CalendarItem kinds [CL-18]', () => {
       dosageText: '0,5 ml / 12 h',
     });
     const button = screen.getByRole('button');
-    expect(button).toHaveAccessibleName(/Dose, 0,5 ml \/ 12 h$/);
+    expect(button).toHaveAccessibleName(/^Metacam, Rex, Dose, 0,5 ml \/ 12 h, .*, on /);
     expect(button).toHaveAttribute('data-kind', 'dose');
     expect(button).not.toHaveAttribute('data-draggable');
     expect(getItemProps).not.toHaveBeenCalled();
@@ -47,15 +47,20 @@ describe('CalendarItem kinds [CL-18]', () => {
   });
 
   it('[FR-071] an appointment shows its kind and is not draggable', async () => {
-    const { getItemProps } = await show({ kind: 'appointment', category: 'appointment' });
-    expect(screen.getByRole('button')).toHaveAccessibleName(/Appointment/);
+    const { container, getItemProps } = await show({
+      kind: 'appointment',
+      category: 'appointment',
+    });
+    expect(screen.getByRole('button')).toHaveAccessibleName(/, Rex, Appointment, /);
     expect(getItemProps).not.toHaveBeenCalled();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('[FR-084] a plain reminder stays draggable and keeps its 004 name', async () => {
-    await show({});
+    const { container } = await show({});
     const button = screen.getByRole('button');
     expect(button).toHaveAttribute('data-draggable', 'true');
     expect(button).toHaveAccessibleName(/^Rabies booster, Rex, Vaccination, Scheduled, on /);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

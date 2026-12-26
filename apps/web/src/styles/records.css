@@ -253,3 +253,20 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: var(--space-3);
 }
+
+/* T028: plain text links (back, open in the calendar, linked records) are 44 px high touch targets [NFR-022]. */
+.records-page a:not(.ui-button),
+.records-section a:not(.ui-button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}
+
+/* T028: the intro line and the add button own their space before the data arrives (CLS <= 0.1) [NFR-002]. */
+.records-page__intro {
+  min-height: 3rem; /* two lines at 320 px */
+}
+
+.records-page__add {
+  min-height: var(--target-min);
+}
