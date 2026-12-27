@@ -99,6 +99,75 @@ export const pitrSchema = z.discriminatedUnion('enabled', [
   z.strictObject({ enabled: z.literal(true), recoveryPeriodInDays: z.int().min(1).max(35) }),
 ]);
 
+/** Prices in integer micro-USD per 1M tokens (007 R-05): cost = ceil(sum(tokens * price) / 1e6). */
+const aiPricesSchema = z.strictObject({
+  input: z.int().nonnegative(),
+  output: z.int().nonnegative(),
+  cacheRead: z.int().nonnegative(),
+  cacheWrite: z.int().nonnegative(),
+});
+
+/**
+ * One allowed Bedrock model (007 plan "Configuration"): an `eu.` inference profile and its foundation model.
+ * Source of the `import-worker` Bedrock IAM statements and of `AI_ALLOWED_MODELS` (R-10, NFR-027).
+ */
+export const aiModelSchema = z.strictObject({
+  modelId: z.string().regex(/^eu\.[a-z0-9][a-z0-9.-]*:\d+$/, 'must be an eu. inference profile id'),
+  foundationModelId: z.string().regex(/^[a-z0-9][a-z0-9.-]*:\d+$/, 'must be a foundation model id'),
+  prices: aiPricesSchema,
+  supportsCachePoint: z.boolean(),
+  toolChoice: z.enum(['tool', 'any']),
+});
+
+/**
+ * EEA regions that may serve an `eu.` inference profile (SEC-007-01, NFR-017). A closed list: `eu-*` would also match
+ * eu-west-2 (London) and eu-central-2 (Zurich), which are outside the EEA.
+ */
+export const EEA_BEDROCK_REGIONS = [
+  'eu-central-1',
+  'eu-north-1',
+  'eu-south-1',
+  'eu-south-2',
+  'eu-west-1',
+  'eu-west-3',
+] as const;
+
+export const aiConfigSchema = z
+  .strictObject({
+    eeaRegions: z
+      .array(
+        z.enum(EEA_BEDROCK_REGIONS, { error: '[NFR-017] ai.eeaRegions must be EEA regions only' }),
+      )
+      .min(1)
+      .refine(
+        (r) => new Set(r).size === r.length,
+        '[NFR-017] ai.eeaRegions must not repeat a region',
+      )
+      .readonly(),
+    allowedModels: z.array(aiModelSchema).min(1).readonly(),
+    defaultModelId: z.string().min(1),
+    /** Engineering guard on the month's Bedrock spend, integer micro-USD (CD-3). */
+    spendGuardMicroUsd: z.int().positive(),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.allowedModels.some((m) => m.modelId === value.defaultModelId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['defaultModelId'],
+        message: '[NFR-027] ai.defaultModelId must be one of ai.allowedModels',
+      });
+    }
+  });
+
+/** 007 import pipeline settings (plan "Configuration"). */
+export const importsConfigSchema = z.strictObject({
+  /** SSM parameter holding the extractor mode; dev only (prod forces `amazon-bedrock`). */
+  extractorModeParameter: z.string().min(1).optional(),
+  monthlyImportQuota: z.int().positive(),
+  pageConcurrency: z.int().min(1).max(5),
+  workerMemoryMb: z.int().min(128).max(10240),
+});
+
 export const envConfigSchema = z
   .strictObject({
     envName: envNameSchema,
@@ -143,6 +212,10 @@ export const envConfigSchema = z
      * clock. Never true for prod: the schema refuses it, so a prod synth fails.
      */
     allowClockOverride: z.boolean(),
+    /** Bedrock models and spend guard of the 007 import pipeline (NFR-027, CD-1, CD-3). */
+    ai: aiConfigSchema,
+    /** 007 import pipeline settings. */
+    imports: importsConfigSchema,
     /** Reminder sweep pacing (004, plan "Configuration"): SES send rate and groups per second. */
     notifications: z
       .object({
@@ -158,6 +231,13 @@ export const envConfigSchema = z
         path: ['allowClockOverride'],
         message:
           '[FR-215] allowClockOverride must be false for prod (the job clock is never overridable)',
+      });
+    }
+    if (value.envName === 'prod' && value.imports.extractorModeParameter !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['imports', 'extractorModeParameter'],
+        message: '[NFR-017] prod has no extractor-mode parameter (prod forces amazon-bedrock)',
       });
     }
   });

@@ -34,6 +34,7 @@ describe('error model', () => {
       'STAFF_MFA_REQUIRED',
       'LIMIT_REACHED',
       'RESOURCE_READ_ONLY',
+      'ACKNOWLEDGEMENT_REQUIRED',
     ]);
     for (const [key, value] of Object.entries(ErrorCode)) expect(key).toBe(value);
   });

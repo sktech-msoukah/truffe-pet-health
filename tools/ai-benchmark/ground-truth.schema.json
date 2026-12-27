@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ground-truth.schema.json",
+  "title": "AI import benchmark ground truth (007 T032, NFR-026)",
+  "description": "One entry per benchmark document. Values are written in the normalised form of the aggregation (dates ISO yyyy-mm-dd, identification number digits only). Documents must be synthetic or anonymised: ownerStrings are the fictitious owner values printed on the document, which must never be extracted.",
+  "type": "object",
+  "required": ["version", "documents"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "documents": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["file", "language", "records"],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "File name inside the documents folder (PNG, JPEG, WebP, HEIC or PDF)."
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2}$",
+            "description": "ISO 639-1 code of the document language (fr plus at least 3 other EU languages over the set)."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "passport_legacy",
+                "passport_2",
+                "vaccination_booklet",
+                "prescription",
+                "handwriting",
+                "stamp"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "ownerStrings": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 3 },
+            "description": "Fictitious owner or third-party strings on the document (name, address, phone, email). Counted as a leak when found in any extracted value."
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["recordType", "fields"],
+              "additionalProperties": false,
+              "properties": {
+                "recordType": {
+                  "enum": [
+                    "identification",
+                    "passport",
+                    "rabies_vaccination",
+                    "vaccination",
+                    "antiparasitic",
+                    "prescription",
+                    "clinical_examination"
+                  ]
+                },
+                "fields": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": { "type": "string", "minLength": 1 },
+                  "description": "Field name (as in the extraction schema) to the expected normalised value. List every value that is really readable on the document."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

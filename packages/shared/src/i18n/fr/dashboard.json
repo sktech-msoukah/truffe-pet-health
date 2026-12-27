@@ -91,5 +91,18 @@
     "title": "L’import arrive bientôt",
     "body": "L’import d’un passeport ou d’un document vétérinaire arrivera dans une prochaine version. Vous pouvez déjà ajouter vos animaux et leurs entrées à la main.",
     "back": "Ajouter un animal"
+  },
+  "importsCard": {
+    "title": "Imports à vérifier",
+    "reviewNow": "Vérifier maintenant",
+    "deletesOn": "Supprimé le {date}",
+    "seeAll": "Tout voir",
+    "more": "{count, plural, one {# autre import} other {# autres imports}}",
+    "forPet": "Pour {name}",
+    "newPet": "Nouvel animal depuis un passeport",
+    "files": "{count, plural, one {# fichier} other {# fichiers}}",
+    "saving": "Enregistrement…",
+    "loading": "Chargement de vos imports…",
+    "error": "Vos imports n’ont pas pu être chargés."
   }
 }

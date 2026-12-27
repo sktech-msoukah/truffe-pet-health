@@ -39,6 +39,7 @@ function ruleNamed(template: Template, name: string): [string, Resource] {
       name,
       name.replace('scan-completed-log', 'scan-completed-photos'),
       name.replace('scan-completed-log', 'scan-completed-documents'),
+      name.replace('scan-completed-log', 'scan-completed-imports'),
       name.replace('scan-completed-log', 'pet-purge-failed'),
       name.replace('scan-completed-log', 'ses-events'),
     ].sort(),
@@ -190,9 +191,9 @@ for (const env of ['dev', 'prod'] as const) {
 
     it('[PLT-05] [PFR-012] needs no custom resource, Lambda or role for the Logs target', () => {
       template.resourceCountIs('Custom::CloudwatchLogResourcePolicy', 0);
-      // The only Lambda functions are the 3 account functions (002) and doc-processor + pet-purge-worker (003);
-      // no CDK custom-resource function.
-      template.resourceCountIs('AWS::Lambda::Function', 7);
+      // The only Lambda functions are the 3 account functions (002), doc-processor + pet-purge-worker (003) and
+      // import-worker (007); no CDK custom-resource function.
+      template.resourceCountIs('AWS::Lambda::Function', 8);
       template.resourceCountIs('Custom::AWS', 0);
     });
   });
@@ -276,8 +277,9 @@ for (const env of ['dev', 'prod'] as const) {
         SqsManagedSseEnabled: true,
         MessageRetentionPeriod: 1209600,
       });
-      // export-failed (002), pets-failed (003), notifications-failed (004): three queues, no consumer on either.
-      template.resourceCountIs('AWS::SQS::Queue', 3);
+      // export-failed (002), pets-failed (003), notifications-failed (004), imports-failed (007): four queues,
+      // no consumer on any.
+      template.resourceCountIs('AWS::SQS::Queue', 4);
       template.resourceCountIs('AWS::Lambda::EventSourceMapping', 0);
     });
 

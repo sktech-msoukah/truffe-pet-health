@@ -8,6 +8,7 @@ import {
 } from '../calendar/routes.ts';
 import { CONTACT_PATHS, createContactRoutes } from '../contacts/routes.ts';
 import { createDocumentRoutes, DOCUMENT_PATHS } from '../documents/routes.ts';
+import { createImportRoutes, IMPORT_PATHS } from '../features/imports/routes.ts';
 import { createDashboardIndexRoute, createDashboardRoutes } from '../dashboard/routes.ts';
 import { createPetRoutes, PET_PATHS } from '../pets/routes.ts';
 import { createRecordRoutes, RECORD_PATHS } from '../records/routes.ts';
@@ -88,7 +89,7 @@ describe('calendar, reminders and notifications routes', () => {
     const index = children.find((child) => child.index === true);
     expect(index?.Component).toBeUndefined();
     expect(typeof (index?.lazy as { Component?: unknown } | undefined)?.Component).toBe('function');
-    for (const path of [...Object.values(RECORD_PATHS), 'imports/new']) {
+    for (const path of [...Object.values(RECORD_PATHS), ...Object.values(IMPORT_PATHS)]) {
       const route = children.find((child) => child.path === path);
       expect(route, path).toBeDefined();
       expect(route?.Component, path).toBeUndefined();
@@ -125,6 +126,9 @@ describe('calendar, reminders and notifications routes', () => {
       'contacts/ContactFormPage',
       'contacts/ContactDetailPage',
       'ImportComingSoon',
+      'features/imports/Import',
+      'features/imports/ReviewScreen',
+      'features/imports/ReminderProposals',
     ]) {
       expect(
         statics.filter((line) => line.includes(forbidden)),
@@ -149,5 +153,28 @@ describe('documents and contacts routes', () => {
       const lazy = route.lazy as { Component: () => Promise<unknown> };
       expect(typeof (await lazy.Component())).toBe('function');
     }
+  });
+});
+
+describe('imports routes', () => {
+  it('[US-044] [US-047] [US-049] [NFR-002] [CL-35] the five import routes sit under the protected /app and are lazy chunks', async () => {
+    const children = find(createRoutes(), 'app')?.children ?? [];
+    for (const path of Object.values(IMPORT_PATHS)) {
+      const route = children.find((child) => child.path === path);
+      expect(route, path).toBeDefined();
+      expect(route?.Component, `${path} must not be eagerly bound`).toBeUndefined();
+      expect(typeof (route?.lazy as { Component?: unknown } | undefined)?.Component, path).toBe(
+        'function',
+      );
+    }
+    for (const route of createImportRoutes()) {
+      const lazy = route.lazy as { Component: () => Promise<unknown> };
+      expect(typeof (await lazy.Component())).toBe('function');
+    }
+  });
+
+  it('[US-044] [CL-35] imports/new is served by the imports chunk only (no duplicate path)', () => {
+    const children = find(createRoutes(), 'app')?.children ?? [];
+    expect(children.filter((c) => c.path === 'imports/new')).toHaveLength(1);
   });
 });

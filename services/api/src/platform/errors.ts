@@ -30,6 +30,7 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   ACCOUNT_STATE_CONFLICT: 409,
   STAFF_MFA_REQUIRED: 409,
   LIMIT_REACHED: 409,
+  ACKNOWLEDGEMENT_REQUIRED: 409,
   RESOURCE_READ_ONLY: 409,
 };
 
@@ -57,6 +58,7 @@ export const ERROR_MESSAGE_KEY: Readonly<Record<ErrorCode, string>> = {
   ACCOUNT_STATE_CONFLICT: 'errors.accountStateConflict',
   STAFF_MFA_REQUIRED: 'errors.staffMfaRequired',
   LIMIT_REACHED: 'errors.limitReached',
+  ACKNOWLEDGEMENT_REQUIRED: 'errors.acknowledgementRequired',
   RESOURCE_READ_ONLY: 'errors.resourceReadOnly',
 };
 
@@ -226,6 +228,13 @@ export class StaffMfaRequiredError extends AppError {
 export class LimitReachedError extends AppError {
   constructor(options: AppErrorOptions = {}) {
     super(ErrorCode.LIMIT_REACHED, options);
+  }
+}
+
+/** The DISC-2 AI processing acknowledgement is missing (409 `ACKNOWLEDGEMENT_REQUIRED`, 007 FR-124). */
+export class AcknowledgementRequiredError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.ACKNOWLEDGEMENT_REQUIRED, options);
   }
 }
 

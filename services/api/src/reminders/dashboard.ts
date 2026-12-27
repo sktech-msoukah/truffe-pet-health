@@ -2,7 +2,8 @@
 // [FR-044] [FR-045] [FR-071] [FR-076] [NFR-001] [NFR-023].
 //   GET /v1/dashboard   four parallel GSI1 queries (active pets, pending agenda up to today + 30, closed agenda due
 //                       today, active series), then a pure composition. Never a Scan; every query is bounded to 5
-//                       pages (a bound reached sets `truncated`). Trips (010) and imports (007) are not emitted.
+//                       pages (a bound reached sets `truncated`). Trips (010) are not emitted. 007 adds one GSI1 query
+//                       (pending imports, CL-29) whose fields are optional and absent when there is none.
 // Logs: counts only, never titles, dosage, pet names or ids (CL-21).
 import {
   DASHBOARD_LIMITS,
@@ -25,6 +26,7 @@ import { ok } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
 import { readOwnerContext } from '../platform/owner-context.ts';
+import { listPendingImports, type PendingImports } from '../imports/queries.ts';
 import { agendaRange, prefixed, toActivePets, type ActivePet } from './calendar.ts';
 import { classifyDose, dosePlanOf } from './doses.ts';
 import { asArray, seriesIdOf, seriesKindOf, seriesSchedule } from './view.ts';
@@ -65,6 +67,8 @@ interface Composition {
   sub: string;
   truncated: boolean;
   hasArchivedPets: boolean;
+  /** 007 (CL-29): pending imports; the fields are emitted only when there is at least one. */
+  pendingImports?: PendingImports;
 }
 
 const compareItems = (order: ReadonlyMap<string, number>) => (a: Item, b: Item) =>
@@ -318,6 +322,26 @@ export function composeDashboard(c: Composition): DashboardResponse {
     needsAttention: needsAttention.slice(0, DASHBOARD_LIMITS.needsAttention),
     upcoming,
     ...(truncated ? { truncated: true } : {}),
+    ...pendingImportsView(c),
+  };
+}
+
+/** `pendingImports` and `pendingImportsTotal` (CL-29), with the pet name of the target taken from the active pets. */
+function pendingImportsView(
+  c: Composition,
+): Pick<DashboardResponse, 'pendingImports' | 'pendingImportsTotal'> {
+  const pending = c.pendingImports;
+  if (pending === undefined || pending.items.length === 0) return {};
+  const names = new Map(c.pets.map((p) => [p.petId, p.name]));
+  return {
+    pendingImports: pending.items.map(({ petId, ...rest }) => {
+      const petName = petId === undefined ? undefined : names.get(petId);
+      return {
+        ...rest,
+        ...(petName !== undefined && petId !== undefined && { petId, petName }),
+      };
+    }),
+    pendingImportsTotal: pending.total,
   };
 }
 
@@ -327,13 +351,18 @@ export async function getDashboard(input: DashboardInput): Promise<DashboardResp
   const now = input.now ?? new Date();
   const owner = await readOwnerContext(sub, { consistent: false });
   const today = todayInZone(owner.timeZone, now);
-  const [petsPage, pending, closedToday, seriesPage] = await Promise.all([
+  const [petsPage, pending, closedToday, seriesPage, pendingImports] = await Promise.all([
     // Every pet row (active and archived): one query gives the cards and `hasArchivedPets`.
     prefixed(sub, GSI1_PREFIX.pet),
     // No lower bound: overdue items and past planned appointments come with the next 30 days.
     agendaRange(sub, GSI1_PREFIX.agendaPending, '', addDays(today, DASHBOARD_HORIZON_DAYS)),
     agendaRange(sub, GSI1_PREFIX.agendaHistory, today, today),
     prefixed(sub, GSI1_PREFIX.activeSeries),
+    // 007 (CL-29): one extra GSI1 query, at most 20 items. A failure never blocks the dashboard.
+    listPendingImports(sub, owner.timeZone, now).catch((): PendingImports | undefined => {
+      logger.warn('pending imports unavailable');
+      return undefined;
+    }),
   ]);
   const archived = petsPage.items.some((i) =>
     ARCHIVED_PET_PREFIXES.some((prefix) => String(i.GSI1SK).startsWith(prefix)),
@@ -348,11 +377,13 @@ export async function getDashboard(input: DashboardInput): Promise<DashboardResp
     truncated:
       !pending.complete || !closedToday.complete || !seriesPage.complete || !petsPage.complete,
     hasArchivedPets: archived,
+    ...(pendingImports !== undefined && { pendingImports }),
   });
   logger.info('dashboard read', {
     pets: response.pets.length,
     needsAttention: response.needsAttention.length,
     weeks: response.upcoming.length,
+    pendingImports: response.pendingImportsTotal ?? 0,
     truncated: response.truncated === true,
   });
   return response;

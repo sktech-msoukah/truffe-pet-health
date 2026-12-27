@@ -1,0 +1,63 @@
+/*
+ * Reminder proposals `/app/imports/:importId/reminders` [US-049] [FR-146] [NFR-022] [NFR-024].
+ * One column, every track `minmax(0, 1fr)` (320 px safe). No inline style anywhere: strict CSP.
+ */
+.import-reminders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.import-reminders__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-reminder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  overflow-wrap: anywhere;
+}
+
+.import-reminder p,
+.import-reminder__title {
+  margin: 0;
+}
+
+.import-reminder__kind {
+  color: var(--color-text-muted);
+}
+
+.import-reminder__title {
+  font-size: 1.125rem;
+}
+
+.import-reminder__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.import-reminder__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.import-reminder__result:focus-visible {
+  outline: 2px solid var(--color-focus, currentColor);
+  outline-offset: 2px;
+}
+
+.import-reminders__done {
+  margin: 0;
+}

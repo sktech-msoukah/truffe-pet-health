@@ -61,3 +61,28 @@ describe('[FR-042] dashboard response', () => {
     expect(DashboardResponseSchema.safeParse({ ...base, extra: 1 }).success).toBe(false);
   });
 });
+
+describe('[FR-047] 007 pending imports (additive)', () => {
+  const pending = {
+    importId: PET,
+    status: 'ready_for_review',
+    fileCount: 2,
+    deletesOn: '2027-01-25',
+  };
+  it('[FR-047] 005 payloads still parse and pendingImports is optional', () => {
+    expect(DashboardResponseSchema.safeParse(base).success).toBe(true);
+    expect(
+      DashboardResponseSchema.safeParse({
+        ...base,
+        pendingImports: [pending],
+        pendingImportsTotal: 7,
+      }).success,
+    ).toBe(true);
+  });
+  it('[FR-047] at most 5 pending imports', () => {
+    expect(
+      DashboardResponseSchema.safeParse({ ...base, pendingImports: Array(6).fill(pending) })
+        .success,
+    ).toBe(false);
+  });
+});

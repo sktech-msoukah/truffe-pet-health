@@ -1,0 +1,58 @@
+{
+  "file": "stamped-batch.png",
+  "pages": [
+    {
+      "page": 1,
+      "extraction": {
+        "docType": "eu_passport_legacy",
+        "section": "other_vaccinations",
+        "items": [
+          {
+            "kind": "vaccination",
+            "fields": {
+              "valencesText": {
+                "status": "found",
+                "value": "DHPPi",
+                "confidence": "high",
+                "box": [0.413, 0.111, 0.521, 0.144]
+              },
+              "product": {
+                "status": "found",
+                "value": "Felivax Demo",
+                "confidence": "high",
+                "box": [0.413, 0.176, 0.673, 0.209]
+              },
+              "batch": {
+                "status": "found",
+                "value": "STAMP-7731",
+                "confidence": "medium",
+                "box": [0.413, 0.242, 0.63, 0.275]
+              },
+              "date": {
+                "status": "found",
+                "value": "21/03/2026",
+                "confidence": "high",
+                "box": [0.413, 0.307, 0.63, 0.34]
+              },
+              "validUntil": {
+                "status": "found",
+                "value": "20/03/2027",
+                "confidence": "high",
+                "box": [0.413, 0.373, 0.63, 0.405]
+              },
+              "vetName": {
+                "status": "found",
+                "value": "Dr. Demo Veterinarian",
+                "confidence": "high",
+                "box": [0.413, 0.438, 0.868, 0.471]
+              },
+              "clinicName": {
+                "status": "not_found"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -222,21 +222,18 @@
       }
     },
     {
-      "Sid": "BedrockEuProfiles",
+      "Sid": "BedrockEea",
       "Effect": "Allow",
       "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:eu-west-1:<AWS_ACCOUNT_ID>:inference-profile/eu.*"
-    },
-    {
-      "Sid": "BedrockEuModels",
-      "Effect": "Allow",
-      "Action": "bedrock:InvokeModel",
-      "Resource": "arn:aws:bedrock:eu-*::foundation-model/*",
-      "Condition": {
-        "ArnLike": {
-          "bedrock:InferenceProfileArn": "arn:aws:bedrock:eu-west-1:<AWS_ACCOUNT_ID>:inference-profile/eu.*"
-        }
-      }
+      "Resource": [
+        "arn:aws:bedrock:eu-west-1:<AWS_ACCOUNT_ID>:inference-profile/eu.*",
+        "arn:aws:bedrock:eu-west-1::*",
+        "arn:aws:bedrock:eu-west-3::*",
+        "arn:aws:bedrock:eu-central-1::*",
+        "arn:aws:bedrock:eu-north-1::*",
+        "arn:aws:bedrock:eu-south-1::*",
+        "arn:aws:bedrock:eu-south-2::*"
+      ]
     },
     {
       "Sid": "DenyBedrockNonEu",

@@ -106,7 +106,7 @@
     "moreOptions": "Plus d’options"
   },
   "drag": {
-    "instructions": "Faites glisser l’élément vers un autre jour, ou utilisez « Déplacer » pour choisir une date au clavier.",
+    "instructions": "Faites glisser l’élément vers un autre jour, ou utilisez « Déplacer » pour choisir une date au clavier.",
     "grabbed": "{title} saisi. Déposez-le sur un autre jour.",
     "moved": "{title} déplacé au {date}.",
     "notMovable": "Cet élément est terminé ou annulé : il ne peut plus être déplacé.",

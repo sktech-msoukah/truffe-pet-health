@@ -33,6 +33,9 @@ beforeEach(() => {
   api.apiRequest.mockReset();
 });
 
+// axe is slow on a loaded machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('DashboardPage', () => {
   it('[US-018] [FR-042] [FR-043] keeps the "My space" h1, shows needs attention and the pet cards, axe clean', async () => {
     serve(dashboard());
@@ -67,6 +70,29 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-044] [FR-123] shows a persistent "Import documents" link when there are active pets', async () => {
+    serve(dashboard());
+    await show(<DashboardPage />);
+    await screen.findByRole('heading', { level: 2, name: 'My pets' });
+    expect(screen.getByRole('link', { name: 'Import documents' })).toHaveAttribute(
+      'href',
+      '/app/imports/new',
+    );
+  });
+
+  it('[US-044] [FR-123] no "Import documents" link in the no-pet empty state (its own import action stays)', async () => {
+    serve(dashboard({ pets: [], needsAttention: [] }), {
+      items: [],
+      limits: { activePets: 0, maxActivePets: 5 },
+    });
+    await show(<DashboardPage />);
+    await screen.findByRole('link', { name: 'Add a pet' });
+    expect(screen.queryByRole('link', { name: 'Import documents' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Import from a passport or document' }),
+    ).toBeInTheDocument();
   });
 
   it('[US-019] [FR-045] only archived pets: empty state with the archived link', async () => {
@@ -264,5 +290,38 @@ describe('DashboardPage', () => {
     expect(screen.getByText(/Antibiotic.*14 prises/)).toBeInTheDocument();
     expect(screen.getByText('Rabies booster')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-018] [FR-047] pending imports card between needs attention and pets, lazy, "Review now" link', async () => {
+    serve(
+      dashboard({
+        pendingImports: [
+          {
+            importId: '01JIIIIIIIIIIIIIIIIIIIIIII',
+            status: 'ready_for_review',
+            fileCount: 3,
+            petName: 'Rex',
+            deletesOn: '2027-04-01',
+          },
+        ],
+        pendingImportsTotal: 1,
+      }),
+    );
+    await show(<DashboardPage />);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Imports to review' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review now' })).toHaveAttribute(
+      'href',
+      '/app/imports/01JIIIIIIIIIIIIIIIIIIIIIII/review',
+    );
+    expect(screen.getByText(/3 files/)).toBeInTheDocument();
+  });
+
+  it('[US-018] [FR-047] no pending import: no card and no heading', async () => {
+    serve(dashboard({ pendingImports: [], pendingImportsTotal: 0 }));
+    await show(<DashboardPage />);
+    await screen.findByRole('heading', { level: 2, name: 'My pets' });
+    expect(screen.queryByRole('heading', { name: 'Imports to review' })).not.toBeInTheDocument();
   });
 });

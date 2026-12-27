@@ -119,3 +119,19 @@ describe('[FR-114] document_rejected notification type (006)', () => {
     expect(NOTIFICATION_TYPES).toContain('document_rejected');
   });
 });
+
+describe('[FR-126] import notification types (007)', () => {
+  it('[FR-126] are known types', async () => {
+    const { NOTIFICATION_TYPES, ImportNotificationParamsSchema } =
+      await import('./notifications.ts');
+    expect(NOTIFICATION_TYPES).toEqual(
+      expect.arrayContaining(['import_ready', 'import_partially_completed', 'import_failed']),
+    );
+    expect(
+      ImportNotificationParamsSchema.safeParse({
+        importId: '01JDX5K8Q2N3V4W5X6Y7Z8A9BC',
+        fileCount: 1,
+      }).success,
+    ).toBe(true);
+  });
+});

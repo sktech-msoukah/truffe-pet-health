@@ -2,17 +2,23 @@
 // [PFR-002] [PFR-004]
 import type { z } from 'zod';
 import type {
+  aiConfigSchema,
+  aiModelSchema,
   dockerCacheSchema,
   domainSchema,
   dynamoConfigSchema,
   envConfigSchema,
   envNameSchema,
+  importsConfigSchema,
   sharedConfigSchema,
 } from './schema.ts';
 
 export type EnvName = z.infer<typeof envNameSchema>;
 export type DomainConfig = z.infer<typeof domainSchema>;
 export type DynamoConfig = z.infer<typeof dynamoConfigSchema>;
+export type AiModelConfig = z.infer<typeof aiModelSchema>;
+export type AiConfig = z.infer<typeof aiConfigSchema>;
+export type ImportsConfig = z.infer<typeof importsConfigSchema>;
 export type DockerCacheMode = z.infer<typeof dockerCacheSchema>;
 
 /** Settings shared by both envs (`infra/config/shared.ts`). */

@@ -124,16 +124,19 @@ describe.each(ENVS)('[PFR-011] [NFR-012] scan gate (%s)', (env) => {
     const clean = bySid(DOC_PROCESSOR_GATE_SIDS.notClean);
     const docProcessor = roleArn(env, 'doc-processor-role');
     expect(outside.Effect).toBe('Deny');
-    // 006 D3: exactly photos/* and vault/* (never uploads/): the doc-processor cannot forge a clean staging object.
-    expect(asArray(outside.NotResource as unknown[]).map((r) => JSON.stringify(r))).toHaveLength(2);
+    // 006 D3 + 007 (ADR-0019): exactly photos/*, vault/* and imports/* (never uploads/): the doc-processor cannot
+    // forge a clean staging object.
+    expect(asArray(outside.NotResource as unknown[]).map((r) => JSON.stringify(r))).toHaveLength(3);
     expect(JSON.stringify(outside.NotResource)).toContain('/photos/*');
     expect(JSON.stringify(outside.NotResource)).toContain('/vault/*');
+    expect(JSON.stringify(outside.NotResource)).toContain('/imports/*');
     expect(JSON.stringify(outside.NotResource)).not.toContain('uploads');
     expect(outside.Condition?.ArnEquals).toEqual({ 'aws:PrincipalArn': docProcessor });
     expect(clean.Condition?.ArnEquals).toEqual({ 'aws:PrincipalArn': docProcessor });
-    expect(asArray(clean.Resource as unknown[])).toHaveLength(2);
+    expect(asArray(clean.Resource as unknown[])).toHaveLength(3);
     expect(JSON.stringify(clean.Resource)).toContain('/photos/*');
     expect(JSON.stringify(clean.Resource)).toContain('/vault/*');
+    expect(JSON.stringify(clean.Resource)).toContain('/imports/*');
     expect(JSON.stringify(clean.Resource)).not.toContain('uploads');
     expect(clean.Condition?.StringNotEquals).toEqual({
       's3:RequestObjectTag/scan-status': 'clean',
@@ -141,9 +144,10 @@ describe.each(ENVS)('[PFR-011] [NFR-012] scan gate (%s)', (env) => {
     const noDelete = bySid(DOC_PROCESSOR_GATE_SIDS.noTagDelete);
     expect(noDelete.Effect).toBe('Deny');
     expect(asArray(noDelete.Action).sort()).toEqual([...TAG_DELETE_ACTIONS].sort());
-    expect(asArray(noDelete.Resource as unknown[])).toHaveLength(2);
+    expect(asArray(noDelete.Resource as unknown[])).toHaveLength(3);
     expect(JSON.stringify(noDelete.Resource)).toContain('/photos/*');
     expect(JSON.stringify(noDelete.Resource)).toContain('/vault/*');
+    expect(JSON.stringify(noDelete.Resource)).toContain('/imports/*');
     expect(JSON.stringify(noDelete.Resource)).not.toContain('uploads');
     expect(noDelete.Condition).toEqual({ ArnEquals: { 'aws:PrincipalArn': docProcessor } });
   });

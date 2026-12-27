@@ -22,6 +22,7 @@ import {
   SK_PREFIX,
   keys,
   pk,
+  s3Keys,
 } from '@truffe-pet-health/shared/model/keys';
 import { z } from 'zod';
 import { cognitoClient } from '../identity/cognito.ts';
@@ -184,7 +185,11 @@ async function purgeIdentity(sub: string): Promise<PurgeResult> {
   return { done: true };
 }
 
-/** The five S3 prefixes of a user (registry: `vault/`, `uploads/`, `photos/` in documents; `exports/`, `summaries/`). */
+/**
+ * The S3 prefixes of a user (registry: `vault/`, `uploads/`, `photos/` in documents; `exports/`, `summaries/`), plus
+ * the 007 import outputs `imports/<sub>/` (CL-33). The import staging uploads `uploads/<sub>/imports/` sit under
+ * `uploads/<sub>/` and are also listed so the intent is explicit and survives a narrowing of the broad prefix.
+ */
 const s3Targets = (sub: string): { bucket: string; prefix: string }[] => {
   const documents = requireEnv('DOCUMENTS_BUCKET');
   const exportsBucket = requireEnv('EXPORTS_BUCKET');
@@ -192,12 +197,14 @@ const s3Targets = (sub: string): { bucket: string; prefix: string }[] => {
     { bucket: documents, prefix: `vault/${sub}/` },
     { bucket: documents, prefix: `uploads/${sub}/` },
     { bucket: documents, prefix: `photos/${sub}/` },
+    { bucket: documents, prefix: s3Keys.accountImportsPrefix(sub) },
+    { bucket: documents, prefix: s3Keys.accountImportStagingPrefix(sub) },
     { bucket: exportsBucket, prefix: `exports/${sub}/` },
     { bucket: exportsBucket, prefix: `summaries/${sub}/` },
   ];
 };
 
-/** `s3`: every object version and delete marker under the five prefixes, deleted with their `VersionId`. */
+/** `s3`: every object version and delete marker under the prefixes, deleted with their `VersionId`. */
 async function purgeS3(ctx: Ctx, sub: string, cursor: string | undefined): Promise<PurgeResult> {
   const targets = s3Targets(sub);
   let index = decodeCursor<number>(cursor, 0);

@@ -1,0 +1,1177 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 007 AI import and review
+  version: 0.7.0
+  description: |
+    Slice 007 (F-026 FR-123 to FR-135, F-027 FR-136 to FR-145 and FR-214, F-028 FR-146 and FR-147, F-010 FR-047).
+    Conventions of 000 to 006 apply:
+    - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance,
+      account status). Imports are read and written only by their owner (`META.ownerId`); another user's,
+      a missing or an expired import answers 404 (NFR-010). Sub-resources are addressed only under their import.
+    - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]` with `path`
+      and `code` (refine `params.code` or the Zod issue code).
+    - Updates and deletes need `If-Match: "v<version>"`. A missing or malformed `If-Match` answers 400
+      `VALIDATION_FAILED` with the issue `{ path: ['header', 'If-Match'], code: 'required' | 'invalid_format' }`
+      (platform rule since 003; no 428). A stale one answers 409 `VERSION_CONFLICT`.
+      Creates, submit, retry and confirm need `Idempotency-Key`; the same key with another body answers 409
+      `VERSION_CONFLICT { reason: 'idempotency_key_reused' }`.
+    - Ids are `Id26`. Local dates are `YYYY-MM-DD` in the owner's time zone.
+    - New error code: `ACKNOWLEDGEMENT_REQUIRED` (DISC-2 not acknowledged, or flagged fields not acknowledged).
+    - Presigned URLs are S3 capability URLs (POST forms 600 s, page GETs 300 s), never logged, kept in memory only.
+    - AI output is never free text: proposals carry typed fields only (NFR-016).
+    Zod mirror: `packages/shared/src/api/imports.ts`, plus the additive changes in
+    `packages/shared/src/api/{dashboard,records,notifications}.ts` and `packages/shared/src/legal/manifest.ts`.
+    Changes to earlier operations (no new path):
+    - `GET /v1/dashboard` (004/005) gains the optional `pendingImports` and `pendingImportsTotal` (FR-047, CL-29).
+    - `POST /v1/me/acceptances` (002) keeps its body `AcceptancesRequest { items: [{ docType, seq }] }`; 007 adds
+      `disc2` to `AcceptableDocType`, so DISC-2 is acknowledged with `{ items: [{ docType: 'disc2', seq }] }`
+      (FR-124, CL-03). `disc2` is not a terms gate.
+    - 005 `RecordView.origin` gains optional `confirmedBy`, `editedFields`, `sourcePage` (CL-23).
+    - 004 notification types `import_ready`, `import_partially_completed`, `import_failed` (open enum, CL-07).
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: imports
+  - name: review
+  - name: reminder-proposals
+paths:
+  /imports:
+    get:
+      tags: [imports]
+      operationId: listImports
+      summary: My imports, newest first, with their deletion date (FR-126, FR-134; CL-27). Lambda api-imports.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 2048 }
+      responses:
+        '200':
+          description: One page of imports.
+          headers:
+            X-Correlation-Id: { $ref: '#/components/headers/CorrelationId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [imports]
+      operationId: createImport
+      summary: Create an import and its upload forms (FR-123, FR-124, FR-125; CL-02 to CL-06)
+      description: |
+        Checks DISC-2 (409 `ACKNOWLEDGEMENT_REQUIRED`), the limits (1-10 sources, sizes, types; see below), the target pet
+        (active and owned; 404 or 409 `RESOURCE_READ_ONLY pet_not_active`), the vault documents (owned and
+        `available`), the rate limits (`imports-create-sub`, `imports-create-ip`) and the monthly counter
+        (fast refusal, 409 `LIMIT_REACHED monthly_imports`). Writes the import as `draft` (deleted after 1 day if
+        never submitted) and returns one presigned POST per uploaded file (exact key, pinned `Content-Type` and
+        exact size, 600 s, no tagging or ACL field). Route throttle: rate 2, burst 5.
+        Count limits (CL-02, CL-06): counts the client declares in the body (more than 10 sources in `files` +
+        `vaultDocIds`, more than 30 estimated pages of the uploaded files) answer 400 `VALIDATION_FAILED` with the
+        issue `too_many_files` or `too_many_pages`. Counts known only on the server, because they include the stored
+        page count of the vault documents, answer 409 `LIMIT_REACHED { limit: 'import_files' | 'import_pages', max }`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImportCreate' }
+      responses:
+        '201':
+          description: Draft import with its upload forms.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportCreateResponse' }
+        '200':
+          description: 'Replay of the same `Idempotency-Key` (header `Idempotent-Replay: true`); forms re-issued for files still `uploading`.'
+          headers:
+            Idempotent-Replay: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportCreateResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /imports/{importId}:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      tags: [imports]
+      operationId: getImport
+      summary: Import status per import and per file (FR-126; CL-04, CL-26). Derived `processing_timeout` after 20 min without progress.
+      responses:
+        '200':
+          description: The import.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [review]
+      operationId: patchImport
+      summary: Assign pet groups, resolve mismatches, set keepOriginals (FR-132, FR-142, FR-144, FR-134; CL-14, CL-15, CL-24)
+      description: Allowed in `ready_for_review` and `partially_completed`. Re-runs the duplicate check of the reassigned groups. Rate scope `imports-write-sub`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ImportPatch' }
+      responses:
+        '200':
+          description: Updated import.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [imports]
+      operationId: discardImport
+      summary: Discard the import (FR-145; CL-25). Vault sources are kept.
+      description: |
+        Allowed in every status except `confirming` and `confirmed` (409 `RESOURCE_READ_ONLY` with `import_confirming` or `import_confirmed`). An import whose confirm was aborted after some records were written is also refused: 409 `RESOURCE_READ_ONLY { reason: 'import_partially_confirmed' }` (R-33).
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204': { description: Discarded. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /imports/{importId}/submit:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      tags: [imports]
+      operationId: submitImport
+      summary: Start background processing (FR-126; CL-04, CL-30, CL-31)
+      description: |
+        `draft` → `queued`: reserves the monthly counter (409 `LIMIT_REACHED monthly_imports`), extends the deletion
+        date to 30 days after creation, pins processor, model and configuration. A call on an already submitted
+        import answers 200 with the current view (idempotent). Rate scope `imports-write-sub`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Queued (or already submitted).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /imports/{importId}/retry:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      tags: [imports]
+      operationId: retryImport
+      summary: Retry a failed import, or the failed files of a partially completed import before review (FR-133; CL-26)
+      description: 'Re-reserves the monthly counter; only pages without a successful checkpoint are extracted again. 409 `RESOURCE_READ_ONLY { reason: ''import_not_retryable'' }` otherwise. A `partially_completed` import on which the owner already worked (an edit, an acknowledgement, a decision, a duplicate action, a vet contact choice, a pet assignment or a resolved mismatch) is refused: 409 `RESOURCE_READ_ONLY { reason: ''review_in_progress'' }`, nothing written (R-32). A resend of a retry that already worked answers 200 with the current view and re-triggers the worker when it was not started.'
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Queued again.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /imports/{importId}/review:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      tags: [review]
+      operationId: getImportReview
+      summary: Review data, grouped by pet group then record type (FR-130, FR-136, FR-137; CL-11, CL-16 to CL-19)
+      description: 'Available in `ready_for_review`, `partially_completed`, `confirming` and `confirmed` (read-only). 409 `RESOURCE_READ_ONLY { reason: ''import_not_ready'' }` before.'
+      responses:
+        '200':
+          description: Review.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportReview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /imports/{importId}/files/{fileId}/pages:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/FileId'
+    get:
+      tags: [review]
+      operationId: getImportFilePages
+      summary: Presigned page image URLs of one file, 300 s (FR-136; CL-17, D19)
+      responses:
+        '200':
+          description: Page URLs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageUrls' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /imports/{importId}/proposals/{proposalId}:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/ProposalId'
+    patch:
+      tags: [review]
+      operationId: patchProposal
+      summary: Autosave a proposal - acknowledge, edit, accept, reject, duplicate action, vet contact choice (FR-138, FR-140, FR-141, FR-144, FR-176; CL-19 to CL-22, CL-24)
+      description: |
+        `decision: accepted` is refused with 409 `ACKNOWLEDGEMENT_REQUIRED { fields }` while a flagged field is not
+        acknowledged, and with 400 `VALIDATION_FAILED` when the mapped body fails the manual-entry validation
+        (issues on `fields.<name>`). Refused with 409 `RESOURCE_READ_ONLY { reason: 'import_confirming' }` once the
+        import is confirming. Rate scope `imports-write-sub`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalPatch' }
+      responses:
+        '200':
+          description: Updated proposal.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProposalView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /imports/{importId}/accept-remaining:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      tags: [review]
+      operationId: acceptRemainingProposals
+      summary: Accept every undecided proposal (FR-139; CL-19)
+      description: Refused with 409 `ACKNOWLEDGEMENT_REQUIRED { proposals }` when an undecided proposal has an unacknowledged flagged field, and 400 `VALIDATION_FAILED` when one fails validation. Duplicates keep their action. `If-Match` is the import version.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Review after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportReview' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /imports/{importId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    post:
+      tags: [review]
+      operationId: confirmImport
+      summary: Save the accepted proposals (FR-137, FR-142, FR-143, FR-214, FR-134; CL-15, CL-23, CL-27)
+      description: |
+        Requires `disc3: true`, every proposal decided, every group assigned and every mismatch resolved
+        (409 `RESOURCE_READ_ONLY { reason: 'review_incomplete', undecided, unassignedGroups, unresolvedMismatches }`).
+        With `keepOriginals`, a fast storage check answers 409 `LIMIT_REACHED storage_quota`. New pet over the
+        active-pets limit: 409 `LIMIT_REACHED active_pets`. A group assigned to a pet that is archived, deleted or missing answers
+        409 `RESOURCE_READ_ONLY { reason: 'pet_not_active', groupId }` before anything is written (the import stays
+        reviewable; reassign the group). If a unit fails for good during the confirm, the import goes back to its
+        status before the confirm (`ready_for_review` or `partially_completed`) with the same 409 or 404; once a
+        record has been written it can no longer be discarded (409 `import_partially_confirmed`) and the written
+        proposals can no longer be patched (409 `proposal_written`), and the pets this import already created do not
+        count again against the active-pets limit (R-33). Records are created with deterministic ids, so double,
+        concurrent or interrupted confirms save each record once. A request stops after about 7 s of work and
+        answers 202 `confirming`; the client posts again (any key) until 200. Rate scope `imports-confirm-sub`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmRequest' }
+      responses:
+        '200':
+          description: Confirmed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmResult' }
+        '202':
+          description: Confirmation in progress; post again.
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /imports/{importId}/reminder-proposals:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      tags: [reminder-proposals]
+      operationId: listReminderProposals
+      summary: Reminder proposals derived from the confirmed records (FR-146, FR-147; CL-28)
+      responses:
+        '200':
+          description: Proposals (empty list before confirmation).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderProposalList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Throttled' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /imports/{importId}/reminder-proposals/{reminderProposalId}:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+      - $ref: '#/components/parameters/ReminderProposalId'
+    post:
+      tags: [reminder-proposals]
+      operationId: decideReminderProposal
+      summary: Accept (optionally edited) or decline a reminder proposal (FR-146, FR-147; CL-28)
+      description: 'Idempotent (deterministic series id). A decided proposal answers 200 with its current state for the same decision, and 409 `RESOURCE_READ_ONLY { reason: ''already_decided'' }` for another one. `update` proposals edit the existing series (409 `VERSION_CONFLICT` if it changed meanwhile). Rate scope `imports-write-sub`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReminderProposalDecision' }
+      responses:
+        '200':
+          description: Decided.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReminderProposalView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    CorrelationId:
+      schema: { type: string }
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '`"v<version>"`'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    ImportId:
+      name: importId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    ProposalId:
+      name: proposalId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    ReminderProposalId:
+      name: reminderProposalId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token (gateway or handler).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` or `INVALID_CURSOR`, with `details.issues[]` (codes in `ValidationIssue`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: '`NOT_FOUND` (also for another user''s import, pet or vault document, an expired or discarded import).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: |
+        `VERSION_CONFLICT` (`details.current` holds the current ImportView or ProposalView, FR-213; or
+        `details.reason` proposal_busy, reminder_changed, idempotency_key_reused),
+        `RESOURCE_READ_ONLY` (`details.reason`), `LIMIT_REACHED` (`details.limit`: monthly_imports with `max`,
+        import_files and import_pages with `max` (counts that include vault documents), storage_quota with `usedBytes`, `quotaBytes`, `requestedBytes`; active_pets with `max`) or
+        `ACKNOWLEDGEMENT_REQUIRED` (`details.docType` + `details.seq` for DISC-2; `details.fields` or
+        `details.proposals` for flagged fields).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED` (scopes `imports-create-sub`, `imports-create-ip`, `imports-write-sub`, `imports-confirm-sub`).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsAcceptanceRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED` or `FORBIDDEN` (account not active).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Throttled:
+      description: Gateway throttling.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE` after bounded retries of a transaction conflict or throttle.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    InternalError:
+      description: '`INTERNAL_ERROR`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    Instant:
+      type: string
+      format: date-time
+    # --- Imports -------------------------------------------------------------------------------------
+    ImportStatus:
+      type: string
+      description: '`failed` may be derived (`reason: processing_timeout`) after 20 min without progress (CL-26).'
+      enum: [draft, queued, processing, ready_for_review, partially_completed, failed, confirming, confirmed]
+    ImportFailReason:
+      type: string
+      enum: [all_files_failed, too_many_pages, upload_missing, processing_timeout]
+    FileStatus:
+      type: string
+      enum: [uploading, checking, queued, processing, done, failed]
+    FileFailReason:
+      type: string
+      enum: [malware_detected, scan_failed, password_protected, unsupported_format, corrupted, empty_file, image_too_large, too_many_pages, upload_missing, all_pages_failed]
+    PageFailReason:
+      type: string
+      enum: [ai_unavailable, ai_timeout, ai_invalid_output]
+    DeclaredMime:
+      type: string
+      enum: [image/jpeg, image/png, image/webp, image/heic, image/heif, application/pdf]
+    ImportTarget:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, petId]
+          properties:
+            kind: { const: pet }
+            petId: { $ref: '#/components/schemas/Id26' }
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: { const: new_pet }
+    ImportCreateFile:
+      type: object
+      additionalProperties: false
+      required: [mime, sizeBytes]
+      properties:
+        mime: { $ref: '#/components/schemas/DeclaredMime' }
+        sizeBytes: { type: integer, minimum: 1, maximum: 10485760 }
+        estimatedPages:
+          description: Browser estimate (images 1; PDFs from the page tree, CL-02). Omitted when unknown.
+          type: integer
+          minimum: 1
+          maximum: 20
+        label: { type: string, maxLength: 120 }
+    ImportCreate:
+      type: object
+      additionalProperties: false
+      required: [target]
+      description: '1 to 10 sources in total (`files` + `vaultDocIds`), ≤ 30 estimated pages (issues `too_many_files`, `too_many_pages`, `no_files`, `duplicate_document`).'
+      properties:
+        target: { $ref: '#/components/schemas/ImportTarget' }
+        files:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/ImportCreateFile' }
+        vaultDocIds:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id26' }
+    PresignedPost:
+      type: object
+      additionalProperties: false
+      required: [url, fields, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+    ImportUploadForm:
+      type: object
+      additionalProperties: false
+      required: [fileId, index, upload]
+      properties:
+        fileId: { $ref: '#/components/schemas/Id26' }
+        index: { type: integer, minimum: 0, maximum: 9 }
+        upload: { $ref: '#/components/schemas/PresignedPost' }
+    ImportCreateResponse:
+      type: object
+      additionalProperties: false
+      required: [import, uploads]
+      properties:
+        import: { $ref: '#/components/schemas/ImportView' }
+        uploads:
+          type: array
+          items: { $ref: '#/components/schemas/ImportUploadForm' }
+    ImportFileView:
+      type: object
+      additionalProperties: false
+      required: [fileId, index, source, status]
+      properties:
+        fileId: { $ref: '#/components/schemas/Id26' }
+        index: { type: integer, minimum: 0, maximum: 9 }
+        source: { type: string, enum: [upload, vault] }
+        docId: { $ref: '#/components/schemas/Id26' }
+        label: { type: string, maxLength: 120 }
+        mime: { type: string }
+        pages: { type: integer, minimum: 1, maximum: 20 }
+        pagesDone: { type: integer, minimum: 0 }
+        pagesFailed: { type: integer, minimum: 0 }
+        status: { $ref: '#/components/schemas/FileStatus' }
+        reason: { $ref: '#/components/schemas/FileFailReason' }
+    ImportGroupView:
+      type: object
+      additionalProperties: false
+      required: [groupId, label, proposalCount]
+      properties:
+        groupId: { type: string, pattern: '^(g([1-9]|10)|unassigned)$' }
+        label: { type: string, description: 'Server label key + params, e.g. "Pet 1 (chip …678)". Rendered by the client from `labelParams`.' }
+        labelParams:
+          type: object
+          additionalProperties: false
+          properties:
+            index: { type: integer, minimum: 1 }
+            chipSuffix: { type: string, maxLength: 3 }
+            name: { type: string, maxLength: 60 }
+        proposalCount: { type: integer, minimum: 0 }
+        assignment: { $ref: '#/components/schemas/ImportTarget' }
+        matchedPetId: { $ref: '#/components/schemas/Id26' }
+        mismatch:
+          type: object
+          additionalProperties: false
+          required: [targetNumberSuffix, documentNumberSuffix]
+          properties:
+            targetNumberSuffix: { type: string, maxLength: 3 }
+            documentNumberSuffix: { type: string, maxLength: 3 }
+            otherPetId: { $ref: '#/components/schemas/Id26' }
+            resolution: { type: string, enum: [assign_other, new_pet, confirm_correction] }
+        sharedTargetWarning: { type: boolean }
+    ImportView:
+      type: object
+      additionalProperties: false
+      required: [importId, status, target, files, fileCount, createdAt, keepOriginals, version]
+      properties:
+        importId: { $ref: '#/components/schemas/Id26' }
+        status: { $ref: '#/components/schemas/ImportStatus' }
+        reason: { $ref: '#/components/schemas/ImportFailReason' }
+        target: { $ref: '#/components/schemas/ImportTarget' }
+        files:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/ImportFileView' }
+        fileCount: { type: integer, minimum: 1, maximum: 10 }
+        pageCount: { type: integer, minimum: 0, maximum: 30 }
+        groups:
+          type: array
+          maxItems: 11
+          items: { $ref: '#/components/schemas/ImportGroupView' }
+        keepOriginals: { type: boolean }
+        processor: { type: string, description: '`amazon-bedrock` or `fake` (dev).' }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        submittedAt: { $ref: '#/components/schemas/Instant' }
+        readyAt: { $ref: '#/components/schemas/Instant' }
+        confirmedAt: { $ref: '#/components/schemas/Instant' }
+        deletesOn:
+          description: Local date on which the unconfirmed import and its files are deleted (FR-134). Absent once confirmed.
+          allOf: [ { $ref: '#/components/schemas/LocalDate' } ]
+        actions:
+          type: array
+          items: { type: string, enum: [review, retry, discard, enter_manually, reminders] }
+        version: { type: integer, minimum: 1 }
+    ImportListItem:
+      type: object
+      additionalProperties: false
+      required: [importId, status, fileCount, createdAt]
+      properties:
+        importId: { $ref: '#/components/schemas/Id26' }
+        status: { $ref: '#/components/schemas/ImportStatus' }
+        reason: { $ref: '#/components/schemas/ImportFailReason' }
+        fileCount: { type: integer, minimum: 1, maximum: 10 }
+        pageCount: { type: integer, minimum: 0, maximum: 30 }
+        petId: { $ref: '#/components/schemas/Id26' }
+        petName: { type: string, maxLength: 60 }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        deletesOn: { $ref: '#/components/schemas/LocalDate' }
+        notSaved: { type: boolean, description: 'True until confirmed ("Not saved, to review", FR-137).' }
+    ImportPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ImportListItem' }
+        nextCursor: { type: string, maxLength: 2048 }
+    ImportPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        groups:
+          type: array
+          maxItems: 11
+          items:
+            type: object
+            additionalProperties: false
+            required: [groupId]
+            properties:
+              groupId: { type: string, pattern: '^(g([1-9]|10)|unassigned)$' }
+              assignment: { $ref: '#/components/schemas/ImportTarget' }
+              resolution: { type: string, enum: [assign_other, new_pet, confirm_correction] }
+        keepOriginals: { type: boolean }
+    # --- Review --------------------------------------------------------------------------------------
+    RecordType:
+      type: string
+      enum: [identification, passport, rabies_vaccination, vaccination, antiparasitic, prescription, clinical_examination]
+    PageDocType:
+      type: string
+      enum: [eu_passport_legacy, eu_passport_2026, passport_other, vaccination_record, prescription, other_or_unreadable]
+    PageSection:
+      type: string
+      enum: [identification, rabies_vaccination, other_vaccinations, antiparasitic, clinical_examination, issuing_vet, owner, other]
+    Confidence:
+      type: string
+      enum: [high, medium, low]
+    FieldStatus:
+      type: string
+      enum: [found, not_found, not_readable]
+    SourceRef:
+      type: object
+      additionalProperties: false
+      required: [fileId, page]
+      properties:
+        fileId: { $ref: '#/components/schemas/Id26' }
+        page: { type: integer, minimum: 1, maximum: 20 }
+        box:
+          description: Normalised [x0, y0, x1, y1] in [0, 1] (FR-130 "when available").
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: number, minimum: 0, maximum: 1 }
+    ProposalField:
+      type: object
+      additionalProperties: false
+      required: [status, sources, requiresAck, acknowledged, edited]
+      properties:
+        value: { type: string, maxLength: 500 }
+        status: { $ref: '#/components/schemas/FieldStatus' }
+        confidence: { $ref: '#/components/schemas/Confidence' }
+        sources:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/SourceRef' }
+        requiresAck: { type: boolean }
+        acknowledged: { type: boolean }
+        edited: { type: boolean, description: 'Marked "edited by user" (FR-143).' }
+    ProposalView:
+      type: object
+      additionalProperties: false
+      required: [proposalId, groupId, recordType, fields, decision, version]
+      properties:
+        proposalId: { $ref: '#/components/schemas/Id26' }
+        groupId: { type: string }
+        recordType: { $ref: '#/components/schemas/RecordType' }
+        fields:
+          type: object
+          description: Field name → value (names per record type, CL-09 and CL-16).
+          additionalProperties: { $ref: '#/components/schemas/ProposalField' }
+        validationIssues:
+          type: array
+          items: { $ref: '#/components/schemas/ValidationIssue' }
+        duplicateOf:
+          type: object
+          additionalProperties: false
+          required: [recordId, date]
+          properties:
+            recordId: { $ref: '#/components/schemas/Id26' }
+            date: { $ref: '#/components/schemas/LocalDate' }
+            title: { type: string, maxLength: 120 }
+        duplicateAction: { type: string, enum: [skip, add, merge] }
+        vetMatch:
+          type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: { type: string, enum: [match, candidates, none] }
+            contactIds:
+              type: array
+              maxItems: 5
+              items: { $ref: '#/components/schemas/Id26' }
+            chosenContactId: { oneOf: [ { $ref: '#/components/schemas/Id26' }, { type: 'null' } ] }
+            createContact: { type: boolean }
+        decision: { type: string, enum: [undecided, accepted, rejected] }
+        canAccept: { type: boolean }
+        result:
+          type: object
+          additionalProperties: false
+          properties:
+            createdRecordId: { $ref: '#/components/schemas/Id26' }
+            mergedInto: { $ref: '#/components/schemas/Id26' }
+            createdPetId: { $ref: '#/components/schemas/Id26' }
+            createdContactId: { $ref: '#/components/schemas/Id26' }
+            skippedReason: { type: string, enum: [duplicate_skipped, contacts_limit] }
+        version: { type: integer, minimum: 1 }
+    ReviewPage:
+      type: object
+      additionalProperties: false
+      required: [fileId, page, docType]
+      properties:
+        fileId: { $ref: '#/components/schemas/Id26' }
+        page: { type: integer, minimum: 1, maximum: 20 }
+        docType: { $ref: '#/components/schemas/PageDocType' }
+        section: { $ref: '#/components/schemas/PageSection' }
+        width: { type: integer, minimum: 1 }
+        height: { type: integer, minimum: 1 }
+        outcome: { type: string, enum: [done, failed] }
+        failReason: { $ref: '#/components/schemas/PageFailReason' }
+        ownerSectionIgnored: { type: boolean }
+    ImportReview:
+      type: object
+      additionalProperties: false
+      required: [import, pages, proposals, summary]
+      properties:
+        import: { $ref: '#/components/schemas/ImportView' }
+        pages:
+          type: array
+          maxItems: 30
+          items: { $ref: '#/components/schemas/ReviewPage' }
+        proposals:
+          type: array
+          maxItems: 120
+          items: { $ref: '#/components/schemas/ProposalView' }
+        summary:
+          type: object
+          additionalProperties: false
+          required: [undecided, unacknowledgedFlags, canAcceptAllRemaining, canConfirm]
+          properties:
+            undecided: { type: integer, minimum: 0 }
+            unacknowledgedFlags: { type: integer, minimum: 0 }
+            canAcceptAllRemaining: { type: boolean }
+            canConfirm: { type: boolean, description: 'All decided, groups assigned, mismatches resolved (DISC-3 is checked at confirm).' }
+    PageUrls:
+      type: object
+      additionalProperties: false
+      required: [fileId, pages]
+      properties:
+        fileId: { $ref: '#/components/schemas/Id26' }
+        pages:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [page, url, expiresAt]
+            properties:
+              page: { type: integer, minimum: 1, maximum: 20 }
+              url: { type: string, format: uri }
+              width: { type: integer }
+              height: { type: integer }
+              expiresAt: { $ref: '#/components/schemas/Instant' }
+    ProposalPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        acknowledge:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 40 }
+        unacknowledge:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 40 }
+        edits:
+          type: object
+          description: 'Field name → new value (string as typed, validated by the manual-entry schema), or null to clear.'
+          maxProperties: 20
+          additionalProperties:
+            oneOf:
+              - { type: string, maxLength: 500 }
+              - { type: 'null' }
+        useDocumentValue:
+          description: 'Identification fields where the document value replaces a stored pet value (CL-15).'
+          type: array
+          maxItems: 12
+          items: { type: string, maxLength: 40 }
+        decision: { type: string, enum: [undecided, accepted, rejected] }
+        duplicateAction: { type: string, enum: [skip, add, merge] }
+        vetContact:
+          type: object
+          additionalProperties: false
+          properties:
+            chosenContactId: { oneOf: [ { $ref: '#/components/schemas/Id26' }, { type: 'null' } ] }
+            createContact: { type: boolean }
+    ConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [disc3]
+      properties:
+        disc3: { const: true, description: 'Issue `disc3_required` otherwise (FR-143).' }
+        keepOriginals: { type: boolean, description: 'Overrides the stored value when present (FR-134).' }
+    ConfirmResult:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [confirming, confirmed] }
+        progress:
+          type: object
+          additionalProperties: false
+          properties:
+            done: { type: integer, minimum: 0 }
+            total: { type: integer, minimum: 0 }
+        createdRecords: { type: integer, minimum: 0 }
+        mergedRecords: { type: integer, minimum: 0 }
+        skippedDuplicates: { type: integer, minimum: 0 }
+        createdPetIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id26' }
+        createdContacts: { type: integer, minimum: 0 }
+        skippedContacts: { type: integer, minimum: 0 }
+        reminderProposals: { type: integer, minimum: 0 }
+        originals: { type: string, enum: [kept, deleted, none] }
+    # --- Reminder proposals ---------------------------------------------------------------------------
+    ReminderProposalView:
+      type: object
+      additionalProperties: false
+      required: [reminderProposalId, kind, action, petId, recordId, title, dueDate, leadDays, decision]
+      properties:
+        reminderProposalId: { $ref: '#/components/schemas/Id26' }
+        kind: { type: string, enum: [booster, doses, recurrence] }
+        action: { type: string, enum: [create, update] }
+        petId: { $ref: '#/components/schemas/Id26' }
+        recordId: { $ref: '#/components/schemas/Id26' }
+        title: { type: string, maxLength: 120 }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        leadDays:
+          type: array
+          maxItems: 5
+          items: { type: integer, minimum: 0, maximum: 365 }
+        interval:
+          type: object
+          additionalProperties: false
+          properties:
+            unit: { type: string, enum: [days, weeks, months] }
+            every: { type: integer, minimum: 1, maximum: 36 }
+        existing:
+          type: object
+          additionalProperties: false
+          required: [seriesId, title, dueDate]
+          properties:
+            seriesId: { $ref: '#/components/schemas/Id26' }
+            title: { type: string, maxLength: 120 }
+            dueDate: { $ref: '#/components/schemas/LocalDate' }
+        decision: { type: string, enum: [undecided, accepted, declined] }
+        createdSeriesId: { $ref: '#/components/schemas/Id26' }
+    ReminderProposalList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 120
+          items: { $ref: '#/components/schemas/ReminderProposalView' }
+    ReminderProposalDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [accepted, declined] }
+        edits:
+          type: object
+          additionalProperties: false
+          properties:
+            title: { type: string, minLength: 1, maxLength: 120 }
+            dueDate: { $ref: '#/components/schemas/LocalDate' }
+            leadDays:
+              type: array
+              maxItems: 5
+              items: { type: integer, minimum: 0, maximum: 365 }
+    # --- Changes to earlier schemas --------------------------------------------------------------------
+    DashboardPendingImport:
+      description: Item of the new optional `pendingImports` array of `GET /v1/dashboard` (FR-047, CL-29).
+      type: object
+      additionalProperties: false
+      required: [importId, status, fileCount, deletesOn]
+      properties:
+        importId: { $ref: '#/components/schemas/Id26' }
+        status: { type: string, enum: [ready_for_review, partially_completed, confirming] }
+        fileCount: { type: integer, minimum: 1, maximum: 10 }
+        petId: { $ref: '#/components/schemas/Id26' }
+        petName: { type: string, maxLength: 60 }
+        deletesOn: { $ref: '#/components/schemas/LocalDate' }
+    DashboardImportsFields:
+      description: Additive fields of the 005 `DashboardView`.
+      type: object
+      properties:
+        pendingImports:
+          type: array
+          maxItems: 5
+          items: { $ref: '#/components/schemas/DashboardPendingImport' }
+        pendingImportsTotal: { type: integer, minimum: 0 }
+    AcceptancesRequest:
+      description: |
+        `POST /v1/me/acceptances` body (002 `AcceptancesRequest`, unchanged shape). 007 adds `disc2` to the accepted
+        doc types: DISC-2 is acknowledged with `{ items: [{ docType: 'disc2', seq }] }` (FR-124, CL-03).
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [docType, seq]
+            properties:
+              docType: { type: string, enum: [terms, privacy, disc1, disc2] }
+              seq: { type: integer, minimum: 1 }
+    RecordOriginAdditions:
+      description: Additive fields of the 005 `Origin` for `type = ai-import` (FR-143).
+      type: object
+      properties:
+        confirmedBy: { type: string, description: Confirming user (the owner's sub; never shown to other users). }
+        editedFields:
+          type: array
+          maxItems: 30
+          items: { type: string, maxLength: 40 }
+        sourcePage: { type: integer, minimum: 1, maximum: 20 }
+    ImportNotificationParams:
+      description: Params of the notification types `import_ready`, `import_partially_completed`, `import_failed`.
+      type: object
+      additionalProperties: false
+      required: [importId, fileCount]
+      properties:
+        importId: { $ref: '#/components/schemas/Id26' }
+        fileCount: { type: integer, minimum: 1, maximum: 10 }
+        reason: { $ref: '#/components/schemas/ImportFailReason' }
+    # --- Errors ---------------------------------------------------------------------------------------
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+        - ACKNOWLEDGEMENT_REQUIRED
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        code:
+          type: string
+          description: |
+            Zod issue codes, the 005/006 refine codes reused by the manual-entry validation, plus the 007 codes:
+            no_files, too_many_files, too_many_pages, duplicate_document, file_too_large, empty_file,
+            unsupported_type, disc3_required, unknown_field, unknown_group, no_changes,
+            no_mismatch (a `resolution` on a group without a mismatch), no_other_pet (assigning a group to the
+            matched pet when there is none), unknown_contact (`vetContact.chosenContactId` not one of the caller's contacts).
+            A missing or malformed `If-Match` is the issue `required` or `invalid_format` on the path
+            `header.If-Match`.
+        params:
+          type: object
+          additionalProperties: true
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              description: |
+                RESOURCE_READ_ONLY: pet_not_active, document_not_available, file_not_available (page URLs of a
+                file that has no pages), import_not_ready, import_confirming, import_confirmed,
+                import_not_retryable, review_in_progress (retry refused after owner work, R-32),
+                import_partially_confirmed (discard after an aborted confirm that wrote records, R-33),
+                proposal_written (patch of a written proposal, R-33), review_incomplete, already_decided.
+                VERSION_CONFLICT: proposal_busy (a proposal changed during confirm), reminder_changed (the
+                series of an `update` reminder proposal changed meanwhile), idempotency_key_reused (the same
+                `Idempotency-Key` with another body).
+              enum: [pet_not_active, document_not_available, file_not_available, import_not_ready, import_confirming, import_confirmed, import_not_retryable, review_in_progress, import_partially_confirmed, proposal_written, review_incomplete, already_decided, proposal_busy, reminder_changed, idempotency_key_reused]
+            limit:
+              type: string
+              enum: [monthly_imports, import_files, import_pages, storage_quota, active_pets]
+            max: { type: integer, minimum: 1 }
+            usedBytes: { type: integer, minimum: 0 }
+            quotaBytes: { type: integer, minimum: 1 }
+            requestedBytes: { type: integer, minimum: 1 }
+            docType: { type: string, enum: [disc2] }
+            seq: { type: integer, minimum: 1 }
+            fields:
+              type: array
+              items: { type: string }
+            proposals:
+              type: array
+              items: { $ref: '#/components/schemas/Id26' }
+            undecided: { type: integer, minimum: 0 }
+            unassignedGroups:
+              type: array
+              items: { type: string }
+            unresolvedMismatches:
+              type: array
+              items: { type: string }
+            current:
+              description: Current resource on VERSION_CONFLICT (ImportView or ProposalView).
+              type: object
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }

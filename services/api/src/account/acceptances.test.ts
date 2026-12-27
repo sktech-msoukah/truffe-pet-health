@@ -106,6 +106,37 @@ describe('POST /v1/me/acceptances', () => {
     expect(put.Item).toMatchObject({ docType: 'disc1', source: 'first-sign-in' });
   });
 
+  it('[FR-124] [US-044] records DISC-2 with source ai-notice and sets PROFILE.consents.disc2', async () => {
+    setManifestForTests(undefined);
+    ddb.on(GetCommand).resolves({
+      Item: {
+        ...profile(1),
+        consents: { terms: { seq: 1 }, privacy: { seq: 1 }, disc1: { seq: 1 } },
+      },
+    });
+    const out = result(await post({ items: [{ docType: 'disc2', seq: 1 }] }));
+    expect(out).toEqual({ status: 200, body: { pending: [] } });
+    const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    expect(tx[0]!.Put!.Item).toMatchObject({
+      docType: 'disc2',
+      seq: 1,
+      source: 'ai-notice',
+      entityType: 'ConsentRecord',
+    });
+    expect(tx[0]!.Put!.Item!.SK).toMatch(/^CONSENT#disc2#/);
+    const update = tx[1]!.Update!;
+    expect(update.ExpressionAttributeNames).toMatchObject({ '#t0': 'disc2' });
+    expect(update.ExpressionAttributeValues![':a0']).toMatchObject({ seq: 1 });
+  });
+
+  it('[FR-124] DISC-2 with a wrong seq is refused (409), nothing written', async () => {
+    setManifestForTests(undefined);
+    ddb.on(GetCommand).resolves({ Item: profile(1) });
+    const out = result(await post({ items: [{ docType: 'disc2', seq: 9 }] }));
+    expect(out.status).toBe(409);
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
   it('[FR-029] remaining pending is returned when only part is accepted', async () => {
     ddb.on(GetCommand).resolves({
       Item: { ...profile(1), consents: { privacy: { seq: 1 }, disc1: { seq: 1 } } },

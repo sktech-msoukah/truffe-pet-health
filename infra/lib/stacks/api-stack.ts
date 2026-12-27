@@ -33,6 +33,11 @@ import type { Construct } from 'constructs';
 import { ApiRoutes } from '../constructs/api-routes.ts';
 import { AppFunction } from '../constructs/app-function.ts';
 import { DOCUMENT_PREFIXES } from '../constructs/buckets.ts';
+import {
+  ApiImports,
+  IMPORT_CREATE_ROUTE_KEY,
+  IMPORT_CREATE_THROTTLE,
+} from '../constructs/imports.ts';
 import { logGroupName, resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
@@ -358,6 +363,8 @@ export class ApiStack extends AppStack {
   public readonly documentsFunction: AppFunction;
   /** Vet and care contacts, primary vet (006). */
   public readonly contactsFunction: AppFunction;
+  /** AI import and review: upload, submit, review, confirm, reminder proposals (007). */
+  public readonly importsFunction: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -470,6 +477,10 @@ export class ApiStack extends AppStack {
       [DOCUMENT_UPLOAD_ROUTE_KEY]: {
         ThrottlingRateLimit: DOCUMENT_UPLOAD_THROTTLE.rateLimit,
         ThrottlingBurstLimit: DOCUMENT_UPLOAD_THROTTLE.burstLimit,
+      },
+      [IMPORT_CREATE_ROUTE_KEY]: {
+        ThrottlingRateLimit: IMPORT_CREATE_THROTTLE.rateLimit,
+        ThrottlingBurstLimit: IMPORT_CREATE_THROTTLE.burstLimit,
       },
       ...Object.fromEntries(
         ADMIN_ROUTES.map(({ method, path }) => [
@@ -1164,6 +1175,18 @@ export class ApiStack extends AppStack {
       this.routes.addRoute({ method, path, integration: contactsIntegration });
     }
 
+    // --- api-imports (007): 14 JWT routes, one function --------------------------------------------
+    const imports = new ApiImports(this, 'Imports', {
+      config,
+      routes: this.routes,
+      mainTable,
+      documents: documentsBucket,
+      userContentKey: props.data.foundation.userContentKey,
+    });
+    this.importsFunction = imports.function;
+    // RouteSettings name the throttled create route by key only: order the stage after the imports routes.
+    for (const route of imports.routes) this.httpApi.defaultStage?.node.addDependency(route);
+
     // --- Alias record (domain mode) ----------------------------------------------------------
     if (this.domainName && zone && apiHost) {
       new ARecord(this, 'ApiAliasRecord', {
@@ -1198,6 +1221,10 @@ export class ApiStack extends AppStack {
     new CfnOutput(this, 'ContactsApiFunctionName', {
       value: this.contactsFunction.fn.functionName,
       description: 'Name of the api-contacts Lambda function (smoke test, runbooks).',
+    });
+    new CfnOutput(this, 'ImportsApiFunctionName', {
+      value: this.importsFunction.fn.functionName,
+      description: 'Name of the api-imports Lambda function (smoke test, runbooks).',
     });
     new CfnOutput(this, 'ApiExecuteUrl', {
       value: this.httpApi.url ?? '',

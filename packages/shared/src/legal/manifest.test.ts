@@ -4,7 +4,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { LEGAL_DOC_TYPES, LEGAL_MANIFEST, type LegalLang } from './manifest.ts';
+import {
+  ACCEPTABLE_DOC_TYPES,
+  LEGAL_DOC_TYPES,
+  LEGAL_MANIFEST,
+  type LegalLang,
+} from './manifest.ts';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const sha = (path: string): string =>
@@ -20,6 +25,7 @@ const FROZEN: readonly { docType: string; seq: number; effectiveAt: string; hash
   { docType: 'legal-notice', seq: 1, effectiveAt: '2026-12-01T00:00:00Z' },
   { docType: 'accessibility', seq: 1, effectiveAt: '2026-12-01T00:00:00Z' },
   { docType: 'disc1', seq: 1, effectiveAt: '2026-12-01T00:00:00Z' },
+  { docType: 'disc2', seq: 1, effectiveAt: '2026-12-01T00:00:00Z' },
 ];
 
 describe('[FR-028] [NFR-033] legal manifest', () => {
@@ -27,8 +33,8 @@ describe('[FR-028] [NFR-033] legal manifest', () => {
     for (const type of LEGAL_DOC_TYPES) {
       const seq1 = LEGAL_MANIFEST.find((e) => e.docType === type && e.seq === 1);
       expect(seq1, type).toBeDefined();
-      if (type === 'disc1') {
-        expect(seq1?.catalogueKey).toBe('legal.disc1');
+      if (type === 'disc1' || type === 'disc2') {
+        expect(seq1?.catalogueKey).toBe(`legal.${type}`);
         expect(seq1?.files).toBeUndefined();
       } else {
         for (const lang of ['fr', 'en'] as LegalLang[]) {
@@ -72,5 +78,12 @@ describe('[FR-028] [NFR-033] legal manifest', () => {
       expect(e.material).toBe(true);
       expect(e.effectiveAt).toBe('2026-12-01T00:00:00Z');
     }
+  });
+
+  it('[FR-124] disc2 seq 1 carries the Bedrock processor parameter and is acceptable', () => {
+    const d = LEGAL_MANIFEST.find((m) => m.docType === 'disc2' && m.seq === 1);
+    expect(d?.catalogueKey).toBe('legal.disc2');
+    expect(d?.params).toEqual({ processor: 'Amazon Bedrock (Amazon Web Services)' });
+    expect(ACCEPTABLE_DOC_TYPES).toContain('disc2');
   });
 });

@@ -16,6 +16,8 @@ export interface ExportPlanEntry {
   entityType: EntityType;
   location: DataLocation;
   files?: ExportFileSource;
+  /** Only these attributes are exported (metadata projection, 007 `Import`, CL-33). */
+  projection?: readonly string[];
 }
 
 /** Entity types included in the GDPR export, grouped by where the walk finds them (FR-020). */
@@ -26,6 +28,7 @@ export function exportPlan(): ExportPlanEntry[] {
       entityType,
       location: entry.location,
       ...(entry.files !== undefined && { files: entry.files }),
+      ...(entry.projection !== undefined && { projection: entry.projection }),
     }));
 }
 

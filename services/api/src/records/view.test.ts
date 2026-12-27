@@ -66,8 +66,50 @@ describe('toRecordView (CL-02, CL-13)', () => {
       type: 'ai-import',
       importId: 'I'.repeat(26),
       confirmedAt: '2026-12-01T10:00:00.000Z',
+      confirmedBy: SUB,
     });
     expect(view).not.toHaveProperty('confirmedBy');
+  });
+
+  it('[FR-143] an AI record also reports the fields the owner edited and its source document and page (007 origin)', () => {
+    const view = toRecordView(
+      makeRecord({
+        origin: 'ai-import',
+        importId: 'I'.repeat(26),
+        confirmedAt: '2026-12-01T10:00:00.000Z',
+        confirmedBy: SUB,
+        editedFields: ['batch'],
+        sourceDocumentId: 'D'.repeat(26),
+        sourcePage: 3,
+      }),
+      { today: TODAY, linkedReminders: [] },
+    );
+    expect(view.origin).toEqual({
+      type: 'ai-import',
+      importId: 'I'.repeat(26),
+      confirmedAt: '2026-12-01T10:00:00.000Z',
+      confirmedBy: SUB,
+      editedFields: ['batch'],
+      sourceDocumentId: 'D'.repeat(26),
+      sourcePage: 3,
+    });
+    for (const key of ['editedFields', 'sourceDocumentId', 'sourcePage'])
+      expect(view).not.toHaveProperty(key);
+  });
+
+  it('[FR-146] a course saved by an import shows "dose reminders not set" until its dose series is linked', () => {
+    const course = makeRecord({ category: 'medication', doseSeries: 'deferred' });
+    expect(toRecordView(course, { today: TODAY, linkedReminders: [] })).toMatchObject({
+      doseSeries: 'deferred',
+    });
+    const linked = makeRecord({
+      category: 'medication',
+      doseSeries: 'deferred',
+      doseSeriesId: 'S'.repeat(26),
+    });
+    expect(toRecordView(linked, { today: TODAY, linkedReminders: [] })).not.toHaveProperty(
+      'doseSeries',
+    );
   });
 
   it('[FR-069] echinococcus by the owner warns and does not count for travel', () => {

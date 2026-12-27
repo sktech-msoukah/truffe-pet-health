@@ -513,4 +513,27 @@ describe('RecordDetailPage documents and vet contact (006)', () => {
     await screen.findByText('No reminder');
     expect(screen.queryByRole('heading', { name: 'Vet', level: 2 })).toBeNull();
   });
+
+  it('[US-049] [FR-147] imported active course without dose reminders links to the reminder proposals', async () => {
+    const IMP = '01JIIIIIIIIIIIIIIIIIIIIIII';
+    route(
+      record({
+        category: 'medication',
+        origin: { type: 'ai-import', importId: IMP },
+        course: { state: 'active' },
+      }),
+    );
+    await show();
+    expect(await screen.findByRole('link', { name: 'Dose reminders not set' })).toHaveAttribute(
+      'href',
+      `/app/imports/${IMP}/reminders`,
+    );
+  });
+
+  it('[US-049] manual record: no dose reminders hint', async () => {
+    route(record({ category: 'medication', course: { state: 'active' } }));
+    await show();
+    await screen.findByRole('heading', { level: 2, name: 'Linked reminders' });
+    expect(screen.queryByRole('link', { name: 'Dose reminders not set' })).not.toBeInTheDocument();
+  });
 });

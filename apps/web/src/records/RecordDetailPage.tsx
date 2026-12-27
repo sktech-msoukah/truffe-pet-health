@@ -58,6 +58,28 @@ function LinkedReminders({ record }: { record: RecordView }): ReactElement {
   );
 }
 
+/** 007 [FR-147]: an imported course whose dose reminders were never created links to the import's proposals. */
+function DoseRemindersHint({ record }: { record: RecordView }): ReactElement | null {
+  const { t } = useTranslation('imports');
+  const importId = record.origin.importId;
+  if (
+    record.origin.type !== 'ai-import' ||
+    !importId ||
+    record.course?.state !== 'active' ||
+    record.course.doseSeriesId !== undefined ||
+    record.linkedReminders.some((r) => r.kind === 'dose')
+  ) {
+    return null;
+  }
+  return (
+    <p className="records-dose-hint">
+      <Link to={`/app/imports/${encodeURIComponent(importId)}/reminders`}>
+        {t('entry.doseRemindersNotSet')}
+      </Link>
+    </p>
+  );
+}
+
 export function RecordDetailPage(): ReactElement {
   const { t } = useTranslation(['records', 'pets']);
   const format = useUserFormat();
@@ -137,6 +159,7 @@ export function RecordDetailPage(): ReactElement {
       </section>
 
       <LinkedReminders record={data} />
+      {readOnly ? null : <DoseRemindersHint record={data} />}
       <RecordExtraSections petId={petId} record={data} pet={pet.data} readOnly={readOnly} />
       <RecordVetCard contact={data.vetContact} />
       <RecordDocuments

@@ -37,6 +37,31 @@ import {
 import { assertVetContact } from './vet-contact.ts';
 import { loadRecordView } from './view.ts';
 
+/** 007 (CL-23, FR-143): the origin of a record saved by an import confirmation. Stored next to `origin = 'ai-import'`. */
+export interface ImportRecordOrigin {
+  importId: string;
+  proposalId?: string | undefined;
+  confirmedAt: string;
+  confirmedBy: string;
+  editedFields?: readonly string[] | undefined;
+  sourceDocumentId?: string | undefined;
+  sourcePage?: number | undefined;
+}
+
+/** Attributes written on the record item for an import origin (read back by `view.ts` `originOf`). */
+export const importOriginAttributes = (o: ImportRecordOrigin): Record<string, unknown> => ({
+  origin: 'ai-import',
+  importId: o.importId,
+  confirmedAt: o.confirmedAt,
+  confirmedBy: o.confirmedBy,
+  ...(o.proposalId === undefined ? {} : { proposalId: o.proposalId }),
+  ...(o.editedFields === undefined || o.editedFields.length === 0
+    ? {}
+    : { editedFields: [...o.editedFields] }),
+  ...(o.sourceDocumentId === undefined ? {} : { sourceDocumentId: o.sourceDocumentId }),
+  ...(o.sourcePage === undefined ? {} : { sourcePage: o.sourcePage }),
+});
+
 export interface CreateRecordInput {
   sub: string;
   petId: string;
@@ -46,6 +71,8 @@ export interface CreateRecordInput {
   body: RecordCreate;
   now?: Date;
   correlationId?: string;
+  /** 007: stored as the record origin (`ai-import`); absent for a manual record. */
+  origin?: ImportRecordOrigin | undefined;
 }
 
 export interface CreateRecordResult {
@@ -67,6 +94,10 @@ export interface CreateContext {
   today: string;
   now: Date;
   correlationId?: string | undefined;
+  /** 007: import origin of the record. */
+  origin?: ImportRecordOrigin | undefined;
+  /** 007: no dose series for a course (see `RecordCreateExtensions.deferDoseSeries`). */
+  deferDoseSeries?: boolean | undefined;
 }
 
 /** What a category creator hands back (the record is already written). */
@@ -87,6 +118,11 @@ export interface RecordCreateExtensions {
     ctx: CreateContext,
     body: Extract<RecordCreate, { category: 'visit' }>,
   ) => Promise<CreateOutcome>;
+  /**
+   * 007 (CL-28): a medication course is saved WITHOUT its dose series (`doseSeries = 'deferred'`, no `doseSeriesId`);
+   * the series is created when the owner accepts the dose reminder proposal. Default false (005 behaviour).
+   */
+  deferDoseSeries?: boolean;
 }
 
 export const fieldContextOf = (ctx: CreateContext): FieldContext => ({
@@ -108,8 +144,21 @@ export async function commitRecord(
     if (existing?.ownerId === ctx.sub) return { item: existing, replay: true };
     throw new ResourceReadOnlyError({ details: { reason: 'pet_not_active' } });
   }
-  const result = await putRecord({ sub: ctx.sub, petId: ctx.petId, item });
-  return result.replay ? { item: result.item, replay: true } : { item, replay: false };
+  const prepared = withImportExtras(ctx, item);
+  const result = await putRecord({ sub: ctx.sub, petId: ctx.petId, item: prepared });
+  return result.replay ? { item: result.item, replay: true } : { item: prepared, replay: false };
+}
+
+/** 007: import origin attributes and the deferred dose series, applied to the item just before it is written. */
+function withImportExtras(ctx: CreateContext, item: RecordItem): RecordItem {
+  let out = item;
+  if (ctx.origin !== undefined) out = { ...out, ...importOriginAttributes(ctx.origin) };
+  if (ctx.deferDoseSeries === true && out.category === 'medication') {
+    const rest = { ...out };
+    delete rest.doseSeriesId;
+    out = { ...rest, doseSeries: 'deferred' };
+  }
+  return out;
 }
 
 export async function createRecord(
@@ -129,6 +178,8 @@ export async function createRecord(
     today: todayInZone(owner.timeZone, now),
     now,
     correlationId: input.correlationId,
+    origin: input.origin,
+    deferDoseSeries: extensions.deferDoseSeries === true,
   };
   const body = input.body;
 

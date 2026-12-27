@@ -3,8 +3,9 @@
 // "My space" (R-11). Every async block reserves its final size.
 import { type DashboardResponse } from '@truffe-pet-health/shared/api/dashboard';
 import { type PetSummary } from '@truffe-pet-health/shared/api/pets';
-import { type ReactElement, useMemo, useRef, useState } from 'react';
+import { type ReactElement, Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useDashboard } from '../api/dashboard.ts';
 import { useActivePets } from '../api/pets.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
@@ -16,10 +17,16 @@ import { NeedsAttentionList } from './components/NeedsAttentionList.tsx';
 import { PetCard } from './components/PetCard.tsx';
 import { UpcomingWeeks } from './components/UpcomingWeeks.tsx';
 
+// Lazy widget (FR-047): its own chunk; the slot keeps its height while it loads (CLS).
+const PendingImportsCard = lazy(async () => ({
+  default: (await import('./components/PendingImportsCard.tsx')).PendingImportsCard,
+}));
+
 /** Final-size placeholders for needs attention, the cards and the weeks: the page does not move when data arrives. */
 function DashboardSkeleton({ label }: { label: string }): ReactElement {
   return (
     <div className="dashboard-skeleton">
+      <div className="dashboard__actions" aria-hidden="true" />
       <Skeleton size="list" count={2} label={label} />
       <div className="dashboard-cards" aria-hidden="true">
         <div className="ui-skeleton ui-skeleton--card">
@@ -49,6 +56,7 @@ function Content({
   isFetching: boolean;
 }): ReactElement {
   const { t } = useTranslation('dashboard');
+  const { t: tImports } = useTranslation('imports');
   const attentionHeading = useRef<HTMLHeadingElement>(null);
   const [announcement, setAnnouncement] = useState('');
   const petsById = useMemo(() => new Map(pets.map((p) => [p.petId, p])), [pets]);
@@ -69,6 +77,11 @@ function Content({
   return (
     <>
       {live}
+      <div className="dashboard__actions">
+        <Link to="/app/imports/new" className="ui-button ui-button--secondary">
+          {tImports('entry.pet')}
+        </Link>
+      </div>
       <DashboardSection
         id="needs-attention"
         title={t('sections.needsAttention')}
@@ -85,6 +98,11 @@ function Content({
           onAnnounce={setAnnouncement}
         />
       </DashboardSection>
+      {data.pendingImports && data.pendingImports.length > 0 ? (
+        <Suspense fallback={<PendingImportsPlaceholder items={data.pendingImports} />}>
+          <PendingImportsCard items={data.pendingImports} total={data.pendingImportsTotal} />
+        </Suspense>
+      ) : null}
       <DashboardSection id="pets" title={t('sections.pets')}>
         <div className="dashboard-cards">
           {data.pets.map((summary) => {
@@ -110,6 +128,38 @@ function Content({
         hideWhenEmpty
       />
     </>
+  );
+}
+
+// Same length as the real line "N fichiers · Supprimé le JJ/MM/AAAA" (never shown: the twin is hidden).
+const PLACEHOLDER_META = '0 fichiers · Supprimé le 00/00/0000';
+
+/** Invisible twin of the pending imports card (same classes, same number of rows): reserves its height, so the lazy
+ *  chunk arriving does not shift the page (CLS, NFR-002). Hidden from every user and every assistive technology. */
+function PendingImportsPlaceholder({
+  items,
+}: {
+  items: readonly { importId: string; status: string }[];
+}): ReactElement {
+  return (
+    <section
+      className="dashboard-section dashboard-imports-slot dashboard-imports-slot--placeholder"
+      aria-hidden="true"
+    >
+      <h2 className="dashboard-section__title">&nbsp;</h2>
+      <ul className="dashboard-imports">
+        {items.map((item) => (
+          <li key={item.importId} className="dashboard-imports__item">
+            <p>&nbsp;</p>
+            <p className="dashboard-imports__meta">{PLACEHOLDER_META}</p>
+            <p className={item.status === 'confirming' ? undefined : 'dashboard-imports__button'}>
+              &nbsp;
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p>&nbsp;</p>
+    </section>
   );
 }
 

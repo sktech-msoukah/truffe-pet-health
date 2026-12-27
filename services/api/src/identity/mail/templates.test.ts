@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMAIL_TEMPLATE_NAMES, renderEmail } from './templates.ts';
+import { EMAIL_TEMPLATE_NAMES, renderEmail, renderImportEmail } from './templates.ts';
 
 const URL = 'https://app.example.test/app/settings/privacy?export=e1';
 
@@ -53,5 +53,28 @@ describe('002 mail templates', () => {
     expect(renderEmail('legalMaterialUpdate', 'de', p).subject).toBe(
       renderEmail('legalMaterialUpdate', 'fr', p).subject,
     );
+  });
+
+  it.each(['import_ready', 'import_failed'] as const)(
+    '[FR-126] %s renders in FR and EN with the link, no extracted value and no image',
+    (type) => {
+      expect(EMAIL_TEMPLATE_NAMES).toContain(
+        type === 'import_ready' ? 'importReady' : 'importFailed',
+      );
+      for (const lang of ['fr', 'en']) {
+        const mail = renderImportEmail(type, lang, URL);
+        expect(mail.subject.length).toBeGreaterThan(0);
+        expect(mail.text).toContain(URL);
+        expect(mail.html).toContain(`<html lang="${lang}">`);
+        expect(mail.html).not.toMatch(/<img/);
+        expect(mail.text).not.toMatch(/\{|\}/);
+      }
+    },
+  );
+
+  it('[FR-126] import emails fall back to French and name no vaccine, pet or file', () => {
+    const mail = renderImportEmail('import_ready', 'de', URL);
+    expect(mail.subject).toBe(renderImportEmail('import_ready', 'fr', URL).subject);
+    expect(mail.text).not.toMatch(/rage|rabies|\.pdf|\.jpg/i);
   });
 });

@@ -229,10 +229,17 @@
     {
       "id": "007-ai-import-review",
       "release": "MVP",
-      "status": "pending",
-      "reviewIteration": 0,
+      "status": "reviewing",
+      "reviewIteration": 3,
       "pr": null,
-      "reports": []
+      "reports": [
+        "docs/quality/007-ai-import-review/code-review.md",
+        "docs/quality/007-ai-import-review/spec-compliance.md",
+        "docs/quality/007-ai-import-review/security-review.md",
+        "docs/quality/007-ai-import-review/e2e-full-run.md"
+      ],
+      "branch": "007-ai-import-review",
+      "progress": "2026-12-27: spec d00a946; owner decisions CD-1 Nova Lite (config), CD-2 gated dev Bedrock runs, CD-3 dev guard USD 0.25/month; wave 1 671af46; wave 2 008f78b; wave 3 a2afc1f (T017-T026, unit tests green); wave 4 running (T027, T030-T033), then T028, T029. Wave 4 6e73d16; wave 5 3da1d39 (T034-T036); T040 runbook; reviews T037-T039: loop 1 fixes 4324301, loop 2 fixes 728022b, loop 3 APPROVED (code, spec; security APPROVED iter 1) + follow-ups CR-007-22..27 fixed; pre-PR full e2e green (flakes only). Next T041 PR."
     },
     {
       "id": "008-ai-governance-feedback",
@@ -315,7 +322,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-26T20:13:57.833Z",
+  "updatedAt": "2026-12-27T07:57:49.570Z",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",

@@ -36,6 +36,7 @@ import {
   PET_PHOTO_UPLOAD_ROUTE_KEY,
   PET_PHOTO_UPLOAD_THROTTLE,
 } from '../../lib/stacks/api-stack.ts';
+import { IMPORTS_ROUTES } from '../../lib/constructs/imports.ts';
 import { synth, TEST_DOMAIN } from '../helpers/synth.ts';
 
 type Env = 'dev' | 'prod';
@@ -119,6 +120,7 @@ function commonSuite(template: Template, env: Env): void {
         ...RECORDS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...DOCUMENTS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...CONTACTS_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...IMPORTS_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [
@@ -298,8 +300,8 @@ function commonSuite(template: Template, env: Env): void {
       JSON.stringify(p).includes('IdentityFunction'),
     );
     expect(invoke).toHaveLength(1);
-    // + api-pets (doc-processor crop, 003).
-    expect(withAction('lambda:InvokeFunction')).toHaveLength(3);
+    // + api-pets (doc-processor crop, 003) + api-imports (import-worker and doc-processor, 007).
+    expect(withAction('lambda:InvokeFunction')).toHaveLength(4);
     expect(JSON.stringify(invoke[0])).toContain('IdentityFunction');
     const stmt = statementsOf(invoke[0]!).find((s) =>
       [s.Action].flat().includes('lambda:InvokeFunction'),

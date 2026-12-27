@@ -138,6 +138,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  // An offline test leaves TanStack's onlineManager offline, which pauses later queries.
+  window.dispatchEvent(new Event('online'));
 });
 
 describe('PetProfilePage', () => {
@@ -489,5 +491,22 @@ describe('PetProfilePage', () => {
       await userEvent.click(confirm);
       expect(writes()).toHaveLength(0);
     });
+  });
+
+  it('[US-044] [FR-123] offers "Import documents" with the pet id, hidden for an archived pet', async () => {
+    api.apiRequest.mockResolvedValue(detail());
+    const first = await show();
+    await screen.findByRole('heading', { level: 1, name: 'Rex' }, { timeout: 10_000 });
+    expect(await screen.findByRole('link', { name: 'Import documents' })).toHaveAttribute(
+      'href',
+      `/app/imports/new?petId=${PET_ID}`,
+    );
+    first.unmount();
+    const archived = detail();
+    (archived.derived as { readOnly: boolean }).readOnly = true;
+    api.apiRequest.mockResolvedValue(archived);
+    await show();
+    await screen.findByRole('heading', { level: 1, name: 'Rex' }, { timeout: 10_000 });
+    expect(screen.queryByRole('link', { name: 'Import documents' })).not.toBeInTheDocument();
   });
 });

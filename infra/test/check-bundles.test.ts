@@ -38,6 +38,21 @@ describe('check-bundles REQUIRED_MARKERS (006)', () => {
   });
 });
 
+describe('check-bundles REQUIRED_MARKERS (007 R-12)', () => {
+  it('asserts the imports route, extractor and doc-processor branch registrations', () => {
+    expect(markers['-api-imports']).toEqual(['imports.routes-registered']);
+    expect(markers['-import-worker']).toContain('imports.extractors-registered');
+    expect(markers['-doc-processor']).toEqual(['doc-processor.branches-registered']);
+  });
+
+  it('requires the 12 static fixtures in the import-worker bundle', () => {
+    const fn = 'truffe-pet-health-dev-import-worker';
+    const missing = missingMarkers(fn, "'imports.extractors-registered'");
+    expect(missing).toHaveLength(12);
+    expect(missing).toContain('owner-page.png');
+  });
+});
+
 describe('check-bundles doc-processor asset (006 R-5)', () => {
   const dirs: string[] = [];
   afterAll(() => {

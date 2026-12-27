@@ -510,6 +510,7 @@ function ProfileBody({
   onReload: () => void;
 }): ReactElement {
   const { t } = useTranslation('pets');
+  const { t: tImports } = useTranslation('imports');
   const format = useUserFormat();
   const navigate = useNavigate();
   const location = useLocation();
@@ -631,6 +632,14 @@ function ProfileBody({
         >
           {t('profile.weightLink')}
         </Link>
+        {derived.readOnly ? null : (
+          <Link
+            to={`/app/imports/new?petId=${encodeURIComponent(pet.petId)}`}
+            className="button button--secondary"
+          >
+            {tImports('entry.pet')}
+          </Link>
+        )}
       </div>
       <StatusActions
         detail={detail}

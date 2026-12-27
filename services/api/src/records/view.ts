@@ -39,6 +39,8 @@ const HIDDEN_ATTRIBUTES = new Set([
   'confirmedBy',
   'confirmedAt',
   'editedFields',
+  'sourceDocumentId',
+  'sourcePage',
   'docLinkCount',
 ]);
 
@@ -85,6 +87,14 @@ function originOf(item: PlainItem): RecordView['origin'] {
       type: 'ai-import',
       ...(str(item.importId) === undefined ? {} : { importId: String(item.importId) }),
       ...(str(item.confirmedAt) === undefined ? {} : { confirmedAt: String(item.confirmedAt) }),
+      ...(str(item.confirmedBy) === undefined ? {} : { confirmedBy: String(item.confirmedBy) }),
+      ...(Array.isArray(item.editedFields) && item.editedFields.length > 0
+        ? { editedFields: (item.editedFields as unknown[]).map(String) }
+        : {}),
+      ...(str(item.sourceDocumentId) === undefined
+        ? {}
+        : { sourceDocumentId: String(item.sourceDocumentId) }),
+      ...(typeof item.sourcePage === 'number' ? { sourcePage: item.sourcePage } : {}),
     };
   }
   return { type: 'manual' };
@@ -114,6 +124,9 @@ export function toRecordView(item: PlainItem, ctx: ViewContext): RecordView {
     if (!HIDDEN_ATTRIBUTES.has(key) && value !== undefined) view[key] = value;
   }
   view.origin = originOf(item);
+  // 007 (CL-28): a course saved by an import has no dose series until its reminder proposal is accepted ("Dose reminders not set").
+  if (item.doseSeries === 'deferred' && str(item.doseSeriesId) !== undefined)
+    delete view.doseSeries;
   view.documents = ctx.documents ?? [];
   if (ctx.vetContact !== undefined) view.vetContact = ctx.vetContact;
   view.linkedReminders = ctx.linkedReminders.map((row) => ({ ...row }));

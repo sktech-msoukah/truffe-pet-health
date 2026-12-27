@@ -436,7 +436,7 @@ describe('lookups unit', () => {
 });
 
 describe('s3 unit', () => {
-  it('[FR-024] [FR-025] deletes all versions and delete markers under the five user prefixes with their VersionId', async () => {
+  it('[FR-024] [FR-025] deletes all versions and delete markers under the seven user prefixes (incl. 007 imports) with their VersionId', async () => {
     const objects: Record<string, { Key: string; VersionId: string }[]> = {
       'docs-bucket|vault/': [
         { Key: `vault/${SUB}/a.pdf`, VersionId: 'v1' },
@@ -469,6 +469,8 @@ describe('s3 unit', () => {
         `docs-bucket|vault/${SUB}/`,
         `docs-bucket|uploads/${SUB}/`,
         `docs-bucket|photos/${SUB}/`,
+        `docs-bucket|imports/${SUB}/`,
+        `docs-bucket|uploads/${SUB}/imports/`,
         `exports-bucket|exports/${SUB}/`,
         `exports-bucket|summaries/${SUB}/`,
       ]),
@@ -508,7 +510,7 @@ describe('s3 unit', () => {
       deps(),
     );
     expect(second).toEqual({ done: true });
-    expect(s3.commandCalls(ListObjectVersionsCommand)).toHaveLength(5);
+    expect(s3.commandCalls(ListObjectVersionsCommand)).toHaveLength(7);
   });
 });
 
@@ -703,5 +705,204 @@ describe('006: documents, vet contacts and vault objects [FR-024] [FR-055] [FR-1
       await purgeUnit({ deletionId: DELETION_ID, sub: SUB, unit: 'user-partition' }, deps()),
     ).toEqual({ done: true });
     expect(log.filter((l) => l.startsWith('del:')).length).toBe(before);
+  });
+});
+
+describe('007: AI imports, staging and outputs, AiQuotaUsage [FR-024] [FR-025] [NFR-019] [NFR-020]', () => {
+  const IMP_A = '01JH8Z3K6Q2W9V7R5T4N3M2P1A';
+  const IMP_B = '01JH8Z3K6Q2W9V7R5T4N3M2P1B';
+  const IMP_FOREIGN = '01JH8Z3K6Q2W9V7R5T4N3M2P1Z';
+  const FILE = '01JH8Z3K6Q2W9V7R5T4N3M2F01';
+  const FILE2 = '01JH8Z3K6Q2W9V7R5T4N3M2F02';
+
+  const seedImport = (id: string, owner: string, extra: Record<string, unknown> = {}): void => {
+    put({
+      PK: `IMPORT#${id}`,
+      SK: 'META',
+      entityType: 'Import',
+      ownerId: owner,
+      GSI1PK: `USER#${owner}`,
+      GSI1SK: `IMPORT#2026-12-26T09:12:03.120Z#${id}`,
+      ...extra,
+    });
+    put({ PK: `IMPORT#${id}`, SK: `FILE#${FILE}`, entityType: 'ImportFile' });
+    put({ PK: `IMPORT#${id}`, SK: `FILE#${FILE2}`, entityType: 'ImportFile' });
+    for (let p = 1; p <= 3; p += 1)
+      put({
+        PK: `IMPORT#${id}`,
+        SK: `PAGE#${FILE}#${String(p).padStart(3, '0')}`,
+        entityType: 'ImportPageResult',
+      });
+    put({
+      PK: `IMPORT#${id}`,
+      SK: `PROP#g1#rabies_vaccination#01JH90K6Q2W9V7R5T4N3M2P1C`,
+      entityType: 'ExtractionProposal',
+    });
+    put({
+      PK: `IMPORT#${id}`,
+      SK: `RPROP#01JH95K6Q2W9V7R5T4N3M2P1D`,
+      entityType: 'ReminderProposal',
+    });
+  };
+  const seed007 = (): void => {
+    seed(1, 1, 0, 0, 0);
+    // a confirmed import (META history kept, no expiresAt), a draft one with a TTL, a discarded one mid-way
+    seedImport(IMP_A, SUB, { status: 'confirmed', confirmedAt: '2026-12-26T10:00:00.000Z' });
+    seedImport(IMP_B, SUB, { status: 'draft', expiresAt: 1800868323 });
+    put({
+      PK: `USER#${SUB}`,
+      SK: 'QUOTA#2026-12',
+      entityType: 'AiQuotaUsage',
+      importsCounted: 3,
+      importsCommitted: 2,
+      pages: 14,
+    });
+    put({ PK: `USER#${SUB}`, SK: 'QUOTA#2026-11', entityType: 'AiQuotaUsage', importsCounted: 1 });
+    // another account must survive, quota included
+    seedImport(IMP_FOREIGN, 'other', { status: 'confirmed' });
+    put({ PK: 'USER#other', SK: 'QUOTA#2026-12', entityType: 'AiQuotaUsage', importsCounted: 5 });
+    put({ PK: 'AISPEND#2026-12', SK: 'TOTAL', entityType: 'AiSpend', spentMicroUsd: 18450 });
+  };
+
+  it('[FR-024] [NFR-020] the registry plan purges the five import types with the import partition, AiQuotaUsage with the user partition, and not AiSpend', async () => {
+    const { purgePlan } = await import('./registry.ts');
+    const plan = purgePlan();
+    expect(plan.imports).toEqual(
+      expect.arrayContaining([
+        'Import',
+        'ImportFile',
+        'ImportPageResult',
+        'ExtractionProposal',
+        'ReminderProposal',
+      ]),
+    );
+    expect(plan['user-partition']).toContain('AiQuotaUsage');
+    expect(plan.s3).toContain('Import');
+    for (const unit of Object.values(plan)) expect(unit as string[]).not.toContain('AiSpend');
+  });
+
+  it('[FR-024] [NFR-020] the imports unit deletes every import partition of the user (any status), META last, and keeps another account', async () => {
+    seed007();
+    await run('imports');
+    expect([...store.values()].some((i) => i.PK === `IMPORT#${IMP_A}`)).toBe(false);
+    expect([...store.values()].some((i) => i.PK === `IMPORT#${IMP_B}`)).toBe(false);
+    for (const id of [IMP_A, IMP_B]) {
+      const deletions = log.filter((l) => l.startsWith(`del:IMPORT#${id}|`));
+      expect(deletions).toHaveLength(8);
+      expect(deletions.at(-1)).toBe(`del:IMPORT#${id}|META`);
+      expect(deletions.filter((l) => l.endsWith('|META'))).toHaveLength(1);
+      for (const prefix of ['FILE#', 'PAGE#', 'PROP#', 'RPROP#'])
+        expect(deletions.some((l) => l.includes(`|${prefix}`))).toBe(true);
+    }
+    // foreign import, pets, user partition (quota included) and the spend aggregate are untouched
+    expect(store.has(idOf(`IMPORT#${IMP_FOREIGN}`, 'META'))).toBe(true);
+    expect(store.has(idOf(`IMPORT#${IMP_FOREIGN}`, `FILE#${FILE}`))).toBe(true);
+    expect(store.has(idOf('PET#pet0', 'META'))).toBe(true);
+    expect(store.has(idOf(`USER#${SUB}`, 'QUOTA#2026-12'))).toBe(true);
+    expect(store.has(idOf('AISPEND#2026-12', 'TOTAL'))).toBe(true);
+  });
+
+  it('[NFR-020] a crash mid-import is safe: a restart without cursor still deletes META last, and a second run deletes nothing', async () => {
+    seed007();
+    const first = await purgeUnit(
+      { deletionId: DELETION_ID, sub: SUB, unit: 'imports' },
+      deps({ budgetMs: 0 }),
+    );
+    expect(first.done).toBe(false);
+    await run('imports');
+    for (const id of [IMP_A, IMP_B])
+      expect(log.filter((l) => l.startsWith(`del:IMPORT#${id}|`)).at(-1)).toBe(
+        `del:IMPORT#${id}|META`,
+      );
+    const before = log.filter((l) => l.startsWith('del:')).length;
+    expect(await purgeUnit({ deletionId: DELETION_ID, sub: SUB, unit: 'imports' }, deps())).toEqual(
+      { done: true },
+    );
+    expect(log.filter((l) => l.startsWith('del:')).length).toBe(before);
+  });
+
+  it('[FR-024] [NFR-020] the user-partition unit removes the AiQuotaUsage counters of every month, PROFILE last, and keeps the quota of another account', async () => {
+    seed007();
+    await run('user-partition');
+    expect(store.has(idOf(`USER#${SUB}`, 'QUOTA#2026-12'))).toBe(false);
+    expect(store.has(idOf(`USER#${SUB}`, 'QUOTA#2026-11'))).toBe(false);
+    expect(log.filter((l) => l.startsWith(`del:USER#${SUB}|`)).at(-1)).toBe(
+      `del:USER#${SUB}|PROFILE`,
+    );
+    expect(store.has(idOf('USER#other', 'QUOTA#2026-12'))).toBe(true);
+    expect(store.has(idOf('AISPEND#2026-12', 'TOTAL'))).toBe(true);
+    // the import partitions are not part of this unit
+    expect(store.has(idOf(`IMPORT#${IMP_A}`, 'META'))).toBe(true);
+  });
+
+  it('[FR-024] [FR-025] [NFR-020] the s3 unit removes every version and delete marker of the staging uploads and of the outputs (original, pages), in the documents bucket only', async () => {
+    const staging = `uploads/${SUB}/imports/${IMP_A}/${FILE}`;
+    const original = `imports/${SUB}/${IMP_A}/${FILE}/original`;
+    const page1 = `imports/${SUB}/${IMP_A}/${FILE}/pages/1.webp`;
+    const page2 = `imports/${SUB}/${IMP_B}/${FILE2}/pages/2.webp`;
+    const foreign = `imports/other-sub/${IMP_FOREIGN}/${FILE}/original`;
+    let objects: { Key: string; VersionId: string; marker?: boolean }[] = [
+      { Key: staging, VersionId: 's1' },
+      { Key: staging, VersionId: 's2' },
+      { Key: original, VersionId: 'o1' },
+      { Key: page1, VersionId: 'p1' },
+      { Key: page1, VersionId: 'p1-marker', marker: true },
+      { Key: page2, VersionId: 'p2' },
+      { Key: foreign, VersionId: 'f1' },
+    ];
+    s3.on(ListObjectVersionsCommand).callsFake((input: { Bucket: string; Prefix: string }) => {
+      const hit = objects.filter(
+        (o) => input.Bucket === 'docs-bucket' && o.Key.startsWith(input.Prefix),
+      );
+      return {
+        Versions: hit.filter((o) => !o.marker).map(({ Key, VersionId }) => ({ Key, VersionId })),
+        DeleteMarkers: hit
+          .filter((o) => o.marker)
+          .map(({ Key, VersionId }) => ({ Key, VersionId })),
+      };
+    });
+    s3.on(DeleteObjectsCommand).callsFake(
+      (input: { Bucket: string; Delete: { Objects: { Key: string; VersionId: string }[] } }) => {
+        expect(input.Bucket).toBe('docs-bucket');
+        for (const d of input.Delete.Objects) {
+          expect(d.VersionId).toBeTypeOf('string');
+          objects = objects.filter((o) => !(o.Key === d.Key && o.VersionId === d.VersionId));
+        }
+        return {};
+      },
+    );
+    await run('s3');
+    expect(objects).toEqual([{ Key: foreign, VersionId: 'f1' }]);
+    const deleted = s3
+      .commandCalls(DeleteObjectsCommand)
+      .flatMap((c) => c.args[0].input.Delete?.Objects ?? []);
+    expect(deleted).toEqual(
+      expect.arrayContaining([
+        { Key: staging, VersionId: 's1' },
+        { Key: staging, VersionId: 's2' },
+        { Key: original, VersionId: 'o1' },
+        { Key: page1, VersionId: 'p1' },
+        { Key: page1, VersionId: 'p1-marker' },
+        { Key: page2, VersionId: 'p2' },
+      ]),
+    );
+    expect(deleted.some((d) => d.Key === foreign)).toBe(false);
+    const listedPrefixes = s3
+      .commandCalls(ListObjectVersionsCommand)
+      .map((c) => `${c.args[0].input.Bucket}|${c.args[0].input.Prefix}`);
+    expect(listedPrefixes).toEqual(
+      expect.arrayContaining([
+        `docs-bucket|imports/${SUB}/`,
+        `docs-bucket|uploads/${SUB}/imports/`,
+      ]),
+    );
+  });
+
+  it('[NFR-020] the s3 unit is idempotent: with nothing left it deletes nothing and finishes', async () => {
+    s3.on(ListObjectVersionsCommand).resolves({ Versions: [] });
+    expect(await purgeUnit({ deletionId: DELETION_ID, sub: SUB, unit: 's3' }, deps())).toEqual({
+      done: true,
+    });
+    expect(s3.commandCalls(DeleteObjectsCommand)).toHaveLength(0);
   });
 });

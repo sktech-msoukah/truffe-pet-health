@@ -1,0 +1,79 @@
+{
+  "file": "passport-legacy-identification.png",
+  "pages": [
+    {
+      "page": 1,
+      "extraction": {
+        "docType": "eu_passport_legacy",
+        "section": "identification",
+        "items": [
+          {
+            "kind": "identification",
+            "fields": {
+              "name": {
+                "status": "found",
+                "value": "Mimosa",
+                "confidence": "high",
+                "box": [0.413, 0.111, 0.543, 0.144]
+              },
+              "species": {
+                "status": "found",
+                "value": "Dog",
+                "confidence": "high",
+                "box": [0.413, 0.176, 0.478, 0.209]
+              },
+              "breed": {
+                "status": "found",
+                "value": "Beagle (demo)",
+                "confidence": "high",
+                "box": [0.413, 0.242, 0.695, 0.275]
+              },
+              "sex": {
+                "status": "found",
+                "value": "F",
+                "confidence": "high",
+                "box": [0.413, 0.307, 0.434, 0.34]
+              },
+              "dateOfBirth": {
+                "status": "found",
+                "value": "14.02.2021",
+                "confidence": "high",
+                "box": [0.413, 0.373, 0.63, 0.405]
+              },
+              "colour": {
+                "status": "found",
+                "value": "tricolour",
+                "confidence": "high",
+                "box": [0.413, 0.438, 0.608, 0.471]
+              },
+              "identificationType": {
+                "status": "found",
+                "value": "Transponder",
+                "confidence": "high",
+                "box": [0.413, 0.504, 0.651, 0.536]
+              },
+              "identificationNumber": {
+                "status": "found",
+                "value": "250269800000678",
+                "confidence": "high",
+                "box": [0.413, 0.569, 0.738, 0.602]
+              },
+              "implantationDate": {
+                "status": "found",
+                "value": "03.03.2021",
+                "confidence": "high",
+                "box": [0.413, 0.635, 0.63, 0.667]
+              },
+              "implantationLocation": {
+                "status": "found",
+                "value": "left side of neck",
+                "confidence": "high",
+                "box": [0.413, 0.7, 0.781, 0.733]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { DOC_TYPES, type DocType } from '@truffe-pet-health/shared/documents/doc
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useUserFormat } from '../account/useUserFormat.ts';
 import {
   documentErrorState,
@@ -23,10 +23,12 @@ import { PageHeading } from '../app/PageHeading.tsx';
 import {
   Alert,
   Button,
+  Checkbox,
   FilterChips,
   Select,
   Skeleton,
   UsageMeter,
+  UserText,
   usageLevel,
 } from '../components/ui/index.ts';
 import '../styles/documents.css';
@@ -34,6 +36,7 @@ import { DocumentCard } from './components/DocumentCard.tsx';
 import { UploadDialog } from './UploadDialog.tsx';
 import { bytesToMegabytes } from './uploadFiles.ts';
 
+const MAX_IMPORT_DOCS = 10;
 const PET_ID = /^[0-9A-Za-z]{26}$/;
 
 function typesOf(raw: string | null): DocType[] {
@@ -44,6 +47,7 @@ function typesOf(raw: string | null): DocType[] {
 
 export function DocumentsPage(): ReactElement {
   const { t } = useTranslation(['documents', 'errors']);
+  const { t: tImports } = useTranslation('imports');
   const format = useUserFormat();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -62,6 +66,10 @@ export function DocumentsPage(): ReactElement {
   const list = useDocuments(filters);
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
 
+  // 007 [FR-123]: pick vault documents to import with AI (`/app/imports/new?docIds=`, at most 10).
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<readonly string[]>([]);
+  const selectButton = useRef<HTMLButtonElement>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [retryItem, setRetryItem] = useState<DocumentListItem | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
@@ -286,6 +294,63 @@ export function DocumentsPage(): ReactElement {
           </Button>
         ) : null}
       </div>
+
+      {items.some((i) => i.status === 'available') ? (
+        <div className="documents-import">
+          <Button
+            ref={selectButton}
+            variant="secondary"
+            aria-expanded={selecting}
+            onClick={() => {
+              setSelecting((v) => !v);
+              setSelected([]);
+            }}
+          >
+            {tImports('entry.vault')}
+          </Button>
+          {selecting ? (
+            <fieldset className="documents-import__panel">
+              <legend>{tImports('entry.vaultLegend')}</legend>
+              <p>{tImports('entry.vaultHint')}</p>
+              {items
+                .filter((i) => i.status === 'available')
+                .map((i) => (
+                  <Checkbox
+                    key={i.docId}
+                    label={<UserText>{i.title}</UserText>}
+                    checked={selected.includes(i.docId)}
+                    disabled={!selected.includes(i.docId) && selected.length >= MAX_IMPORT_DOCS}
+                    onChange={(e) => {
+                      setSelected((cur) =>
+                        e.target.checked ? [...cur, i.docId] : cur.filter((id) => id !== i.docId),
+                      );
+                    }}
+                  />
+                ))}
+              <div className="documents-import__actions">
+                {selected.length > 0 ? (
+                  <Link
+                    className="ui-button ui-button--primary"
+                    to={`/app/imports/new?docIds=${selected.map(encodeURIComponent).join(',')}`}
+                  >
+                    {tImports('entry.vaultStart', { count: selected.length })}
+                  </Link>
+                ) : null}
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setSelecting(false);
+                    setSelected([]);
+                    selectButton.current?.focus();
+                  }}
+                >
+                  {tImports('entry.vaultCancel')}
+                </Button>
+              </div>
+            </fieldset>
+          ) : null}
+        </div>
+      ) : null}
 
       {content}
 

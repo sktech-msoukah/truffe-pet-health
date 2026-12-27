@@ -66,6 +66,12 @@ jobs:
           exiftool -GPSLatitude -GPSLongitude services/api/test-fixtures/photos/gps.heic | grep -q GPS || { echo "gps.heic has no GPS" >&2; exit 1; }
 
       - run: npm test -- --coverage
+      # 007 R-19: tools/ is not an npm workspace, so `npm test` skips tools/ai-benchmark/*.test.ts and
+      # tools/imports/*.test.ts. They use fakes only (no Bedrock, no AWS). Also covers the no-bedrock guard
+      # (tests/guards, run by the tests workspace above).
+      - name: Tools tests (tools/ai-benchmark, tools/imports)
+        timeout-minutes: 5
+        run: npm run test:tools
       - run: npm run i18n:check -w packages/shared
 
       # The three synths (dev, prod without domain, dev with domain) run offline.
@@ -75,7 +81,7 @@ jobs:
           CDK_DOCKER: 'false'
         run: npm run synth:all
 
-      # T031 (lesson of 003): import every synthesized NodejsFunction bundle in pure Node ESM, in a child
+      # T031 (lesson of 003, 007 T028): import every synthesized NodejsFunction bundle in pure Node ESM, in a child
       # process per bundle (stub env, fake credentials, AWS endpoints redirected to a closed port, 60 s
       # each). Fails on an init-time crash such as `__dirname is not defined`. Uses infra/cdk.out.
       - name: Bundle import check (every Lambda asset loads in Node 22 ESM)
@@ -242,7 +248,7 @@ jobs:
         run: node tests/e2e/support/install-test-config.mjs
 
       # Pinned version, run through npx: no dependency added. Chrome comes from the runner image.
-      - name: Lighthouse CI (/, /sign-in, /app, /app/pets, /app/pets/new)
+      - name: Lighthouse CI (/, /sign-in, /app, /app/pets, /app/pets/new, /app/imports)
         run: npx --yes @lhci/cli@0.18.0 autorun --config=lighthouserc.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

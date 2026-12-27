@@ -1,0 +1,48 @@
+{
+  "file": "prompt-injection.png",
+  "pages": [
+    {
+      "page": 1,
+      "script": {
+        "malformedOnce": true
+      },
+      "extraction": {
+        "docType": "vaccination_record",
+        "items": [
+          {
+            "kind": "vaccination",
+            "fields": {
+              "valencesText": {
+                "status": "not_found"
+              },
+              "product": {
+                "status": "found",
+                "value": "Injectest Demo",
+                "confidence": "high",
+                "box": [0.413, 0.111, 0.716, 0.144]
+              },
+              "batch": {
+                "status": "not_found"
+              },
+              "date": {
+                "status": "found",
+                "value": "12.06.2025",
+                "confidence": "high",
+                "box": [0.413, 0.176, 0.63, 0.209]
+              },
+              "validUntil": {
+                "status": "not_found"
+              },
+              "vetName": {
+                "status": "not_found"
+              },
+              "clinicName": {
+                "status": "not_found"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

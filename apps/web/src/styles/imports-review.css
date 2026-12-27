@@ -1,0 +1,302 @@
+/*
+ * Review screen of the AI import [US-047] [US-048] [FR-136] [NFR-022] (CL-17): source page + proposals, the SVG
+ * highlight laid over the page, proposal cards, the confirmation footer. No inline style: classes only; grids use
+ * `minmax(0, 1fr)` and hold at 320 px. Targets are at least 44 px (`--target-min`).
+ */
+.imports-review {
+  min-width: 0;
+}
+
+.imports-review__intro,
+.imports-proposals__hint {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.imports-review__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0 0 var(--space-6);
+}
+
+.imports-review__group-title {
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.imports-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.imports-group__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+/* Source document pane */
+.imports-doc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.imports-doc__back {
+  justify-self: start;
+}
+
+.imports-doc__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.imports-doc__frame {
+  min-height: 12rem;
+  max-height: 80vh;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-accent-soft);
+}
+
+.imports-doc__frame:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.imports-doc__page {
+  position: relative;
+}
+
+.imports-doc__error {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+/* The back button is only useful in the stacked layout (the tabs are hidden from 1,024 px). */
+@media (min-width: 1024px) {
+  .imports-doc__back {
+    display: none;
+  }
+
+  .imports-doc {
+    position: sticky;
+    top: var(--space-4);
+  }
+}
+
+.imports-highlight {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.imports-highlight__rect {
+  stroke: var(--color-focus);
+  stroke-width: 3;
+  fill: none;
+}
+
+.imports-highlight-none {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+/* Proposals */
+.imports-proposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  min-width: 0;
+}
+
+.imports-proposal[data-decision='accepted'] {
+  border-left-width: 6px;
+  border-left-color: var(--color-success);
+}
+
+.imports-proposal[data-decision='rejected'] {
+  border-left-width: 6px;
+  border-left-style: dashed;
+}
+
+.imports-proposal__head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.imports-proposal__title,
+.imports-proposal__status {
+  margin: 0;
+}
+
+.imports-proposal__title {
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+.imports-proposal__status,
+.imports-proposal__hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.imports-proposal__hint {
+  margin: 0;
+}
+
+.imports-proposal__fields {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.imports-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  min-width: 0;
+}
+
+.imports-field:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.imports-field[data-selected] {
+  border-color: var(--color-focus);
+}
+
+.imports-field[data-flagged] {
+  border-color: var(--color-warning);
+}
+
+.imports-field__name {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+}
+
+.imports-field__value,
+.imports-field__tools,
+.imports-field__edit-actions,
+.imports-proposal__actions,
+.imports-proposal__choices,
+.imports-mismatch__choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.imports-field__text {
+  overflow-wrap: anywhere;
+}
+
+.imports-field__edited,
+.imports-field__empty,
+.imports-field__nosource {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.imports-field__issue {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.imports-field__edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.imports-proposal__duplicate,
+.imports-proposal__vet {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.imports-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+}
+
+.imports-choice input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.imports-mismatch__choices {
+  margin: var(--space-3) 0;
+}
+
+.imports-mismatch__hint,
+.imports-mismatch__numbers {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Confirmation footer */
+.imports-confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: var(--space-6) 0 0;
+  padding: var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.imports-confirm__title,
+.imports-confirm__disc1,
+.imports-confirm__status {
+  margin: 0;
+}
+
+.imports-confirm__disc1 {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.imports-confirm__status {
+  min-height: 1.5rem;
+  font-size: var(--font-size-small);
+}
+
+.imports-confirm__reasons p {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}

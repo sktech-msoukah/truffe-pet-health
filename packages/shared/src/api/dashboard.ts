@@ -3,6 +3,7 @@
 // Names, photos and species come from GET /v1/pets (003). `trips` (010) and `imports` (007) are reserved optional
 // fields, absent in 005; their item schemas are defined by those slices.
 import { z } from 'zod';
+import { DashboardPendingImportSchema } from './imports.ts';
 import { Id26Schema } from './pets.ts';
 import { RabiesSlotSchema } from './records.ts';
 import {
@@ -87,5 +88,8 @@ export const DashboardResponseSchema = z.strictObject({
   trips: z.array(z.looseObject({})).optional(),
   /** Reserved for 007 (FR-047). */
   imports: z.array(z.looseObject({})).optional(),
+  /** 007 (FR-047, CL-29): imports waiting for review, at most 5, and the total. */
+  pendingImports: z.array(DashboardPendingImportSchema).max(5).optional(),
+  pendingImportsTotal: z.number().int().min(0).optional(),
 });
 export type DashboardResponse = z.infer<typeof DashboardResponseSchema>;

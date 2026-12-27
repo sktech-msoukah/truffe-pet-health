@@ -227,12 +227,19 @@ describe('openapi 003 component schemas vs Zod [NFR-032]', () => {
   });
 });
 
+/** Error codes added by later slices (007: ACKNOWLEDGEMENT_REQUIRED, `ErrorCode` of its own contract). */
+const CODES_ADDED_AFTER_003: ReadonlySet<string> = new Set(['ACKNOWLEDGEMENT_REQUIRED']);
+
 describe('openapi 003 ErrorCode (full enum after 003) [CL-25]', () => {
   const codes = asObj(schemas.ErrorCode, 'ErrorCode').enum as string[];
 
   it('[CL-25] equals ERROR_CODES, in order', () => {
-    expect(codes).toEqual([...ERROR_CODES]);
-    expect([...codes].sort()).toEqual([...ErrorCodeSchema.options].sort());
+    // 007 adds ACKNOWLEDGEMENT_REQUIRED (checked by tests/contract/openapi-007.test.ts): the 003 enum is the shared list
+    // without the codes of later slices, in order.
+    expect(codes).toEqual(ERROR_CODES.filter((c) => !CODES_ADDED_AFTER_003.has(c)));
+    expect([...codes, ...CODES_ADDED_AFTER_003].sort()).toEqual(
+      [...ErrorCodeSchema.options].sort(),
+    );
   });
 
   it('[CL-25] adds LIMIT_REACHED and RESOURCE_READ_ONLY', () => {

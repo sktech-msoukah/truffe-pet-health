@@ -7,6 +7,12 @@ import {
   type LegalManifestEntry,
 } from './manifest.ts';
 
+/**
+ * Acceptable types that are NOT sign-in gates: `disc2` (AI processing notice, 007 CL-03/D15) is checked only by
+ * `api-imports`, so it never appears in `pendingAcceptances` (FR-029 gate list stays terms, privacy, disc1).
+ */
+export const NON_GATE_DOC_TYPES: readonly AcceptableDocType[] = ['disc2'];
+
 export interface PendingAcceptance {
   docType: AcceptableDocType;
   seq: number;
@@ -57,6 +63,7 @@ export function isCurrent(type: LegalDocType, seq: number, now: Date): boolean {
 export function pendingAcceptances(consents: ConsentsMap, now: Date): PendingAcceptance[] {
   const out: PendingAcceptance[] = [];
   for (const docType of ACCEPTABLE_DOC_TYPES) {
+    if (NON_GATE_DOC_TYPES.includes(docType)) continue;
     const required = requiredSeq(docType, now);
     if (required === undefined) continue;
     const accepted = consents[docType]?.seq ?? 0;

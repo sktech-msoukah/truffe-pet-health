@@ -12,6 +12,9 @@ export interface DashboardDoc {
   needsAttention: unknown[];
   upcoming: unknown[];
   truncated?: boolean;
+  /** 007: imports waiting for review (default: none). Optional on the wire. */
+  pendingImports?: unknown[];
+  pendingImportsTotal?: number;
 }
 
 export interface DashboardApi {
@@ -38,6 +41,8 @@ export function emptyDashboard(): DashboardDoc {
     hasArchivedPets: false,
     needsAttention: [],
     upcoming: [],
+    pendingImports: [],
+    pendingImportsTotal: 0,
   };
 }
 
