@@ -58,6 +58,7 @@ import {
   isReviewable,
   orderedPages,
   proposalsOfGroup,
+  readOnlyReasonOf,
   samePage,
 } from './reviewHelpers.ts';
 import '../../styles/imports-review.css';
@@ -97,8 +98,16 @@ function confirmErrorOf(error: unknown): ConfirmError {
     const limit = error.details?.limit;
     if (error.code === 'LIMIT_REACHED' && limit === 'storage_quota') return 'storage';
     if (error.status === 404) return 'petMissing';
+    // R-27: the target pet is archived, deleted or missing (409 RESOURCE_READ_ONLY, reason pet_not_active) [FR-142].
+    if (error.code === 'RESOURCE_READ_ONLY' && error.details?.reason === 'pet_not_active')
+      return 'petMissing';
   }
   return 'failed';
+}
+
+function affectedGroupOf(error: unknown): string | undefined {
+  const id = error instanceof ApiClientError ? error.details?.groupId : undefined;
+  return typeof id === 'string' ? id : undefined;
 }
 
 export function ReviewScreen(): ReactElement {
@@ -128,6 +137,7 @@ export function ReviewScreen(): ReactElement {
   const [mismatchGroup, setMismatchGroup] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
   const [confirmError, setConfirmError] = useState<ConfirmError | undefined>(undefined);
+  const [affectedGroup, setAffectedGroup] = useState<string | null>(null);
   const [progress, setProgress] = useState<ConfirmResult['progress']>(undefined);
   const [result, setResult] = useState<ConfirmResult | null>(null);
   const [savedVisible, setSavedVisible] = useState(false);
@@ -145,6 +155,18 @@ export function ReviewScreen(): ReactElement {
   useEffect(() => {
     if (result) doneRef.current?.focus();
   }, [result]);
+
+  // After a "pet not active" refusal, the group to reassign is scrolled into view and focused.
+  useEffect(() => {
+    if (affectedGroup === null || !review) return;
+    const section = [
+      ...(proposalsRef.current?.querySelectorAll<HTMLElement>('[data-group-id]') ?? []),
+    ].find((el) => el.dataset.groupId === affectedGroup);
+    if (section) {
+      section.scrollIntoView?.({ block: 'center' });
+      section.focus();
+    }
+  }, [affectedGroup, review]);
 
   const pages = useMemo(() => (review ? orderedPages(review) : []), [review]);
   const current = pages[Math.min(pageIndex, Math.max(pages.length - 1, 0))];
@@ -277,6 +299,7 @@ export function ReviewScreen(): ReactElement {
         ? t('confirm.save', { name: targetName })
         : t('confirm.saveGeneric');
 
+  const autosaveReason = autosave.error ? readOnlyReasonOf(autosave.error.error) : undefined;
   const autosaveStatus: 'idle' | 'saving' | 'saved' =
     autosave.saving || patchImport.isPending ? 'saving' : savedVisible ? 'saved' : 'idle';
 
@@ -422,6 +445,7 @@ export function ReviewScreen(): ReactElement {
   async function doConfirm(keepOriginals: boolean): Promise<void> {
     if (!importId) return;
     setConfirmError(undefined);
+    setAffectedGroup(null);
     setProgress(undefined);
     await autosave.flush();
     try {
@@ -438,7 +462,13 @@ export function ReviewScreen(): ReactElement {
         void navigate(`/app/imports/${importId}`);
         return;
       }
-      setConfirmError(confirmErrorOf(error));
+      const kind = confirmErrorOf(error);
+      setConfirmError(kind);
+      if (kind === 'petMissing') {
+        // The server may have aborted back to ready_for_review: reload so editing is possible again.
+        void reviewQuery.refetch();
+        setAffectedGroup(affectedGroupOf(error) ?? null);
+      }
     }
   }
 
@@ -571,7 +601,13 @@ export function ReviewScreen(): ReactElement {
           if (!group && proposals.length === 0) return null;
           const title = group ? groupTitle(group) : groupTitle({ groupId });
           return (
-            <section key={groupId} className="imports-review__group" aria-label={title}>
+            <section
+              key={groupId}
+              className="imports-review__group"
+              aria-label={title}
+              data-group-id={groupId}
+              tabIndex={-1}
+            >
               <h2 className="imports-review__group-title">{title}</h2>
               {group ? (
                 <GroupAssignment
@@ -612,6 +648,7 @@ export function ReviewScreen(): ReactElement {
       <p className="visually-hidden" role="status" aria-live="polite">
         {announce}
       </p>
+      {autosaveReason ? <Alert tone="danger">{t(`readOnly.${autosaveReason}`)}</Alert> : null}
       {patchImport.isError ? <Alert tone="danger">{t('saveFailed')}</Alert> : null}
       {acceptRemaining.isError ? <Alert tone="danger">{t('saveFailed')}</Alert> : null}
 
@@ -649,7 +686,7 @@ export function ReviewScreen(): ReactElement {
           void doConfirm(view.keepOriginals);
         }}
         autosave={autosaveStatus}
-        autosaveFailed={autosave.error !== null}
+        autosaveFailed={autosave.error !== null && autosaveReason === undefined}
       />
 
       <MismatchDialog
@@ -764,7 +801,14 @@ function EmptyReview({ view }: { view: ImportReview['import'] }): ReactElement {
         }
       >
         <div role="status" aria-live="polite">
-          {discard.isError ? <Alert tone="danger">{t('discard.failed')}</Alert> : null}
+          {discard.isError ? (
+            <Alert tone="danger">
+              {(() => {
+                const reason = readOnlyReasonOf(discard.error);
+                return reason ? t(`readOnly.${reason}`) : t('discard.failed');
+              })()}
+            </Alert>
+          ) : null}
         </div>
       </Dialog>
     </section>

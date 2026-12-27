@@ -5,6 +5,7 @@ import { looksPersonal, scrubField } from '../aggregate/scrub.ts';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExtractorError } from '../ai/extractor.ts';
 import { FakePageExtractor } from '../ai/fake.ts';
 import { resetSpendCache } from '../ai/spend.ts';
 import type { ClaimedRun } from './claim.ts';
@@ -185,6 +186,32 @@ describe('[NFR-003] queue', () => {
     expect((err as ExtractRunFailure).cause).toMatchObject({ name: 'ProvisionedThroughputExceededException' });
     expect(calls.n).toBeLessThanOrEqual(2); // the second lane finishes its page in flight and starts no other
     expect((err as ExtractRunFailure).summary.outcomes.length).toBeLessThanOrEqual(1);
+  });
+
+  it('[CR-007-18] a page whose retries are cut short by the lane abort is not checkpointed, so the retry re-extracts it', async () => {
+    const files = [file(0, RABIES), file(1, RABIES)];
+    const run = runOf(files);
+    store().afterPut = (n) => {
+      if (n === 1) throw Object.assign(new Error('ddb down'), { name: 'ProvisionedThroughputExceededException' });
+    };
+    let call = 0;
+    const extractor = {
+      processor: 'fake' as const,
+      extractPage: async (...args: Parameters<FakePageExtractor['extractPage']>) => {
+        call += 1;
+        if (call === 1) return new FakePageExtractor().extractPage(...args);
+        await new Promise((r) => setTimeout(r, 30)); // fails after lane 1 aborted the run
+        throw new ExtractorError('retryable', 'ThrottlingException');
+      },
+    };
+    const plan = planPages(run, []);
+    const err = await extractPages(run, plan, deps({ extractor, concurrency: 2 })).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ExtractRunFailure);
+    expect((err as ExtractRunFailure).summary.outcomes.some((o) => o.outcome === 'failed')).toBe(false);
+    const secondKey = pageSortKey(plan[1]!);
+    expect(store().pages.has(secondKey)).toBe(false);
+    // the next run plans it again (no checkpoint)
+    expect(planPages(run, [...store().pages.values()]).map(pageSortKey)).toContain(secondKey);
   });
 
   it('[FR-133] a page image that cannot be read fails the page ai_unavailable (attempts 0), the run goes on', async () => {

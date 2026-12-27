@@ -7,6 +7,7 @@ import type {
   ImportListItem,
   ImportView,
 } from '@truffe-pet-health/shared/api/imports';
+import { hasOwnerWork } from '../owner-work.ts';
 import { ConflictError, NotFoundError } from '../../platform/errors.ts';
 import { readOwnerContext } from '../../platform/owner-context.ts';
 import type { PlainItem } from '../../platform/ddb-errors.ts';
@@ -190,7 +191,7 @@ export async function loadViewExtras(meta: PlainItem): Promise<ViewExtras> {
   const status = meta.status;
   if (status === 'partially_completed') {
     const proposals = await queryProposals(importId);
-    extras.hasDecision = proposals.some((p) => p.decision !== undefined && p.decision !== 'undecided');
+    extras.hasDecision = hasOwnerWork(meta, proposals); // R-32: any owner work hides Retry
     extras.proposalCounts = countByGroup(proposals.map((p) => String(p.SK)));
   } else if (
     Array.isArray(meta.groups) &&

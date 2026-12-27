@@ -17,6 +17,7 @@ import {
   metaItem,
   nonRateUpdates,
   petMeta,
+  PET as PET_ID,
   profile,
   proposalItem,
   serve,
@@ -105,13 +106,29 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
     expect((await retry()).statusCode).toBe(200);
   });
 
+  it('[FR-133] CR-007-19: the stale-file transaction only takes a checking file whose claim is older than 150 s', async () => {
+    stuck();
+    store.set(`IMPORT#${IMPORT}|FILE#${FILE1}`, fileItem({ status: 'checking', checkingAt: '2026-12-26T08:59:30.000Z' }));
+    await retry();
+    const tx = ddb.commandCalls(TransactWriteCommand)[1]!.args[0].input.TransactItems as any[];
+    expect(tx[0].Update.ConditionExpression).toContain('#checkingAt < :stale');
+    expect(tx[0].Update.ExpressionAttributeValues[':stale']).toBe('2026-12-26T08:57:30.000Z');
+  });
+
+  it('[FR-133] CR-007-21: a resend after a retry that died after the status change finishes the stale files and triggers the worker', async () => {
+    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, filesPending: 0 }));
+    const res = await retry();
+    expect(res.statusCode).toBe(200);
+    expect(invoker).toHaveBeenCalledTimes(1);
+    expect(invoker).toHaveBeenCalledWith({ importId: IMPORT, continuation: 0 });
+  });
+
   it('[NFR-010] a resend of a retry that already worked answers the current view, not 409', async () => {
     world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined }));
     const res = await retry();
     expect(res.statusCode).toBe(200);
     expect(bodyOf(res)).toMatchObject({ status: 'queued' });
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
-    expect(invoker).not.toHaveBeenCalled();
   });
 });
 
@@ -141,12 +158,24 @@ describe('POST /v1/imports/{importId}/retry', () => {
     expect(tx).toHaveLength(1);
   });
 
-  it('[FR-133] a partially completed import with a decision is not retryable: 409 import_not_retryable', async () => {
-    world(metaItem({ status: 'partially_completed', lastProgressAt: FRESH }), [proposalItem({ decision: 'accepted' })]);
-    const res = await retry();
-    expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'import_not_retryable' } });
+  it('[FR-133] [R-32] a partially completed import with owner work is refused 409 review_in_progress, nothing written', async () => {
+    const cases: [string, Record<string, unknown>[], Record<string, unknown>][] = [
+      ['a decision', [proposalItem({ decision: 'accepted' })], {}],
+      ['an edit', [proposalItem({ edited: { batch: 'X' } })], {}],
+      ['an acknowledgement', [proposalItem({ acknowledged: ['batch'] })], {}],
+      ['a duplicateAction patch', [proposalItem({ version: 2, duplicateAction: 'merge' })], {}],
+      ['a pet assigned by the owner', [proposalItem()], { groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: 'OTHERPET' }, matchedPetId: PET_ID }] }],
+      ['a resolved mismatch', [proposalItem()], { groups: [{ groupId: 'g1', mismatch: { resolution: 'new_pet' } }] }],
+    ];
+    for (const [, props, metaOver] of cases) {
+      world(metaItem({ status: 'partially_completed', lastProgressAt: FRESH, ...metaOver }), props);
+      const res = await retry();
+      expect(res.statusCode).toBe(409);
+      expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'review_in_progress' } });
+    }
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(nonRateUpdates(ddb)).toHaveLength(0);
+    expect(invoker).not.toHaveBeenCalled();
   });
 
   it('[FR-133] a stuck import (no progress for 20 minutes, stored processing) is retried without a second reservation', async () => {

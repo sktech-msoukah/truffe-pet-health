@@ -174,7 +174,9 @@ async function preflight(input: {
     if (needsIdentification && !hasIdentification) {
       issues.push({ path: ['groups', groupId], code: 'identification_required' });
     }
-    if (assignmentOf(g)?.kind === 'new_pet' && hasIdentification) newPets += 1;
+    // R-33: a pet this import already created (an aborted confirm that is run again) is not counted twice
+    const alreadyCreated = proposals.some((p) => p.groupId === groupId && typeof p.createdPetId === 'string');
+    if (assignmentOf(g)?.kind === 'new_pet' && hasIdentification && !alreadyCreated) newPets += 1;
   }
   if (issues.length > 0) throw validationFailed(issues);
   await assertPetsUsable(sub, meta, accepted);
@@ -452,7 +454,16 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
         // CR-007-06: a permanent failure (pet archived or deleted after the preflight, invalid extracted data) would repeat on
         // every resume and `confirming` has no discard: go back to `ready_for_review` so the owner can fix it and confirm again.
         if (err instanceof NotFoundError || err instanceof ResourceReadOnlyError || err instanceof ValidationError) {
-          await abortConfirm({ sub, importId, now });
+          // R-33: back to the status before the confirm; once a unit is written, discard and edits of written proposals are refused
+          const pre = meta.status === 'confirming' ? meta.preConfirmStatus : meta.status;
+          const written = (await queryProposals(importId, { now })).some((p) => p.confirmState === 'done');
+          await abortConfirm({
+            sub,
+            importId,
+            now,
+            restoreTo: pre === 'partially_completed' ? 'partially_completed' : 'ready_for_review',
+            partial: written,
+          });
           logger.warn('import confirm aborted', {
             event: 'ImportConfirmAborted',
             correlationId: input.correlationId,

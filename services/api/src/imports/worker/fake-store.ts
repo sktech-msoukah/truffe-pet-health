@@ -134,7 +134,6 @@ export const storeFunctions = {
     state.s.afterPut?.(state.s.puts);
     return Promise.resolve({ outcome: 'written' as const });
   },
-  queryProposals: () => Promise.resolve([...state.s.proposals.values()].map((p) => ({ ...p }))),
   queryPageResults: () => Promise.resolve([...state.s.pages.values()].map((p) => ({ ...p }))),
   replaceProposals: (_id: string, items: readonly PlainItem[]) => {
     state.s.proposals.clear();

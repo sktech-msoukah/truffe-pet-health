@@ -138,6 +138,16 @@ describe('PATCH proposal: autosave (CL-24)', () => {
   });
 });
 
+describe('PATCH proposal: written proposals (R-33)', () => {
+  it('[NFR-034] a proposal already written by an aborted confirm is refused 409 proposal_written, before any write', async () => {
+    seed(proposal({ confirmState: 'done', createdRecordId: 'REC1', version: 3 }));
+    const res = await patch({ acknowledge: ['batch'] }, ifMatch(3));
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'proposal_written' } });
+    expect(propUpdate()).toBeUndefined();
+  });
+});
+
 describe('PATCH proposal: decisions (CL-19, CL-20)', () => {
   it('[FR-138] [FR-139] accept is refused 409 ACKNOWLEDGEMENT_REQUIRED { fields } while a flagged field is neither ticked nor edited', async () => {
     const res = await patch({ decision: 'accepted' });

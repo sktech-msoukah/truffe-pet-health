@@ -14,6 +14,7 @@ import { json } from '../../platform/http.ts';
 import { route } from '../../platform/middleware/index.ts';
 import { readOwnerContext } from '../../platform/owner-context.ts';
 import { logger } from '../../platform/logger.ts';
+import { hasOwnerWork } from '../owner-work.ts';
 import { quotaMonthOf } from '../quota.ts';
 import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
 import {
@@ -85,7 +86,7 @@ async function failStaleFiles(
   let ended = 0;
   for (const file of files) {
     if (file.status !== 'uploading' && file.status !== 'checking') continue;
-    if (await failStaleFile(importId, fileIdOf(file))) ended += 1;
+    if (await failStaleFile(importId, fileIdOf(file), now)) ended += 1;
   }
   return ended;
 }
@@ -105,16 +106,24 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const detail = await loadImportDetail(sub, importId, now);
     const state = deriveImportState(detail.meta, now);
-    const hasDecision =
-      detail.meta.status === 'partially_completed' &&
-      (await queryProposals(importId)).some(
-        (p) => p.decision !== undefined && p.decision !== 'undecided',
-      );
     // CR-007-14: a resend of a retry that already worked finds the import running again: answer the current view.
     if (!state.derived && (state.status === 'queued' || state.status === 'processing')) {
-      return viewOfDetail(sub, detail, now);
+      // CR-007-21: the first call may have died after the status change: finish the idempotent steps, then trigger
+      // (both are no-ops when nothing is stale, `triggeredAt` is set or files are still pending).
+      try {
+        await failStaleFiles(importId, detail.meta, detail.files, now);
+      } catch (err) {
+        throw asUnavailable(err);
+      }
+      const trigger = await triggerIfReady(importId, now);
+      logger.info('import retry replayed', { event: 'ImportRetryReplayed', correlationId: input.correlationId, importId, trigger });
+      return viewOfDetail(sub, await loadImportDetail(sub, importId, now), now);
     }
-    if (!canRetry(state, { hasDecision })) throw notRetryable();
+    if (!canRetry(state)) throw notRetryable();
+    // R-32: a retry re-reads the pages and rewrites the proposals and groups: refused once the owner has worked on them.
+    if (detail.meta.status === 'partially_completed' && hasOwnerWork(detail.meta, await queryProposals(importId))) {
+      throw new ResourceReadOnlyError({ details: { reason: 'review_in_progress' } });
+    }
 
     const result = await retryImport({
       sub,

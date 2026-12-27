@@ -44,3 +44,9 @@
 - **FU7-09 (SC-007-05)**: offline handling on review, status and reminder screens (only the wizard disables with the 001 explanation).
 - **FU7-10 (SEC-007-05)**: track doc-processor writes under `imports/*` in the 006 M-1 ADR.
 - **FU7-11 (SEC-007-07..11)**: info items from the security review (window/retry, operator policy v4, queue pattern, Sid name, invocation-logging preventive control).
+
+## Review loop iteration 2
+
+- **R-32 (CR-007-16, supersedes R-26)**: the positional-id merge is reverted (it can write one pet's records to another pet). Retry of a `partially_completed` import is refused with 409 `details.reason = 'review_in_progress'` once the owner has worked on the review (any proposal with `edited`, `acknowledged`, a decision, `duplicateAction`, `useDocumentValue` or `vetMatch`, or a group with an assignment or a mismatch resolution). Without owner work, retry re-extracts as before. The web shows that the owner can confirm what was read and import the failed pages again. Identity-based merging is a possible later improvement (FU7-12).
+- **R-33 (CR-007-17, SC-007-09)**: `abortConfirm` restores the pre-confirm status (`ready_for_review` or `partially_completed`). While any unit has `confirmState = done`: discard is refused (409, as from `confirming`), PATCH on a written proposal is refused (409), and the pet-capacity check excludes pets this import already created.
+- **CR-007-20 accepted**: the boundary `DenyBedrockNonEu` keeps `eu-*`; the `BedrockEea` allow-list already refuses London and Zurich, and the boundary has no room for another statement.

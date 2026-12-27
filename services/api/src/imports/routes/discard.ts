@@ -43,6 +43,10 @@ export async function discardImport(input: DiscardImportInput): Promise<void> {
   const meta = await getImportMeta(sub, importId, { consistent: true, now });
   if (meta === undefined) throw new NotFoundError();
   if (meta.status === 'confirming' || meta.status === 'confirmed') throw readOnly(meta.status);
+  // R-33: an aborted confirm left written records behind: they point at this import, so it can no longer be discarded
+  if (meta.partialConfirm === true) {
+    throw new ResourceReadOnlyError({ details: { reason: 'import_partially_confirmed' } });
+  }
 
   if (meta.status === 'discarded') {
     if (meta.discardStep !== 'done') await finish(sub, importId, now);
@@ -60,6 +64,9 @@ export async function discardImport(input: DiscardImportInput): Promise<void> {
   if (result.outcome === 'conflict') {
     if (result.current?.status === 'confirming' || result.current?.status === 'confirmed') {
       throw readOnly(result.current.status);
+    }
+    if (result.current?.partialConfirm === true) {
+      throw new ResourceReadOnlyError({ details: { reason: 'import_partially_confirmed' } });
     }
     if (result.current?.status === 'discarded') {
       if (result.current.discardStep !== 'done') await finish(sub, importId, now);

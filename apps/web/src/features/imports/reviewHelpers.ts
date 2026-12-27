@@ -1,5 +1,6 @@
 // Pure helpers of the review screen of 007 [US-047] [US-048] [FR-136] [FR-138] [FR-139] (CL-17, CL-19): page order,
 // flagged fields and labels. No I/O, no storage.
+import { ApiClientError } from '../../api/client.ts';
 import type { SourceRef } from '@truffe-pet-health/shared/api/imports';
 import type { ImportReview, ImportView, ProposalView } from './api.ts';
 
@@ -97,4 +98,18 @@ export function boxRect(box: Box): { x: number; y: number; width: number; height
   const x = Math.min(x0, x1);
   const y = Math.min(y0, y1);
   return { x, y, width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
+}
+
+/** 409 `RESOURCE_READ_ONLY` reasons of the imports contract that have their own message (`imports:readOnly.*`). */
+export const READ_ONLY_MESSAGE_REASONS = [
+  'review_in_progress',
+  'import_partially_confirmed',
+  'proposal_written',
+] as const;
+export type ReadOnlyMessageReason = (typeof READ_ONLY_MESSAGE_REASONS)[number];
+
+export function readOnlyReasonOf(error: unknown): ReadOnlyMessageReason | undefined {
+  if (!(error instanceof ApiClientError) || error.code !== 'RESOURCE_READ_ONLY') return undefined;
+  const reason = error.details?.reason;
+  return READ_ONLY_MESSAGE_REASONS.find((r) => r === reason);
 }

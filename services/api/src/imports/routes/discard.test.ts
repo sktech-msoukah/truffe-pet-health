@@ -111,6 +111,14 @@ describe('DELETE /v1/imports/{importId}', () => {
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
+  it('[FR-145] [R-33] an import with written units (aborted confirm) cannot be discarded: 409 import_partially_confirmed', async () => {
+    serve(ddb, world({ status: 'ready_for_review', partialConfirm: true }));
+    const res = await del();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'import_partially_confirmed' } });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
   it('[FR-145] a repeated DELETE on a discarded import resumes the delete without If-Match and answers 204', async () => {
     serve(ddb, world({ status: 'discarded', discardStep: 'children' }));
     const res = await del({});

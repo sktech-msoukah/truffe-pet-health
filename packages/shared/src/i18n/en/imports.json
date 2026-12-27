@@ -8,6 +8,11 @@
   "saving": "Saving…",
   "saved": "Saved",
   "saveFailed": "The change could not be saved. Try again.",
+  "readOnly": {
+    "review_in_progress": "You have started reviewing this import. Confirm what was read, then import the failed pages again in a new import.",
+    "import_partially_confirmed": "Some records of this import were already saved, so it cannot be discarded. Finish confirming it.",
+    "proposal_written": "This proposal is already saved and cannot be edited here. Edit the record instead."
+  },
   "reviewScreen": {
     "editedByUser": "Edited by you",
     "keyHint": "Arrow keys move between proposals. Enter edits the focused field and Space toggles Checked.",
@@ -359,7 +364,7 @@
     "success": "Your records are saved.",
     "failed": "The records could not be saved. Nothing is lost: try again.",
     "storageFull": "Not enough storage to keep the originals. Turn off the option to save without them.",
-    "petMissing": "The target pet no longer exists. Assign the group to another pet.",
+    "petMissing": "The target pet is archived or no longer exists. Assign the group to another pet.",
     "incomplete": "Decide every proposal before saving.",
     "skippedContact": "The contact was not created: the limit is reached."
   },

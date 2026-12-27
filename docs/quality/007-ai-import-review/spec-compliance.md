@@ -229,3 +229,87 @@ FINDINGS_BY_OWNER:
   se-architect: [SC-007-07 minor]
 REPORT: docs/quality/007-ai-import-review/spec-compliance.md
 ```
+
+---
+
+## Iteration 2 (fix commit 4324301)
+
+**Scope**: re-check of SC-007-01 to SC-007-07 against `git show 4324301`, rulings R-26 to R-31 and FU7-09 to FU7-11, plus a spot check of FR-133/FR-134/FR-142/FR-143/FR-146/FR-214 (retry and confirm) and NFR-017. Code was only read. No install, no AWS or Bedrock call.
+
+**Targeted runs on 4324301** (all green):
+- `services/api`: `routes/confirm.test.ts`, `routes/retry.test.ts`, `reminder-proposals.test.ts`, `worker/handler.test.ts`, `worker/extract.test.ts`, `worker/finalise.test.ts`, `scenarios/failures.test.ts`, `repository.test.ts`: 8 files, 206 passed.
+- `infra`: `test/imports.test.ts`: 95 passed.
+- `tests`: `guards/no-bedrock-in-tests.test.ts`: 3 passed. `acceptance/imports/bedrock.acceptance.test.ts` without the env flags: 1 file and 10 tests skipped, as intended.
+- typecheck, lint, full suites and `cdk synth`: reported green on 4324301 by the orchestrator. Not re-run here.
+
+### Status of the iteration 1 findings
+
+| ID | Sev | Status | Evidence |
+|---|---|---|---|
+| SC-007-01 | major | **FIXED** | `tests/acceptance/imports/bedrock.acceptance.test.ts` exists. It has two gates: `isAcceptanceEnabled()` (RUN_ACCEPTANCE=1) and `RUN_BEDROCK === '1'`. It also has a window gate: it reads `extractor-mode` through `readExtractorMode`, skips with a message when the window is closed, and never opens or closes the window. It runs 1 import (`MAX_IMPORTS = 3`) of 11 pages (`MAX_PAGES = 12`; R-31 lets 11 pages stand in for the 10-page NFR-003 batch). It asserts the 120 s budget, the US-045 outcomes (identification, rabies, owner page, not_readable batch, not_found validity, two chips, low-confidence date), the injection outcome (schema fields only, no "2040"), 0 `OWNER_STRINGS` in the review, in stored items and in recordings, and tokens and cost from `PAGE#.usage`. It checks the spend counter against the parsed dev guard. It writes redacted `real-*.json` recordings and never overwrites the synthetic T033 files. No workflow sets `RUN_BEDROCK` (grep `.github/`), and the guard allow-list now matches a real file. Closing the window stays a T043 executor step, as tasks.md says. |
+| SC-007-02 | major | **FIXED (server)**, but the client was not adapted: see **SC-007-08** | `confirm/index.ts` `assertPetsUsable` runs in `preflight` before `startConfirm`. It checks every group that has accepted proposals and resolves its pet through `groupPetId` (assignment, `matchedPetId` or target). Archived, `deleting` and missing pets all answer 409 `RESOURCE_READ_ONLY {reason:'pet_not_active', groupId}` (CL-33). Tests in `routes/confirm.test.ts:376-407`: archived → 409 with `startConfirm` not called and nothing written; missing or `deleting` → 409, then 200 once reassigned; all-rejected group → 200. R-27 adds an abort for mid-confirm permanent failures: `abortConfirm` with `confirming → ready_for_review` in `status.ts`, tested at `confirm.test.ts:445`, while an infrastructure error stays `confirming` (`:460`). PATCH and DELETE are reachable again after the 409. |
+| SC-007-03 | major | **FIXED** | `reminder-proposals.ts` reads `PROFILE.language` (default `fr`, `isSupportedLang`) and renders `reminders.titleRabies/titleVaccine/titleBooster/titleAntiparasitic/titleTreatment` from the shared catalogue with `intl-messageformat` (declared in `services/api/package.json`). The new keys are in both `en` and `fr` `imports.json`. No English literal title is left. Dose courses use the medication name, as CL-28 says. Tests at `reminder-proposals.test.ts:418-449` cover French titles, the `fr` fallback and the generic titles. `us-049.acceptance.test.ts` was updated. |
+| SC-007-04 | major | **FIXED** | `routes/confirm.test.ts:409-435`: keep over quota → 409 `LIMIT_REACHED storage_quota` with `usedBytes`, `quotaBytes` and `requestedBytes`, `startConfirm` not called and no META update. `keepOriginals: false` → 200. A vault-only import with keep → 200. |
+| SC-007-05 | minor | **TRACKED** as FU7-09 (orchestrator-notes). Accepted as a deferral. | n/a |
+| SC-007-06 | minor | **FIXED** | `worker/handler.test.ts:423-460` captures stdout and asserts `ImportPageExtracted` (`importId`, `page`, `outcome`, `attempts`, `durationMs`, `fileId`) and `ImportFinished` (`status`, `files`, `filesFailed`, `pagesDone`, `pagesFailed`, `continuation`, `proposals`, `durationMs`). |
+| SC-007-07 | minor | **FIXED** (CL-28) / T045 expected pending | spec.md CL-28 now cites the catalogue keys, the server-side render and the `fr` default. The global traceability matrix is still T045 (technical-writer) and was not edited here. |
+
+### Regression spot check
+
+- **FR-133 retry**: `routes/retry.ts` ends stale `uploading`/`checking` files after the 10 min grace (CR-007-01), and a resend while `queued`/`processing` answers the current view (CR-007-14). R-26 merges keep owner work on a `partially_completed` retry (`finalise.ts`, `finalise.test.ts`). `retry.test.ts` and `failures.test.ts` are green. No conflict with CL-26.
+- **FR-143 / FR-214 / NFR-034 confirm**: the order and the deterministic ids are unchanged. `originalsJob` is written atomically with `confirmed`, and a replay without the marker re-invokes (`confirm.test.ts:438`). The 202 budget and the resume tests are still green.
+- **FR-134 / FR-146 / FR-147**: unchanged apart from the titles. Equivalence and lead tests are green.
+- **NFR-017**: `EEA_BEDROCK_REGIONS` is a closed enum in `infra/config/schema.ts` (6 EEA regions, no eu-west-2 or eu-central-2). `AI_EEA_REGIONS` in `shared.ts` gives one foundation-model ARN per model and region and no `eu-*` wildcard (`constructs/imports.ts`). The dev and prod boundaries use the same list (R-29). The owner runs `apply-iam.sh` before prod (R-29, PR body). `infra/test/imports.test.ts` is green (95).
+
+### New findings
+
+#### SC-007-08 [SEV: major] [FR-142] [CL-33] [spec Edge Cases]: the review screen does not handle the new 409 `pet_not_active`, so the user is told to "try again" in a loop
+
+- **What**: after the SC-007-02 fix, an archived, deleted or missing target pet always answers 409 `RESOURCE_READ_ONLY {reason:'pet_not_active', groupId}`. `apps/web/src/features/imports/ReviewScreen.tsx:95-102` (`confirmErrorOf`) still maps only `status === 404` to `petMissing`, so this 409 falls through to `failed`. The user then sees "The records could not be saved. Nothing is lost: try again." (`imports.json` `confirm.failed`), and trying again gives the same 409 every time. The reassignment message (`confirm.petMissing`: "Assign the group to another pet", `ConfirmFooter.tsx:122`) can no longer be reached. No web test covers the confirm 404 or 409 pet path. The spec's flow is that the user is told and reassigns the group. The server now allows this, but the UI never asks for it. If a mid-confirm abort happened (R-27), the cached review still shows `confirming` until it is refetched.
+- **Expected**: map `RESOURCE_READ_ONLY` with `details.reason === 'pet_not_active'` (and keep 404) to the reassignment message. Name or highlight the group from `details.groupId` if possible, and say "archived or deleted" in the message (fr/en). Invalidate the review query on this error so a server-side abort to `ready_for_review` re-enables editing. Add a `ReviewScreen.test.tsx` case: confirm rejects with 409 `pet_not_active` → the reassignment alert is shown, not `confirm.failed`.
+- **File**: `apps/web/src/features/imports/ReviewScreen.tsx:95-102`, `packages/shared/src/i18n/{en,fr}/imports.json:362`.
+- **Owner**: frontend-developer (a small fix plus one test, Sonnet).
+
+#### SC-007-09 [SEV: minor] [CL-23] [R-27]: `abortConfirm` always restores `ready_for_review`
+
+- **What**: `repository.ts:2016` sets `ready_for_review` even when the import was `partially_completed` before `confirming`. After a rare mid-confirm permanent failure, the partial-import notice (`ImportStatus.tsx:140`) is gone.
+- **Expected**: store the pre-confirm status at `startConfirm` and restore it on abort, or derive "partial" from the file states.
+- **Owner**: backend-developer. Can be deferred: log it as FU7-12.
+
+#### SC-007-10 [SEV: minor] [contract]: the confirm description does not list the 409 `pet_not_active`
+
+- **What**: `contracts/openapi.yaml:335-341` lists `review_incomplete`, `storage_quota` and `active_pets`, but not the new `RESOURCE_READ_ONLY {reason:'pet_not_active', groupId}`. The schema is generic (`Conflict`), so nothing breaks.
+- **Owner**: se-architect (one line). Can be deferred with SC-007-09.
+
+### Updated matrix rows (007, iteration 2)
+
+| Req ID | Description | Feature | Code location | Test(s) | Status |
+|---|---|---|---|---|---|
+| FR-134 | Originals kept/linked or deleted, 30-day expiry, storage refusal at confirm | 007 | `confirm/index.ts` preflight, `doc-processor/import-originals.ts` | `routes/confirm.test.ts:409-435` (SC-007-04), `import-originals.test.ts`, `scenarios/confirm.test.ts` | IMPLEMENTED+TESTED |
+| FR-142 | Pet matching, mismatch, new pet at confirm; archived/deleted target → 409 and reassign | 007 | `confirm/index.ts` `assertPetsUsable`, `abortConfirm`, `status.ts` | `routes/confirm.test.ts:376-407,445,460` | PARTIAL: server IMPLEMENTED+TESTED, client handling of the 409 missing (**SC-007-08**) |
+| FR-146 | Reminder proposals from confirmed data, localised titles | 007 | `reminder-proposals.ts` `titleOf` | `reminder-proposals.test.ts:418-449`, `us-049.acceptance.test.ts` | IMPLEMENTED+TESTED |
+| FR-133 | Retry, stale files, owner work kept | 007 | `routes/retry.ts`, `worker/finalise.ts` | `retry.test.ts`, `finalise.test.ts`, `scenarios/failures.test.ts` | IMPLEMENTED+TESTED |
+| FR-214 | Idempotent confirm, originals job replay | 007 | `confirm/index.ts`, `repository.ts` `finishConfirm` | `routes/confirm.test.ts:233-273,438` | IMPLEMENTED+TESTED |
+| US-045 | Real-model gated scenarios | 007 | `tests/acceptance/imports/bedrock.acceptance.test.ts` | the same file (gated, runs in T043) | IMPLEMENTED; real run PENDING (T043, owner-gated) |
+| NFR-017 | EEA-only Bedrock | 007 | `infra/config/schema.ts`, `shared.ts`, `constructs/imports.ts`, `iam/cdk/app-permissions-boundary-*.json` | `infra/test/imports.test.ts` | IMPLEMENTED+TESTED (boundary apply: owner, before prod) |
+| NFR-023 | Externalised strings, including server-generated titles | 007 | `reminder-proposals.ts`, `i18n/{en,fr}/imports.json` | `reminder-proposals.test.ts:418-449` | IMPLEMENTED+TESTED |
+| NFR-029 | Operator log events | 007 | `worker/extract.ts`, `worker/handler.ts` | `worker/handler.test.ts:423-460`, `infra/test/imports.test.ts` | IMPLEMENTED+TESTED |
+
+### Return (iteration 2)
+
+```
+VERDICT: CHANGES_REQUESTED
+ITERATION: 2
+COVERAGE: 26/27 FRs clean IMPLEMENTED+TESTED (FR-142 PARTIAL: client side of the 409, SC-007-08); SC-007-01..04 and 06..07 fixed, 05 tracked (FU7-09)
+CHECKS: typecheck pass (reported), lint pass (reported), tests pass (targeted: api 206, infra 95, guard 3, bedrock suite skipped as gated), synth pass (reported)
+FINDINGS_BY_OWNER:
+  backend-developer: [SC-007-09 minor, deferrable as FU7-12]
+  frontend-developer: [SC-007-08 major]
+  aws-infrastructure-engineer: []
+  aws-iam-security-engineer: []
+  test-writer: [SC-007-08 web test, if not written by frontend-developer]
+  se-architect: [SC-007-10 minor, deferrable]
+REPORT: docs/quality/007-ai-import-review/spec-compliance.md (Iteration 2)
+```
+
+Iteration 3 can approve once SC-007-08 is fixed and `ReviewScreen.test.tsx` is green. No new server or full review is needed.

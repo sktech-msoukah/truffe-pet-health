@@ -1476,7 +1476,7 @@ export async function resetFailedPages(
  * `filesPending - 1`, only while the import is `queued` and `filesPending > 0`]. Returns `false` when the file moved on
  * meanwhile (a preparation won the race) or the import is no longer queued: nothing is written then.
  */
-export async function failStaleFile(importId: string, fileId: string): Promise<boolean> {
+export async function failStaleFile(importId: string, fileId: string, now: Date): Promise<boolean> {
   try {
     await transact([
       {
@@ -1484,13 +1484,16 @@ export async function failStaleFile(importId: string, fileId: string): Promise<b
           TableName: mainTableName(),
           Key: keys.importFile(importId, fileId),
           UpdateExpression: 'SET #status = :failed, #reason = :reason',
-          ConditionExpression: 'attribute_exists(PK) AND #status IN (:uploading, :checking)',
-          ExpressionAttributeNames: { '#status': 'status', '#reason': 'reason' },
+          // CR-007-19: a `checking` file is lost only when its claim is older than the takeover window (not being prepared now)
+          ConditionExpression:
+            'attribute_exists(PK) AND (#status = :uploading OR (#status = :checking AND (attribute_not_exists(#checkingAt) OR #checkingAt < :stale)))',
+          ExpressionAttributeNames: { '#status': 'status', '#reason': 'reason', '#checkingAt': 'checkingAt' },
           ExpressionAttributeValues: {
             ':failed': 'failed',
             ':reason': 'upload_missing',
             ':uploading': 'uploading',
             ':checking': 'checking',
+            ':stale': new Date(now.getTime() - FILE_CHECKING_TAKEOVER_MS).toISOString(),
           },
         },
       },
@@ -1637,14 +1640,15 @@ export async function beginDiscard(input: {
           ? 'SET #status = :discarded, #step = :children, #released = :true, #lastProgressAt = :now ADD #version :one'
           : 'SET #status = :discarded, #step = :children, #lastProgressAt = :now ADD #version :one',
         ConditionExpression: release
-          ? '#status = :read AND #version = :v AND #ownerId = :sub AND attribute_not_exists(#released)'
-          : '#status = :read AND #version = :v AND #ownerId = :sub',
+          ? '#status = :read AND #version = :v AND #ownerId = :sub AND attribute_not_exists(#released) AND attribute_not_exists(#partial)'
+          : '#status = :read AND #version = :v AND #ownerId = :sub AND attribute_not_exists(#partial)',
         ExpressionAttributeNames: {
           '#status': 'status',
           '#step': 'discardStep',
           '#lastProgressAt': 'lastProgressAt',
           '#version': 'version',
           '#ownerId': 'ownerId',
+          '#partial': 'partialConfirm',
           ...(release && { '#released': 'quotaReleased' }),
         },
         ExpressionAttributeValues: {
@@ -1801,7 +1805,7 @@ export async function startConfirm(input: {
         TableName: mainTableName(),
         Key: keys.import(input.importId),
         UpdateExpression:
-          'SET #status = :confirming, #progress = :progress, #lastProgressAt = :now ADD #version :one',
+          'SET #status = :confirming, #progress = :progress, #lastProgressAt = :now, #pre = :pre ADD #version :one',
         ConditionExpression:
           'attribute_exists(PK) AND #ownerId = :sub AND #status IN (:ready, :partial) AND #version = :v',
         ExpressionAttributeNames: {
@@ -1810,9 +1814,12 @@ export async function startConfirm(input: {
           '#lastProgressAt': 'lastProgressAt',
           '#version': 'version',
           '#ownerId': 'ownerId',
+          '#pre': 'preConfirmStatus',
         },
         ExpressionAttributeValues: {
           ':confirming': 'confirming',
+          // R-33: remembered so an abort restores `ready_for_review` or `partially_completed`
+          ':pre': String(input.meta.status),
           ':progress': { step: 'start', done: 0, total: input.total },
           ':now': input.now.toISOString(),
           ':one': 1,
@@ -2013,14 +2020,24 @@ export async function finishConfirm(input: {
  * `ready_for_review` so the owner can reassign the group or fix the proposal, then confirm again. Written proposals keep
  * `confirmState = done` (skipped on the next confirm); the claimed one keeps `writing` and is retried.
  */
-export async function abortConfirm(input: { sub: string; importId: string; now: Date }): Promise<boolean> {
+export async function abortConfirm(input: {
+  sub: string;
+  importId: string;
+  now: Date;
+  /** The pre-confirm status (R-33): `ready_for_review` (default) or `partially_completed`. */
+  restoreTo?: 'ready_for_review' | 'partially_completed';
+  /** At least one unit is written (`confirmState = done`): discard and edits of written proposals are refused (R-33). */
+  partial?: boolean;
+}): Promise<boolean> {
   try {
     await getDocClient().send(
       new UpdateCommand({
         TableName: mainTableName(),
         Key: keys.import(input.importId),
         UpdateExpression:
-          'SET #status = :ready, #lastProgressAt = :now ADD #version :one REMOVE #progress',
+          input.partial === true
+            ? 'SET #status = :ready, #lastProgressAt = :now, #partial = :true ADD #version :one REMOVE #progress'
+            : 'SET #status = :ready, #lastProgressAt = :now ADD #version :one REMOVE #progress',
         ConditionExpression: 'attribute_exists(PK) AND #ownerId = :sub AND #status = :confirming',
         ExpressionAttributeNames: {
           '#status': 'status',
@@ -2028,13 +2045,15 @@ export async function abortConfirm(input: { sub: string; importId: string; now: 
           '#version': 'version',
           '#progress': 'confirmProgress',
           '#ownerId': 'ownerId',
+          ...(input.partial === true && { '#partial': 'partialConfirm' }),
         },
         ExpressionAttributeValues: {
-          ':ready': 'ready_for_review',
+          ':ready': input.restoreTo ?? 'ready_for_review',
           ':confirming': 'confirming',
           ':now': input.now.toISOString(),
           ':one': 1,
           ':sub': input.sub,
+          ...(input.partial === true && { ':true': true }),
         },
       }),
     );

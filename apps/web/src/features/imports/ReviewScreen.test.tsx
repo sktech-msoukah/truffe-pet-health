@@ -365,6 +365,68 @@ describe('ReviewScreen', () => {
     ]);
   });
 
+  it('[US-048] [FR-142] [CL-33] a 409 pet_not_active shows the reassignment message (not "try again"), reloads the review and focuses the group; axe clean', async () => {
+    const api = readyToSave();
+    api.onConfirm = () =>
+      new ApiClientError({
+        status: 409,
+        code: 'RESOURCE_READ_ONLY',
+        messageKey: 'errors.readOnly',
+        details: { reason: 'pet_not_active', groupId: 'g1' },
+      });
+    const { container } = await render();
+    await userEvent.click(
+      await screen.findByRole('checkbox', { name: /I confirm I have checked/ }),
+    );
+    const reviewGets = (): number =>
+      client.apiRequest.mock.calls.filter(
+        (c) => typeof c[0] === 'string' && c[0].endsWith('/review'),
+      ).length;
+    const before = reviewGets();
+    await userEvent.click(screen.getByRole('button', { name: 'Save to Rex’s record' }));
+    expect(
+      await screen.findByText(
+        'The target pet is archived or no longer exists. Assign the group to another pet.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not be saved/)).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(reviewGets()).toBeGreaterThan(before);
+    });
+    await waitFor(() => {
+      expect(container.querySelector('[data-group-id="g1"]')).toHaveFocus();
+    });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-047] [FR-139] a 409 proposal_written on autosave shows the "already saved, edit the record" message and reloads the review', async () => {
+    const api = setup();
+    api.onProposalPatch = () =>
+      new ApiClientError({
+        status: 409,
+        code: 'RESOURCE_READ_ONLY',
+        messageKey: 'errors.readOnly',
+        details: { reason: 'proposal_written' },
+      });
+    await render();
+    const reviewGets = (): number =>
+      client.apiRequest.mock.calls.filter(
+        (c) => typeof c[0] === 'string' && c[0].endsWith('/review'),
+      ).length;
+    const button = await screen.findByRole('button', { name: 'I checked Batch number' });
+    const before = reviewGets();
+    await userEvent.click(button);
+    expect(
+      await screen.findByText(
+        'This proposal is already saved and cannot be edited here. Edit the record instead.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('The change could not be saved. Try again.')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(reviewGets()).toBeGreaterThan(before);
+    });
+  });
+
   it('[US-047] [FR-136] an import that is not ready shows a message and a link to its status', async () => {
     const review = baseReview();
     review.import.status = 'processing';

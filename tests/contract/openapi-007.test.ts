@@ -873,9 +873,12 @@ describe('openapi 007 ValidationIssue codes, reasons and limits [FR-090]', () =>
         'import_confirming',
         'import_not_ready',
         'import_not_retryable',
+        'import_partially_confirmed',
         'pet_not_active',
         'proposal_busy',
+        'proposal_written',
         'reminder_changed',
+        'review_in_progress',
         'review_incomplete',
       ].sort(),
     );

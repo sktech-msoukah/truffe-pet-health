@@ -166,7 +166,8 @@ paths:
       tags: [imports]
       operationId: discardImport
       summary: Discard the import (FR-145; CL-25). Vault sources are kept.
-      description: Allowed in every status except `confirming` and `confirmed` (409 `RESOURCE_READ_ONLY` with `import_confirming` or `import_confirmed`).
+      description: |
+        Allowed in every status except `confirming` and `confirmed` (409 `RESOURCE_READ_ONLY` with `import_confirming` or `import_confirmed`). An import whose confirm was aborted after some records were written is also refused: 409 `RESOURCE_READ_ONLY { reason: 'import_partially_confirmed' }` (R-33).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       responses:
@@ -210,7 +211,7 @@ paths:
       tags: [imports]
       operationId: retryImport
       summary: Retry a failed import, or the failed files of a partially completed import before review (FR-133; CL-26)
-      description: 'Re-reserves the monthly counter; only pages without a successful checkpoint are extracted again. 409 `RESOURCE_READ_ONLY { reason: ''import_not_retryable'' }` otherwise.'
+      description: 'Re-reserves the monthly counter; only pages without a successful checkpoint are extracted again. 409 `RESOURCE_READ_ONLY { reason: ''import_not_retryable'' }` otherwise. A `partially_completed` import on which the owner already worked (an edit, an acknowledgement, a decision, a duplicate action, a vet contact choice, a pet assignment or a resolved mismatch) is refused: 409 `RESOURCE_READ_ONLY { reason: ''review_in_progress'' }`, nothing written (R-32). A resend of a retry that already worked answers 200 with the current view and re-triggers the worker when it was not started.'
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
@@ -336,7 +337,13 @@ paths:
         Requires `disc3: true`, every proposal decided, every group assigned and every mismatch resolved
         (409 `RESOURCE_READ_ONLY { reason: 'review_incomplete', undecided, unassignedGroups, unresolvedMismatches }`).
         With `keepOriginals`, a fast storage check answers 409 `LIMIT_REACHED storage_quota`. New pet over the
-        active-pets limit: 409 `LIMIT_REACHED active_pets`. Records are created with deterministic ids, so double,
+        active-pets limit: 409 `LIMIT_REACHED active_pets`. A group assigned to a pet that is archived, deleted or missing answers
+        409 `RESOURCE_READ_ONLY { reason: 'pet_not_active', groupId }` before anything is written (the import stays
+        reviewable; reassign the group). If a unit fails for good during the confirm, the import goes back to its
+        status before the confirm (`ready_for_review` or `partially_completed`) with the same 409 or 404; once a
+        record has been written it can no longer be discarded (409 `import_partially_confirmed`) and the written
+        proposals can no longer be patched (409 `proposal_written`), and the pets this import already created do not
+        count again against the active-pets limit (R-33). Records are created with deterministic ids, so double,
         concurrent or interrupted confirms save each record once. A request stops after about 7 s of work and
         answers 202 `confirming`; the client posts again (any key) until 200. Rate scope `imports-confirm-sub`.
       parameters:
@@ -1131,11 +1138,13 @@ components:
               description: |
                 RESOURCE_READ_ONLY: pet_not_active, document_not_available, file_not_available (page URLs of a
                 file that has no pages), import_not_ready, import_confirming, import_confirmed,
-                import_not_retryable, review_incomplete, already_decided.
+                import_not_retryable, review_in_progress (retry refused after owner work, R-32),
+                import_partially_confirmed (discard after an aborted confirm that wrote records, R-33),
+                proposal_written (patch of a written proposal, R-33), review_incomplete, already_decided.
                 VERSION_CONFLICT: proposal_busy (a proposal changed during confirm), reminder_changed (the
                 series of an `update` reminder proposal changed meanwhile), idempotency_key_reused (the same
                 `Idempotency-Key` with another body).
-              enum: [pet_not_active, document_not_available, file_not_available, import_not_ready, import_confirming, import_confirmed, import_not_retryable, review_incomplete, already_decided, proposal_busy, reminder_changed, idempotency_key_reused]
+              enum: [pet_not_active, document_not_available, file_not_available, import_not_ready, import_confirming, import_confirmed, import_not_retryable, review_in_progress, import_partially_confirmed, proposal_written, review_incomplete, already_decided, proposal_busy, reminder_changed, idempotency_key_reused]
             limit:
               type: string
               enum: [monthly_imports, import_files, import_pages, storage_quota, active_pets]

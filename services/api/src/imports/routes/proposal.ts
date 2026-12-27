@@ -108,6 +108,10 @@ export async function patchProposal(input: PatchProposalInput): Promise<Proposal
   const proposals = await queryProposals(importId, { now });
   const item = proposals.find((p) => proposalIdOf(p) === input.proposalId);
   if (item === undefined) throw new NotFoundError();
+  // R-33: the record of a written proposal exists already (aborted confirm): its review can no longer change
+  if (item.confirmState === 'done') {
+    throw new ResourceReadOnlyError({ details: { reason: 'proposal_written' } });
+  }
   if (Number(item.version) !== input.expectedVersion) {
     throw new ConflictError({ details: { current: toProposalView(item, []) } });
   }

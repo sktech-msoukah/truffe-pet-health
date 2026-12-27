@@ -31,7 +31,7 @@ export const IMPORT_TRANSITIONS: Readonly<Record<ImportStatus, readonly ImportSt
   partially_completed: ['queued', 'confirming', 'discarded'],
   failed: ['queued', 'discarded'],
   // `ready_for_review`: a unit failed for good (CR-007-06), the owner fixes the proposal or the group and confirms again
-  confirming: ['confirmed', 'ready_for_review'],
+  confirming: ['confirmed', 'ready_for_review', 'partially_completed'],
   confirmed: [],
   discarded: [],
 };

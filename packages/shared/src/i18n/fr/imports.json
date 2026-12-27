@@ -8,6 +8,11 @@
   "saving": "Enregistrement…",
   "saved": "Enregistré",
   "saveFailed": "La modification n’a pas pu être enregistrée. Réessayez.",
+  "readOnly": {
+    "review_in_progress": "Vous avez commencé la relecture de cet import. Confirmez ce qui a été lu, puis importez à nouveau les pages en échec dans un nouvel import.",
+    "import_partially_confirmed": "Certaines entrées de cet import sont déjà enregistrées : il ne peut pas être abandonné. Terminez sa confirmation.",
+    "proposal_written": "Cette proposition est déjà enregistrée et ne peut pas être modifiée ici. Modifiez plutôt l’entrée."
+  },
   "reviewScreen": {
     "editedByUser": "Modifié par vous",
     "keyHint": "Les flèches déplacent entre les propositions. Entrée modifie le champ actif et Espace coche « Vérifié ».",
@@ -359,7 +364,7 @@
     "success": "Vos entrées sont enregistrées.",
     "failed": "Les entrées n’ont pas pu être enregistrées. Rien n’est perdu : réessayez.",
     "storageFull": "Espace insuffisant pour conserver les originaux. Désactivez l’option pour enregistrer sans eux.",
-    "petMissing": "L’animal cible n’existe plus. Attribuez le groupe à un autre animal.",
+    "petMissing": "L’animal cible est archivé ou n’existe plus. Attribuez le groupe à un autre animal.",
     "incomplete": "Décidez de chaque proposition avant d’enregistrer.",
     "skippedContact": "Le contact n’a pas été créé : la limite est atteinte."
   },

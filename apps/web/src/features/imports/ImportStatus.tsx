@@ -11,6 +11,7 @@ import { PageHeading } from '../../app/PageHeading.tsx';
 import { Alert, Button, Dialog, Skeleton } from '../../components/ui/index.ts';
 import '../../styles/imports.css';
 import { useIdempotencyKey } from './api.ts';
+import { readOnlyReasonOf } from './reviewHelpers.ts';
 import { useDiscardImport, useImportPolling, useRetryImport } from './hooks.ts';
 
 type Action = NonNullable<ImportView['actions']>[number];
@@ -96,6 +97,12 @@ export function ImportStatus(): ReactElement {
           key.renew();
         },
         onError: (error) => {
+          const reason = readOnlyReasonOf(error);
+          if (reason) {
+            setMessage({ tone: 'danger', text: t(`readOnly.${reason}`) });
+            void query.refetch();
+            return;
+          }
           const limit = error instanceof ApiClientError ? error.details?.limit : undefined;
           const max = error instanceof ApiClientError ? error.details?.max : undefined;
           setMessage({
@@ -116,6 +123,9 @@ export function ImportStatus(): ReactElement {
         onSuccess: () => {
           setConfirmOpen(false);
           void navigate('/app/imports', { state: { discarded: true } });
+        },
+        onError: (error) => {
+          if (readOnlyReasonOf(error)) void query.refetch();
         },
       },
     );
@@ -251,7 +261,14 @@ export function ImportStatus(): ReactElement {
         }
       >
         <div role="status" aria-live="polite">
-          {discard.isError ? <Alert tone="danger">{t('discard.failed')}</Alert> : null}
+          {discard.isError ? (
+            <Alert tone="danger">
+              {(() => {
+                const reason = readOnlyReasonOf(discard.error);
+                return reason ? t(`readOnly.${reason}`) : t('discard.failed');
+              })()}
+            </Alert>
+          ) : null}
         </div>
       </Dialog>
     </section>

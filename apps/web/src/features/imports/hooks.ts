@@ -58,6 +58,7 @@ import {
   type ReminderProposalView,
   type UploadImportFilesOptions,
 } from './api.ts';
+import { readOnlyReasonOf } from './reviewHelpers.ts';
 
 // ---------------------------------------------------------------------------
 // Cache helpers
@@ -437,6 +438,9 @@ export function useProposalAutosave(
             });
             void queryClient.invalidateQueries({ queryKey: importKeys.review(importId) });
           } else {
+            if (readOnlyReasonOf(cause) !== undefined) {
+              void queryClient.invalidateQueries({ queryKey: importKeys.review(importId) });
+            }
             setError({ proposalId, error: cause });
           }
         } finally {

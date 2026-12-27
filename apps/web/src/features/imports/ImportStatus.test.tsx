@@ -99,6 +99,48 @@ describe('ImportStatus', () => {
     expect(retry?.[1].headers?.['idempotency-key']).toBeTruthy();
   });
 
+  const readOnly = (reason: string): ApiClientError =>
+    new ApiClientError({
+      status: 409,
+      code: 'RESOURCE_READ_ONLY',
+      messageKey: 'errors.readOnly',
+      details: { reason },
+    });
+
+  it('[US-046] [FR-133] a 409 review_in_progress on retry shows the "confirm what was read" message and reloads the import', async () => {
+    api.apiRequest.mockImplementation((path: string) =>
+      path.endsWith('/retry')
+        ? Promise.reject(readOnly('review_in_progress'))
+        : Promise.resolve(importView('partially_completed')),
+    );
+    await show();
+    const gets = (): number => calls().filter((c) => c[0] === `/v1/imports/${IMP}`).length;
+    await screen.findByText('Not saved, to review');
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/You have started reviewing this import/)).toBeInTheDocument();
+    expect(screen.queryByText('The retry could not start. Try again.')).not.toBeInTheDocument();
+    expect(gets()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('[US-044] [FR-145] a 409 import_partially_confirmed on discard says to finish confirming and reloads the import', async () => {
+    api.apiRequest.mockImplementation((path: string, init?: { method?: string }) =>
+      init?.method === 'DELETE'
+        ? Promise.reject(readOnly('import_partially_confirmed'))
+        : Promise.resolve(importView('processing')),
+    );
+    await show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard the import' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard this import?' });
+    const before = calls().filter((c) => c[0] === `/v1/imports/${IMP}` && !c[1]?.method).length;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete the import' }));
+    expect(await within(dialog).findByText(/Finish confirming it/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        calls().filter((c) => c[0] === `/v1/imports/${IMP}` && !c[1]?.method).length,
+      ).toBeGreaterThan(before);
+    });
+  });
+
   it('[US-046] [FR-134] a partially completed import offers the review and says nothing is saved', async () => {
     api.apiRequest.mockResolvedValue(
       importView('partially_completed', { deletesOn: '2026-12-31' }),

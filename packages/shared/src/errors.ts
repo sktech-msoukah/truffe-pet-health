@@ -47,6 +47,9 @@ export const IMPORT_READ_ONLY_REASONS = [
   'import_confirming',
   'import_confirmed',
   'import_not_retryable',
+  'review_in_progress',
+  'import_partially_confirmed',
+  'proposal_written',
   'review_incomplete',
   'already_decided',
 ] as const;

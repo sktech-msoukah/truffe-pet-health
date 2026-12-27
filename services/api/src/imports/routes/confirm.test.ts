@@ -457,6 +457,47 @@ describe('POST confirm: originals job and a unit that fails for good (CR-007-02,
     expect(h.order).not.toContain('finish');
   });
 
+  it('[FR-142] [R-33] an abort restores the pre-confirm status and marks the import partial once a unit was written', async () => {
+    seed(
+      [rabies(PROP1, { confirmState: 'done', createdRecordId: 'RECONE' }), rabies(PROP2)],
+      { status: 'confirming', preConfirmStatus: 'partially_completed' },
+    );
+    vi.mocked(saveProposalRecord).mockRejectedValueOnce(
+      new ResourceReadOnlyError({ details: { reason: 'pet_not_active' } }),
+    );
+    expect((await post()).statusCode).toBe(409);
+    const abort = ddb
+      .commandCalls(UpdateCommand)
+      .find((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':confirming'] === 'confirming' && (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] !== undefined);
+    expect(abort?.args[0].input.ExpressionAttributeValues).toMatchObject({ ':ready': 'partially_completed', ':true': true });
+  });
+
+  it('[FR-142] [R-33] an abort before any unit was written restores ready_for_review and does not mark the import partial', async () => {
+    seed([rabies(PROP1)], { status: 'confirming', preConfirmStatus: 'ready_for_review' });
+    vi.mocked(saveProposalRecord).mockRejectedValueOnce(
+      new ResourceReadOnlyError({ details: { reason: 'pet_not_active' } }),
+    );
+    await post();
+    const abort = ddb
+      .commandCalls(UpdateCommand)
+      .find((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] !== undefined);
+    expect(abort?.args[0].input.ExpressionAttributeValues).toMatchObject({ ':ready': 'ready_for_review' });
+    expect((abort?.args[0].input.ExpressionAttributeValues as any)[':true']).toBeUndefined();
+  });
+
+  it('[FR-142] [R-33] confirming again after an abort does not count the pet this import already created against the pet limit', async () => {
+    const { assertPetCapacity } = await import('../confirm/pets.ts');
+    seed(
+      [identification(PROP1, { createdPetId: 'PETNEW0000000000000000000A', confirmState: 'done' }), rabies(PROP2)],
+      { partialConfirm: true },
+      { assignment: { kind: 'new_pet' }, matchedPetId: undefined },
+    );
+    h.proposals[1] = rabies(PROP2);
+    vi.mocked(assertPetCapacity).mockClear();
+    await post();
+    expect(assertPetCapacity).toHaveBeenCalledWith(SUB, 0);
+  });
+
   it('[NFR-034] an infrastructure error from a unit keeps the import confirming (a resume continues)', async () => {
     seed([rabies(PROP1)], { status: 'confirming' });
     vi.mocked(saveProposalRecord).mockRejectedValueOnce(new Error('throttled'));

@@ -249,3 +249,145 @@ The two MAJOR findings are recovery gaps that leave an import stuck without any 
 | Major | 2 | CR-007-01, CR-007-02 |
 | Minor | 6 | CR-007-03, CR-007-04, CR-007-05, CR-007-06, CR-007-07, CR-007-08 |
 | Nit | 7 | CR-007-09, CR-007-10, CR-007-11, CR-007-12, CR-007-13, CR-007-14, CR-007-15 |
+
+---
+
+## Iteration 2 (review loop 2, fix commit `4324301`, diff vs `3da1d39`)
+
+- Reviewer: code-reviewer, 2026-12-27. Read-only. Rulings R-26 to R-31 taken as settled and checked against the code, not reopened.
+- Method: read `git show 4324301` (repository, retry, confirm, finalise, extract, handler, ai/*, reminder-proposals, export, create, pages, infra `imports.ts`/config, both boundaries, `iam/README.md`) plus the code it depends on (`aggregate/group.ts`, `aggregate/merge.ts`, `aggregate/build.ts`, `doc-processor/imports.ts`, `confirm` loop and preflight, `beginDiscard`, `patch.ts`). Targeted run: `finalise`, `routes/retry`, `routes/confirm`, `worker/extract`, `worker/handler`, `scenarios/failures` test files, 6 files / 113 tests passed. No AWS or Bedrock call.
+
+### Verdict: CHANGES_REQUESTED
+
+**0 blocker, 1 major, 1 minor, 4 nit** new findings. 14 of the 15 iteration-1 findings are resolved or accepted. CR-007-03 is fixed in a way that brings in a new MAJOR defect (CR-007-16): the merge can attach the owner's work to the wrong pet or the wrong record. Before the fix that work was dropped, which was safe.
+
+### Status of the iteration-1 findings
+
+| ID | Status | Notes |
+|---|---|---|
+| CR-007-01 (MAJOR) | **Resolved** | `failStaleFile` (`repository.ts:1479`) is one transaction: FILE# `uploading/checking -> failed upload_missing` and META `filesPending - 1` on `status = queued AND filesPending > 0`. It runs after `retryImport` has set `queued` (`retry.ts:149`), so its META condition holds, and the trigger follows. Race with a late preparation: `completeFilePreparation` is fenced on `status = checking AND stagingVersionId` (`repository.ts:822`), so only one of the two decrements commits. A loser preparation goes `fenced -> afterFenceLoss -> duplicate()` (it deletes staging and calls the idempotent trigger), and a loser `failStaleFile` writes nothing. `filesPending` stays exact. The worker-side `failStaleUploads` is removed, which is correct now that `filesPending = 0` implies every file was decided. Three scenario tests: scan never delivered, doc-processor out of retries, late scan after retry. Small leftovers: CR-007-19 and CR-007-21. |
+| CR-007-02 (MAJOR) | **Resolved** | `originalsJob = {status: pending, invokedAt}` is in the `finishConfirm` META update (`repository.ts:1967`), and the separate `setOriginalsJob('pending')` is gone. The replay re-invokes when the marker is `pending` or absent. The import-originals job is idempotent (R-13), so a re-invoke on every replay while `pending` is safe. Covered by a test. |
+| CR-007-03 (MINOR) | **Not resolved: replaced by CR-007-16 (MAJOR)** | The merge matches stored and fresh items on keys that are positional, so they do not identify the same pet or record across a re-run. |
+| CR-007-04 (MINOR) | **Resolved** | Lanes are wrapped (`guarded`). The first error aborts a shared controller, the other lanes stop before their next page and do not retry. `ExtractRunFailure` carries the summary, and the handler records the spend before rethrowing. No double count: the Lambda retry plans only pages without a `done` checkpoint, and its outcomes are its own. Leftover: CR-007-18. |
+| CR-007-05 (MINOR) | **Accepted (R-30)** | `createBedrockClient` sets `maxAttempts: 1` (also used by the benchmark). The threshold is 270 s against a worst page of 255 s (4 x 60 s + 15 s backoff, `BACKOFF_MS` 1/4/10 s checked) and a 900 s timeout (`IMPORT_WORKER_TIMEOUT_SECONDS`). A run therefore gets about 630 s of extraction. In the worst case 15 s remain for finalise, which normally takes a few seconds (no AI call). The per-attempt deadline was not added; the larger threshold covers the same risk. |
+| CR-007-06 (MINOR) | **Resolved (R-27), with follow-up CR-007-17** | The preflight `assertPetsUsable` answers 409 `pet_not_active` before `confirming`. A permanent unit error (`NotFound`, `ResourceReadOnly`, `Validation`) runs `abortConfirm` (`confirming -> ready_for_review`, condition `status = confirming AND ownerId`, `version + 1`, `confirmProgress` removed). Infrastructure errors keep `confirming`. The transition table is updated. Tests cover both branches. |
+| CR-007-07 (MINOR) | **Resolved (R-28)** | Titles come from `resources[lang].imports.reminders.*` through `IntlMessageFormat`, in `PROFILE.language` (default `fr`). Extracted text is passed as a parameter, never as the pattern, so there is no ICU injection. `intl-messageformat` is a declared api dependency. FR test added. |
+| CR-007-08 (MINOR) | **Resolved** | `importId` is derived from `PK` for `Import` entries (`export-worker.ts:403`). Test asserts it. |
+| CR-007-09 (NIT) | **Resolved** | `writeFailed` stores `max(1, attempts)`, so only `resetFailedPages` produces `attempts = 0`. |
+| CR-007-10 (NIT) | **Resolved** | `Id26Schema` in `claim.ts` and `doc-processor/handler.ts`. |
+| CR-007-11 (NIT) | **Resolved** | The event is pre-parsed, and `ImportWorkerSkipped`/`ImportWorkerFailed` carry `importId` and `continuation`. Test added. |
+| CR-007-12 (NIT) | **Resolved** | Upload forms are returned only for `draft`. |
+| CR-007-13 (NIT) | **Resolved** | 409 `file_not_available` for upload files of a `confirmed` import whose originals job is `done`. Vault files are still served. |
+| CR-007-14 (NIT) | **Resolved** | A non-derived `queued`/`processing` import answers its current view (`retry.ts:114`). See CR-007-21 for one edge. |
+| CR-007-15 (NIT) | **Resolved** | The line is gone with `failStaleUploads`. `failStaleFile` uses `isTransactionCanceled`. |
+
+### SEC-007-02..06, checked in passing
+
+- SEC-007-01 (R-29): the CDK role has one foundation-model ARN per model and EEA region, keeps the `ArnLike bedrock:InferenceProfileArn` condition and uses the 3 exact profiles. The schema enum is closed to the 6 EEA regions and has no duplicates. The boundary `BedrockEea` allows the 6 regions (`arn:aws:bedrock:<r>::*`) and the eu-west-1 `eu.*` profiles. The removed allow-side condition is still enforced by `DenyBedrockDirect`, and `DenyRegions` still exempts `bedrock:InvokeModel*` for cross-region routing. Correct. Nit: CR-007-20.
+- SEC-007-02: `isProd` and the extractor mode read `APP_ENV` only. OK.
+- SEC-007-03: `URL_LIKE` (`://` or a leading `www.`) is refused in `isAllowedValue`. Bare domains such as `vet.fr` still pass. That is acceptable: the rule exists to stop clickable injected links, and the web app renders values as text. OK.
+- SEC-007-04: the stored page content uses the aggregation's `looksPersonal`, and a shared-fixture test is added. OK.
+- SEC-007-05: the follow-up is tracked as FU7-10. OK.
+- SEC-007-06: the benchmark client is pinned to `BENCHMARK_REGION` with `maxAttempts: 1`. OK.
+
+### New findings
+
+#### CR-007-16 (MAJOR): the retry merge matches on positional ids, so owner work (pet assignment, field edits) can move to a different pet or record
+
+- **Where**:
+  - `services/api/src/imports/worker/finalise.ts:230` (`mergeProposals`, matched on `SK`)
+  - `services/api/src/imports/worker/finalise.ts:264-283` (`mergeGroups`, matched on `groupId`; `:275` carries `assignment`)
+  - `services/api/src/imports/worker/finalise.ts:419` and `:472` (call sites)
+  - `services/api/src/imports/aggregate/group.ts:116` (`groupId: makeGroupId(i + 1)`, the position of the identity key in page order)
+  - `services/api/src/imports/aggregate/merge.ts:49-60` (an undated or unnamed item gets the key `<kind>|u<seq>`, a running counter)
+  - `services/api/src/imports/aggregate/build.ts:65` (`proposalId = hash(importId|groupId|item.key)`)
+- **Evidence**: R-26 says that "same identity" proposals and groups keep the owner's work. The merge's identities are positional, though:
+  - `G1`, `G2` and so on are numbered by the order in which the identity keys first appear across the pages.
+  - `u<seq>` keys are numbered by the order of the items in the page list.
+
+  A retry of a `partially_completed` import exists to re-extract the pages that failed. When a failed page comes before the pages that succeeded, both numberings shift. Take a two-pet passport file where page 1 (Bella) failed and pages 2-3 (Rex) were read:
+  1. Run 1: `G1 = Rex`. The owner assigns `G1` to their existing pet X (Rex) and edits a Rex vaccine.
+  2. Retry: page 1 is read, so `G1 = Bella` and `G2 = Rex`.
+  3. `mergeGroups` gives the new `G1` (Bella) the stored assignment "pet X", and it overrides a fresh automatic assignment if there is one (`:275` copies `previous.assignment` whenever it is defined). The new `G2` (Rex) starts unassigned.
+  4. The Rex proposals now hash to new `SK`s (the `groupId` changed). The edited old Rex proposal is kept as stale owner work (`mergeProposals`, second loop), still with `groupId: G1`, so it now sits under Bella's group, which is assigned to X.
+  5. The fresh Rex proposals appear again under `G2` without the edits, so the review shows duplicates.
+
+  At confirm, Bella's records are written to pet X unless the owner notices that the assignment silently moved. The same happens inside one group: an edit on `vaccination|u2` is applied to whatever undated vaccine is second after the re-run.
+
+  The 6 KB per-proposal cap is still checked, but the kept stale proposals are added on top of up to 200 fresh ones. `replaceProposals` then throws `RangeError('too many proposals')`, and every Lambda retry fails the same way until the event reaches `imports-failed`.
+
+  A smaller point: `duplicateAction` and `vetMatch` are copied from the stored item even when the aggregation set them and the owner never touched them. A fresh `duplicateOf` can therefore pair with a stale action.
+
+  The new tests cover only the stable case, where the failed page comes after the read page and there is one group.
+- **Fix** (pick one):
+  1. Recommended, smallest and safe: carry owner work only when the identity really matches.
+     - Groups match on `identity` (the same normalised `number`, or the same folded `name` when neither side has a number), never on `groupId`. An assignment moves to the fresh group with that identity, and a fresh automatic assignment is never overridden by a stale automatic one.
+     - Proposals match on (group identity, `recordType`, `item.key`), and only when `item.key` is not a `u<seq>` key.
+     - Unmatched stale owner work is not re-attached to a group. Drop it, or keep it only if its own group identity still exists, remapped to that group's new id.
+     - Only copy `duplicateAction`/`vetMatch` when the owner set them. That needs an owner-set flag, or keep the fresh value whenever the fresh `duplicateOf` differs.
+     - Cap the merged list at `MAX_PROPOSALS_PER_IMPORT`, dropping stale ones first.
+  2. Alternative (CR-007-03 option 1): refuse the retry (`import_not_retryable`, reason `owner_work`) when any proposal has `edited`/`acknowledged`/`useDocumentValue` set or any group has an owner assignment or resolution, and let the UI say that a retry resets the review. Remove the merge.
+
+  Add tests for both shifts: a failed earlier page bringing a new identity (the assignment must follow Rex, not `G1`), and an earlier undated item (the edit must not move to another `u` item).
+- **Owner**: backend-developer (code), test-writer (shift tests). If option 2 is chosen, se-architect amends R-26.
+
+#### CR-007-17 (MINOR): after `abortConfirm`, a partly written import is `ready_for_review` again, and discard, PATCH and the preflight do not know this
+
+- **Where**:
+  - `services/api/src/imports/confirm/index.ts:454` (abort)
+  - `packages/shared/src/imports/limits.ts:101` (`IMPORT_NO_DISCARD_STATUSES = [confirming, confirmed]`)
+  - `services/api/src/imports/routes/patch.ts:42` (`PATCHABLE_STATUSES`; there is no `confirmState` check on a proposal)
+  - `services/api/src/imports/confirm/index.ts:167-177` (`newPets` counts every `new_pet` group)
+- **Evidence**: R-27 chose to go back to `ready_for_review` and not to skip the failing unit. The units already written (`confirmState = done`: pets, profile updates, records and contacts with deterministic ids) stay written, but the import is now in a state that allows:
+  1. **Discard.** It deletes the PROP# items and the `imports/` objects, and no originals job will ever run. Records already written keep `origin.importId` and `origin.sourceDocumentId` pointing at vault documents that will never exist (keep originals) and at an import that is gone. This is the situation CL-25 avoids by forbidding discard from `confirming`.
+  2. **PATCH of a written proposal** (reject it, or edit fields). The record already exists. The next confirm skips the `done` unit, so the edit is silently ignored, and the result counts drift.
+  3. **Reassigning a group whose units are already written.** The remaining records go to the new pet while the written ones stay on the old one (`createdPets` comes from `createdPetId`, so for `new_pet` groups the reassignment is ignored).
+  4. **A re-confirm checks pet capacity again**, counting the `new_pet` groups whose pet was already created. An owner at limit - 1 then gets `LIMIT_REACHED` and can never finish, and discard (point 1) is the only way out.
+- **Fix**: on abort, write a marker (`confirmStartedAt`, or keep a `partialConfirm` flag) and:
+  - make `beginDiscard` refuse it (`409 import_partially_confirmed`), or allow it only after a dedicated "finish without the failing unit" path;
+  - make PATCH refuse proposal writes when `confirmState` is set, and group assignment changes for groups that have a `done` unit;
+  - make preflight leave out the groups whose pet unit is `done` (`createdPetId` present) from `newPets`.
+
+  Add a test: abort, then discard, gets 409; abort, then re-confirm at the pet limit, succeeds.
+- **Owner**: backend-developer. se-architect to add a one-line note to R-27 / CL-25.
+
+#### CR-007-18 (NIT): a page whose retry is cut short by the lane abort is checkpointed `failed`, so the Lambda retry does not re-extract it
+
+- **Where**: `services/api/src/imports/ai/retry.ts:45` (`signal.aborted` causes a rethrow) and `services/api/src/imports/worker/extract.ts:304` (`writeFailed(..., error.attempts)` with `attempts >= 1`)
+- **Evidence**: when lane A fails on a storage error, lane B's in-flight page that comes back `retryable` is no longer retried, which is correct. It is then written `failed ai_unavailable` with `attempts >= 1`, so the async retry that follows the rethrow skips it (`planPages`), and the import ends `partially_completed` for a page that had a single transient error.
+
+  In the same path, a page whose `putPageResult` threw was billed but is not in `outcomes`. Its first billing is never recorded, and its re-extraction is billed and recorded a second time.
+- **Fix**: when the signal is aborted, return a non-checkpointed `aborted` outcome (no `writeFailed`), so the page stays unplanned for the retry. Optionally push the billed outcome before `putPageResult` so that its cost counts.
+- **Owner**: backend-developer.
+
+#### CR-007-19 (NIT): retry can end a file that `doc-processor` is preparing at that moment
+
+- **Where**: `services/api/src/imports/repository.ts:1487` (the condition is `status IN (uploading, checking)`, with no `checkingAt` test)
+- **Evidence**: a scan event that arrives late (after the 20-minute derived timeout, just before the owner clicks Retry) puts the file in `checking` with a fresh `checkingAt`. Retry then fails it `upload_missing` even though its preparation would have succeeded seconds later. The fenced commit loses (`duplicate()`), and the renditions it already wrote stay in `imports/` until the lifecycle removes them. The outcome is consistent but needlessly lossy.
+- **Fix**: for `checking`, add `#checkingAt < :stale` (the same 150 s `FILE_CHECKING_TAKEOVER_MS` as the takeover). A fresh `checking` file is left alone, and its own commit triggers the worker.
+- **Owner**: backend-developer.
+
+#### CR-007-20 (NIT): the boundary's `DenyBedrockNonEu` still uses the `eu-*` foundation-model wildcard
+
+- **Where**: `iam/cdk/app-permissions-boundary-{dev,prod}.json` (`DenyBedrockNonEu.NotResource[1]` `arn:aws:bedrock:eu-*::foundation-model/*`)
+- **Evidence**: the result is correct today, because the `BedrockEea` allow is the narrower list. The explicit deny, however, does not cover eu-west-2 and eu-central-2. If the allow is ever widened (for example back to `eu-*` to save characters), the deny will not catch it.
+- **Fix**: when the size budget allows, list the 6 EEA regions in the deny as well. Otherwise add a guard test in `infra/test` that asserts the boundary allow has no `eu-*` resource. Accepting this as is, with the README note, is fine.
+- **Owner**: aws-iam-security-engineer.
+
+#### CR-007-21 (NIT): a retry that fails after `retryImport` leaves the import `queued` and not triggered, and a resend now answers 200 without triggering
+
+- **Where**: `services/api/src/imports/routes/retry.ts:114` (early return) and `:139-152` (`resetFailedPages`/`failStaleFiles` after the transition, then `asUnavailable`)
+- **Evidence**: if `resetFailedPages` or `failStaleFiles` throws, META is `queued` with `triggeredAt` removed and the client gets a 503. Its resend now takes the CR-007-14 branch and answers the view with 200, but nothing invokes the worker. The import only recovers through the next derived timeout, 20 minutes later, and a second retry.
+- **Fix**: in the early-return branch, run the idempotent recovery steps before answering: `failStaleFiles` (it is a no-op when nothing is stale), then `triggerIfReady(importId, now)` (a no-op when `triggeredAt` is set or `filesPending > 0`).
+- **Owner**: backend-developer.
+
+### Counts (iteration 2)
+
+| Severity | Count | IDs |
+|---|---|---|
+| Blocker | 0 | |
+| Major | 1 | CR-007-16 |
+| Minor | 1 | CR-007-17 |
+| Nit | 4 | CR-007-18, CR-007-19, CR-007-20, CR-007-21 |
+
+Iteration-1 findings: 13 resolved (CR-007-01, -02, -04, -06 to -15), 1 accepted (CR-007-05, R-30), 1 not resolved (CR-007-03, superseded by CR-007-16).

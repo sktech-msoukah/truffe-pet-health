@@ -21,7 +21,7 @@ import {
   type TokenUsage,
 } from '../ai/extractor.ts';
 import { costForModel, type AllowedModel } from '../ai/pricing.ts';
-import { retryExtraction } from '../ai/retry.ts';
+import { MAX_RETRIES, retryExtraction } from '../ai/retry.ts';
 import { isSpendGuardReached, monthOf } from '../ai/spend.ts';
 import {
   batchDeleteByKeys,
@@ -164,7 +164,10 @@ export type PageOutcome =
     page: number;
     outcome: 'failed';
     failReason: ExtractorFailureCode;
-  };
+  }
+  // The page's retries were cut short by the abort of a failing lane: nothing is checkpointed, so the Lambda retry plans it
+  // again (CR-007-18).
+  | { fileId: string; page: number; outcome: 'aborted' };
 
 const usageAttributes = (usage: TokenUsage, costMicroUsd: number): Record<string, number> => ({
   inputTokens: usage.inputTokens,
@@ -299,6 +302,14 @@ export async function extractOnePage(
       // A storage or programming error is not a page failure: let the Lambda retry (same request id) take over.
       throw error;
     }
+    const cutShort =
+      signal?.aborted === true &&
+      ((error.kind === 'retryable' && error.attempts <= MAX_RETRIES) ||
+        (error.kind === 'invalid' && error.attempts === 1));
+    if (cutShort) {
+      log('aborted', error.attempts, { errorKind: error.kind });
+      return { fileId: plan.fileId, page: plan.page, outcome: 'aborted' };
+    }
     const reason = failureCodeOf(error.kind);
     log('failed', error.attempts, { failReason: reason, errorKind: error.kind });
     return writeFailed(run, plan, reason, error.attempts, deps.now());
@@ -376,6 +387,7 @@ export async function extractPages(
       const entry = plan[index];
       if (entry === undefined) return;
       const outcome = await extractOnePage(run, entry, deps, abort.signal);
+      if (outcome.outcome === 'aborted') return;
       outcomes.push(outcome);
       const state = await readRunState(run.importId);
       if (!runIsCurrent(state, run.requestId)) {
