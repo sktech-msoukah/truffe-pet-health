@@ -112,7 +112,11 @@ export const postSubmit = route<ImportPath>(
   async ({ auth, path, event, correlationId }) => {
     try {
       idempotencyKeyOf(event.headers ?? {});
-      const view = await submitImportRoute({ sub: auth.sub, importId: path.importId, correlationId });
+      const view = await submitImportRoute({
+        sub: auth.sub,
+        importId: path.importId,
+        correlationId,
+      });
       return json(200, view, { correlationId, headers: etagHeaders(view.version) });
     } catch (err) {
       const unavailable = unavailableResponse(err, correlationId);

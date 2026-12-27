@@ -291,7 +291,12 @@ export async function createCourse(
     return {
       item: written.item,
       replay: written.replay,
-      course: buildCourseStatus(written.item, undefined, ctx.today, written.replay ? undefined : false),
+      course: buildCourseStatus(
+        written.item,
+        undefined,
+        ctx.today,
+        written.replay ? undefined : false,
+      ),
     };
   }
 

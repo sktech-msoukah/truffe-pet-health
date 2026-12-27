@@ -28,14 +28,28 @@ const types = (): string[] => W.notifications(world).map((n) => String(n.type));
 const names = (...n: W.FixtureName[]): W.FixtureFile[] => n.map(W.fixtureFile);
 
 describe('[SC-007-007] every failure path leaves importsCounted unchanged', () => {
-  const paths: { name: string; run: () => Promise<{ importId: string; expectStatus: string; reason?: string }> }[] = [
+  const paths: {
+    name: string;
+    run: () => Promise<{ importId: string; expectStatus: string; reason?: string }>;
+  }[] = [
     {
       name: 'every file infected (malware_detected)',
       run: async () => {
-        const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png'));
+        const created = await W.createImport(
+          names('passport-legacy-rabies.png', 'stamped-batch.png'),
+        );
         for (let i = 0; i < 2; i += 1) {
           const v = W.uploadFile(world, W.SUB, created, i);
-          await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[i]!, v, 'infected', 'Win.Test.EICAR_HDB-1'));
+          await W.deliverScan(
+            W.scanEvent(
+              W.SUB,
+              created.importId,
+              created.fileIds[i]!,
+              v,
+              'infected',
+              'Win.Test.EICAR_HDB-1',
+            ),
+          );
         }
         await W.submit(created.importId);
         await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });
@@ -45,12 +59,27 @@ describe('[SC-007-007] every failure path leaves importsCounted unchanged', () =
     {
       name: 'a scanner error and an encrypted PDF',
       run: async () => {
-        const created = await W.createImport(names('passport-legacy-rabies.png', 'prescription-2p.pdf'));
+        const created = await W.createImport(
+          names('passport-legacy-rabies.png', 'prescription-2p.pdf'),
+        );
         const v0 = W.uploadFile(world, W.SUB, created, 0);
         const v1 = W.uploadFile(world, W.SUB, created, 1);
         await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[0]!, v0, 'error'));
-        await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[1]!, v1, 'infected', 'Heuristics.Encrypted.PDF'));
-        expect(W.importItems(world, created.importId, 'FILE#').map((f) => f.reason).sort()).toEqual(['password_protected', 'scan_failed']);
+        await W.deliverScan(
+          W.scanEvent(
+            W.SUB,
+            created.importId,
+            created.fileIds[1]!,
+            v1,
+            'infected',
+            'Heuristics.Encrypted.PDF',
+          ),
+        );
+        expect(
+          W.importItems(world, created.importId, 'FILE#')
+            .map((f) => f.reason)
+            .sort(),
+        ).toEqual(['password_protected', 'scan_failed']);
         await W.submit(created.importId);
         await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });
         return { importId: created.importId, expectStatus: 'failed', reason: 'all_files_failed' };
@@ -60,7 +89,13 @@ describe('[SC-007-007] every failure path leaves importsCounted unchanged', () =
       name: 'a file that is not an image or a PDF (unsupported or corrupted)',
       run: async () => {
         const created = await W.createImport(names('passport-legacy-rabies.png'));
-        const v = W.uploadFile(world, W.SUB, created, 0, Buffer.from('this is not an image at all, just text '.repeat(10)));
+        const v = W.uploadFile(
+          world,
+          W.SUB,
+          created,
+          0,
+          Buffer.from('this is not an image at all, just text '.repeat(10)),
+        );
         await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[0]!, v));
         expect(String(W.importItems(world, created.importId, 'FILE#')[0]!.status)).toBe('failed');
         await W.submit(created.importId);
@@ -83,16 +118,23 @@ describe('[SC-007-007] every failure path leaves importsCounted unchanged', () =
       run: async () => {
         const created = await W.importToReview(world, ['always-unavailable.png']);
         const page = W.pageResults(world, created.importId)[0]!;
-        expect(page).toMatchObject({ outcome: 'failed', failReason: 'ai_unavailable', attempts: 4 });
+        expect(page).toMatchObject({
+          outcome: 'failed',
+          failReason: 'ai_unavailable',
+          attempts: 4,
+        });
         return { importId: created.importId, expectStatus: 'failed', reason: 'all_files_failed' };
       },
     },
     {
       name: 'more than 30 prepared pages in total (too_many_pages)',
       run: async () => {
-        const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png'));
+        const created = await W.createImport(
+          names('passport-legacy-rabies.png', 'stamped-batch.png'),
+        );
         await W.uploadAndScan(world, created);
-        for (const f of W.importItems(world, created.importId, 'FILE#')) world.table.put({ ...f, pages: 16 });
+        for (const f of W.importItems(world, created.importId, 'FILE#'))
+          world.table.put({ ...f, pages: 16 });
         await W.submit(created.importId);
         const counting = W.countingExtractor(W.fakeExtractor());
         await W.runWorker(world, undefined, { extractor: counting });
@@ -107,7 +149,13 @@ describe('[SC-007-007] every failure path leaves importsCounted unchanged', () =
         await W.uploadAndScan(world, created);
         await W.submit(created.importId);
         const view = await W.getView(created.importId);
-        expect((await W.api('DELETE', `/v1/imports/${created.importId}`, { headers: W.ifMatch(view.version) })).statusCode).toBe(204);
+        expect(
+          (
+            await W.api('DELETE', `/v1/imports/${created.importId}`, {
+              headers: W.ifMatch(view.version),
+            })
+          ).statusCode,
+        ).toBe(204);
         const res = await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });
         expect(res.outcome).toBe('not_claimed');
         return { importId: created.importId, expectStatus: 'discarded' };
@@ -133,8 +181,20 @@ describe('[SC-007-007] every failure path leaves importsCounted unchanged', () =
     world.clock.advance(21 * 60_000);
     const view = await W.getView(created.importId);
     expect(view).toMatchObject({ status: 'failed', reason: 'processing_timeout' });
-    expect((await W.api('DELETE', `/v1/imports/${created.importId}`, { headers: W.ifMatch(view.version) })).statusCode).toBe(204);
-    expect((await W.api('DELETE', `/v1/imports/${created.importId}`, { headers: W.ifMatch(view.version) })).statusCode).toBeLessThan(300);
+    expect(
+      (
+        await W.api('DELETE', `/v1/imports/${created.importId}`, {
+          headers: W.ifMatch(view.version),
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect(
+      (
+        await W.api('DELETE', `/v1/imports/${created.importId}`, {
+          headers: W.ifMatch(view.version),
+        })
+      ).statusCode,
+    ).toBeLessThan(300);
     expect(W.quotaOf(world).importsCounted).toBe(0);
   });
 
@@ -143,7 +203,9 @@ describe('[SC-007-007] every failure path leaves importsCounted unchanged', () =
     expect(W.quotaOf(world).importsCounted).toBe(0);
     const healed = W.countingExtractor(W.fakeExtractor());
     // the file now reads fine: the retry re-reserves one import and re-extracts the page
-    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, {
+      headers: W.idem(),
+    });
     expect(retry.statusCode).toBe(200);
     expect(W.quotaOf(world).importsCounted).toBe(1);
     await W.runWorker(world, undefined, { extractor: healed });
@@ -159,23 +221,40 @@ describe('[FR-133] throttled extractor (D8)', () => {
     });
 
   it('[FR-133] throttled twice, the third attempt succeeds: the page is done with attempts 3', async () => {
-    const created = await W.importToReview(world, ['passport-legacy-rabies.png'], { extractor: throttling(2) });
-    expect(W.pageResults(world, created.importId)[0]).toMatchObject({ outcome: 'done', attempts: 3 });
+    const created = await W.importToReview(world, ['passport-legacy-rabies.png'], {
+      extractor: throttling(2),
+    });
+    expect(W.pageResults(world, created.importId)[0]).toMatchObject({
+      outcome: 'done',
+      attempts: 3,
+    });
     expect(W.meta(world, created.importId)!.status).toBe('ready_for_review');
     expect(W.quotaOf(world)).toMatchObject({ importsCounted: 1, importsCommitted: 1 });
   });
 
   it('[FR-133] throttled four times: the page fails ai_unavailable after 4 attempts and the import fails, counter released', async () => {
-    const created = await W.importToReview(world, ['passport-legacy-rabies.png'], { extractor: throttling(99) });
-    expect(W.pageResults(world, created.importId)[0]).toMatchObject({ outcome: 'failed', failReason: 'ai_unavailable', attempts: 4 });
-    expect(W.meta(world, created.importId)).toMatchObject({ status: 'failed', reason: 'all_files_failed' });
+    const created = await W.importToReview(world, ['passport-legacy-rabies.png'], {
+      extractor: throttling(99),
+    });
+    expect(W.pageResults(world, created.importId)[0]).toMatchObject({
+      outcome: 'failed',
+      failReason: 'ai_unavailable',
+      attempts: 4,
+    });
+    expect(W.meta(world, created.importId)).toMatchObject({
+      status: 'failed',
+      reason: 'all_files_failed',
+    });
     expect(W.quotaOf(world).importsCounted).toBe(0);
     expect(types()).toEqual(['import_failed']);
   });
 
   it('[FR-133] a malformed output once is retried once and then read', async () => {
     const created = await W.importToReview(world, ['prompt-injection.png']);
-    expect(W.pageResults(world, created.importId)[0]).toMatchObject({ outcome: 'done', attempts: 2 });
+    expect(W.pageResults(world, created.importId)[0]).toMatchObject({
+      outcome: 'done',
+      attempts: 2,
+    });
   });
 });
 
@@ -184,10 +263,15 @@ describe('[NFR-029] a DynamoDB client that throttles 30 % of the writes', () => 
     '[NFR-029] seed %i: create -> scan -> submit -> worker still completes, counted and committed once, one notification',
     async (seed) => {
       world.throttle(0.3, seed);
-      const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'));
+      const created = await W.createImport(
+        names('passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'),
+      );
       for (let i = 0; i < created.fileIds.length; i += 1) {
         const v = W.uploadFile(world, W.SUB, created, i);
-        await W.deliverScanRetrying(world, W.scanEvent(W.SUB, created.importId, created.fileIds[i]!, v));
+        await W.deliverScanRetrying(
+          world,
+          W.scanEvent(W.SUB, created.importId, created.fileIds[i]!, v),
+        );
       }
       const submitted = await W.submit(created.importId);
       expect(submitted.statusCode).toBe(200);
@@ -197,26 +281,37 @@ describe('[NFR-029] a DynamoDB client that throttles 30 % of the writes', () => 
         guard += 1;
         if (world.workerInvocations.length === 0) {
           world.clock.advance(21 * 60_000);
-          await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+          await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, {
+            headers: W.idem(),
+          });
         }
         const event = world.workerInvocations.shift();
         if (event === undefined) continue;
-        await W.runWorkerWithRetries(world, event, { extractor: W.fakeExtractor() }).catch(() => undefined);
+        await W.runWorkerWithRetries(world, event, { extractor: W.fakeExtractor() }).catch(
+          () => undefined,
+        );
       }
       world.throttle(0);
       expect(world.throttled()).toBeGreaterThan(0);
-      expect(W.meta(world, created.importId)).toMatchObject({ status: 'ready_for_review', quotaCommitted: true });
+      expect(W.meta(world, created.importId)).toMatchObject({
+        status: 'ready_for_review',
+        quotaCommitted: true,
+      });
       expect(W.quotaOf(world)).toMatchObject({ importsCounted: 1, importsCommitted: 1 });
       expect(W.proposals(world, created.importId).length).toBeGreaterThanOrEqual(3);
       expect(types()).toEqual(['import_ready']);
-      expect(W.importItems(world, created.importId, 'FILE#').every((f) => f.status === 'done')).toBe(true);
+      expect(
+        W.importItems(world, created.importId, 'FILE#').every((f) => f.status === 'done'),
+      ).toBe(true);
     },
   );
 });
 
 describe('[FR-133] stale import, derived timeout, retry (CL-26, D20)', () => {
   it('[FR-133] a worker that dies mid-run goes stale; retry re-extracts only the pages without a checkpoint', async () => {
-    const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'));
+    const created = await W.createImport(
+      names('passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'),
+    );
     await W.uploadAndScan(world, created);
     await W.submit(created.importId);
     let puts = 0;
@@ -227,7 +322,10 @@ describe('[FR-133] stale import, derived timeout, retry (CL-26, D20)', () => {
       },
     );
     await expect(
-      W.runWorker(world, undefined, { extractor: W.fakeExtractor(), env: { IMPORT_PAGE_CONCURRENCY: '1' } }),
+      W.runWorker(world, undefined, {
+        extractor: W.fakeExtractor(),
+        env: { IMPORT_PAGE_CONCURRENCY: '1' },
+      }),
     ).rejects.toThrow('import worker failed');
     expect(W.pageResults(world, created.importId)).toHaveLength(1);
 
@@ -242,7 +340,9 @@ describe('[FR-133] stale import, derived timeout, retry (CL-26, D20)', () => {
     expect(JSON.stringify(W.meta(world, created.importId))).toBe(before);
     expect(W.meta(world, created.importId)!.status).toBe('processing'); // stored status untouched
 
-    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, {
+      headers: W.idem(),
+    });
     expect(retry.statusCode).toBe(200);
     expect(world.workerInvocations).toEqual([{ importId: created.importId, continuation: 0 }]);
     expect(W.quotaOf(world).importsCounted).toBe(1);
@@ -271,7 +371,9 @@ describe('[FR-133] stale import, derived timeout, retry (CL-26, D20)', () => {
     expect((await W.getView(created.importId)).actions).toEqual(['review', 'retry', 'discard']);
 
     healed = true;
-    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, {
+      headers: W.idem(),
+    });
     expect(retry.statusCode).toBe(200);
     expect(W.quotaOf(world)).toMatchObject({ importsCounted: 1, importsCommitted: 1 }); // not reserved again
     const before = mixed.calls.length;
@@ -285,7 +387,9 @@ describe('[FR-133] stale import, derived timeout, retry (CL-26, D20)', () => {
 
 describe('[FR-133] a file whose preparation never completes (CR-007-01, CL-04, CL-26)', () => {
   const fileState = (created: W.CreatedImport, index: number): unknown[] => {
-    const f = W.importItems(world, created.importId, 'FILE#').find((x) => x.SK === `FILE#${created.fileIds[index]!}`)!;
+    const f = W.importItems(world, created.importId, 'FILE#').find(
+      (x) => x.SK === `FILE#${created.fileIds[index]!}`,
+    )!;
     return [f.status, f.reason];
   };
 
@@ -300,8 +404,13 @@ describe('[FR-133] a file whose preparation never completes (CR-007-01, CL-04, C
     expect(W.quotaOf(world).importsCounted).toBe(1);
 
     world.clock.advance(21 * 60_000);
-    expect(await W.getView(created.importId)).toMatchObject({ status: 'failed', reason: 'processing_timeout' });
-    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    expect(await W.getView(created.importId)).toMatchObject({
+      status: 'failed',
+      reason: 'processing_timeout',
+    });
+    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, {
+      headers: W.idem(),
+    });
     expect(retry.statusCode).toBe(200);
     expect(W.meta(world, created.importId)).toMatchObject({ filesPending: 0 });
     expect(fileState(created, 0)).toEqual(['queued', undefined]);
@@ -326,7 +435,9 @@ describe('[FR-133] a file whose preparation never completes (CR-007-01, CL-04, C
     expect(W.quotaOf(world).importsCounted).toBe(1);
 
     world.clock.advance(21 * 60_000);
-    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, {
+      headers: W.idem(),
+    });
     expect(retry.statusCode).toBe(200);
     expect(world.workerInvocations).toHaveLength(1);
     const res = await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });
@@ -347,7 +458,9 @@ describe('[FR-133] a file whose preparation never completes (CR-007-01, CL-04, C
     await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[1]!, v1));
     expect(W.meta(world, created.importId)).toMatchObject({ filesPending: 0 });
     expect(fileState(created, 1)).toEqual(['failed', 'upload_missing']);
-    const again = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    const again = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, {
+      headers: W.idem(),
+    });
     expect(again.statusCode).toBe(200); // CR-007-14: still queued, answers the view
     expect(world.workerInvocations).toHaveLength(1);
   });
@@ -355,7 +468,9 @@ describe('[FR-133] a file whose preparation never completes (CR-007-01, CL-04, C
 
 describe('[FR-134] discard while processing (CL-25)', () => {
   it('[FR-134] the run stops, the checkpoints and proposals are deleted, the reservation is released, nothing is notified', async () => {
-    const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'));
+    const created = await W.createImport(
+      names('passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'),
+    );
     await W.uploadAndScan(world, created);
     await W.submit(created.importId);
     const view = await W.getView(created.importId);
@@ -364,13 +479,21 @@ describe('[FR-134] discard while processing (CL-25)', () => {
     world.before(
       (c) => W.putsPage(c) && (puts += 1) === 2,
       async () => {
-        discarded = await W.api('DELETE', `/v1/imports/${created.importId}`, { headers: W.ifMatch(view.version) });
+        discarded = await W.api('DELETE', `/v1/imports/${created.importId}`, {
+          headers: W.ifMatch(view.version),
+        });
       },
     );
-    const res = await W.runWorker(world, undefined, { extractor: W.fakeExtractor(), env: { IMPORT_PAGE_CONCURRENCY: '1' } });
+    const res = await W.runWorker(world, undefined, {
+      extractor: W.fakeExtractor(),
+      env: { IMPORT_PAGE_CONCURRENCY: '1' },
+    });
     expect(discarded?.statusCode).toBe(204);
     expect(res).toEqual({ outcome: 'stopped', reason: 'discarded' });
-    expect(W.meta(world, created.importId)).toMatchObject({ status: 'discarded', discardStep: 'done' });
+    expect(W.meta(world, created.importId)).toMatchObject({
+      status: 'discarded',
+      discardStep: 'done',
+    });
     expect(W.importItems(world, created.importId).map((i) => i.SK)).toEqual(['META']);
     expect(world.s3.keys('imports/')).toEqual([]);
     expect(world.s3.keys('uploads/')).toEqual([]);
@@ -378,7 +501,11 @@ describe('[FR-134] discard while processing (CL-25)', () => {
     expect(types()).toEqual([]);
     expect((await W.api('GET', `/v1/imports/${created.importId}`)).statusCode).toBe(404);
     // a continuation of the discarded import claims nothing
-    const again = await W.runWorker(world, { importId: created.importId, continuation: 0 }, { extractor: W.fakeExtractor() });
+    const again = await W.runWorker(
+      world,
+      { importId: created.importId, continuation: 0 },
+      { extractor: W.fakeExtractor() },
+    );
     expect(again.outcome).toBe('not_claimed');
   });
 
@@ -391,7 +518,9 @@ describe('[FR-134] discard while processing (CL-25)', () => {
     world.before(
       (c) => c.kind === 'BatchWrite' && JSON.stringify(c.input).includes('PROP#'),
       async () => {
-        discarded = await W.api('DELETE', `/v1/imports/${created.importId}`, { headers: W.ifMatch(view.version) });
+        discarded = await W.api('DELETE', `/v1/imports/${created.importId}`, {
+          headers: W.ifMatch(view.version),
+        });
       },
     );
     const res = await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });

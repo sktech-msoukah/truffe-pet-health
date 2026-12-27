@@ -28,7 +28,9 @@ import { proposalIdOf } from './repository.ts';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 export type Decision = 'undecided' | 'accepted' | 'rejected';
 export const decisionOf = (p: PlainItem): Decision =>
@@ -45,7 +47,8 @@ export const assignmentOf = (
   group: Record<string, unknown> | undefined,
 ): { kind: 'pet'; petId: string } | { kind: 'new_pet' } | undefined => {
   const a = rec(group?.assignment);
-  if (a?.kind === 'pet' && str(a.petId) !== undefined) return { kind: 'pet', petId: String(a.petId) };
+  if (a?.kind === 'pet' && str(a.petId) !== undefined)
+    return { kind: 'pet', petId: String(a.petId) };
   if (a?.kind === 'new_pet') return { kind: 'new_pet' };
   return undefined;
 };
@@ -71,7 +74,9 @@ export interface GroupGaps {
 }
 
 export function groupGaps(meta: PlainItem, proposals: readonly PlainItem[]): GroupGaps {
-  const accepted = new Set(proposals.filter((p) => decisionOf(p) === 'accepted').map((p) => String(p.groupId)));
+  const accepted = new Set(
+    proposals.filter((p) => decisionOf(p) === 'accepted').map((p) => String(p.groupId)),
+  );
   let unassignedGroups = 0;
   let unresolvedMismatches = 0;
   for (const g of groupsOf(meta)) {
@@ -88,7 +93,10 @@ export function groupGaps(meta: PlainItem, proposals: readonly PlainItem[]): Gro
 // ---------------------------------------------------------------------------
 
 /** The pet a group's records go to before the confirm creates anything (R-14 order, without a created pet). */
-export const groupPetId = (meta: PlainItem, group: Record<string, unknown> | undefined): string | undefined => {
+export const groupPetId = (
+  meta: PlainItem,
+  group: Record<string, unknown> | undefined,
+): string | undefined => {
   const assigned = assignmentOf(group);
   if (assigned?.kind === 'pet') return assigned.petId;
   if (assigned?.kind === 'new_pet') return undefined;
@@ -171,10 +179,19 @@ export function toProposalView(p: PlainItem, issues: readonly ValidationIssue[])
   for (const name of names) {
     const f = rec(stored[name]);
     const isEdited = Object.hasOwn(edited, name);
-    const editedValue = isEdited && typeof edited[name] === 'string' && String(edited[name]).trim() !== '' ? String(edited[name]) : undefined;
-    const sources = Array.isArray(f?.sources) ? (f.sources as ProposalField['sources']).slice(0, 10) : [];
+    const editedValue =
+      isEdited && typeof edited[name] === 'string' && String(edited[name]).trim() !== ''
+        ? String(edited[name])
+        : undefined;
+    const sources = Array.isArray(f?.sources)
+      ? (f.sources as ProposalField['sources']).slice(0, 10)
+      : [];
     const field: Record<string, unknown> = {
-      status: isEdited ? (editedValue === undefined ? 'not_found' : 'found') : (f?.status ?? 'not_found'),
+      status: isEdited
+        ? editedValue === undefined
+          ? 'not_found'
+          : 'found'
+        : (f?.status ?? 'not_found'),
       sources,
       requiresAck: flagged.has(name),
       acknowledged: isAcknowledged(name, acknowledged, edited),
@@ -203,15 +220,24 @@ export function toProposalView(p: PlainItem, issues: readonly ValidationIssue[])
   const vm = rec(p.vetMatch);
   if (vm !== undefined) {
     const out: Record<string, unknown> = { kind: vm.kind };
-    if (Array.isArray(vm.contactIds) && vm.contactIds.length > 0) out.contactIds = (vm.contactIds as unknown[]).slice(0, 5);
+    if (Array.isArray(vm.contactIds) && vm.contactIds.length > 0)
+      out.contactIds = (vm.contactIds as unknown[]).slice(0, 5);
     if (vm.chosenContactId !== undefined) out.chosenContactId = vm.chosenContactId;
     if (typeof vm.createContact === 'boolean') out.createContact = vm.createContact;
     view.vetMatch = out;
   }
   view.canAccept =
-    decisionOf(p) === 'undecided' && issues.length === 0 && [...flagged].every((n) => isAcknowledged(n, acknowledged, edited));
+    decisionOf(p) === 'undecided' &&
+    issues.length === 0 &&
+    [...flagged].every((n) => isAcknowledged(n, acknowledged, edited));
   const result: Record<string, unknown> = {};
-  for (const key of ['createdRecordId', 'mergedInto', 'createdPetId', 'createdContactId', 'skippedReason'] as const) {
+  for (const key of [
+    'createdRecordId',
+    'mergedInto',
+    'createdPetId',
+    'createdContactId',
+    'skippedReason',
+  ] as const) {
     if (str(p[key]) !== undefined) result[key] = p[key];
   }
   if (Object.keys(result).length > 0) view.result = result;
@@ -219,12 +245,19 @@ export function toProposalView(p: PlainItem, issues: readonly ValidationIssue[])
 }
 
 /** `ReviewPage[]` of the stored `PAGE#` checkpoints; sizes come from the `FILE#` items. */
-export function toReviewPages(pages: readonly PlainItem[], files: readonly PlainItem[]): ReviewPage[] {
-  const sizes = new Map<string, unknown>(files.map((f) => [String(f.SK).replace(/^FILE#/, ''), f.pageSizes]));
+export function toReviewPages(
+  pages: readonly PlainItem[],
+  files: readonly PlainItem[],
+): ReviewPage[] {
+  const sizes = new Map<string, unknown>(
+    files.map((f) => [String(f.SK).replace(/^FILE#/, ''), f.pageSizes]),
+  );
   return pages
     .map((p): ReviewPage => {
       const page = Number(p.page);
-      const size = (Array.isArray(sizes.get(String(p.fileId))) ? (sizes.get(String(p.fileId)) as unknown[]) : [])[page - 1];
+      const size = (
+        Array.isArray(sizes.get(String(p.fileId))) ? (sizes.get(String(p.fileId)) as unknown[]) : []
+      )[page - 1];
       const out: Record<string, unknown> = {
         fileId: String(p.fileId),
         page,
@@ -253,9 +286,12 @@ export function summaryOf(
   let unacknowledgedFlags = 0;
   let acceptable = true;
   for (const p of undecided) {
-    const flags = flaggedFields(p).filter((n) => !isAcknowledged(n, acknowledgedOf(p), editedOf(p)));
+    const flags = flaggedFields(p).filter(
+      (n) => !isAcknowledged(n, acknowledgedOf(p), editedOf(p)),
+    );
     unacknowledgedFlags += flags.length;
-    if (flags.length > 0 || (issuesByProposal.get(proposalIdOf(p))?.length ?? 0) > 0) acceptable = false;
+    if (flags.length > 0 || (issuesByProposal.get(proposalIdOf(p))?.length ?? 0) > 0)
+      acceptable = false;
   }
   const gaps = groupGaps(meta, proposals);
   const acceptedInvalid = proposals.some(

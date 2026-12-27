@@ -52,7 +52,9 @@ export const readOnlyReasonOf = (status: unknown): string =>
 const MAX_QUERY_PAGES = 5;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 const assignmentOf = (group: Group): Assignment | undefined => {
   const a = rec(group.assignment);
@@ -146,7 +148,10 @@ async function refreshGroupDuplicates(
           ...(dup !== undefined && { duplicateOf: dup, duplicateAction: 'skip' }),
           ...(decided && { decision: 'undecided' }),
         },
-        remove: [...(dup === undefined ? ['duplicateOf', 'duplicateAction'] : []), ...(decided ? ['decidedAt'] : [])],
+        remove: [
+          ...(dup === undefined ? ['duplicateOf', 'duplicateAction'] : []),
+          ...(decided ? ['decidedAt'] : []),
+        ],
       });
       if (result.outcome === 'updated') {
         changed += 1;
@@ -175,7 +180,8 @@ export async function patchImport(input: PatchImportInput): Promise<ImportView> 
   if (!(PATCHABLE_STATUSES as readonly unknown[]).includes(meta.status)) {
     throw new ResourceReadOnlyError({ details: { reason: readOnlyReasonOf(meta.status) } });
   }
-  if (Number(meta.version) !== input.expectedVersion) throw await importConflict(sub, importId, now);
+  if (Number(meta.version) !== input.expectedVersion)
+    throw await importConflict(sub, importId, now);
 
   const issues: ValidationIssue[] = [];
   const groups: Group[] = (Array.isArray(meta.groups) ? meta.groups : []).map((g) => ({
@@ -240,7 +246,9 @@ export async function patchImport(input: PatchImportInput): Promise<ImportView> 
     for (const r of reassigned) {
       const group = groups[r.index]!;
       // CR-007-24: a written proposal's decision is final
-      const own = proposals.filter((p) => p.groupId === group.groupId && p.confirmState === undefined);
+      const own = proposals.filter(
+        (p) => p.groupId === group.groupId && p.confirmState === undefined,
+      );
       if (own.length === 0) continue;
       let candidates: DuplicateCandidate[] = [];
       if (r.after.kind === 'pet') {
@@ -266,7 +274,9 @@ export async function patchImport(input: PatchImportInput): Promise<ImportView> 
   if (result.outcome === 'not_found') throw await importConflict(sub, importId, now);
   if (result.outcome === 'conflict') {
     if (!(PATCHABLE_STATUSES as readonly unknown[]).includes(result.current.status)) {
-      throw new ResourceReadOnlyError({ details: { reason: readOnlyReasonOf(result.current.status) } });
+      throw new ResourceReadOnlyError({
+        details: { reason: readOnlyReasonOf(result.current.status) },
+      });
     }
     throw await importConflict(sub, importId, now);
   }

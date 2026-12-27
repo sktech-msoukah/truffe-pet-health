@@ -1190,13 +1190,20 @@ describe('[FR-133] CR-007-01 failStaleFile and CR-007-06 abortConfirm', () => {
     expect(await failStaleFile(IMPORT, F1, NOW)).toBe(true);
     const items = txItems();
     expect(items).toHaveLength(2);
-    expect(items[0]!.Update.ExpressionAttributeValues).toMatchObject({ ':failed': 'failed', ':reason': 'upload_missing' });
+    expect(items[0]!.Update.ExpressionAttributeValues).toMatchObject({
+      ':failed': 'failed',
+      ':reason': 'upload_missing',
+    });
     expect(items[0]!.Update.ConditionExpression).toContain('#checkingAt < :stale'); // CR-007-19
-    expect(items[0]!.Update.ExpressionAttributeValues[':stale']).toBe(new Date(NOW.getTime() - 150_000).toISOString());
+    expect(items[0]!.Update.ExpressionAttributeValues[':stale']).toBe(
+      new Date(NOW.getTime() - 150_000).toISOString(),
+    );
     expect(items[1]!.Update.UpdateExpression).toBe('ADD #filesPending :minusOne');
     expect(items[1]!.Update.ConditionExpression).toContain('#filesPending > :zero');
     expect(items[1]!.Update.ExpressionAttributeValues[':queued']).toBe('queued');
-    ddb.on(TransactWriteCommand).rejects(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
     expect(await failStaleFile(IMPORT, F1, NOW)).toBe(false);
   });
 
@@ -1210,10 +1217,22 @@ describe('[FR-133] CR-007-01 failStaleFile and CR-007-06 abortConfirm', () => {
     expect(input.UpdateExpression).not.toContain('#partial');
     // R-33: restores the pre-confirm status and marks a partly written import
     ddb.on(UpdateCommand).resolves({});
-    await abortConfirm({ sub: SUB, importId: IMPORT, now: NOW, restoreTo: 'partially_completed', partial: true });
+    await abortConfirm({
+      sub: SUB,
+      importId: IMPORT,
+      now: NOW,
+      restoreTo: 'partially_completed',
+      partial: true,
+    });
     const second = ddb.commandCalls(UpdateCommand)[1]!.args[0].input;
-    expect(second.ExpressionAttributeValues).toMatchObject({ ':ready': 'partially_completed', ':true': true });
-    expect(second.ExpressionAttributeNames).toMatchObject({ '#partial': 'partialConfirm', '#exp': 'expiresAt' });
+    expect(second.ExpressionAttributeValues).toMatchObject({
+      ':ready': 'partially_completed',
+      ':true': true,
+    });
+    expect(second.ExpressionAttributeNames).toMatchObject({
+      '#partial': 'partialConfirm',
+      '#exp': 'expiresAt',
+    });
     expect(second.UpdateExpression).toContain('REMOVE #progress, #exp'); // CR-007-25: never TTL-deleted
     expect(input.UpdateExpression).not.toContain('#exp');
     ddb.on(UpdateCommand).rejects(conditionFailedError());

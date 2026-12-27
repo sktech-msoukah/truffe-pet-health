@@ -33,90 +33,50 @@
                         "status": "found",
                         "value": "Vaxirab Demo",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.111,
-                          0.673,
-                          0.144
-                        ],
+                        "box": [0.413, 0.111, 0.673, 0.144],
                         "unexpectedFieldKey": true
                       },
                       "manufacturer": {
                         "status": "found",
                         "value": "Demolab",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.176,
-                          0.564,
-                          0.209
-                        ]
+                        "box": [0.413, 0.176, 0.564, 0.209]
                       },
                       "batch": {
                         "status": "found",
                         "value": "DEMO-RB-0001",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.242,
-                          0.673,
-                          0.275
-                        ]
+                        "box": [0.413, 0.242, 0.673, 0.275]
                       },
                       "date": {
                         "status": "found",
                         "value": "10.05.2024",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.307,
-                          0.63,
-                          0.34
-                        ]
+                        "box": [0.413, 0.307, 0.63, 0.34]
                       },
                       "validFrom": {
                         "status": "found",
                         "value": "10.05.2024",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.373,
-                          0.63,
-                          0.405
-                        ]
+                        "box": [0.413, 0.373, 0.63, 0.405]
                       },
                       "validUntil": {
                         "status": "found",
                         "value": "09.05.2027",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.438,
-                          0.63,
-                          0.471
-                        ]
+                        "box": [0.413, 0.438, 0.63, 0.471]
                       },
                       "vetName": {
                         "status": "found",
                         "value": "Dr. Demo Veterinarian",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.504,
-                          0.868,
-                          0.536
-                        ]
+                        "box": [0.413, 0.504, 0.868, 0.536]
                       },
                       "clinicName": {
                         "status": "found",
                         "value": "Demo Vet Clinic",
                         "confidence": "high",
-                        "box": [
-                          0.413,
-                          0.569,
-                          0.738,
-                          0.602
-                        ]
+                        "box": [0.413, 0.569, 0.738, 0.602]
                       },
                       "notInAllowList": {
                         "status": "found",

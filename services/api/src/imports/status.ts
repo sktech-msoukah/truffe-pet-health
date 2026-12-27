@@ -122,7 +122,10 @@ export function importActions(state: ImportState, options: ActionOptions = {}): 
     default:
       break;
   }
-  if (!(IMPORT_NO_DISCARD_STATUSES as readonly string[]).includes(state.status) && options.partialConfirm !== true) {
+  if (
+    !(IMPORT_NO_DISCARD_STATUSES as readonly string[]).includes(state.status) &&
+    options.partialConfirm !== true
+  ) {
     if (state.status !== 'discarded') out.push('discard');
   }
   return out;

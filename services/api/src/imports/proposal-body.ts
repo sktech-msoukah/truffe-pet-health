@@ -26,15 +26,14 @@ import type { Species } from '@truffe-pet-health/shared/pets/species';
 import { daysBetween } from '@truffe-pet-health/shared/time/zone';
 import { collectIssues, createAttributes, isFieldCategory } from '../records/fields.ts';
 import type { PlainItem } from '../platform/ddb-errors.ts';
-import {
-  toValidationIssues,
-  type ValidationIssue,
-} from '../platform/middleware/validate.ts';
+import { toValidationIssues, type ValidationIssue } from '../platform/middleware/validate.ts';
 import { normaliseIdNumber } from '@truffe-pet-health/shared/model/keys';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 /** Fields the mapping adds to a proposal (CL-16): they can be acknowledged and edited like extracted ones. */
 const SYNTHETIC_FIELDS: Readonly<Partial<Record<ItemKind, readonly string[]>>> = {
@@ -61,7 +60,9 @@ export const kindOf = (p: PlainItem): ItemKind => String(p.recordType) as ItemKi
 
 export const editedOf = (p: PlainItem): Record<string, unknown> => rec(p.edited) ?? {};
 export const acknowledgedOf = (p: PlainItem): string[] =>
-  Array.isArray(p.acknowledged) ? (p.acknowledged as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+  Array.isArray(p.acknowledged)
+    ? (p.acknowledged as unknown[]).filter((x): x is string => typeof x === 'string')
+    : [];
 
 /** The owner's edit (an empty edit clears the value), else the extracted value when it was found. */
 export function effective(p: PlainItem, name: string): string | undefined {
@@ -108,7 +109,11 @@ export function pendingFlags(p: PlainItem): string[] {
 // ---------------------------------------------------------------------------
 
 const fold = (text: string): string =>
-  text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z]+/g, '');
+  text
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z]+/g, '');
 
 const SPECIES_TEXT: Readonly<Record<string, Species>> = {
   dog: 'dog',
@@ -137,7 +142,8 @@ export function mapSex(text: string | undefined): 'male' | 'female' | undefined 
   if (text === undefined) return undefined;
   const t = fold(text);
   if (['m', 'male', 'mal', 'masculin', 'macho', 'maschio', 'rude'].includes(t)) return 'male';
-  if (['f', 'female', 'femelle', 'feminin', 'hembra', 'femmina', 'teef'].includes(t)) return 'female';
+  if (['f', 'female', 'femelle', 'feminin', 'hembra', 'femmina', 'teef'].includes(t))
+    return 'female';
   return undefined;
 }
 
@@ -242,7 +248,14 @@ const ADMINISTERED_TEXT: Readonly<Record<string, 'owner' | 'vet'>> = {
   proprietaire: 'owner',
 };
 
-const ONGOING_TEXT = new Set(['ongoing', 'encours', 'encontinu', 'continu', 'indefinite', 'indefini']);
+const ONGOING_TEXT = new Set([
+  'ongoing',
+  'encours',
+  'encontinu',
+  'continu',
+  'indefinite',
+  'indefini',
+]);
 
 export interface MappedBody {
   /** The 005 `RecordCreate` input (unvalidated), or undefined for a proposal that writes no record. */
@@ -251,7 +264,10 @@ export interface MappedBody {
   issues: ValidationIssue[];
 }
 
-const fieldIssue = (name: string, code: string): ValidationIssue => ({ path: ['fields', name], code });
+const fieldIssue = (name: string, code: string): ValidationIssue => ({
+  path: ['fields', name],
+  code,
+});
 
 /** The 005 create body of a record proposal, mapped per CL-16. `vetContactId` comes from the vet contact choice. */
 export function mapRecordBody(p: PlainItem, vetContactId?: string): MappedBody {
@@ -411,7 +427,8 @@ export function validateRecordProposal(
       const key = String(issue.path[1] ?? '');
       const name = BODY_FIELD_TO_PROPOSAL_FIELD[key] ?? key;
       const already = issues.some((i) => i.path[1] === name);
-      if (!already) issues.push({ path: ['fields', name, ...issue.path.slice(2)], code: issue.code });
+      if (!already)
+        issues.push({ path: ['fields', name, ...issue.path.slice(2)], code: issue.code });
     }
     return issues;
   }
@@ -423,7 +440,10 @@ export function validateRecordProposal(
     ) {
       issues.push(fieldIssue('date', 'out_of_range'));
     }
-    if (body.end.type === 'until' && daysBetween(body.start, body.end.date) >= RECORD_LIMITS.courseDaysMax) {
+    if (
+      body.end.type === 'until' &&
+      daysBetween(body.start, body.end.date) >= RECORD_LIMITS.courseDaysMax
+    ) {
       issues.push(fieldIssue('durationText', 'out_of_range'));
     }
     return issues;
@@ -431,31 +451,46 @@ export function validateRecordProposal(
   if (ctx.species !== undefined && isFieldCategory(body.category) && 'date' in body) {
     const field = { species: ctx.species, today: ctx.today, timeZone: ctx.timeZone };
     const attributes = createAttributes(body.category, body, field);
-    for (const issue of collectIssues({ category: body.category, date: body.date, ...attributes }, field)) {
+    for (const issue of collectIssues(
+      { category: body.category, date: body.date, ...attributes },
+      field,
+    )) {
       const key = String(issue.path[issue.path[0] === 'body' ? 1 : 0] ?? '');
       const name = BODY_FIELD_TO_PROPOSAL_FIELD[key] ?? key;
-      if (!issues.some((i) => i.path[1] === name)) issues.push({ path: ['fields', name], code: issue.code });
+      if (!issues.some((i) => i.path[1] === name))
+        issues.push({ path: ['fields', name], code: issue.code });
     }
   }
   return issues;
 }
 
 /** Validation of an identification proposal: a new pet needs a name and a species; every present value must be usable. */
-export function validateIdentificationProposal(p: PlainItem, ctx: ValidationContext): ValidationIssue[] {
+export function validateIdentificationProposal(
+  p: PlainItem,
+  ctx: ValidationContext,
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const values = petValuesOf(p);
   const speciesText = effective(p, 'species');
   const sexText = effective(p, 'sex');
-  if (speciesText !== undefined && values.species === undefined) issues.push(fieldIssue('species', 'invalid_species'));
-  if (sexText !== undefined && values.sex === undefined) issues.push(fieldIssue('sex', 'invalid_value'));
+  if (speciesText !== undefined && values.species === undefined)
+    issues.push(fieldIssue('species', 'invalid_species'));
+  if (sexText !== undefined && values.sex === undefined)
+    issues.push(fieldIssue('sex', 'invalid_value'));
   const number = effective(p, 'identificationNumber');
   if (number !== undefined) {
-    if (values.identification === undefined) issues.push(fieldIssue('identificationNumber', 'invalid_format'));
+    if (values.identification === undefined)
+      issues.push(fieldIssue('identificationNumber', 'invalid_format'));
     else {
       const parsed = IdentificationInputSchema.safeParse(values.identification);
       if (!parsed.success) {
         for (const i of toValidationIssues('body', parsed.error.issues)) {
-          issues.push(fieldIssue(i.path[1] === 'number' ? 'identificationNumber' : 'implantationDate', i.code));
+          issues.push(
+            fieldIssue(
+              i.path[1] === 'number' ? 'identificationNumber' : 'implantationDate',
+              i.code,
+            ),
+          );
         }
       } else if (values.normalisedNumber === undefined) {
         issues.push(fieldIssue('identificationNumber', 'invalid_format'));

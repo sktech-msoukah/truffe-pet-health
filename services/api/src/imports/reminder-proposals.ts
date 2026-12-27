@@ -9,7 +9,12 @@
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { DEFAULT_NOTIFY_PREFERENCES } from '@truffe-pet-health/shared/api/account';
-import { DEFAULT_LANG, isSupportedLang, resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import {
+  DEFAULT_LANG,
+  isSupportedLang,
+  resources,
+  type SupportedLang,
+} from '@truffe-pet-health/shared/i18n';
 import type { ReminderProposalView } from '@truffe-pet-health/shared/api/imports';
 import { parseInterval, type ParsedInterval } from '@truffe-pet-health/shared/imports/interval';
 import {
@@ -187,7 +192,9 @@ const validZone = (v: unknown): v is string => {
 export const cleanLeads = (leads: readonly unknown[]): number[] =>
   [
     ...new Set(
-      leads.filter((n): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 365),
+      leads.filter(
+        (n): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 365,
+      ),
     ),
   ]
     .sort((a, b) => b - a)
@@ -203,7 +210,8 @@ async function readOwnerPlanning(sub: string): Promise<OwnerPlanning> {
       ConsistentRead: true,
     }),
   );
-  const item = out.Item as { timeZone?: unknown; language?: unknown; notify?: { defaultLeadDays?: unknown } } | undefined;
+  const item = out.Item as
+    { timeZone?: unknown; language?: unknown; notify?: { defaultLeadDays?: unknown } } | undefined;
   const stored = item?.notify?.defaultLeadDays;
   const leads = Array.isArray(stored) ? cleanLeads(stored) : [];
   return {
@@ -221,10 +229,12 @@ async function readOwnerPlanning(sub: string): Promise<OwnerPlanning> {
 function confirmedText(proposal: PlainItem, field: string): string | undefined {
   const edited = (proposal.edited as Record<string, unknown> | undefined)?.[field];
   if (typeof edited === 'string') return edited.trim() === '' ? undefined : edited;
-  const f = (proposal.fields as Record<string, { status?: unknown; value?: unknown }> | undefined)?.[
-    field
-  ];
-  return f?.status === 'found' && typeof f.value === 'string' && f.value !== '' ? f.value : undefined;
+  const f = (
+    proposal.fields as Record<string, { status?: unknown; value?: unknown }> | undefined
+  )?.[field];
+  return f?.status === 'found' && typeof f.value === 'string' && f.value !== ''
+    ? f.value
+    : undefined;
 }
 
 interface Derived {
@@ -250,7 +260,9 @@ function petIdOf(
   proposals: readonly PlainItem[],
 ): string {
   const groupId = String(proposal.groupId);
-  const groups = (meta.groups as { groupId?: string; assignment?: { kind?: string; petId?: string } }[] | undefined) ?? [];
+  const groups =
+    (meta.groups as
+      { groupId?: string; assignment?: { kind?: string; petId?: string } }[] | undefined) ?? [];
   const assigned = groups.find((g) => g.groupId === groupId)?.assignment;
   if (assigned?.kind === 'pet' && str(assigned.petId) !== undefined) return assigned.petId!;
   const created = proposals.find((p) => p.groupId === groupId && str(p.createdPetId) !== undefined);
@@ -275,7 +287,8 @@ const valencesTitle = (lang: SupportedLang, record: PlainItem, proposal: PlainIt
   const valences = Array.isArray(record.valences) ? (record.valences as string[]) : [];
   if (valences.includes('rabies')) return titleOf(lang, 'titleRabies');
   const text =
-    confirmedText(proposal, 'valencesText') ?? valences.map((v) => v.replaceAll('_', ' ')).join(', ');
+    confirmedText(proposal, 'valencesText') ??
+    valences.map((v) => v.replaceAll('_', ' ')).join(', ');
   return text === ''
     ? titleOf(lang, 'titleVaccine')
     : titleOf(lang, 'titleBooster', { valences: clip(text, TITLE_MAX - 20) });
@@ -304,7 +317,11 @@ async function deriveOne(
   if (wanted === undefined) return undefined;
   const petId = petIdOf(sub, importId, meta, proposal, proposals);
   const record = await getRecordItem(petId, recordId);
-  if (record?.ownerId !== sub || record.entityType !== 'HealthRecord' || record.category !== wanted) {
+  if (
+    record?.ownerId !== sub ||
+    record.entityType !== 'HealthRecord' ||
+    record.category !== wanted
+  ) {
     return undefined;
   }
   const proposalId = proposalIdOf(proposal);
@@ -312,12 +329,24 @@ async function deriveOne(
 
   if (wanted === 'vaccination') {
     const validUntil = str(record.validUntil);
-    if (validUntil === undefined || validUntil <= today || str(record.reminderSeriesId) !== undefined) {
+    if (
+      validUntil === undefined ||
+      validUntil <= today ||
+      str(record.reminderSeriesId) !== undefined
+    ) {
       return undefined;
     }
     const valences = Array.isArray(record.valences) ? (record.valences as string[]) : [];
-    const leadDays = valences.includes('rabies') ? [...RABIES_BOOSTER_LEADS] : [...planning.defaultLeadDays];
-    const existing = await findEquivalent({ sub, petId, recordId, category: 'vaccination', dueDate: validUntil });
+    const leadDays = valences.includes('rabies')
+      ? [...RABIES_BOOSTER_LEADS]
+      : [...planning.defaultLeadDays];
+    const existing = await findEquivalent({
+      sub,
+      petId,
+      recordId,
+      category: 'vaccination',
+      dueDate: validUntil,
+    });
     return {
       ...base,
       kind: 'booster',
@@ -332,7 +361,11 @@ async function deriveOne(
   if (wanted === 'antiparasitic') {
     const interval = parseInterval(confirmedText(proposal, 'intervalText'));
     const date = str(record.date);
-    if (interval === undefined || date === undefined || str(record.reminderSeriesId) !== undefined) {
+    if (
+      interval === undefined ||
+      date === undefined ||
+      str(record.reminderSeriesId) !== undefined
+    ) {
       return undefined;
     }
     const dueDate = recurrenceAnchor(date, interval);
@@ -340,7 +373,13 @@ async function deriveOne(
     const days = interval.every * RECORD_LIMITS.recurrenceUnitDays[interval.unit];
     const fitting = planning.defaultLeadDays.filter((d) => d < days);
     const product = str(record.product) ?? confirmedText(proposal, 'product');
-    const existing = await findEquivalent({ sub, petId, recordId, category: 'antiparasitic', dueDate });
+    const existing = await findEquivalent({
+      sub,
+      petId,
+      recordId,
+      category: 'antiparasitic',
+      dueDate,
+    });
     return {
       ...base,
       kind: 'recurrence',
@@ -348,7 +387,9 @@ async function deriveOne(
       title:
         product === undefined
           ? titleOf(planning.language, 'titleAntiparasitic')
-          : titleOf(planning.language, 'titleTreatment', { product: clip(product, TITLE_MAX - 20) }),
+          : titleOf(planning.language, 'titleTreatment', {
+              product: clip(product, TITLE_MAX - 20),
+            }),
       dueDate,
       leadDays: fitting.length > 0 ? fitting : [0],
       interval,
@@ -359,7 +400,8 @@ async function deriveOne(
   // Medication course: a complete schedule, still running, whose dose series does not exist yet (D26).
   const schedule = record.schedule as { kind?: unknown } | undefined;
   const medication = str(record.medication);
-  if (schedule === undefined || typeof schedule.kind !== 'string' || medication === undefined) return undefined;
+  if (schedule === undefined || typeof schedule.kind !== 'string' || medication === undefined)
+    return undefined;
   if (str(record.stoppedOn) !== undefined) return undefined;
   const lastDay = str(record.lastDay);
   if (lastDay !== undefined && lastDay < today) return undefined;
@@ -390,7 +432,9 @@ function toItem(sub: string, importId: string, d: Derived, now: Date): PlainItem
     title: d.title,
     dueDate: d.dueDate,
     leadDays: d.leadDays,
-    ...(d.interval === undefined ? {} : { interval: { unit: d.interval.unit, every: d.interval.every } }),
+    ...(d.interval === undefined
+      ? {}
+      : { interval: { unit: d.interval.unit, every: d.interval.every } }),
     ...(d.existing === undefined ? {} : { existing: d.existing }),
     decision: 'undecided',
     version: 1,
@@ -441,7 +485,8 @@ export async function deriveReminderProposals(
 /** `ReminderProposalView` of a stored `RPROP#`. */
 export function toReminderProposalView(item: PlainItem): ReminderProposalView {
   const existing = item.existing as ExistingReminder | undefined;
-  const interval = item.interval as { unit?: 'days' | 'weeks' | 'months'; every?: number } | undefined;
+  const interval = item.interval as
+    { unit?: 'days' | 'weeks' | 'months'; every?: number } | undefined;
   return {
     reminderProposalId: String(item.SK).replace(/^RPROP#/, ''),
     kind: item.kind as Kind,
@@ -454,8 +499,16 @@ export function toReminderProposalView(item: PlainItem): ReminderProposalView {
     ...(interval === undefined ? {} : { interval }),
     ...(existing === undefined
       ? {}
-      : { existing: { seriesId: existing.seriesId, title: existing.title, dueDate: existing.dueDate } }),
+      : {
+          existing: {
+            seriesId: existing.seriesId,
+            title: existing.title,
+            dueDate: existing.dueDate,
+          },
+        }),
     decision: item.decision as 'undecided' | 'accepted' | 'declined',
-    ...(str(item.createdSeriesId) === undefined ? {} : { createdSeriesId: String(item.createdSeriesId) }),
+    ...(str(item.createdSeriesId) === undefined
+      ? {}
+      : { createdSeriesId: String(item.createdSeriesId) }),
   };
 }

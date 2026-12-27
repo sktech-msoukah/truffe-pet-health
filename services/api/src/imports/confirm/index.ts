@@ -56,7 +56,12 @@ import { importConflict } from '../routes/view.ts';
 import { resolveVetContact } from './contacts.ts';
 import { mergeProposalInto } from './merge.ts';
 import { invokeOriginalsJob, recordOrigin } from './origin.ts';
-import { applyIdentification, applyPassport, assertPetCapacity, createPetFromProposal } from './pets.ts';
+import {
+  applyIdentification,
+  applyPassport,
+  assertPetCapacity,
+  createPetFromProposal,
+} from './pets.ts';
 import { saveProposalRecord } from './records.ts';
 
 /** Work budget of one request (CL-23). */
@@ -69,7 +74,9 @@ export const setConfirmBudgetMs = (ms?: number): void => {
 };
 
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
 type UnitKind = 'pet' | 'identification' | 'passport' | 'record' | 'merge' | 'skip';
@@ -114,7 +121,11 @@ export function planUnits(meta: PlainItem, proposals: readonly PlainItem[]): Uni
  * An archived pet answers 409 `pet_not_active`, a deleted or missing one too (the owner reassigns the group), before
  * anything is written and while the import is still `ready_for_review`.
  */
-async function assertPetsUsable(sub: string, meta: PlainItem, accepted: readonly PlainItem[]): Promise<void> {
+async function assertPetsUsable(
+  sub: string,
+  meta: PlainItem,
+  accepted: readonly PlainItem[],
+): Promise<void> {
   const checked = new Set<string>();
   for (const g of groupsOf(meta)) {
     const groupId = String(g.groupId);
@@ -170,12 +181,16 @@ async function preflight(input: {
     if (!accepted.some((p) => p.groupId === groupId)) continue;
     const needsIdentification =
       assignmentOf(g)?.kind === 'new_pet' || rec(g.mismatch)?.resolution === 'confirm_correction';
-    const hasIdentification = accepted.some((p) => p.groupId === groupId && kindOf(p) === 'identification');
+    const hasIdentification = accepted.some(
+      (p) => p.groupId === groupId && kindOf(p) === 'identification',
+    );
     if (needsIdentification && !hasIdentification) {
       issues.push({ path: ['groups', groupId], code: 'identification_required' });
     }
     // R-33: a pet this import already created (an aborted confirm that is run again) is not counted twice
-    const alreadyCreated = proposals.some((p) => p.groupId === groupId && typeof p.createdPetId === 'string');
+    const alreadyCreated = proposals.some(
+      (p) => p.groupId === groupId && typeof p.createdPetId === 'string',
+    );
     if (assignmentOf(g)?.kind === 'new_pet' && hasIdentification && !alreadyCreated) newPets += 1;
   }
   if (issues.length > 0) throw validationFailed(issues);
@@ -184,7 +199,10 @@ async function preflight(input: {
 
   if (input.keepOriginals) {
     const uploaded = input.files.filter((f) => f.source !== 'vault' && f.status === 'done');
-    const requestedBytes = uploaded.reduce((sum, f) => sum + Number(f.sizeBytes ?? f.declaredSize ?? 0), 0);
+    const requestedBytes = uploaded.reduce(
+      (sum, f) => sum + Number(f.sizeBytes ?? f.declaredSize ?? 0),
+      0,
+    );
     if (requestedBytes > 0) {
       const usage = await getStorageUsage(sub);
       if (usage.usedBytes + requestedBytes > usage.quotaBytes) {
@@ -224,7 +242,8 @@ function petIdOf(ctx: RunContext, groupId: string): string {
   if (assigned?.kind === 'pet') return assigned.petId;
   const created = ctx.createdPets.get(groupId);
   if (created !== undefined) return created;
-  if (assigned?.kind === 'new_pet') throw new ConflictError({ details: { reason: 'pet_not_created' } });
+  if (assigned?.kind === 'new_pet')
+    throw new ConflictError({ details: { reason: 'pet_not_created' } });
   const matched = str(group?.matchedPetId);
   if (matched !== undefined) return matched;
   const target = rec(ctx.meta.target);
@@ -252,21 +271,43 @@ async function claim(importId: string, first: PlainItem): Promise<PlainItem | un
   throw new ConflictError({ details: { reason: 'proposal_busy' } });
 }
 
-async function writeUnit(ctx: RunContext, kind: UnitKind, p: PlainItem): Promise<Record<string, unknown>> {
+async function writeUnit(
+  ctx: RunContext,
+  kind: UnitKind,
+  p: PlainItem,
+): Promise<Record<string, unknown>> {
   const groupId = String(p.groupId);
   switch (kind) {
     case 'pet': {
-      const petId = await createPetFromProposal({ sub: ctx.sub, importId: ctx.importId, groupId, proposal: p, now: ctx.now });
+      const petId = await createPetFromProposal({
+        sub: ctx.sub,
+        importId: ctx.importId,
+        groupId,
+        proposal: p,
+        now: ctx.now,
+      });
       ctx.createdPets.set(groupId, petId);
       return { createdPetId: petId };
     }
     case 'identification': {
-      const correction = rec(groupOf(ctx.meta, groupId)?.mismatch)?.resolution === 'confirm_correction';
-      await applyIdentification({ sub: ctx.sub, petId: petIdOf(ctx, groupId), proposal: p, correction, now: ctx.now });
+      const correction =
+        rec(groupOf(ctx.meta, groupId)?.mismatch)?.resolution === 'confirm_correction';
+      await applyIdentification({
+        sub: ctx.sub,
+        petId: petIdOf(ctx, groupId),
+        proposal: p,
+        correction,
+        now: ctx.now,
+      });
       return {};
     }
     case 'passport':
-      await applyPassport({ sub: ctx.sub, petId: petIdOf(ctx, groupId), proposal: p, now: ctx.now });
+      await applyPassport({
+        sub: ctx.sub,
+        petId: petIdOf(ctx, groupId),
+        proposal: p,
+        now: ctx.now,
+      });
       return {};
     case 'skip':
       return { skippedReason: 'duplicate_skipped' };
@@ -281,7 +322,9 @@ async function writeUnit(ctx: RunContext, kind: UnitKind, p: PlainItem): Promise
         correlationId: ctx.correlationId,
       });
       const common = {
-        ...(contact.createdContactId === undefined ? {} : { createdContactId: contact.createdContactId }),
+        ...(contact.createdContactId === undefined
+          ? {}
+          : { createdContactId: contact.createdContactId }),
         ...(contact.skipped === true ? { skippedReason: 'contacts_limit' } : {}),
       };
       if (kind === 'merge') {
@@ -359,7 +402,11 @@ export interface ConfirmOutcome {
 }
 
 /** Starts the originals job; a failure is logged (ids only) and never fails the confirmation (a replay retries it). */
-async function tryInvokeOriginals(sub: string, importId: string, correlationId: string | undefined): Promise<void> {
+async function tryInvokeOriginals(
+  sub: string,
+  importId: string,
+  correlationId: string | undefined,
+): Promise<void> {
   try {
     await invokeOriginalsJob({ kind: 'import-originals', sub, importId });
   } catch (err) {
@@ -393,7 +440,10 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
     }
     return { status: 200, body: resultOf(meta, detail.files, proposals, reminders.length) };
   }
-  if (meta.status !== 'confirming' && !(PATCHABLE_STATUSES as readonly unknown[]).includes(meta.status)) {
+  if (
+    meta.status !== 'confirming' &&
+    !(PATCHABLE_STATUSES as readonly unknown[]).includes(meta.status)
+  ) {
     throw new ResourceReadOnlyError({ details: { reason: 'import_not_ready' } });
   }
   const proposals = (await queryProposals(importId, { now })).sort(bySk);
@@ -416,7 +466,14 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
       meta = patched.item;
       version = Number(meta.version);
     }
-    const started = await startConfirm({ sub, importId, meta, expectedVersion: version, total: units.length, now });
+    const started = await startConfirm({
+      sub,
+      importId,
+      meta,
+      expectedVersion: version,
+      total: units.length,
+      now,
+    });
     if (started.outcome === 'not_found') throw new NotFoundError();
     if (started.outcome === 'conflict') throw await importConflict(sub, importId, now);
   }
@@ -442,7 +499,13 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
     if (unit.proposal.confirmState === 'done') continue;
     if (processed > 0 && Date.now() - startedAt >= budget) {
       await setConfirmProgress(importId, { step: unit.kind, done, total }, now);
-      logger.info('import confirm continues', { event: 'ImportConfirmContinues', correlationId: input.correlationId, importId, done, total });
+      logger.info('import confirm continues', {
+        event: 'ImportConfirmContinues',
+        correlationId: input.correlationId,
+        importId,
+        done,
+        total,
+      });
       return { status: 202, body: { status: 'confirming', progress: { done, total } } };
     }
     const claimed = await claim(importId, unit.proposal);
@@ -453,10 +516,16 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
       } catch (err) {
         // CR-007-06: a permanent failure (pet archived or deleted after the preflight, invalid extracted data) would repeat on
         // every resume and `confirming` has no discard: go back to `ready_for_review` so the owner can fix it and confirm again.
-        if (err instanceof NotFoundError || err instanceof ResourceReadOnlyError || err instanceof ValidationError) {
+        if (
+          err instanceof NotFoundError ||
+          err instanceof ResourceReadOnlyError ||
+          err instanceof ValidationError
+        ) {
           // R-33: back to the status before the confirm; once a unit is written, discard and edits of written proposals are refused
           const pre = meta.status === 'confirming' ? meta.preConfirmStatus : meta.status;
-          const written = (await queryProposals(importId, { now })).some((p) => p.confirmState === 'done');
+          const written = (await queryProposals(importId, { now })).some(
+            (p) => p.confirmState === 'done',
+          );
           await abortConfirm({
             sub,
             importId,

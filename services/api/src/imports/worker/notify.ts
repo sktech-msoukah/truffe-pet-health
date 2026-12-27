@@ -57,11 +57,14 @@ export interface NotifyDeps {
 const defaultGetEmail = async (sub: string): Promise<string | undefined> => {
   const poolId = process.env.USER_POOL_ID;
   if (!poolId) return undefined;
-  const out = await cognitoClient.send(new AdminGetUserCommand({ UserPoolId: poolId, Username: sub }));
+  const out = await cognitoClient.send(
+    new AdminGetUserCommand({ UserPoolId: poolId, Username: sub }),
+  );
   return out.UserAttributes?.find((a) => a.Name === 'email')?.Value;
 };
 
-const defaultSenderConfigured = (): boolean => (process.env.MESSAGING_FROM_EMAIL_PARAM ?? '') !== '';
+const defaultSenderConfigured = (): boolean =>
+  (process.env.MESSAGING_FROM_EMAIL_PARAM ?? '') !== '';
 
 interface ProfileNotify {
   language: 'fr' | 'en';
@@ -78,7 +81,8 @@ async function readProfile(sub: string): Promise<ProfileNotify> {
       ConsistentRead: true,
     }),
   );
-  const item = out.Item as { language?: unknown; notify?: { importReadyEmails?: unknown } } | undefined;
+  const item = out.Item as
+    { language?: unknown; notify?: { importReadyEmails?: unknown } } | undefined;
   return {
     language: item?.language === 'en' ? 'en' : 'fr',
     emails: item?.notify?.importReadyEmails !== false,
@@ -86,7 +90,10 @@ async function readProfile(sub: string): Promise<ProfileNotify> {
 }
 
 /** In-app notification, then the email. Errors are logged by name and swallowed. */
-export async function notifyImportFinished(input: NotifyInput, deps: NotifyDeps = {}): Promise<void> {
+export async function notifyImportFinished(
+  input: NotifyInput,
+  deps: NotifyDeps = {},
+): Promise<void> {
   const spec = NOTIFICATION[input.outcome];
   const at = input.at.toISOString();
   try {
@@ -130,7 +137,11 @@ export async function notifyImportFinished(input: NotifyInput, deps: NotifyDeps 
     await (deps.mailer ?? getMailer()).send({
       to,
       label: spec.template,
-      content: renderImportEmail(spec.template, profile.language, `${base}/app/imports/${input.importId}`),
+      content: renderImportEmail(
+        spec.template,
+        profile.language,
+        `${base}/app/imports/${input.importId}`,
+      ),
     });
   } catch (error) {
     logger.error('ImportEmailFailed', {

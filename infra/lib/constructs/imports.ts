@@ -75,7 +75,10 @@ export const IMPORTS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.POST, path: '/v1/imports/{importId}/accept-remaining' },
   { method: HttpMethod.POST, path: '/v1/imports/{importId}/confirm' },
   { method: HttpMethod.GET, path: '/v1/imports/{importId}/reminder-proposals' },
-  { method: HttpMethod.POST, path: '/v1/imports/{importId}/reminder-proposals/{reminderProposalId}' },
+  {
+    method: HttpMethod.POST,
+    path: '/v1/imports/{importId}/reminder-proposals/{reminderProposalId}',
+  },
 ];
 
 /**
@@ -262,19 +265,29 @@ export class ApiImports extends Construct {
     ]);
     // Presigned POST signer: staging keys of imports only. No tagging (the scan gate forbids tags on put), and never
     // `imports/*`: only doc-processor writes there (R-06).
-    allow(fn, ['s3:PutObject'], [
-      documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/imports/*`),
-    ]);
+    allow(
+      fn,
+      ['s3:PutObject'],
+      [documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/imports/*`)],
+    );
     // Presigned page GETs: import renditions and the vault page renditions of vault sources.
-    allow(fn, ['s3:GetObject'], [
-      documents.arnForObjects(`${DOCUMENT_PREFIXES.imports}*`),
-      documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*/pages/*`),
-    ]);
+    allow(
+      fn,
+      ['s3:GetObject'],
+      [
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.imports}*`),
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*/pages/*`),
+      ],
+    );
     // Discard: DeleteObjects of the deterministic keys of the import (no VersionId: noncurrent copies expire).
-    allow(fn, ['s3:DeleteObject'], [
-      documents.arnForObjects(`${DOCUMENT_PREFIXES.imports}*`),
-      documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/imports/*`),
-    ]);
+    allow(
+      fn,
+      ['s3:DeleteObject'],
+      [
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.imports}*`),
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/imports/*`),
+      ],
+    );
     // Submit lists the staging keys of one import to find uploads that never arrived (R-6, `upload_missing`).
     allow(fn, ['s3:ListBucket'], [documents.bucketArn], {
       StringLike: { 's3:prefix': [`${DOCUMENT_PREFIXES.uploads}*/imports/*`] },
@@ -369,7 +382,8 @@ export class Imports extends Construct {
       entry: 'services/api/src/imports/worker/handler.ts',
       memorySize: config.imports.workerMemoryMb,
       timeout: Duration.seconds(IMPORT_WORKER_TIMEOUT_SECONDS),
-      description: 'Extracts the pages of an import with Bedrock, aggregates and proposes (007, ADR-0019).',
+      description:
+        'Extracts the pages of an import with Bedrock, aggregates and proposes (007, ADR-0019).',
       environment: {
         MAIN_TABLE_NAME: mainTable.tableName,
         DOCUMENTS_BUCKET: documents.bucketName,
@@ -400,14 +414,19 @@ export class Imports extends Construct {
       ...IMPORT_WORKER_INDEXES.map((index) => `${mainTable.tableArn}/index/${index}`),
     ]);
     // Reads the page renditions only: no PutObject, no tagging, no delete.
-    allow(worker, ['s3:GetObject'], [
-      documents.arnForObjects(`${DOCUMENT_PREFIXES.imports}*`),
-      documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*/pages/*`),
-    ]);
+    allow(
+      worker,
+      ['s3:GetObject'],
+      [
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.imports}*`),
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*/pages/*`),
+      ],
+    );
     allow(worker, ['kms:Decrypt'], [userContentKey.keyArn], viaS3);
     // Continuation: asynchronous invoke of itself, by literal ARN (a token would be a role <-> function cycle).
     allow(worker, ['lambda:InvokeFunction'], [workerArn]);
-    for (const statement of bedrockStatements(stack, config.ai)) worker.fn.addToRolePolicy(statement);
+    for (const statement of bedrockStatements(stack, config.ai))
+      worker.fn.addToRolePolicy(statement);
     if (mailer) {
       allow(worker, IMPORT_WORKER_COGNITO_ACTIONS, [props.userPool.userPoolArn]);
       allow(
@@ -432,7 +451,10 @@ export class Imports extends Construct {
     // --- doc-processor: 007 grants ---------------------------------------------------------------------
     // The function-level on-failure destination of doc-processor stays `pets-failed` (one asynchronous config per
     // function, R-12): the originals invoke and the rule target use the shared destination and the imports DLQ.
-    docProcessor.fn.addEnvironment('IMPORT_WORKER_FUNCTION_NAME', resourceName(config, IMPORTS_NAMES.worker));
+    docProcessor.fn.addEnvironment(
+      'IMPORT_WORKER_FUNCTION_NAME',
+      resourceName(config, IMPORTS_NAMES.worker),
+    );
     // The originals branch reads the import partition (`getImportDetail`, `queryPageResults`, `queryProposals`).
     allow(docProcessor, ['dynamodb:Query'], [mainTable.tableArn]);
     // Staging read (pinned version) and clean-up of an import upload.

@@ -70,7 +70,11 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
     '[US-048] [FR-142] Unknown chip: the passport chip matches none of my pets and Rex has no chip, so no warning is shown',
     whenFake(mode, async () => {
       const { s } = suite;
-      const done = await runImport(suite, { target: target(), files: [fixture('passport-legacy-identification.png')] }, 'unknown chip');
+      const done = await runImport(
+        suite,
+        { target: target(), files: [fixture('passport-legacy-identification.png')] },
+        'unknown chip',
+      );
       const review = await mustReview(s, done.importId);
       const group = review.import.groups?.find((g) => g.groupId !== 'unassigned');
       expect(group?.mismatch).toBeUndefined();
@@ -95,7 +99,11 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
       });
       existingId = existing.recordId;
       const timeline = (await listRecords(s, rexId, { limit: 100 })).body.items.length;
-      const done = await runImport(suite, { target: target(), files: [fixture('passport-legacy-rabies.png')] }, 'duplicate merge');
+      const done = await runImport(
+        suite,
+        { target: target(), files: [fixture('passport-legacy-rabies.png')] },
+        'duplicate merge',
+      );
       const rabies = oneProposal(await mustReview(s, done.importId), 'rabies_vaccination');
       expect(rabies.duplicateOf?.recordId).toBe(existingId);
       expect(rabies.duplicateAction).toBe('skip');
@@ -120,7 +128,11 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
     whenFake(mode, async () => {
       const { s } = suite;
       const timeline = (await listRecords(s, rexId, { limit: 100 })).body.items.length;
-      const done = await runImport(suite, { target: target(), files: [fixture('passport-legacy-rabies.png')] }, 'duplicate add');
+      const done = await runImport(
+        suite,
+        { target: target(), files: [fixture('passport-legacy-rabies.png')] },
+        'duplicate add',
+      );
       const rabies = oneProposal(await mustReview(s, done.importId), 'rabies_vaccination');
       expect(rabies.duplicateOf?.recordId).toBe(existingId);
       const add = await patchProposal(s, done.importId, rabies, { duplicateAction: 'add' });
@@ -144,14 +156,24 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
       await setChip(s, rexId, CHIP_OTHER);
       const done = await runImport(
         suite,
-        { target: target(), files: [fixture('passport-2-identification.png'), fixture('passport-legacy-identification.png')] },
+        {
+          target: target(),
+          files: [
+            fixture('passport-2-identification.png'),
+            fixture('passport-legacy-identification.png'),
+          ],
+        },
         'chip mismatch',
       );
       const review = await mustReview(s, done.importId);
       const groups = (review.import.groups ?? []).filter((g) => g.groupId !== 'unassigned');
       const bruno = groups.find((g) => g.labelParams?.chipSuffix === CHIP_BRUNO.slice(-3));
       const mimosa = groups.find((g) => g.labelParams?.chipSuffix === CHIP_MIMOSA.slice(-3));
-      expect(bruno?.mismatch).toMatchObject({ targetNumberSuffix: CHIP_OTHER.slice(-3), documentNumberSuffix: '901', otherPetId: maxId });
+      expect(bruno?.mismatch).toMatchObject({
+        targetNumberSuffix: CHIP_OTHER.slice(-3),
+        documentNumberSuffix: '901',
+        otherPetId: maxId,
+      });
       expect(mimosa?.mismatch).toMatchObject({ documentNumberSuffix: '678' });
       expect(mimosa?.mismatch?.otherPetId).toBeUndefined();
 
@@ -191,7 +213,12 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
     '[US-048] [FR-142] New pet from passport: no pet exists before confirmation, then Luna (cat, chip ...001) is created from the confirmed values only',
     whenFake(mode, async () => {
       const { s } = suite;
-      const list = await api<{ items: { petId: string; name: string }[] }>(s.rt, 'GET', '/v1/pets', { token: token(s) });
+      const list = await api<{ items: { petId: string; name: string }[] }>(
+        s.rt,
+        'GET',
+        '/v1/pets',
+        { token: token(s) },
+      );
       const existingLuna = list.body.items.find((p) => p.name === 'Luna');
       const lunaChip = existingLuna === undefined ? undefined : await chipOf(s, existingLuna.petId);
       const done = await runImport(
@@ -201,10 +228,14 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
       );
       const review = await mustReview(s, done.importId);
       const ident = oneProposal(review, 'identification');
-      const afterRun = await api<{ items: { name: string }[] }>(s.rt, 'GET', '/v1/pets', { token: token(s) });
+      const afterRun = await api<{ items: { name: string }[] }>(s.rt, 'GET', '/v1/pets', {
+        token: token(s),
+      });
       expect(afterRun.body.items.length).toBe(list.body.items.length); // nothing created before confirmation
       if (existingLuna !== undefined && lunaChip !== undefined) {
-        console.info('[T036] US-048: "Luna" already exists with a chip; the creation step is not repeated (pets are never deleted).');
+        console.info(
+          '[T036] US-048: "Luna" already exists with a chip; the creation step is not repeated (pets are never deleted).',
+        );
         return;
       }
       const accepted = await acceptProposal(s, done.importId, ident, {
@@ -217,7 +248,9 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
       const created = await getPet(s, res.body.createdPetIds?.[0] ?? '');
       expect(created.body.pet).toMatchObject({ name: 'Luna', species: 'cat', status: 'active' });
       expect(created.body.identification).toMatchObject({ number: CHIP_LUNA });
-      expect(proposalsOf(await mustReview(s, done.importId), 'identification')[0]?.result?.createdPetId).toBe(res.body.createdPetIds?.[0]);
+      expect(
+        proposalsOf(await mustReview(s, done.importId), 'identification')[0]?.result?.createdPetId,
+      ).toBe(res.body.createdPetIds?.[0]);
     }),
   );
 });

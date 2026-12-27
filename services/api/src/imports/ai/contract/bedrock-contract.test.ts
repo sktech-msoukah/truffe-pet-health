@@ -59,7 +59,11 @@ const input: ExtractPageInput = {
   mime: 'image/webp',
   pageRef: { sourceSha256: 'a'.repeat(64), page: 1 },
 };
-const ctx = (modelId: string): ExtractContext => ({ modelId, timeoutMs: 60_000, correlationId: 'c-1' });
+const ctx = (modelId: string): ExtractContext => ({
+  modelId,
+  timeoutMs: 60_000,
+  correlationId: 'c-1',
+});
 
 const mock = mockClient(BedrockRuntimeClient);
 afterEach(() => mock.reset());
@@ -70,14 +74,12 @@ const make = (): BedrockExtractor =>
 function replay(rec: Recording): void {
   if (rec.kind === 'error') {
     const e = rec.error!;
-    mock
-      .on(ConverseCommand)
-      .rejects(
-        Object.assign(new Error(e.message), {
-          name: e.name,
-          $metadata: { httpStatusCode: e.httpStatusCode },
-        }),
-      );
+    mock.on(ConverseCommand).rejects(
+      Object.assign(new Error(e.message), {
+        name: e.name,
+        $metadata: { httpStatusCode: e.httpStatusCode },
+      }),
+    );
   } else {
     mock.on(ConverseCommand).resolves(rec.response as never);
   }

@@ -54,8 +54,10 @@ const proposal = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-const patch = (b: unknown, headers: Record<string, string> = ifMatch(1)) => call('PATCH', ONE, { body: b, headers });
-const propUpdate = () => nonRateUpdates(ddb).find((u) => String(u.Key.SK).startsWith('PROP#')) as any;
+const patch = (b: unknown, headers: Record<string, string> = ifMatch(1)) =>
+  call('PATCH', ONE, { body: b, headers });
+const propUpdate = () =>
+  nonRateUpdates(ddb).find((u) => String(u.Key.SK).startsWith('PROP#')) as any;
 
 const seed = (p = proposal(), metaOver: Record<string, unknown> = {}) => {
   serve(ddb, [
@@ -66,9 +68,13 @@ const seed = (p = proposal(), metaOver: Record<string, unknown> = {}) => {
     p,
     proposalItem({ SK: `PROP#g1#vaccination#${PROP2}` }),
   ]);
-  ddb.on(UpdateCommand).callsFake((input: { Key: { PK: string } }) =>
-    input.Key.PK.startsWith('IMPORT#') ? { Attributes: { ...p, version: 2 } } : { Attributes: { count: 1 } },
-  );
+  ddb
+    .on(UpdateCommand)
+    .callsFake((input: { Key: { PK: string } }) =>
+      input.Key.PK.startsWith('IMPORT#')
+        ? { Attributes: { ...p, version: 2 } }
+        : { Attributes: { count: 1 } },
+    );
 };
 
 beforeEach(() => {
@@ -96,14 +102,21 @@ describe('PATCH proposal: autosave (CL-24)', () => {
   it('[FR-138] an edit is stored under edited.<field> through aliases; a null edit clears the value (stored empty)', async () => {
     await patch({ edits: { batch: 'A123', product: null } });
     const u = propUpdate();
-    expect(Object.values(u.ExpressionAttributeNames)).toEqual(expect.arrayContaining(['edited', 'batch', 'product']));
-    expect(Object.values(u.ExpressionAttributeValues)).toEqual(expect.arrayContaining(['A123', '']));
+    expect(Object.values(u.ExpressionAttributeNames)).toEqual(
+      expect.arrayContaining(['edited', 'batch', 'product']),
+    );
+    expect(Object.values(u.ExpressionAttributeValues)).toEqual(
+      expect.arrayContaining(['A123', '']),
+    );
   });
 
   it('[FR-144] a stale proposal version is 409 VERSION_CONFLICT with the current proposal and nothing is written', async () => {
     const res = await patch({ acknowledge: ['batch'] }, ifMatch(7));
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'VERSION_CONFLICT', details: { current: { proposalId: PROP1, version: 1 } } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { proposalId: PROP1, version: 1 } },
+    });
     expect(propUpdate()).toBeUndefined();
   });
 
@@ -113,11 +126,20 @@ describe('PATCH proposal: autosave (CL-24)', () => {
     });
     const res = await patch({ acknowledge: ['batch'] });
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'VERSION_CONFLICT', details: { current: { version: 2 } } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { version: 2 } },
+    });
   });
 
   it('[NFR-034] a late autosave after the confirm claimed the proposal is 409 RESOURCE_READ_ONLY import_confirming', async () => {
-    const store = serve(ddb, [profile(), petMeta(), metaItem({ groups: [groupItem()] }), fileItem(), proposal()]);
+    const store = serve(ddb, [
+      profile(),
+      petMeta(),
+      metaItem({ groups: [groupItem()] }),
+      fileItem(),
+      proposal(),
+    ]);
     ddb.on(UpdateCommand).callsFake(() => {
       // the confirm claims the import between the read and the write
       const key = [...store.keys()].find((k) => k.includes('META') && k.includes('IMPORT#'))!;
@@ -126,7 +148,10 @@ describe('PATCH proposal: autosave (CL-24)', () => {
     });
     const res = await patch({ acknowledge: ['batch'] });
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'import_confirming' } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'import_confirming' },
+    });
   });
 
   it('[NFR-034] once the import is confirming every proposal patch is refused before any write', async () => {
@@ -143,7 +168,10 @@ describe('PATCH proposal: written proposals (R-33)', () => {
     seed(proposal({ confirmState: 'done', createdRecordId: 'REC1', version: 3 }));
     const res = await patch({ acknowledge: ['batch'] }, ifMatch(3));
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'proposal_written' } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'proposal_written' },
+    });
     expect(propUpdate()).toBeUndefined();
   });
 });
@@ -152,7 +180,10 @@ describe('PATCH proposal: decisions (CL-19, CL-20)', () => {
   it('[FR-138] [FR-139] accept is refused 409 ACKNOWLEDGEMENT_REQUIRED { fields } while a flagged field is neither ticked nor edited', async () => {
     const res = await patch({ decision: 'accepted' });
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'ACKNOWLEDGEMENT_REQUIRED', details: { fields: ['batch'] } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'ACKNOWLEDGEMENT_REQUIRED',
+      details: { fields: ['batch'] },
+    });
     expect(propUpdate()).toBeUndefined();
   });
 
@@ -170,7 +201,11 @@ describe('PATCH proposal: decisions (CL-19, CL-20)', () => {
   });
 
   it('[FR-140] accept with a valid-until before the date is 400 VALIDATION_FAILED on fields.validUntil and keeps the proposal undecided', async () => {
-    const res = await patch({ decision: 'accepted', acknowledge: ['batch'], edits: { validUntil: '2026-02-01' } });
+    const res = await patch({
+      decision: 'accepted',
+      acknowledge: ['batch'],
+      edits: { validUntil: '2026-02-01' },
+    });
     expect(res.statusCode).toBe(400);
     expect(bodyOf(res)).toMatchObject({
       code: 'VALIDATION_FAILED',
@@ -202,25 +237,45 @@ describe('PATCH proposal: duplicates, vet contact, identification (CL-21, CL-22,
   it('[FR-141] the duplicate action is stored on a proposal that has a duplicate; without one it is 400 no_duplicate', async () => {
     const res = await patch({ duplicateAction: 'merge' });
     expect(res.statusCode).toBe(400);
-    expect(bodyOf(res)).toMatchObject({ details: { issues: [{ path: ['body', 'duplicateAction'], code: 'no_duplicate' }] } });
-    seed(proposal({ duplicateOf: { recordId: PROP2, category: 'vaccination', date: '2026-03-01' }, duplicateAction: 'skip' }));
+    expect(bodyOf(res)).toMatchObject({
+      details: { issues: [{ path: ['body', 'duplicateAction'], code: 'no_duplicate' }] },
+    });
+    seed(
+      proposal({
+        duplicateOf: { recordId: PROP2, category: 'vaccination', date: '2026-03-01' },
+        duplicateAction: 'skip',
+      }),
+    );
     expect((await patch({ duplicateAction: 'merge' })).statusCode).toBe(200);
     expect(Object.values(propUpdate().ExpressionAttributeValues)).toContain('merge');
   });
 
   it('[FR-176] a chosen contact must be one of the candidates; "none" and "create a contact" are stored on the vet match', async () => {
-    seed(proposal({
-      vetMatch: { kind: 'candidates', contactIds: [CONTACT], createContact: false, names: { clinicName: 'Clinique du Parc' } },
-    }));
+    seed(
+      proposal({
+        vetMatch: {
+          kind: 'candidates',
+          contactIds: [CONTACT],
+          createContact: false,
+          names: { clinicName: 'Clinique du Parc' },
+        },
+      }),
+    );
     const bad = await patch({ vetContact: { chosenContactId: CONTACT2 } });
     expect(bad.statusCode).toBe(400);
     expect(bodyOf(bad)).toMatchObject({ details: { issues: [{ code: 'unknown_contact' }] } });
     expect((await patch({ vetContact: { chosenContactId: CONTACT } })).statusCode).toBe(200);
     expect(Object.values(propUpdate().ExpressionAttributeValues)).toContainEqual(
-      expect.objectContaining({ kind: 'candidates', chosenContactId: CONTACT, createContact: false }),
+      expect.objectContaining({
+        kind: 'candidates',
+        chosenContactId: CONTACT,
+        createContact: false,
+      }),
     );
     ddb.resetHistory();
-    expect((await patch({ vetContact: { chosenContactId: null, createContact: true } })).statusCode).toBe(200);
+    expect(
+      (await patch({ vetContact: { chosenContactId: null, createContact: true } })).statusCode,
+    ).toBe(200);
     expect(Object.values(propUpdate().ExpressionAttributeValues)).toContainEqual(
       expect.objectContaining({ chosenContactId: null, createContact: true }),
     );
@@ -234,11 +289,17 @@ describe('PATCH proposal: duplicates, vet contact, identification (CL-21, CL-22,
 
   it('[FR-142] "use the document value" is kept only on an identification proposal and for its own fields', async () => {
     expect((await patch({ useDocumentValue: ['name'] })).statusCode).toBe(400);
-    seed(proposalItem({
-      SK: `PROP#g1#identification#${PROP1}`,
-      recordType: 'identification',
-      fields: { name: ok('Rex'), species: ok('chien'), identificationNumber: ok('250269800000678') },
-    }));
+    seed(
+      proposalItem({
+        SK: `PROP#g1#identification#${PROP1}`,
+        recordType: 'identification',
+        fields: {
+          name: ok('Rex'),
+          species: ok('chien'),
+          identificationNumber: ok('250269800000678'),
+        },
+      }),
+    );
     expect((await patch({ useDocumentValue: ['name'] })).statusCode).toBe(200);
     expect(Object.values(propUpdate().ExpressionAttributeValues)).toContainEqual(['name']);
     expect((await patch({ useDocumentValue: ['nope'] })).statusCode).toBe(400);
@@ -249,7 +310,9 @@ describe('PATCH proposal: request and ownership (NFR-010)', () => {
   it('[NFR-010] a field name outside the record type is 400 unknown_field and never reaches an expression', async () => {
     const res = await patch({ edits: { 'a#b': 'x' } });
     expect(res.statusCode).toBe(400);
-    expect(bodyOf(res)).toMatchObject({ details: { issues: [{ path: ['body', 'edits', 0], code: 'unknown_field' }] } });
+    expect(bodyOf(res)).toMatchObject({
+      details: { issues: [{ path: ['body', 'edits', 0], code: 'unknown_field' }] },
+    });
     expect((await patch({ acknowledge: ['owner'] })).statusCode).toBe(400);
     expect(propUpdate()).toBeUndefined();
   });
@@ -262,17 +325,23 @@ describe('PATCH proposal: request and ownership (NFR-010)', () => {
   it('[FR-144] a missing If-Match is a 400 on the header', async () => {
     const res = await call('PATCH', ONE, { body: { acknowledge: ['batch'] } });
     expect(res.statusCode).toBe(400);
-    expect(bodyOf(res)).toMatchObject({ details: { issues: [{ path: ['header', 'If-Match'], code: 'required' }] } });
+    expect(bodyOf(res)).toMatchObject({
+      details: { issues: [{ path: ['header', 'If-Match'], code: 'required' }] },
+    });
   });
 
-  it('[NFR-010] another user\'s import and an unknown proposal are 404', async () => {
+  it("[NFR-010] another user's import and an unknown proposal are 404", async () => {
     seed(proposal(), { ownerId: OTHER_SUB });
     expect((await patch({ acknowledge: ['batch'] })).statusCode).toBe(404);
     seed();
-    const missing = await call('PATCH', `/v1/imports/${IMPORT}/proposals/01JH8Z3K6Q2W9V7R5T4N3M2P9Z`, {
-      body: { acknowledge: ['batch'] },
-      headers: ifMatch(1),
-    });
+    const missing = await call(
+      'PATCH',
+      `/v1/imports/${IMPORT}/proposals/01JH8Z3K6Q2W9V7R5T4N3M2P9Z`,
+      {
+        body: { acknowledge: ['batch'] },
+        headers: ifMatch(1),
+      },
+    );
     expect(missing.statusCode).toBe(404);
   });
 
@@ -284,11 +353,20 @@ describe('PATCH proposal: request and ownership (NFR-010)', () => {
   });
 
   it('[FR-142] the species of the target pet feeds the validation (a valence that the species cannot have is refused)', async () => {
-    seed(proposalItem({
-      SK: `PROP#g1#vaccination#${PROP1}`,
-      recordType: 'vaccination',
-      fields: { valencesText: ok('Lyme'), product: ok('P'), batch: ok('B'), date: ok('2026-03-01'), validUntil: ok('2027-03-01') },
-    }), { groups: [groupItem({ assignment: { kind: 'pet', petId: PET } })] });
+    seed(
+      proposalItem({
+        SK: `PROP#g1#vaccination#${PROP1}`,
+        recordType: 'vaccination',
+        fields: {
+          valencesText: ok('Lyme'),
+          product: ok('P'),
+          batch: ok('B'),
+          date: ok('2026-03-01'),
+          validUntil: ok('2027-03-01'),
+        },
+      }),
+      { groups: [groupItem({ assignment: { kind: 'pet', petId: PET } })] },
+    );
     expect((await patch({ decision: 'accepted' })).statusCode).toBe(200);
   });
 });

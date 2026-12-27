@@ -129,7 +129,13 @@ export const storeFunctions = {
   },
   putPageResult: (input: { fileId: string; page: number; attributes: Record<string, unknown> }) => {
     const SK = `PAGE#${input.fileId}#${String(input.page).padStart(3, '0')}`;
-    state.s.pages.set(SK, { PK: `IMPORT#${IMPORT_ID}`, SK, fileId: input.fileId, page: input.page, ...input.attributes });
+    state.s.pages.set(SK, {
+      PK: `IMPORT#${IMPORT_ID}`,
+      SK,
+      fileId: input.fileId,
+      page: input.page,
+      ...input.attributes,
+    });
     state.s.puts += 1;
     state.s.afterPut?.(state.s.puts);
     return Promise.resolve({ outcome: 'written' as const });

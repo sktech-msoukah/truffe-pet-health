@@ -4,10 +4,7 @@
 // reads the 006 vault renditions `vault/<sub>/<docId>/pages/<n>.webp`. Available once the import left processing.
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import {
-  ImportFileParamsSchema,
-  type PageUrls,
-} from '@truffe-pet-health/shared/api/imports';
+import { ImportFileParamsSchema, type PageUrls } from '@truffe-pet-health/shared/api/imports';
 import { IMPORT_TIMING } from '@truffe-pet-health/shared/imports/limits';
 import { documentS3Keys, s3Keys } from '@truffe-pet-health/shared/model/keys';
 import { documentsBucket, documentsS3 } from '../../documents/storage.ts';
@@ -18,7 +15,12 @@ import { getImportFile } from '../repository.ts';
 import { importsNow, loadImportDetail, NO_STORE_HEADERS } from './common.ts';
 
 /** Stored statuses with page renditions to look at (review and after). */
-const PAGE_STATUSES = ['ready_for_review', 'partially_completed', 'confirming', 'confirmed'] as const;
+const PAGE_STATUSES = [
+  'ready_for_review',
+  'partially_completed',
+  'confirming',
+  'confirmed',
+] as const;
 
 const MAX_PAGES_PER_FILE = 20;
 
@@ -40,11 +42,13 @@ export async function getImportFilePageUrls(
   }
   const sizes = Array.isArray(file.pageSizes) ? (file.pageSizes as unknown[]) : [];
   // CR-007-13: once the originals job is done the `imports/` objects of uploaded files are deleted (kept ones live in the vault)
-  const originalsDone = (detail.meta.originalsJob as { status?: unknown } | undefined)?.status === 'done';
+  const originalsDone =
+    (detail.meta.originalsJob as { status?: unknown } | undefined)?.status === 'done';
   if (detail.meta.status === 'confirmed' && originalsDone && file.source !== 'vault') {
     throw new ResourceReadOnlyError({ details: { reason: 'file_not_available' } });
   }
-  const vaultDocId = file.source === 'vault' && typeof file.docId === 'string' ? file.docId : undefined;
+  const vaultDocId =
+    file.source === 'vault' && typeof file.docId === 'string' ? file.docId : undefined;
   const expiresAt = new Date(now.getTime() + IMPORT_TIMING.viewUrlSeconds * 1000).toISOString();
   const out = await Promise.all(
     Array.from({ length: pages }, async (_, i) => {

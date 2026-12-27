@@ -67,7 +67,11 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
       suite,
       {
         target: { kind: 'pet', petId: rexId },
-        files: [fixture('passport-legacy-rabies.png'), fixture('handwritten-date.png'), fixture('stamped-batch.png')],
+        files: [
+          fixture('passport-legacy-rabies.png'),
+          fixture('handwritten-date.png'),
+          fixture('stamped-batch.png'),
+        ],
       },
       'review import',
     );
@@ -98,7 +102,9 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
     whenFake(mode, async () => {
       const { s } = suite;
       const review = await mustReview(s, importId());
-      const hand = proposalsOf(review, 'vaccination').find((p) => p.fields.date?.confidence === 'low')!;
+      const hand = proposalsOf(review, 'vaccination').find(
+        (p) => p.fields.date?.confidence === 'low',
+      )!;
       const refused = await patchProposal(s, importId(), hand, { decision: 'accepted' });
       expect(refused.status, JSON.stringify(refused.body)).toBe(409);
       expect(refused.body.code).toBe('ACKNOWLEDGEMENT_REQUIRED');
@@ -119,13 +125,17 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
       const { s } = suite;
       const review = await mustReview(s, importId());
       const rabies = oneProposal(review, 'rabies_vaccination');
-      const edited = await patchProposal(s, importId(), rabies, { edits: { validUntil: '2024-01-01' } });
+      const edited = await patchProposal(s, importId(), rabies, {
+        edits: { validUntil: '2024-01-01' },
+      });
       expect(edited.status, JSON.stringify(edited.body)).toBe(200);
       const refused = await patchProposal(s, importId(), edited.body, { decision: 'accepted' });
       expect(refused.status, JSON.stringify(refused.body)).toBe(400);
       expect(refused.body.code).toBe('VALIDATION_FAILED');
       expect(JSON.stringify(refused.body.details?.issues)).toContain('validUntil');
-      const fixed = await patchProposal(s, importId(), edited.body, { edits: { validUntil: '2027-05-09' } });
+      const fixed = await patchProposal(s, importId(), edited.body, {
+        edits: { validUntil: '2027-05-09' },
+      });
       expect(fixed.status).toBe(200);
     }),
   );
@@ -136,17 +146,23 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
       const { s } = suite;
       const laptop = await secondSession(s);
       const review = await mustReview(laptop, importId());
-      const hand = proposalsOf(review, 'vaccination').find((p) => p.fields.date?.confidence === 'low')!;
+      const hand = proposalsOf(review, 'vaccination').find(
+        (p) => p.fields.date?.confidence === 'low',
+      )!;
       expect(hand.fields.date?.acknowledged).toBe(true);
       // Phone and laptop edit the same proposal: the second save carries the version the phone already outdated.
       const phone = await mustReview(s, importId());
-      const stale = proposalsOf(phone, 'vaccination').find((p) => p.proposalId === hand.proposalId)!;
+      const stale = proposalsOf(phone, 'vaccination').find(
+        (p) => p.proposalId === hand.proposalId,
+      )!;
       const first = await patchProposal(s, importId(), stale, { acknowledge: ['product'] });
       expect(first.status).toBe(200);
       const second = await patchProposal(laptop, importId(), stale, { acknowledge: ['product'] });
       expect(second.status).toBe(409);
       expect(second.body.code).toBe('VERSION_CONFLICT');
-      expect((second.body.details?.current as { proposalId?: string } | undefined)?.proposalId).toBe(hand.proposalId);
+      expect(
+        (second.body.details?.current as { proposalId?: string } | undefined)?.proposalId,
+      ).toBe(hand.proposalId);
     }),
   );
 
@@ -155,9 +171,15 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
     whenFake(mode, async () => {
       const { s } = suite;
       const review = await mustReview(s, importId());
-      const hand = proposalsOf(review, 'vaccination').find((p) => p.fields.date?.confidence === 'low')!;
-      const stamped = proposalsOf(review, 'vaccination').find((p) => p.proposalId !== hand.proposalId)!;
-      const corrected = await acceptProposal(s, importId(), hand, { edits: { date: '2025-04-03' } });
+      const hand = proposalsOf(review, 'vaccination').find(
+        (p) => p.fields.date?.confidence === 'low',
+      )!;
+      const stamped = proposalsOf(review, 'vaccination').find(
+        (p) => p.proposalId !== hand.proposalId,
+      )!;
+      const corrected = await acceptProposal(s, importId(), hand, {
+        edits: { date: '2025-04-03' },
+      });
       expect(corrected.ok, JSON.stringify(corrected.error)).toBe(true);
       expect(corrected.proposal?.fields.date).toMatchObject({ edited: true, value: '2025-04-03' });
       const rejected = await rejectProposal(s, importId(), stamped);
@@ -189,7 +211,10 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
       const { s } = suite;
       const laptop = await secondSession(s);
       const body = { disc3: true, keepOriginals: false };
-      const [a, b] = await Promise.all([confirmUntilDone(s, importId(), body), confirmUntilDone(laptop, importId(), body)]);
+      const [a, b] = await Promise.all([
+        confirmUntilDone(s, importId(), body),
+        confirmUntilDone(laptop, importId(), body),
+      ]);
       expect([a.status, b.status]).toEqual([200, 200]);
       expect([a.body.status, b.body.status]).toEqual(['confirmed', 'confirmed']);
       const { recordIds } = await trackConfirmed(suite, importId(), () => rexId);
@@ -207,11 +232,15 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
         expect(origin.confirmedAt).toBeDefined();
       }
       const handwritten = edited.find((r) => r.body.date === '2025-04-03');
-      expect((handwritten?.body.origin as Record<string, unknown> | undefined)?.editedFields).toContain('date');
+      expect(
+        (handwritten?.body.origin as Record<string, unknown> | undefined)?.editedFields,
+      ).toContain('date');
       // A third confirmation after the fact is idempotent: nothing is created.
       const again = await confirmUntilDone(s, importId(), body);
       expect(again.status).toBe(200);
-      expect((await listRecords(s, rexId, { limit: 100 })).body.items.length).toBe(timelineBefore + 2);
+      expect((await listRecords(s, rexId, { limit: 100 })).body.items.length).toBe(
+        timelineBefore + 2,
+      );
       const view = await getImport(s, importId());
       expect(view.body.status).toBe('confirmed');
     }),
@@ -221,7 +250,11 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
     '[US-047] [FR-145] Discard: the proposals and uploaded files are deleted and nothing was saved',
     whenFake(mode, async () => {
       const { s } = suite;
-      const done = await runImport(suite, { target: { kind: 'pet', petId: rexId }, files: [fixture('passport-legacy-rabies.png')] }, 'discard');
+      const done = await runImport(
+        suite,
+        { target: { kind: 'pet', petId: rexId }, files: [fixture('passport-legacy-rabies.png')] },
+        'discard',
+      );
       const bucket = bucketOf(done.created.uploads[0]?.upload.url ?? '');
       const prefix = `imports/${sub(s)}/${done.importId}/`;
       expect((await s3KeysUnder(s.rt, bucket, prefix)).length).toBeGreaterThan(0);
@@ -244,10 +277,15 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
       expect(itemsWith(await importItems(s.rt, done.importId), 'PROP#')).toEqual([]);
       expect((await listRecords(s, rexId, { limit: 100 })).body.items.length).toBe(before);
       // A confirmed import cannot be discarded.
-      const conflict = await api<{ details?: { reason?: string } }>(s.rt, 'DELETE', `/v1/imports/${importId()}`, {
-        token: token(s),
-        headers: { 'if-match': `"v${(await getImport(s, importId())).body.version}"` },
-      });
+      const conflict = await api<{ details?: { reason?: string } }>(
+        s.rt,
+        'DELETE',
+        `/v1/imports/${importId()}`,
+        {
+          token: token(s),
+          headers: { 'if-match': `"v${(await getImport(s, importId())).body.version}"` },
+        },
+      );
       expect(conflict.status).toBe(409);
       expect(conflict.body.details?.reason).toBe('import_confirmed');
     }),

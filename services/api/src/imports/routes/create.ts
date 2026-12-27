@@ -41,12 +41,7 @@ import {
   fileIdOf,
   getImportDetail,
 } from '../repository.ts';
-import {
-  idempotencyKeyOf,
-  importsNow,
-  monthlyImportQuota,
-  unavailableResponse,
-} from './common.ts';
+import { idempotencyKeyOf, importsNow, monthlyImportQuota, unavailableResponse } from './common.ts';
 import { buildImportView } from './view.ts';
 import type { HttpEvent, PlatformContext } from '../../platform/middleware/index.ts';
 
@@ -71,8 +66,11 @@ const idempotencyKeyReused = (): ConflictError =>
 /** A label without control characters and at most 120 characters (CL-32: never logged). */
 const cleanLabel = (raw: string | undefined): string | undefined => {
   if (raw === undefined) return undefined;
-  // eslint-disable-next-line no-control-regex -- stripping control characters is the point
-  const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleaned = raw
+    // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return cleaned === '' ? undefined : cleaned.slice(0, IMPORT_LIMITS.labelMax);
 };
 
@@ -172,9 +170,7 @@ export async function requestImportCreate(input: CreateImportInput): Promise<Cre
   // 3. Vault documents: owned (404 otherwise) and `available` (409), counted in the 10 files and 30 pages.
   const vaultIds = request.vaultDocIds ?? [];
   const vaultDocs =
-    vaultIds.length === 0
-      ? []
-      : await batchGetDocuments(sub, vaultIds, { consistent: true, now });
+    vaultIds.length === 0 ? [] : await batchGetDocuments(sub, vaultIds, { consistent: true, now });
   if (vaultDocs.length !== vaultIds.length) throw new NotFoundError();
   for (const doc of vaultDocs) {
     if (doc.status !== 'available') throw documentNotAvailable(doc.status);

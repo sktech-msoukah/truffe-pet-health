@@ -5,7 +5,9 @@
 import type { PlainItem } from '../platform/ddb-errors.ts';
 
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 const nonEmpty = (v: unknown): boolean =>
   Array.isArray(v) ? v.length > 0 : rec(v) !== undefined && Object.keys(rec(v) ?? {}).length > 0;

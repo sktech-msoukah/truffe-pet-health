@@ -62,14 +62,22 @@ describe.skipIf(!enabled)('US-046 acceptance (dev, fake extractor)', { timeout: 
     whenFake(mode, async () => {
       const { s } = suite;
       const before = await readQuota(s);
-      const done = await runImport(suite, { target: target(), files: [fixture('always-unavailable.png')] }, 'always unavailable');
+      const done = await runImport(
+        suite,
+        { target: target(), files: [fixture('always-unavailable.png')] },
+        'always unavailable',
+      );
       expect(done.view.status).toBe('failed');
       expect(done.view.reason).toBe('all_files_failed');
       expect(done.view.files[0]).toMatchObject({ status: 'failed', reason: 'all_pages_failed' });
       expect(done.view.actions).toEqual(expect.arrayContaining(['retry', 'enter_manually']));
       const pages = itemsWith(await importItems(s.rt, done.importId), 'PAGE#');
       expect(pages).toHaveLength(1);
-      expect(pages[0]).toMatchObject({ outcome: 'failed', failReason: 'ai_unavailable', attempts: 4 });
+      expect(pages[0]).toMatchObject({
+        outcome: 'failed',
+        failReason: 'ai_unavailable',
+        attempts: 4,
+      });
       const after = await readQuota(s);
       expect(after.importsCounted).toBe(before.importsCounted);
       expect(after.importsCommitted).toBe(before.importsCommitted);
@@ -92,7 +100,10 @@ describe.skipIf(!enabled)('US-046 acceptance (dev, fake extractor)', { timeout: 
       const before = await readQuota(s);
       const done = await runImport(
         suite,
-        { target: target(), files: [fixture('always-unavailable.png'), fixture('passport-legacy-rabies.png')] },
+        {
+          target: target(),
+          files: [fixture('always-unavailable.png'), fixture('passport-legacy-rabies.png')],
+        },
         'partial completion',
       );
       expect(done.view.status).toBe('partially_completed');
@@ -106,10 +117,14 @@ describe.skipIf(!enabled)('US-046 acceptance (dev, fake extractor)', { timeout: 
   );
 
   it(
-    '[US-046] [FR-134] Originals kept: the files are in Rex\'s documents, linked to the created record, and the import shows no deletion date once confirmed',
+    "[US-046] [FR-134] Originals kept: the files are in Rex's documents, linked to the created record, and the import shows no deletion date once confirmed",
     whenFake(mode, async () => {
       const { s } = suite;
-      const done = await runImport(suite, { target: target(), files: [fixture('passport-legacy-rabies.png')] }, 'keep originals');
+      const done = await runImport(
+        suite,
+        { target: target(), files: [fixture('passport-legacy-rabies.png')] },
+        'keep originals',
+      );
       expect(done.view.keepOriginals).toBe(true); // the default
       const decided = await decideAll(s, done.importId);
       expect(decided.accepted.length).toBe(1);
@@ -141,7 +156,11 @@ describe.skipIf(!enabled)('US-046 acceptance (dev, fake extractor)', { timeout: 
     '[US-046] [FR-134] Originals not kept: after the records are saved the import files are deleted and nothing is linked',
     whenFake(mode, async () => {
       const { s } = suite;
-      const done = await runImport(suite, { target: target(), files: [fixture('stamped-batch.png')] }, 'do not keep originals');
+      const done = await runImport(
+        suite,
+        { target: target(), files: [fixture('stamped-batch.png')] },
+        'do not keep originals',
+      );
       const upload = done.created.uploads[0]?.upload.url ?? '';
       const bucket = bucketOf(upload);
       const prefix = `imports/${sub(s)}/${done.importId}/`;
@@ -166,17 +185,26 @@ describe.skipIf(!enabled)('US-046 acceptance (dev, fake extractor)', { timeout: 
     '[US-046] [FR-134] Unconfirmed import expires: the list shows deletesOn = created day + 30, the item expires in 30 days and the imports/ lifecycle rule is 30 days',
     whenFake(mode, async () => {
       const { s } = suite;
-      const done = await runImport(suite, { target: target(), files: [fixture('passport-legacy-identification.png')] }, 'expiry');
+      const done = await runImport(
+        suite,
+        { target: target(), files: [fixture('passport-legacy-identification.png')] },
+        'expiry',
+      );
       const created = localDateOf(done.created.import.createdAt);
       expect(done.view.deletesOn).toBe(plus(created, 30));
       const meta = (await importItems(s.rt, done.importId)).find((i) => i.SK === 'META');
       const expiresAt = Number(meta?.expiresAt);
       const createdMs = Date.parse(done.created.import.createdAt);
-      expect(Math.abs(expiresAt * 1000 - (createdMs + 30 * 86_400_000))).toBeLessThan(2 * 86_400_000);
+      expect(Math.abs(expiresAt * 1000 - (createdMs + 30 * 86_400_000))).toBeLessThan(
+        2 * 86_400_000,
+      );
       const bucket = bucketOf(done.created.uploads[0]?.upload.url ?? '');
       const rules = await s3Lifecycle(s.rt, bucket);
       const rule = rules.find(
-        (r) => r.Status === 'Enabled' && (r.Filter?.Prefix ?? r.Prefix) === 'imports/' && r.Expiration?.Days !== undefined,
+        (r) =>
+          r.Status === 'Enabled' &&
+          (r.Filter?.Prefix ?? r.Prefix) === 'imports/' &&
+          r.Expiration?.Days !== undefined,
       );
       expect(rule, JSON.stringify(rules)).toBeDefined();
       expect(rule?.Expiration?.Days).toBe(30);

@@ -6,17 +6,16 @@ import { renderWithApp } from '../../documents/test-helpers.tsx';
 import { FieldRow, type FieldRowProps } from './FieldRow.tsx';
 import { FILE1 } from './review-test-helpers.ts';
 
-const field = (extra: Record<string, unknown> = {}): FieldRowProps['field'] =>
-  ({
-    value: 'L123',
-    status: 'found',
-    confidence: 'low',
-    sources: [{ fileId: FILE1, page: 2, box: [0.1, 0.1, 0.2, 0.2] }],
-    requiresAck: true,
-    acknowledged: false,
-    edited: false,
-    ...extra,
-  });
+const field = (extra: Record<string, unknown> = {}): FieldRowProps['field'] => ({
+  value: 'L123',
+  status: 'found',
+  confidence: 'low',
+  sources: [{ fileId: FILE1, page: 2, box: [0.1, 0.1, 0.2, 0.2] }],
+  requiresAck: true,
+  acknowledged: false,
+  edited: false,
+  ...extra,
+});
 
 async function setup(
   props: Partial<FieldRowProps> = {},

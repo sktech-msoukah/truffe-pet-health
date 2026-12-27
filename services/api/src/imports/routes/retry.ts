@@ -134,12 +134,20 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
         throw asUnavailable(err);
       }
       const trigger = await triggerIfReady(importId, now);
-      logger.info('import retry replayed', { event: 'ImportRetryReplayed', correlationId: input.correlationId, importId, trigger });
+      logger.info('import retry replayed', {
+        event: 'ImportRetryReplayed',
+        correlationId: input.correlationId,
+        importId,
+        trigger,
+      });
       return viewOfDetail(sub, await loadImportDetail(sub, importId, now), now);
     }
     if (!canRetry(state)) throw notRetryable();
     // R-32: a retry re-reads the pages and rewrites the proposals and groups: refused once the owner has worked on them.
-    if (detail.meta.status === 'partially_completed' && hasOwnerWork(detail.meta, await queryProposals(importId))) {
+    if (
+      detail.meta.status === 'partially_completed' &&
+      hasOwnerWork(detail.meta, await queryProposals(importId))
+    ) {
       throw new ResourceReadOnlyError({ details: { reason: 'review_in_progress' } });
     }
 
@@ -190,7 +198,11 @@ export const postRetry = route<ImportPath>(
   async ({ auth, path, event, correlationId }) => {
     try {
       idempotencyKeyOf(event.headers ?? {});
-      const view = await retryImportRoute({ sub: auth.sub, importId: path.importId, correlationId });
+      const view = await retryImportRoute({
+        sub: auth.sub,
+        importId: path.importId,
+        correlationId,
+      });
       return json(200, view, { correlationId, headers: etagHeaders(view.version) });
     } catch (err) {
       const unavailable = unavailableResponse(err, correlationId);

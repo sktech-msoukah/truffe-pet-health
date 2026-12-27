@@ -64,12 +64,16 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
     const { s } = suite;
     const done = await runImport(
       suite,
-      { target: target(), files: [fixture('passport-legacy-rabies.png'), fixture('stamped-batch.png')] },
+      {
+        target: target(),
+        files: [fixture('passport-legacy-rabies.png'), fixture('stamped-batch.png')],
+      },
       label,
     );
     const review = await mustReview(s, done.importId);
     for (const p of review.proposals) {
-      const extra = duplicateAction !== undefined && p.duplicateOf !== undefined ? { duplicateAction } : {};
+      const extra =
+        duplicateAction !== undefined && p.duplicateOf !== undefined ? { duplicateAction } : {};
       const res = await acceptProposal(s, done.importId, p, extra);
       expect(res.ok, `${label}: ${JSON.stringify(res.error)}`).toBe(true);
     }
@@ -94,35 +98,69 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
     '[US-049] [FR-146] Booster proposal: a confirmed rabies vaccination proposes "Rabies booster" on its valid-until date with lead times 60, 30 and 7, and accepting it puts it in the calendar',
     whenFake(mode, async () => {
       if (!rabiesFuture) {
-        console.warn('[T036] US-049: the fixture validity is past; booster steps skipped (see "Past validity").');
+        console.warn(
+          '[T036] US-049: the fixture validity is past; booster steps skipped (see "Past validity").',
+        );
         const past = await confirmedImport('past validity');
-        expect(past.items.some((i) => i.kind === 'booster' && i.dueDate === RABIES_VALID_UNTIL)).toBe(false);
+        expect(
+          past.items.some((i) => i.kind === 'booster' && i.dueDate === RABIES_VALID_UNTIL),
+        ).toBe(false);
         return;
       }
       first = await confirmedImport('booster proposals');
       const { s } = suite;
       const rabies = byTitle(first.items, /rabies booster|rappel antirabique/i);
       expect(rabies, JSON.stringify(first.items)).toBeDefined();
-      expect(rabies).toMatchObject({ kind: 'booster', action: 'create', dueDate: RABIES_VALID_UNTIL, decision: 'undecided' });
+      expect(rabies).toMatchObject({
+        kind: 'booster',
+        action: 'create',
+        dueDate: RABIES_VALID_UNTIL,
+        decision: 'undecided',
+      });
       expect(rabies?.leadDays).toEqual([60, 30, 7]);
       // Nothing is in the calendar until the proposal is accepted.
       const window = (): Promise<string[]> =>
-        getCalendar(s, plus(RABIES_VALID_UNTIL, -1), RABIES_VALID_UNTIL, { petIds: [rexId] }).then((r) =>
-          r.body.items.filter((i) => /rabies booster|rappel antirabique/i.test(i.title)).map((i) => i.dueDate),
+        getCalendar(s, plus(RABIES_VALID_UNTIL, -1), RABIES_VALID_UNTIL, { petIds: [rexId] }).then(
+          (r) =>
+            r.body.items
+              .filter((i) => /rabies booster|rappel antirabique/i.test(i.title))
+              .map((i) => i.dueDate),
         );
       expect(await window()).toEqual([]);
-      const accepted = await decideReminderProposal(s, first.done.importId, rabies!.reminderProposalId, { decision: 'accepted' });
+      const accepted = await decideReminderProposal(
+        s,
+        first.done.importId,
+        rabies!.reminderProposalId,
+        { decision: 'accepted' },
+      );
       expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
       expect(accepted.body.decision).toBe('accepted');
       rabiesSeriesId = accepted.body.createdSeriesId ?? '';
       expect(rabiesSeriesId).not.toBe('');
       trackSeries(rabiesSeriesId);
-      expect(await pollUntil('booster in the calendar', async () => ((await window()).length > 0 ? true : undefined), 20_000, 2_000)).toBe(true);
+      expect(
+        await pollUntil(
+          'booster in the calendar',
+          async () => ((await window()).length > 0 ? true : undefined),
+          20_000,
+          2_000,
+        ),
+      ).toBe(true);
       // Idempotent: the same decision again answers 200 with the same series; another decision is refused.
-      const again = await decideReminderProposal(s, first.done.importId, rabies!.reminderProposalId, { decision: 'accepted' });
+      const again = await decideReminderProposal(
+        s,
+        first.done.importId,
+        rabies!.reminderProposalId,
+        { decision: 'accepted' },
+      );
       expect(again.status).toBe(200);
       expect(again.body.createdSeriesId).toBe(rabiesSeriesId);
-      const other = await decideReminderProposal(s, first.done.importId, rabies!.reminderProposalId, { decision: 'declined' });
+      const other = await decideReminderProposal(
+        s,
+        first.done.importId,
+        rabies!.reminderProposalId,
+        { decision: 'declined' },
+      );
       expect(other.status).toBe(409);
       expect(other.body.details?.reason).toBe('already_decided');
       const series = await getSeries(s, rabiesSeriesId);
@@ -133,9 +171,14 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
   it(
     '[US-049] [FR-146] [CL-28] Edit a proposal: the due date and lead times I change are the ones the reminder is created with',
     whenFake(mode, async () => {
-      if (first === undefined || !otherFuture) return void console.warn('[T036] US-049: edit step skipped (no proposal or past validity).');
+      if (first === undefined || !otherFuture)
+        return void console.warn(
+          '[T036] US-049: edit step skipped (no proposal or past validity).',
+        );
       const { s } = suite;
-      const other = first.items.find((i) => i.kind === 'booster' && !/rabies booster|rappel antirabique/i.test(i.title));
+      const other = first.items.find(
+        (i) => i.kind === 'booster' && !/rabies booster|rappel antirabique/i.test(i.title),
+      );
       expect(other, JSON.stringify(first.items)).toBeDefined();
       expect(other?.dueDate).toBe(OTHER_VALID_UNTIL);
       const newDue = plus(OTHER_VALID_UNTIL, 1);
@@ -155,7 +198,8 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
   it(
     '[US-049] [FR-147] Existing reminder updated: with a manual reminder 3 days from the booster, I am offered to update it instead of adding a second one',
     whenFake(mode, async () => {
-      if (!rabiesFuture) return void console.warn('[T036] US-049: update step skipped (past validity).');
+      if (!rabiesFuture)
+        return void console.warn('[T036] US-049: update step skipped (past validity).');
       const { s } = suite;
       // The reminder accepted above is itself an equivalent of the rabies booster: remove it, then plant a manual one.
       if (rabiesSeriesId !== '') {
@@ -173,12 +217,24 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
       expect(proposal, JSON.stringify(run.items)).toBeDefined();
       expect(proposal).toMatchObject({ action: 'update', dueDate: RABIES_VALID_UNTIL });
       expect(proposal?.existing).toMatchObject({ seriesId: manual.series.seriesId, title: 'Rage' });
-      const accepted = await decideReminderProposal(s, run.done.importId, proposal!.reminderProposalId, { decision: 'accepted' });
+      const accepted = await decideReminderProposal(
+        s,
+        run.done.importId,
+        proposal!.reminderProposalId,
+        { decision: 'accepted' },
+      );
       expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
       const after = await getSeries(s, manual.series.seriesId);
       expect(after.body.current?.dueDate).toBe(RABIES_VALID_UNTIL); // updated, not duplicated
-      const cal = await getCalendar(s, plus(RABIES_VALID_UNTIL, -10), plus(RABIES_VALID_UNTIL, 10), { petIds: [rexId] });
-      const rabiesLike = cal.body.items.filter((i) => i.category === 'vaccination' && i.dueDate === RABIES_VALID_UNTIL);
+      const cal = await getCalendar(
+        s,
+        plus(RABIES_VALID_UNTIL, -10),
+        plus(RABIES_VALID_UNTIL, 10),
+        { petIds: [rexId] },
+      );
+      const rabiesLike = cal.body.items.filter(
+        (i) => i.category === 'vaccination' && i.dueDate === RABIES_VALID_UNTIL,
+      );
       expect(rabiesLike.filter((i) => i.seriesId === manual.series.seriesId)).toHaveLength(1);
     }),
   );
@@ -187,19 +243,33 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
     '[US-049] [FR-146] Declined and no dose reminder for an ended course: declining every proposal creates no reminder, and the 2025 prescription proposes no doses',
     whenFake(mode, async () => {
       const { s } = suite;
-      const before = await getCalendar(s, plus(OTHER_VALID_UNTIL, -1), plus(RABIES_VALID_UNTIL, 3), { petIds: [rexId] });
+      const before = await getCalendar(
+        s,
+        plus(OTHER_VALID_UNTIL, -1),
+        plus(RABIES_VALID_UNTIL, 3),
+        { petIds: [rexId] },
+      );
       const done = await runImport(
         suite,
         {
           target: target(),
-          files: [fixture('passport-legacy-rabies.png'), fixture('stamped-batch.png'), fixture('prescription-2p.pdf')],
+          files: [
+            fixture('passport-legacy-rabies.png'),
+            fixture('stamped-batch.png'),
+            fixture('prescription-2p.pdf'),
+          ],
         },
         'decline all',
       );
       const review = await mustReview(s, done.importId);
       let accepted = 0;
       for (const p of review.proposals) {
-        const res = await acceptProposal(s, done.importId, p, p.duplicateOf ? { duplicateAction: 'add' } : {});
+        const res = await acceptProposal(
+          s,
+          done.importId,
+          p,
+          p.duplicateOf ? { duplicateAction: 'add' } : {},
+        );
         if (res.ok) accepted += 1;
         else await rejectProposal(s, done.importId, p);
       }
@@ -211,12 +281,16 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
       expect(props.body.items.some((i) => i.kind === 'doses')).toBe(false); // the course ended in June 2025
       expect(proposalsOf(review, 'prescription').length).toBeGreaterThan(0);
       for (const item of props.body.items) {
-        const r = await decideReminderProposal(s, done.importId, item.reminderProposalId, { decision: 'declined' });
+        const r = await decideReminderProposal(s, done.importId, item.reminderProposalId, {
+          decision: 'declined',
+        });
         expect(r.status).toBe(200);
         expect(r.body.decision).toBe('declined');
         expect(r.body.createdSeriesId).toBeUndefined();
       }
-      const after = await getCalendar(s, plus(OTHER_VALID_UNTIL, -1), plus(RABIES_VALID_UNTIL, 3), { petIds: [rexId] });
+      const after = await getCalendar(s, plus(OTHER_VALID_UNTIL, -1), plus(RABIES_VALID_UNTIL, 3), {
+        petIds: [rexId],
+      });
       expect(after.body.items.length).toBe(before.body.items.length);
       const decided = await listReminderProposals(s, done.importId);
       expect(decided.body.items.every((i) => i.decision === 'declined')).toBe(true);

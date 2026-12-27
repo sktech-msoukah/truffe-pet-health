@@ -1,7 +1,7 @@
 // Log hygiene of the worker, the doc-processor imports branch and the originals branch, and of confirm [R-16] [NFR-012]
 // [FR-129]: no extracted value, file name, pet name, chip number, owner string or S3 key with a name in any log line.
 // Complements `log-hygiene.test.ts` (routes). Real code over the in-memory table; the extractor is the fake one.
- 
+
 import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
@@ -28,13 +28,27 @@ afterEach(() => {
   expectAllCommandsSafe(ddb);
 });
 
-const FILES: W.FixtureName[] = ['passport-legacy-identification.png', 'passport-legacy-rabies.png', 'owner-page.png'];
+const FILES: W.FixtureName[] = [
+  'passport-legacy-identification.png',
+  'passport-legacy-rabies.png',
+  'owner-page.png',
+];
 const FORBIDDEN = [
   ...FILES.map((f) => f.replace(/\.png$/, '')), // file names (the fixture names stand for the user's file names)
-  'Mimosa', 'Rex', // pet names (extracted and registered)
+  'Mimosa',
+  'Rex', // pet names (extracted and registered)
   '250269800000678', // chip number
-  'Vaxirab', 'Demolab', 'DEMO-RB-0001', 'Dr. Demo', 'Beagle', // extracted values
-  'uploads/', `imports/${W.SUB}`, `vault/${W.SUB}`, 'X-Amz', 'Signature', 'AWSAccessKeyId', // S3 keys and presigned data
+  'Vaxirab',
+  'Demolab',
+  'DEMO-RB-0001',
+  'Dr. Demo',
+  'Beagle', // extracted values
+  'uploads/',
+  `imports/${W.SUB}`,
+  `vault/${W.SUB}`,
+  'X-Amz',
+  'Signature',
+  'AWSAccessKeyId', // S3 keys and presigned data
   ...OWNER_STRINGS,
 ];
 const expectClean = (): void => {
@@ -58,15 +72,35 @@ describe('[R-16] pipeline logs carry ids, statuses and counts only', () => {
 
   it('[R-16] failure paths (infected file, undecodable file, extractor outage, failed originals invoke) log no name or value', async () => {
     const created = await W.createImport(FILES.map(W.fixtureFile));
-    const v = FILES.map((_, i) => W.uploadFile(world, W.SUB, created, i, i === 1 ? Buffer.from('not an image '.repeat(20)) : undefined));
-    await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[0]!, v[0], 'infected', 'Win.Test.EICAR_HDB-1'));
+    const v = FILES.map((_, i) =>
+      W.uploadFile(
+        world,
+        W.SUB,
+        created,
+        i,
+        i === 1 ? Buffer.from('not an image '.repeat(20)) : undefined,
+      ),
+    );
+    await W.deliverScan(
+      W.scanEvent(
+        W.SUB,
+        created.importId,
+        created.fileIds[0]!,
+        v[0],
+        'infected',
+        'Win.Test.EICAR_HDB-1',
+      ),
+    );
     await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[1]!, v[1]));
     await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[2]!, v[2]));
     await W.submit(created.importId);
     await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });
     const second = await W.importToReview(world, ['always-unavailable.png']);
     void second;
-    const third = await W.importToReview(world, ['passport-legacy-rabies.png', 'passport-legacy-identification.png']);
+    const third = await W.importToReview(world, [
+      'passport-legacy-rabies.png',
+      'passport-legacy-identification.png',
+    ]);
     await W.acceptAll(third.importId);
     world.failOriginalsInvoke = { times: 1 };
     await W.confirmUntilDone(third.importId);

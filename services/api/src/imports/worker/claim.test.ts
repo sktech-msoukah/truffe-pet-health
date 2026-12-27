@@ -12,7 +12,13 @@ const ddb = mockClient(DynamoDBDocumentClient);
 const IMPORT = '3H4J5K6M7N8P9Q0R1S2T3V4W5X';
 const SUB = '11111111-2222-4333-8444-555555555555';
 const NOW = new Date('2026-12-26T10:00:00.000Z');
-const META = { PK: `IMPORT#${IMPORT}`, SK: 'META', entityType: 'Import', ownerId: SUB, status: 'processing' };
+const META = {
+  PK: `IMPORT#${IMPORT}`,
+  SK: 'META',
+  entityType: 'Import',
+  ownerId: SUB,
+  status: 'processing',
+};
 const FILES = [
   { PK: `IMPORT#${IMPORT}`, SK: 'FILE#B', index: 1 },
   { PK: `IMPORT#${IMPORT}`, SK: 'FILE#A', index: 0 },
@@ -26,8 +32,14 @@ afterEach(() => expectAllCommandsSafe(ddb));
 
 describe('[NFR-008] worker event', () => {
   it('[NFR-008] accepts an import id and a continuation of 0 to 3 (default 0) and nothing else', () => {
-    expect(WorkerEventSchema.parse({ importId: IMPORT })).toEqual({ importId: IMPORT, continuation: 0 });
-    expect(WorkerEventSchema.safeParse({ importId: IMPORT, continuation: MAX_CONTINUATIONS + 1 }).success).toBe(false);
+    expect(WorkerEventSchema.parse({ importId: IMPORT })).toEqual({
+      importId: IMPORT,
+      continuation: 0,
+    });
+    expect(
+      WorkerEventSchema.safeParse({ importId: IMPORT, continuation: MAX_CONTINUATIONS + 1 })
+        .success,
+    ).toBe(false);
     expect(WorkerEventSchema.safeParse({ importId: IMPORT, extra: 1 }).success).toBe(false);
     expect(WorkerEventSchema.safeParse({ importId: 'x' }).success).toBe(false);
   });
@@ -76,7 +88,10 @@ describe('[NFR-008] claim', () => {
   });
 
   it('[NFR-008] an invalid event never reaches DynamoDB', async () => {
-    expect(await claimImport({ nope: true }, 'rid-1', NOW)).toEqual({ outcome: 'not_claimed', reason: 'invalid_event' });
+    expect(await claimImport({ nope: true }, 'rid-1', NOW)).toEqual({
+      outcome: 'not_claimed',
+      reason: 'invalid_event',
+    });
     expect(ddb.calls()).toHaveLength(0);
   });
 });

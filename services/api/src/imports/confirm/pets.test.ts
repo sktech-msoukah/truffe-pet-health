@@ -24,7 +24,13 @@ import { applyIdentification, applyPassport, createPetFromProposal, importPetId 
 const ddb = mockClient(DynamoDBDocumentClient);
 const IMPORT = '01JH8Z3K6Q2W9V7R5T4N3M2P1A';
 const NOW = new Date('2026-12-26T09:00:00.000Z');
-const ok = (value: string) => ({ value, status: 'found', confidence: 'high', sources: [], requiresAck: false });
+const ok = (value: string) => ({
+  value,
+  status: 'found',
+  confidence: 'high',
+  sources: [],
+  requiresAck: false,
+});
 const ident = (fields: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
   PK: `IMPORT#${IMPORT}`,
   SK: `PROP#g1#identification#P1`,
@@ -59,7 +65,13 @@ afterEach(() => expectAllCommandsSafe(ddb));
 describe('createPetFromProposal (CL-15)', () => {
   it('[FR-142] creates the pet only at confirm: META + identification + counters in one transaction, with a deterministic id', async () => {
     ddb.on(TransactWriteCommand).resolves({});
-    const petId = await createPetFromProposal({ sub: SUB, importId: IMPORT, groupId: 'g1', proposal: LUNA, now: NOW });
+    const petId = await createPetFromProposal({
+      sub: SUB,
+      importId: IMPORT,
+      groupId: 'g1',
+      proposal: LUNA,
+      now: NOW,
+    });
     expect(petId).toBe(importPetId(SUB, IMPORT, 'g1'));
     const items = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
     expect(items).toHaveLength(3);
@@ -74,31 +86,91 @@ describe('createPetFromProposal (CL-15)', () => {
       birthDate: '2024-01-02',
       version: 1,
     });
-    expect(items[1]!.Put!.Item).toMatchObject({ SK: 'IDENT', normalisedNumber: '250269800000678', type: 'microchip' });
+    expect(items[1]!.Put!.Item).toMatchObject({
+      SK: 'IDENT',
+      normalisedNumber: '250269800000678',
+      type: 'microchip',
+    });
     expect(items[2]!.Update!.ConditionExpression).toContain('#active < :max');
   });
 
   it('[NFR-034] a replay (the pet of this group exists for this owner) returns the same id; a foreign item is 404', async () => {
-    ddb.on(TransactWriteCommand).rejects(canceled([{ code: 'ConditionalCheckFailed', item: petMeta({ ownerId: SUB }) }, { code: 'None' }, { code: 'None' }]));
-    const id = await createPetFromProposal({ sub: SUB, importId: IMPORT, groupId: 'g1', proposal: LUNA, now: NOW });
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        canceled([
+          { code: 'ConditionalCheckFailed', item: petMeta({ ownerId: SUB }) },
+          { code: 'None' },
+          { code: 'None' },
+        ]),
+      );
+    const id = await createPetFromProposal({
+      sub: SUB,
+      importId: IMPORT,
+      groupId: 'g1',
+      proposal: LUNA,
+      now: NOW,
+    });
     expect(id).toBe(importPetId(SUB, IMPORT, 'g1'));
-    ddb.on(TransactWriteCommand).rejects(canceled([{ code: 'ConditionalCheckFailed', item: petMeta({ ownerId: 'other' }) }, { code: 'None' }, { code: 'None' }]));
-    await expect(createPetFromProposal({ sub: SUB, importId: IMPORT, groupId: 'g1', proposal: LUNA, now: NOW })).rejects.toBeInstanceOf(NotFoundError);
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        canceled([
+          { code: 'ConditionalCheckFailed', item: petMeta({ ownerId: 'other' }) },
+          { code: 'None' },
+          { code: 'None' },
+        ]),
+      );
+    await expect(
+      createPetFromProposal({
+        sub: SUB,
+        importId: IMPORT,
+        groupId: 'g1',
+        proposal: LUNA,
+        now: NOW,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it('[FR-142] the active-pets limit lost to a race is 409 LIMIT_REACHED active_pets', async () => {
-    ddb.on(TransactWriteCommand).rejects(canceled([{ code: 'None' }, { code: 'None' }, { code: 'ConditionalCheckFailed' }]));
-    await expect(createPetFromProposal({ sub: SUB, importId: IMPORT, groupId: 'g1', proposal: LUNA, now: NOW })).rejects.toBeInstanceOf(LimitReachedError);
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(canceled([{ code: 'None' }, { code: 'None' }, { code: 'ConditionalCheckFailed' }]));
+    await expect(
+      createPetFromProposal({
+        sub: SUB,
+        importId: IMPORT,
+        groupId: 'g1',
+        proposal: LUNA,
+        now: NOW,
+      }),
+    ).rejects.toBeInstanceOf(LimitReachedError);
   });
 
   it('[FR-142] a proposal without a name or species cannot create a pet', async () => {
-    await expect(createPetFromProposal({ sub: SUB, importId: IMPORT, groupId: 'g1', proposal: ident({ name: ok('Luna') }), now: NOW })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(
+      createPetFromProposal({
+        sub: SUB,
+        importId: IMPORT,
+        groupId: 'g1',
+        proposal: ident({ name: ok('Luna') }),
+        now: NOW,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundError);
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 });
 
 describe('applyIdentification (CL-15)', () => {
-  const REX_IDENT = { PK: `PET#${PET_ID}`, SK: 'IDENT', ownerId: SUB, type: 'microchip', number: '250269800000111', normalisedNumber: '250269800000111', version: 2 };
+  const REX_IDENT = {
+    PK: `PET#${PET_ID}`,
+    SK: 'IDENT',
+    ownerId: SUB,
+    type: 'microchip',
+    number: '250269800000111',
+    normalisedNumber: '250269800000111',
+    version: 2,
+  };
 
   it('[FR-142] fills only the empty profile fields and keeps the existing values', async () => {
     storeOf([petMeta({ breed: undefined, sex: 'male' })]);
@@ -106,7 +178,12 @@ describe('applyIdentification (CL-15)', () => {
     await applyIdentification({
       sub: SUB,
       petId: PET_ID,
-      proposal: ident({ name: ok('Rexy'), species: ok('chien'), sex: ok('femelle'), breed: ok('Labrador') }),
+      proposal: ident({
+        name: ok('Rexy'),
+        species: ok('chien'),
+        sex: ok('femelle'),
+        breed: ok('Labrador'),
+      }),
       correction: false,
       now: NOW,
     });
@@ -131,20 +208,36 @@ describe('applyIdentification (CL-15)', () => {
     expect(Object.values(updates()[0].ExpressionAttributeValues)).toContain('Rexy');
   });
 
-  it('[FR-142] [US-048] confirming the correction replaces Rex\'s identification number and its GSI1 key', async () => {
+  it("[FR-142] [US-048] confirming the correction replaces Rex's identification number and its GSI1 key", async () => {
     storeOf([petMeta(), REX_IDENT]);
     ddb.on(UpdateCommand).resolves({});
-    await applyIdentification({ sub: SUB, petId: PET_ID, proposal: ident({ identificationNumber: ok('250269800000678') }), correction: true, now: NOW });
+    await applyIdentification({
+      sub: SUB,
+      petId: PET_ID,
+      proposal: ident({ identificationNumber: ok('250269800000678') }),
+      correction: true,
+      now: NOW,
+    });
     const u = updates().find((x) => x.Key.SK === 'IDENT')!;
     const values = Object.values(u.ExpressionAttributeValues);
     expect(values).toContain('250269800000678');
-    expect(values.some((v) => typeof v === 'string' && v.includes('250269800000678') && v !== '250269800000678')).toBe(true);
+    expect(
+      values.some(
+        (v) => typeof v === 'string' && v.includes('250269800000678') && v !== '250269800000678',
+      ),
+    ).toBe(true);
     expect(u.ConditionExpression).toContain('#v = :v');
   });
 
   it('[FR-142] without the confirmation a different number is never written', async () => {
     storeOf([petMeta(), REX_IDENT]);
-    await applyIdentification({ sub: SUB, petId: PET_ID, proposal: ident({ identificationNumber: ok('250269800000678') }), correction: false, now: NOW });
+    await applyIdentification({
+      sub: SUB,
+      petId: PET_ID,
+      proposal: ident({ identificationNumber: ok('250269800000678') }),
+      correction: false,
+      now: NOW,
+    });
     expect(updates().filter((x) => x.Key.SK === 'IDENT')).toEqual([]);
     expect(ddb.commandCalls(PutCommand)).toHaveLength(0);
   });
@@ -152,21 +245,37 @@ describe('applyIdentification (CL-15)', () => {
   it('[FR-142] a pet without identification gets it created once (condition attribute_not_exists)', async () => {
     storeOf([petMeta()]);
     ddb.on(PutCommand).resolves({});
-    await applyIdentification({ sub: SUB, petId: PET_ID, proposal: ident({ identificationNumber: ok('250269800000678') }), correction: false, now: NOW });
+    await applyIdentification({
+      sub: SUB,
+      petId: PET_ID,
+      proposal: ident({ identificationNumber: ok('250269800000678') }),
+      correction: false,
+      now: NOW,
+    });
     const put = ddb.commandCalls(PutCommand)[0]!.args[0].input;
     expect(put.ConditionExpression).toBe('attribute_not_exists(PK)');
-    expect(put.Item).toMatchObject({ SK: 'IDENT', ownerId: SUB, normalisedNumber: '250269800000678' });
+    expect(put.Item).toMatchObject({
+      SK: 'IDENT',
+      ownerId: SUB,
+      normalisedNumber: '250269800000678',
+    });
   });
 
   it('[NFR-010] a pet of another owner is 404 and nothing is written', async () => {
     storeOf([petMeta({ ownerId: 'other' })]);
-    await expect(applyIdentification({ sub: SUB, petId: PET_ID, proposal: LUNA, correction: false, now: NOW })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(
+      applyIdentification({ sub: SUB, petId: PET_ID, proposal: LUNA, correction: false, now: NOW }),
+    ).rejects.toBeInstanceOf(NotFoundError);
     expect(updates()).toEqual([]);
   });
 });
 
 describe('applyPassport (CL-15)', () => {
-  const proposal = ident({ passportNumber: ok('FR123'), issueDate: ok('2026-01-01'), country: ok('fr') });
+  const proposal = ident({
+    passportNumber: ok('FR123'),
+    issueDate: ok('2026-01-01'),
+    country: ok('fr'),
+  });
 
   it('[FR-143] creates the passport when the pet has none', async () => {
     storeOf([petMeta()]);
@@ -184,7 +293,17 @@ describe('applyPassport (CL-15)', () => {
 
   it('[FR-143] fills the empty fields of an existing passport and never replaces its number', async () => {
     storeOf([petMeta()]);
-    ddb.on(QueryCommand).resolves({ Items: [{ PK: `PET#${PET_ID}`, SK: 'PASSPORT#P1', number: 'FR999', issueDate: '2025-05-05', version: 3 }] });
+    ddb.on(QueryCommand).resolves({
+      Items: [
+        {
+          PK: `PET#${PET_ID}`,
+          SK: 'PASSPORT#P1',
+          number: 'FR999',
+          issueDate: '2025-05-05',
+          version: 3,
+        },
+      ],
+    });
     ddb.on(UpdateCommand).resolves({});
     await applyPassport({ sub: SUB, petId: PET_ID, proposal, now: NOW });
     const values = Object.values(updates()[0].ExpressionAttributeValues);

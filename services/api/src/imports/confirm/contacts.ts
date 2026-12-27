@@ -9,14 +9,25 @@ import { createContact } from '../../contacts/service.ts';
 import { vetContactIdOf } from '../review-model.ts';
 
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+const str = (v: unknown): string | undefined =>
+  typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
 
 const normalise = (text: string | undefined): string =>
-  (text ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  (text ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
 
 /** `imp-<importId>-vet-<sha8(normalised names)>`. */
-export const contactKeyOf = (importId: string, vetName: string | undefined, clinicName: string | undefined): string =>
+export const contactKeyOf = (
+  importId: string,
+  vetName: string | undefined,
+  clinicName: string | undefined,
+): string =>
   `imp-${importId}-vet-${createHash('sha256')
     .update(`${normalise(vetName)}|${normalise(clinicName)}`, 'utf8')
     .digest('hex')
@@ -49,7 +60,10 @@ export async function resolveVetContact(input: {
   try {
     const created = await createContact(
       input.sub,
-      { ...(clinicName === undefined ? {} : { clinicName }), ...(vetName === undefined ? {} : { vetName }) },
+      {
+        ...(clinicName === undefined ? {} : { clinicName }),
+        ...(vetName === undefined ? {} : { vetName }),
+      },
       {
         idempotencyKey: contactKeyOf(input.importId, vetName, clinicName),
         now: input.now,

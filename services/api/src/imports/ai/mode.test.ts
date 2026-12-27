@@ -38,8 +38,10 @@ describe('[NFR-017] extractor mode', () => {
       expect(await resolveProcessor({ readParameter, now: () => NOW })).toBe('amazon-bedrock');
       expect(readParameter).not.toHaveBeenCalled();
     } finally {
-      if (saved.app === undefined) delete process.env.APP_ENV; else process.env.APP_ENV = saved.app;
-      if (saved.name === undefined) delete process.env.ENV_NAME; else process.env.ENV_NAME = saved.name;
+      if (saved.app === undefined) delete process.env.APP_ENV;
+      else process.env.APP_ENV = saved.app;
+      if (saved.name === undefined) delete process.env.ENV_NAME;
+      else process.env.ENV_NAME = saved.name;
     }
   });
   it('dev reads the parameter, caches 30 s, and falls back to fake on error', async () => {

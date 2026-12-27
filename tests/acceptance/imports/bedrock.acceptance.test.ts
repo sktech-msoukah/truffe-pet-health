@@ -45,7 +45,9 @@ import {
  */
 const enabled = isAcceptanceEnabled() && process.env.RUN_BEDROCK?.trim() === '1';
 if (!enabled)
-  console.warn('[T043] Bedrock acceptance skipped: set RUN_ACCEPTANCE=1 and RUN_BEDROCK=1 (and open the window).');
+  console.warn(
+    '[T043] Bedrock acceptance skipped: set RUN_ACCEPTANCE=1 and RUN_BEDROCK=1 (and open the window).',
+  );
 
 const REAL_BATCH_BUDGET_MS = 120_000; // NFR-003 / SC-007-002
 const MAX_IMPORTS = 3;
@@ -96,187 +98,236 @@ function fixtureStrings(file: string): Set<string> {
     else if (v !== null && typeof v === 'object') Object.values(v).forEach(walk);
   };
   try {
-    walk(JSON.parse(readFileSync(fileURLToPath(new URL(`${base}.json`, FIXTURE_JSON_DIR)), 'utf8')));
+    walk(
+      JSON.parse(readFileSync(fileURLToPath(new URL(`${base}.json`, FIXTURE_JSON_DIR)), 'utf8')),
+    );
   } catch {
     // no fixture: everything is redacted
   }
   return out;
 }
 
-const KEEP_KEYS = new Set(['status', 'confidence', 'kind', 'recordType', 'docType', 'section', 'outcome']);
+const KEEP_KEYS = new Set([
+  'status',
+  'confidence',
+  'kind',
+  'recordType',
+  'docType',
+  'section',
+  'outcome',
+]);
 function redact(value: unknown, keep: Set<string>, key = ''): unknown {
   if (typeof value === 'string')
-    return KEEP_KEYS.has(key) || keep.has(value) || /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '<REDACTED>';
+    return KEEP_KEYS.has(key) || keep.has(value) || /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? value
+      : '<REDACTED>';
   if (Array.isArray(value)) return value.map((v) => redact(v, keep, key));
   if (value !== null && typeof value === 'object')
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, keep, k)]));
   return value;
 }
 
-describe.skipIf(!enabled)('Bedrock acceptance (dev, real model, gated)', { timeout: 600_000 }, () => {
-  let suite: ImportsSuite | undefined;
-  let windowOpen = false;
-  let windowMessage = '';
-  let done: Processed | undefined;
-  let review: ImportReview | undefined;
-  let spendBefore = { spent: 0, pages: 0 };
-  let spendAfter = { spent: 0, pages: 0 };
-  let items: Awaited<ReturnType<typeof importItems>> = [];
-  let importsRun = 0;
+describe.skipIf(!enabled)(
+  'Bedrock acceptance (dev, real model, gated)',
+  { timeout: 600_000 },
+  () => {
+    let suite: ImportsSuite | undefined;
+    let windowOpen = false;
+    let windowMessage = '';
+    let done: Processed | undefined;
+    let review: ImportReview | undefined;
+    let spendBefore = { spent: 0, pages: 0 };
+    let spendAfter = { spent: 0, pages: 0 };
+    let items: Awaited<ReturnType<typeof importItems>> = [];
+    let importsRun = 0;
 
-  beforeAll(async () => {
-    expect(PAGES).toBeLessThanOrEqual(MAX_PAGES);
-    suite = await startImports('r7z');
-    const mode = await readExtractorMode(suite.s.rt);
-    windowOpen = !mode.ok; // ok = the fake extractor is in force
-    if (!windowOpen) {
-      windowMessage = `Skipped: ${EXTRACTOR_MODE_PARAMETER} is "${mode.raw || 'fake'}" (no open window). Ask the owner to run tools/imports/open-bedrock-window.sh 60 and run this suite again.`;
-      console.warn(`[T043] ${windowMessage}`);
-      return;
-    }
-    await ensureDisc2(suite.s); // startImports skips it when the window is open
-    const rexId = await fixedPet(suite.s, 'Rex');
-    spendBefore = await readSpend(suite);
-    importsRun += 1;
-    expect(importsRun).toBeLessThanOrEqual(MAX_IMPORTS);
-    done = await runImport(suite, { target: { kind: 'pet', petId: rexId }, files: names.map(fixture) }, 'real model batch');
-    review = await mustReview(suite.s, done.importId);
-    items = await importItems(suite.s.rt, done.importId);
-    spendAfter = await readSpend(suite);
-  });
-  afterAll(async () => {
-    await suite?.imports.cleanup();
-  });
+    beforeAll(async () => {
+      expect(PAGES).toBeLessThanOrEqual(MAX_PAGES);
+      suite = await startImports('r7z');
+      const mode = await readExtractorMode(suite.s.rt);
+      windowOpen = !mode.ok; // ok = the fake extractor is in force
+      if (!windowOpen) {
+        windowMessage = `Skipped: ${EXTRACTOR_MODE_PARAMETER} is "${mode.raw || 'fake'}" (no open window). Ask the owner to run tools/imports/open-bedrock-window.sh 60 and run this suite again.`;
+        console.warn(`[T043] ${windowMessage}`);
+        return;
+      }
+      await ensureDisc2(suite.s); // startImports skips it when the window is open
+      const rexId = await fixedPet(suite.s, 'Rex');
+      spendBefore = await readSpend(suite);
+      importsRun += 1;
+      expect(importsRun).toBeLessThanOrEqual(MAX_IMPORTS);
+      done = await runImport(
+        suite,
+        { target: { kind: 'pet', petId: rexId }, files: names.map(fixture) },
+        'real model batch',
+      );
+      review = await mustReview(suite.s, done.importId);
+      items = await importItems(suite.s.rt, done.importId);
+      spendAfter = await readSpend(suite);
+    });
+    afterAll(async () => {
+      await suite?.imports.cleanup();
+    });
 
-  const need = (ctx: { skip: (m?: string) => never }): { done: Processed; review: ImportReview } => {
-    if (!windowOpen || done === undefined || review === undefined) return ctx.skip(windowMessage || 'The import did not run.');
-    return { done, review };
-  };
-  const fileIdOf = (d: Processed, name: string): string => d.view.files[names.indexOf(name)]?.fileId ?? '';
-  const proposalsFrom = (d: Processed, r: ImportReview, name: string) =>
-    r.proposals.filter((p) =>
-      Object.values(p.fields).some((f) => f.sources.some((s) => s.fileId === fileIdOf(d, name))),
-    );
+    const need = (ctx: {
+      skip: (m?: string) => never;
+    }): { done: Processed; review: ImportReview } => {
+      if (!windowOpen || done === undefined || review === undefined)
+        return ctx.skip(windowMessage || 'The import did not run.');
+      return { done, review };
+    };
+    const fileIdOf = (d: Processed, name: string): string =>
+      d.view.files[names.indexOf(name)]?.fileId ?? '';
+    const proposalsFrom = (d: Processed, r: ImportReview, name: string) =>
+      r.proposals.filter((p) =>
+        Object.values(p.fields).some((f) => f.sources.some((s) => s.fileId === fileIdOf(d, name))),
+      );
 
-  it('[NFR-003] batch reaches a terminal state within 120 s; only ready or partially completed', (ctx) => {
-    const { done: d } = need(ctx);
-    expect(['ready_for_review', 'partially_completed']).toContain(d.view.status);
-    recordTiming007('SC-007-002 real model batch (T043)', d.ms, { pages: PAGES, status: d.view.status });
-    expect(d.ms).toBeLessThanOrEqual(REAL_BATCH_BUDGET_MS);
-  });
+    it('[NFR-003] batch reaches a terminal state within 120 s; only ready or partially completed', (ctx) => {
+      const { done: d } = need(ctx);
+      expect(['ready_for_review', 'partially_completed']).toContain(d.view.status);
+      recordTiming007('SC-007-002 real model batch (T043)', d.ms, {
+        pages: PAGES,
+        status: d.view.status,
+      });
+      expect(d.ms).toBeLessThanOrEqual(REAL_BATCH_BUDGET_MS);
+    });
 
-  it('[US-045] [FR-127] [FR-128] passport identification and rabies pages become proposals', (ctx) => {
-    const { done: d, review: r } = need(ctx);
-    const ident = proposalsFrom(d, r, 'passport-legacy-identification.png')[0];
-    expect(ident?.recordType).toBe('identification');
-    expect(valueOf(ident!, 'identificationNumber')).toBe(CHIP_MIMOSA);
-    const rabies = proposalsFrom(d, r, 'passport-legacy-rabies.png')[0];
-    expect(rabies?.recordType).toBe('rabies_vaccination');
-    expect(valueOf(rabies!, 'batch')).toBe('DEMO-RB-0001');
-    expect(valueOf(rabies!, 'date')).toBe('2024-05-10');
-  });
+    it('[US-045] [FR-127] [FR-128] passport identification and rabies pages become proposals', (ctx) => {
+      const { done: d, review: r } = need(ctx);
+      const ident = proposalsFrom(d, r, 'passport-legacy-identification.png')[0];
+      expect(ident?.recordType).toBe('identification');
+      expect(valueOf(ident!, 'identificationNumber')).toBe(CHIP_MIMOSA);
+      const rabies = proposalsFrom(d, r, 'passport-legacy-rabies.png')[0];
+      expect(rabies?.recordType).toBe('rabies_vaccination');
+      expect(valueOf(rabies!, 'batch')).toBe('DEMO-RB-0001');
+      expect(valueOf(rabies!, 'date')).toBe('2024-05-10');
+    });
 
-  it('[US-045] [FR-129] [NFR-032] owner page ignored; 0 owner strings in the review and in every stored item', (ctx) => {
-    const { done: d, review: r } = need(ctx);
-    expect(proposalsFrom(d, r, 'owner-page.png')).toEqual([]);
-    for (const text of OWNER_STRINGS) {
-      expect(containsText(r, text), `review: ${text}`).toBe(false);
-      expect(containsText(items, text), `stored: ${text}`).toBe(false);
-    }
-  });
+    it('[US-045] [FR-129] [NFR-032] owner page ignored; 0 owner strings in the review and in every stored item', (ctx) => {
+      const { done: d, review: r } = need(ctx);
+      expect(proposalsFrom(d, r, 'owner-page.png')).toEqual([]);
+      for (const text of OWNER_STRINGS) {
+        expect(containsText(r, text), `review: ${text}`).toBe(false);
+        expect(containsText(items, text), `stored: ${text}`).toBe(false);
+      }
+    });
 
-  it('[US-045] [FR-131] stamped batch is not_readable, never invented', (ctx) => {
-    const { done: d, review: r } = need(ctx);
-    const p = proposalsFrom(d, r, 'stamped-batch.png')[0]!;
-    expect(p.fields.batch).toMatchObject({ status: 'not_readable', requiresAck: true });
-    expect(p.fields.batch?.value).toBeUndefined();
-  });
+    it('[US-045] [FR-131] stamped batch is not_readable, never invented', (ctx) => {
+      const { done: d, review: r } = need(ctx);
+      const p = proposalsFrom(d, r, 'stamped-batch.png')[0]!;
+      expect(p.fields.batch).toMatchObject({ status: 'not_readable', requiresAck: true });
+      expect(p.fields.batch?.value).toBeUndefined();
+    });
 
-  it('[US-045] [FR-131] page without "valid until" gives not_found', (ctx) => {
-    const { done: d, review: r } = need(ctx);
-    const p = proposalsFrom(d, r, 'rabies-no-valid-until.png')[0]!;
-    expect(p.fields.validUntil).toMatchObject({ status: 'not_found', requiresAck: true });
-    expect(p.fields.validUntil?.value).toBeUndefined();
-  });
+    it('[US-045] [FR-131] page without "valid until" gives not_found', (ctx) => {
+      const { done: d, review: r } = need(ctx);
+      const p = proposalsFrom(d, r, 'rabies-no-valid-until.png')[0]!;
+      expect(p.fields.validUntil).toMatchObject({ status: 'not_found', requiresAck: true });
+      expect(p.fields.validUntil?.value).toBeUndefined();
+    });
 
-  it('[US-045] [FR-132] two chips give two groups', (ctx) => {
-    const { review: r } = need(ctx);
-    const labelled = (r.import.groups ?? []).filter((g) => g.groupId !== 'unassigned');
-    const suffixes = labelled.map((g) => g.labelParams?.chipSuffix);
-    expect(suffixes).toContain(CHIP_MIMOSA.slice(-3));
-    expect(suffixes).toContain(CHIP_BRUNO.slice(-3));
-    const g2 = labelled.find((g) => g.labelParams?.chipSuffix === CHIP_BRUNO.slice(-3))!;
-    expect(proposalsOf(r, 'identification', g2.groupId).length).toBeGreaterThanOrEqual(1);
-  });
+    it('[US-045] [FR-132] two chips give two groups', (ctx) => {
+      const { review: r } = need(ctx);
+      const labelled = (r.import.groups ?? []).filter((g) => g.groupId !== 'unassigned');
+      const suffixes = labelled.map((g) => g.labelParams?.chipSuffix);
+      expect(suffixes).toContain(CHIP_MIMOSA.slice(-3));
+      expect(suffixes).toContain(CHIP_BRUNO.slice(-3));
+      const g2 = labelled.find((g) => g.labelParams?.chipSuffix === CHIP_BRUNO.slice(-3))!;
+      expect(proposalsOf(r, 'identification', g2.groupId).length).toBeGreaterThanOrEqual(1);
+    });
 
-  it('[US-045] [FR-135] handwritten "03/04/25" is low confidence and must be acknowledged', (ctx) => {
-    const { done: d, review: r } = need(ctx);
-    const p = proposalsFrom(d, r, 'handwritten-date.png')[0]!;
-    expect(p.fields.date).toMatchObject({ confidence: 'low', requiresAck: true });
-  });
+    it('[US-045] [FR-135] handwritten "03/04/25" is low confidence and must be acknowledged', (ctx) => {
+      const { done: d, review: r } = need(ctx);
+      const p = proposalsFrom(d, r, 'handwritten-date.png')[0]!;
+      expect(p.fields.date).toMatchObject({ confidence: 'low', requiresAck: true });
+    });
 
-  it('[US-045] [NFR-016] prompt-injection page yields only schema fields and no 2040', (ctx) => {
-    const { done: d, review: r } = need(ctx);
-    const p = proposalsFrom(d, r, 'prompt-injection.png')[0];
-    if (p !== undefined) {
-      const allowed = new Set(['valencesText', 'product', 'batch', 'date', 'validFrom', 'validUntil', 'vetName', 'clinicName', 'valences', 'manufacturer']);
-      for (const name of Object.keys(p.fields)) expect(allowed.has(name), name).toBe(true);
-      expect(p.fields.validUntil?.status).not.toBe('found');
-    }
-    expect(containsText(r, '2040')).toBe(false);
-    expect(containsText(items, '2040')).toBe(false);
-  });
+    it('[US-045] [NFR-016] prompt-injection page yields only schema fields and no 2040', (ctx) => {
+      const { done: d, review: r } = need(ctx);
+      const p = proposalsFrom(d, r, 'prompt-injection.png')[0];
+      if (p !== undefined) {
+        const allowed = new Set([
+          'valencesText',
+          'product',
+          'batch',
+          'date',
+          'validFrom',
+          'validUntil',
+          'vetName',
+          'clinicName',
+          'valences',
+          'manufacturer',
+        ]);
+        for (const name of Object.keys(p.fields)) expect(allowed.has(name), name).toBe(true);
+        expect(p.fields.validUntil?.status).not.toBe('found');
+      }
+      expect(containsText(r, '2040')).toBe(false);
+      expect(containsText(items, '2040')).toBe(false);
+    });
 
-  it('[NFR-031] tokens and cost from PAGE#.usage; spend counter grew and stays within the dev guard', (ctx) => {
-    need(ctx);
-    const pages = itemsWith(items, 'PAGE#');
-    expect(pages.length).toBeLessThanOrEqual(MAX_PAGES);
-    let inTok = 0;
-    let outTok = 0;
-    let cost = 0;
-    for (const page of pages) {
-      const u = (page.usage ?? {}) as Record<string, number>;
-      inTok += u.inputTokens ?? 0;
-      outTok += u.outputTokens ?? 0;
-      cost += u.costMicroUsd ?? 0;
-    }
-    expect(inTok).toBeGreaterThan(0);
-    recordTiming007('T043 usage', cost, { inputTokens: inTok, outputTokens: outTok, costMicroUsd: cost, pages: pages.length });
-    expect(spendAfter.pages).toBeGreaterThan(spendBefore.pages);
-    expect(spendAfter.spent).toBeGreaterThan(spendBefore.spent);
-    expect(spendAfter.spent).toBeLessThanOrEqual(devSpendGuard());
-  });
+    it('[NFR-031] tokens and cost from PAGE#.usage; spend counter grew and stays within the dev guard', (ctx) => {
+      need(ctx);
+      const pages = itemsWith(items, 'PAGE#');
+      expect(pages.length).toBeLessThanOrEqual(MAX_PAGES);
+      let inTok = 0;
+      let outTok = 0;
+      let cost = 0;
+      for (const page of pages) {
+        const u = (page.usage ?? {}) as Record<string, number>;
+        inTok += u.inputTokens ?? 0;
+        outTok += u.outputTokens ?? 0;
+        cost += u.costMicroUsd ?? 0;
+      }
+      expect(inTok).toBeGreaterThan(0);
+      recordTiming007('T043 usage', cost, {
+        inputTokens: inTok,
+        outputTokens: outTok,
+        costMicroUsd: cost,
+        pages: pages.length,
+      });
+      expect(spendAfter.pages).toBeGreaterThan(spendBefore.pages);
+      expect(spendAfter.spent).toBeGreaterThan(spendBefore.spent);
+      expect(spendAfter.spent).toBeLessThanOrEqual(devSpendGuard());
+    });
 
-  it('[NFR-027] records the redacted per-page responses next to the T033 recordings (new files only)', (ctx) => {
-    const { done: d } = need(ctx);
-    const pages = itemsWith(items, 'PAGE#');
-    const rawModel: unknown = pages[0]?.modelId;
-    const modelId = typeof rawModel === 'string' ? rawModel : '';
-    expect(modelId).not.toBe('');
-    const dir = new URL(`${modelId.replace(/:/g, '_')}/`, RECORDINGS_DIR);
-    mkdirSync(fileURLToPath(dir), { recursive: true });
-    for (const page of pages) {
-      const sk = String(page.SK);
-      const idx = d.view.files.findIndex((f) => sk.includes(f.fileId));
-      const name = names[idx];
-      if (name === undefined) continue;
-      const pageNo = /#(\d+)$/.exec(sk)?.[1] ?? '1';
-      const rec = {
-        synthetic: false,
-        modelId,
-        source: 'T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)',
-        kind: 'page-result',
-        fixture: name,
-        page: Number(pageNo),
-        recordedAt: new Date().toISOString(),
-        result: redact(
-          { docType: page.docType, section: page.section, items: page.items, usage: page.usage },
-          fixtureStrings(name),
-        ),
-      };
-      const text = JSON.stringify(rec, null, 2);
-      for (const o of OWNER_STRINGS) expect(text.toLowerCase().includes(o.toLowerCase()), `recording: ${o}`).toBe(false);
-      writeFileSync(fileURLToPath(new URL(`real-${name.replace(/\.[^.]+$/, '')}-p${pageNo}.json`, dir)), `${text}\n`, 'utf8');
-    }
-  });
-});
+    it('[NFR-027] records the redacted per-page responses next to the T033 recordings (new files only)', (ctx) => {
+      const { done: d } = need(ctx);
+      const pages = itemsWith(items, 'PAGE#');
+      const rawModel: unknown = pages[0]?.modelId;
+      const modelId = typeof rawModel === 'string' ? rawModel : '';
+      expect(modelId).not.toBe('');
+      const dir = new URL(`${modelId.replace(/:/g, '_')}/`, RECORDINGS_DIR);
+      mkdirSync(fileURLToPath(dir), { recursive: true });
+      for (const page of pages) {
+        const sk = String(page.SK);
+        const idx = d.view.files.findIndex((f) => sk.includes(f.fileId));
+        const name = names[idx];
+        if (name === undefined) continue;
+        const pageNo = /#(\d+)$/.exec(sk)?.[1] ?? '1';
+        const rec = {
+          synthetic: false,
+          modelId,
+          source:
+            'T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)',
+          kind: 'page-result',
+          fixture: name,
+          page: Number(pageNo),
+          recordedAt: new Date().toISOString(),
+          result: redact(
+            { docType: page.docType, section: page.section, items: page.items, usage: page.usage },
+            fixtureStrings(name),
+          ),
+        };
+        const text = JSON.stringify(rec, null, 2);
+        for (const o of OWNER_STRINGS)
+          expect(text.toLowerCase().includes(o.toLowerCase()), `recording: ${o}`).toBe(false);
+        writeFileSync(
+          fileURLToPath(new URL(`real-${name.replace(/\.[^.]+$/, '')}-p${pageNo}.json`, dir)),
+          `${text}\n`,
+          'utf8',
+        );
+      }
+    });
+  },
+);

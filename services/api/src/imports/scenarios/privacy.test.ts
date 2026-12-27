@@ -6,7 +6,11 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OWNER_EMAIL, OWNER_PHONE, OWNER_STRINGS } from '../../../../../tests/fixtures/imports/owner-strings.ts';
+import {
+  OWNER_EMAIL,
+  OWNER_PHONE,
+  OWNER_STRINGS,
+} from '../../../../../tests/fixtures/imports/owner-strings.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
 import { FakePageExtractor } from '../ai/fake.ts';
 import * as W from './world.ts';
@@ -26,7 +30,8 @@ afterEach(() => {
 });
 
 /** Every stored item of the partition of an import, as one string per item. */
-const stored = (importId: string, prefix: string): string[] => W.importItems(world, importId, prefix).map((i) => JSON.stringify(i));
+const stored = (importId: string, prefix: string): string[] =>
+  W.importItems(world, importId, prefix).map((i) => JSON.stringify(i));
 const expectNoOwnerString = (items: string[]): void => {
   for (const item of items) for (const s of OWNER_STRINGS) expect(item).not.toContain(s);
 };
@@ -54,21 +59,31 @@ describe('[SC-007-005] no owner string is stored', () => {
               docType: 'eu_passport_legacy',
               section: 'owner',
               items: [
-                { kind: 'rabies_vaccination', fields: { vetName: { status: 'found', value: OWNER_EMAIL, confidence: 'high' }, clinic: { status: 'found', value: OWNER_PHONE, confidence: 'high' } } },
+                {
+                  kind: 'rabies_vaccination',
+                  fields: {
+                    vetName: { status: 'found', value: OWNER_EMAIL, confidence: 'high' },
+                    clinic: { status: 'found', value: OWNER_PHONE, confidence: 'high' },
+                  },
+                },
               ],
             },
           },
         ],
       },
     };
-    const created = await W.importToReview(world, ['owner-page.png'], { extractor: new FakePageExtractor(leaky) });
+    const created = await W.importToReview(world, ['owner-page.png'], {
+      extractor: new FakePageExtractor(leaky),
+    });
     expect(W.proposals(world, created.importId)).toHaveLength(0);
     expectNoOwnerString(stored(created.importId, ''));
 
     // the same leak in a vaccination section: email and phone looking values are cleared to not_found
     const sectioned = JSON.parse(JSON.stringify(leaky));
     sectioned[sha].pages[0].extraction.section = 'rabies_vaccination';
-    const second = await W.importToReview(world, ['owner-page.png'], { extractor: new FakePageExtractor(sectioned as never) });
+    const second = await W.importToReview(world, ['owner-page.png'], {
+      extractor: new FakePageExtractor(sectioned as never),
+    });
     expectNoOwnerString(stored(second.importId, 'PAGE#'));
     expectNoOwnerString(stored(second.importId, 'PROP#'));
     expect(['done', 'failed']).toContain(W.pageResults(world, second.importId)[0]!.outcome); // an invalid page is a failed page, never stored raw
@@ -79,7 +94,10 @@ describe('[SC-007-005] no owner string is stored', () => {
     await W.acceptAll(created.importId);
     await W.confirmUntilDone(created.importId);
     expectNoOwnerString(stored(created.importId, ''));
-    expectNoOwnerString([JSON.stringify(await W.reviewOf(created.importId)), JSON.stringify(await W.getView(created.importId))]);
+    expectNoOwnerString([
+      JSON.stringify(await W.reviewOf(created.importId)),
+      JSON.stringify(await W.getView(created.importId)),
+    ]);
     expectNoOwnerString(world.table.all('REC#').map((r) => JSON.stringify(r)));
   });
 });
@@ -89,21 +107,27 @@ describe('[SC-007-006] nothing is written outside the import before confirm', ()
 
   it('[SC-007-006] create -> upload -> scan -> submit -> worker -> review -> accept changes only the import partition, quota counters, notifications and rate limits', async () => {
     const before = W.snapshotOutsideImports(world);
-    const created = await W.importToReview(world, ['passport-legacy-rabies.png', 'stamped-batch.png']);
+    const created = await W.importToReview(world, [
+      'passport-legacy-rabies.png',
+      'stamped-batch.png',
+    ]);
     await W.acceptAll(created.importId);
     await W.reviewOf(created.importId);
     const after = W.snapshotOutsideImports(world);
     const changed = Object.keys(after).filter((k) => before[k] !== after[k]);
     const unexpected = changed.filter((k) => {
       const row = JSON.parse(after[k]!) as Record<string, unknown>;
-      return !COUNTER_OR_SIGNAL.some((t) => String(row.entityType ?? '').includes(t) || k.includes(t.toUpperCase()));
+      return !COUNTER_OR_SIGNAL.some(
+        (t) => String(row.entityType ?? '').includes(t) || k.includes(t.toUpperCase()),
+      );
     });
     expect(unexpected).toEqual([]);
     for (const k of Object.keys(before)) expect(after[k]).toBeDefined(); // nothing deleted either
     expect(world.table.all('REC#')).toHaveLength(0);
     expect(world.table.all('DOC#', `USER#${W.SUB}`)).toHaveLength(0);
     // the pet and the profile are byte-identical
-    for (const k of Object.keys(before).filter((x) => x.includes('PET#') || x.includes('PROFILE'))) expect(after[k]).toBe(before[k]);
+    for (const k of Object.keys(before).filter((x) => x.includes('PET#') || x.includes('PROFILE')))
+      expect(after[k]).toBe(before[k]);
   });
 
   it('[SC-007-006] a discarded or failed import leaves the pet, the vault and the records untouched', async () => {
@@ -112,7 +136,8 @@ describe('[SC-007-006] nothing is written outside the import before confirm', ()
     const view = await W.getView(created.importId);
     await W.api('DELETE', `/v1/imports/${created.importId}`, { headers: W.ifMatch(view.version) });
     const after = W.snapshotOutsideImports(world);
-    for (const k of Object.keys(before)) if (k.includes('PET#') || k.includes('PROFILE')) expect(after[k]).toBe(before[k]);
+    for (const k of Object.keys(before))
+      if (k.includes('PET#') || k.includes('PROFILE')) expect(after[k]).toBe(before[k]);
     expect(world.table.all('REC#')).toHaveLength(0);
   });
 });

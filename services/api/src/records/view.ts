@@ -125,7 +125,8 @@ export function toRecordView(item: PlainItem, ctx: ViewContext): RecordView {
   }
   view.origin = originOf(item);
   // 007 (CL-28): a course saved by an import has no dose series until its reminder proposal is accepted ("Dose reminders not set").
-  if (item.doseSeries === 'deferred' && str(item.doseSeriesId) !== undefined) delete view.doseSeries;
+  if (item.doseSeries === 'deferred' && str(item.doseSeriesId) !== undefined)
+    delete view.doseSeries;
   view.documents = ctx.documents ?? [];
   if (ctx.vetContact !== undefined) view.vetContact = ctx.vetContact;
   view.linkedReminders = ctx.linkedReminders.map((row) => ({ ...row }));

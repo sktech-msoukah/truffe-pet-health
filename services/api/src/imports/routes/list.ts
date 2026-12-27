@@ -34,7 +34,11 @@ async function petNames(sub: string, petIds: readonly string[]): Promise<Map<str
             Keys: pending,
             ConsistentRead: false,
             ProjectionExpression: 'PK, #name, #ownerId, #status',
-            ExpressionAttributeNames: { '#name': 'name', '#ownerId': 'ownerId', '#status': 'status' },
+            ExpressionAttributeNames: {
+              '#name': 'name',
+              '#ownerId': 'ownerId',
+              '#status': 'status',
+            },
           },
         },
       }),
@@ -45,7 +49,8 @@ async function petNames(sub: string, petIds: readonly string[]): Promise<Map<str
         names.set(String(item.PK).replace(/^PET#/, ''), item.name.slice(0, 60));
       }
     }
-    pending = (out.UnprocessedKeys?.[table]?.Keys as { PK: string; SK: string }[] | undefined) ?? [];
+    pending =
+      (out.UnprocessedKeys?.[table]?.Keys as { PK: string; SK: string }[] | undefined) ?? [];
   }
   return names;
 }

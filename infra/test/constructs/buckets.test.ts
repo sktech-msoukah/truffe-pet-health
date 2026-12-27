@@ -211,7 +211,8 @@ describe('Data stack buckets', () => {
     ).toBeLessThanOrEqual(35);
     // 007 import outputs vanish within 31 days (FR-134, NFR-035).
     expect(
-      BUCKET_LIFECYCLE_DAYS.importsExpiration + BUCKET_LIFECYCLE_DAYS.importsNoncurrentVersionExpiration,
+      BUCKET_LIFECYCLE_DAYS.importsExpiration +
+        BUCKET_LIFECYCLE_DAYS.importsNoncurrentVersionExpiration,
     ).toBeLessThanOrEqual(35);
     // Deleted data disappears within 35 days (NFR-020).
     expect(BUCKET_LIFECYCLE_DAYS.noncurrentVersionExpiration).toBeLessThanOrEqual(35);

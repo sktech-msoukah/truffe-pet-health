@@ -35,15 +35,24 @@ const pagesOf = (fileId: string) => `/v1/imports/${IMPORT}/files/${fileId}/pages
 beforeEach(() => {
   ddb.reset();
   setupRouterTest();
-  h.sign.mockReset().mockImplementation((_c: unknown, cmd: { input: { Key: string } }) =>
-    Promise.resolve(`https://signed.example/${cmd.input.Key}?X-Amz-Signature=abc`),
-  );
+  h.sign
+    .mockReset()
+    .mockImplementation((_c: unknown, cmd: { input: { Key: string } }) =>
+      Promise.resolve(`https://signed.example/${cmd.input.Key}?X-Amz-Signature=abc`),
+    );
   serve(ddb, [
     profile(),
     petMeta(),
     metaItem(),
     fileItem(),
-    fileItem({ SK: `FILE#${FILE2}`, index: 1, source: 'vault', docId: DOC, pages: 1, pageSizes: [[1600, 1200]] }),
+    fileItem({
+      SK: `FILE#${FILE2}`,
+      index: 1,
+      source: 'vault',
+      docId: DOC,
+      pages: 1,
+      pageSizes: [[1600, 1200]],
+    }),
   ]);
 });
 afterEach(() => {
@@ -78,9 +87,19 @@ describe('GET /v1/imports/{importId}/files/{fileId}/pages', () => {
     serve(ddb, [
       profile(),
       petMeta(),
-      metaItem({ status: 'confirmed', originalsJob: { invokedAt: '2026-12-26T08:00:00.000Z', status: 'done' } }),
+      metaItem({
+        status: 'confirmed',
+        originalsJob: { invokedAt: '2026-12-26T08:00:00.000Z', status: 'done' },
+      }),
       fileItem(),
-      fileItem({ SK: `FILE#${FILE2}`, index: 1, source: 'vault', docId: DOC, pages: 1, pageSizes: [[1600, 1200]] }),
+      fileItem({
+        SK: `FILE#${FILE2}`,
+        index: 1,
+        source: 'vault',
+        docId: DOC,
+        pages: 1,
+        pageSizes: [[1600, 1200]],
+      }),
     ]);
     const gone = await call('GET', pagesOf(FILE1));
     expect(gone.statusCode).toBe(409);
@@ -88,7 +107,7 @@ describe('GET /v1/imports/{importId}/files/{fileId}/pages', () => {
     expect((await call('GET', pagesOf(FILE2))).statusCode).toBe(200);
   });
 
-  it('[NFR-010] another user\'s import and a file of another import are 404', async () => {
+  it("[NFR-010] another user's import and a file of another import are 404", async () => {
     serve(ddb, [profile(), metaItem({ ownerId: OTHER_SUB }), fileItem()]);
     expect((await call('GET', pagesOf(FILE1))).statusCode).toBe(404);
     serve(ddb, [profile(), metaItem(), fileItem()]);
@@ -100,7 +119,11 @@ describe('GET /v1/imports/{importId}/files/{fileId}/pages', () => {
     let res = await call('GET', pagesOf(FILE1));
     expect(res.statusCode).toBe(409);
     expect(bodyOf(res)).toMatchObject({ details: { reason: 'import_not_ready' } });
-    serve(ddb, [profile(), metaItem(), fileItem({ status: 'failed', reason: 'corrupted', pages: undefined })]);
+    serve(ddb, [
+      profile(),
+      metaItem(),
+      fileItem({ status: 'failed', reason: 'corrupted', pages: undefined }),
+    ]);
     res = await call('GET', pagesOf(FILE1));
     expect(bodyOf(res)).toMatchObject({ details: { reason: 'file_not_available' } });
   });

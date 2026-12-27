@@ -2,7 +2,12 @@
 // [NFR-003] [NFR-008] [NFR-029]. The repository is the in-memory `fake-store.ts`; DynamoDB reads outside the import
 // partition go through aws-sdk-client-mock. The extractor is the fake one (or a stub): Bedrock is never called.
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call, @typescript-eslint/consistent-type-imports -- untyped mock inputs and vi.mock factories */
-import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransactSleep } from '../../pets/common.ts';
@@ -40,9 +45,13 @@ const readPage = (key: string): Promise<Uint8Array> => {
 };
 
 const notificationTypes = (): string[] =>
-  ddb.commandCalls(TransactWriteCommand).flatMap((c) =>
-    (c.args[0].input.TransactItems ?? []).flatMap((i: any) => (i.Put?.Item?.type ? [i.Put.Item.type] : [])),
-  );
+  ddb
+    .commandCalls(TransactWriteCommand)
+    .flatMap((c) =>
+      (c.args[0].input.TransactItems ?? []).flatMap((i: any) =>
+        i.Put?.Item?.type ? [i.Put.Item.type] : [],
+      ),
+    );
 
 beforeEach(() => {
   ddb.reset();
@@ -52,7 +61,13 @@ beforeEach(() => {
   setTransactSleep(noSleep);
   resetSpendCache();
   reads = [];
-  setWorkerDeps({ now: () => NOW, sleep: noSleep, random: () => 0, readPage, env: { APP_ENV: 'dev' } });
+  setWorkerDeps({
+    now: () => NOW,
+    sleep: noSleep,
+    random: () => 0,
+    readPage,
+    env: { APP_ENV: 'dev' },
+  });
 });
 afterEach(() => {
   expectAllCommandsSafe(ddb);
@@ -112,7 +127,9 @@ describe('[US-044] 5 files reach review', () => {
   it('[US-045] [FR-129] an owner page stores no item (ownerSectionIgnored) and creates no proposal', async () => {
     resetStore([file(0, SHA.owner), file(1, SHA.rabies)]);
     await handler(EVENT, ctx('rid-1'));
-    const ownerPage = [...store().pages.values()].find((p) => p.fileId === fileIdOf(store().files[0]!))!;
+    const ownerPage = [...store().pages.values()].find(
+      (p) => p.fileId === fileIdOf(store().files[0]!),
+    )!;
     expect(ownerPage.items).toEqual([]);
     expect(ownerPage.ownerSectionIgnored).toBe(true);
     expect(store().meta.status).toBe('ready_for_review');
@@ -126,7 +143,11 @@ describe('[US-046] failures', () => {
     expect(res).toEqual({ outcome: 'finalised', status: 'failed' });
     const page = [...store().pages.values()][0]!;
     expect(page).toMatchObject({ outcome: 'failed', failReason: 'ai_unavailable', attempts: 4 });
-    expect(store().meta).toMatchObject({ status: 'failed', reason: 'all_files_failed', quotaReleased: true });
+    expect(store().meta).toMatchObject({
+      status: 'failed',
+      reason: 'all_files_failed',
+      quotaReleased: true,
+    });
     expect(store().quota.counted).toBe(0);
     expect(store().quota.committed).toBe(0);
     expect(store().proposals.size).toBe(0);
@@ -143,7 +164,9 @@ describe('[US-046] failures', () => {
       .commandCalls(UpdateCommand)
       .map((c) => c.args[0].input)
       .filter((i: any) => i.Key.SK.startsWith('FILE#'));
-    expect(fileUpdates.some((i: any) => i.ExpressionAttributeValues[':r'] === 'all_pages_failed')).toBe(true);
+    expect(
+      fileUpdates.some((i: any) => i.ExpressionAttributeValues[':r'] === 'all_pages_failed'),
+    ).toBe(true);
     expect(notificationTypes()).toEqual(['import_partially_completed']);
   });
 
@@ -174,12 +197,23 @@ describe('[US-046] failures', () => {
         throw new TypeError('boom with secret value');
       },
     };
-    setWorkerDeps({ now: () => NOW, sleep: noSleep, readPage, extractor: failing, env: { APP_ENV: 'dev' } });
+    setWorkerDeps({
+      now: () => NOW,
+      sleep: noSleep,
+      readPage,
+      extractor: failing,
+      env: { APP_ENV: 'dev' },
+    });
     // a non-ExtractorError from the extractor is retried as fatal and stored as a failed page, not rethrown
-    await expect(handler(EVENT, ctx('rid-1'))).resolves.toMatchObject({ outcome: 'finalised', status: 'failed' });
+    await expect(handler(EVENT, ctx('rid-1'))).resolves.toMatchObject({
+      outcome: 'finalised',
+      status: 'failed',
+    });
     resetStore([file(0, SHA.rabies)]);
     store().afterPut = () => {
-      throw Object.assign(new Error('secret table detail'), { name: 'ProvisionedThroughputExceededException' });
+      throw Object.assign(new Error('secret table detail'), {
+        name: 'ProvisionedThroughputExceededException',
+      });
     };
     setWorkerDeps({ now: () => NOW, sleep: noSleep, readPage, env: { APP_ENV: 'dev' } });
     await expect(handler(EVENT, ctx('rid-2'))).rejects.toThrow('import worker failed');
@@ -272,7 +306,10 @@ describe('[NFR-003] continuation (D4)', () => {
   });
 
   it('[NFR-003] no continuation beyond 3: the run finalises with what it has', async () => {
-    resetStore([0, 1].map((i) => file(i, SHA.rabies)), { continuation: 3 });
+    resetStore(
+      [0, 1].map((i) => file(i, SHA.rabies)),
+      { continuation: 3 },
+    );
     setWorkerDeps({
       now: () => NOW,
       sleep: noSleep,
@@ -288,7 +325,13 @@ describe('[NFR-003] continuation (D4)', () => {
   it('[NFR-003] a failing continuation invoke is logged and leaves the import to the stale check', async () => {
     resetStore([0, 1].map((i) => file(i, SHA.rabies)));
     setImportWorkerInvoker(() => Promise.reject(new Error('throttled')));
-    setWorkerDeps({ now: () => NOW, sleep: noSleep, readPage, env: { APP_ENV: 'dev' }, remainingMs: () => 1_000 });
+    setWorkerDeps({
+      now: () => NOW,
+      sleep: noSleep,
+      readPage,
+      env: { APP_ENV: 'dev' },
+      remainingMs: () => 1_000,
+    });
     expect(await handler(EVENT, ctx('rid-1'))).toEqual({ outcome: 'continued', continuation: 1 });
   });
 });
@@ -296,7 +339,12 @@ describe('[NFR-003] continuation (D4)', () => {
 describe('[US-046] discard mid-run', () => {
   it('[US-046] a discard that lands during a page stops the run and deletes the page just written', async () => {
     resetStore([0, 1, 2, 3].map((i) => file(i, SHA.rabies)));
-    setWorkerDeps({ now: () => NOW, sleep: noSleep, readPage, env: { APP_ENV: 'dev', IMPORT_PAGE_CONCURRENCY: '1' } });
+    setWorkerDeps({
+      now: () => NOW,
+      sleep: noSleep,
+      readPage,
+      env: { APP_ENV: 'dev', IMPORT_PAGE_CONCURRENCY: '1' },
+    });
     store().afterPut = (n) => {
       if (n === 1) store().meta.status = 'discarded';
     };
@@ -342,7 +390,10 @@ describe('[NFR-017] [NFR-031] spend and Bedrock path (stub extractor, never the 
   });
 
   it('[NFR-031] one AISPEND write per run with the run totals (cost from the pinned model prices)', async () => {
-    resetStore([0, 1].map((i) => file(i, SHA.rabies)), { processor: 'amazon-bedrock' });
+    resetStore(
+      [0, 1].map((i) => file(i, SHA.rabies)),
+      { processor: 'amazon-bedrock' },
+    );
     const calls = { n: 0 };
     setWorkerDeps({
       now: () => NOW,
@@ -375,14 +426,23 @@ describe('[NFR-017] [NFR-031] spend and Bedrock path (stub extractor, never the 
     const res = await handler(EVENT, ctx('rid-1'));
     expect(calls.n).toBe(0);
     expect(res).toEqual({ outcome: 'finalised', status: 'failed' });
-    expect([...store().pages.values()][0]).toMatchObject({ failReason: 'ai_unavailable', attempts: 1 });
+    expect([...store().pages.values()][0]).toMatchObject({
+      failReason: 'ai_unavailable',
+      attempts: 1,
+    });
     expect(store().spend).toEqual([]);
   });
 
   it('[CR-007-04] a run that crashes after billing a page still records that page in AISPEND', async () => {
-    resetStore([0, 1].map((i) => file(i, SHA.rabies)), { processor: 'amazon-bedrock' });
+    resetStore(
+      [0, 1].map((i) => file(i, SHA.rabies)),
+      { processor: 'amazon-bedrock' },
+    );
     store().afterPut = (n) => {
-      if (n === 2) throw Object.assign(new Error('ddb down'), { name: 'ProvisionedThroughputExceededException' });
+      if (n === 2)
+        throw Object.assign(new Error('ddb down'), {
+          name: 'ProvisionedThroughputExceededException',
+        });
     };
     const calls = { n: 0 };
     setWorkerDeps({
@@ -390,7 +450,12 @@ describe('[NFR-017] [NFR-031] spend and Bedrock path (stub extractor, never the 
       sleep: noSleep,
       readPage,
       extractor: stub(calls),
-      env: { APP_ENV: 'dev', AI_ALLOWED_MODELS: MODELS, AI_SPEND_GUARD_MICRO_USD: '10000000', IMPORT_PAGE_CONCURRENCY: '2' },
+      env: {
+        APP_ENV: 'dev',
+        AI_ALLOWED_MODELS: MODELS,
+        AI_SPEND_GUARD_MICRO_USD: '10000000',
+        IMPORT_PAGE_CONCURRENCY: '2',
+      },
     });
     await expect(handler(EVENT, ctx('rid-1'))).rejects.toThrow('import worker failed');
     expect(store().spend).toHaveLength(1);
@@ -471,7 +536,10 @@ describe('[NFR-029] [SC-007-06] operator log events (Logs Insights widget and th
     } finally {
       spy.mockRestore();
     }
-    const skipped = lines.join('\n').split('\n').filter((l) => l.includes('ImportWorkerSkipped'));
+    const skipped = lines
+      .join('\n')
+      .split('\n')
+      .filter((l) => l.includes('ImportWorkerSkipped'));
     expect(skipped.length).toBeGreaterThan(0);
     expect(JSON.parse(skipped[0]!)).toMatchObject({ importId: IMPORT_ID, continuation: 0 });
   });
@@ -488,7 +556,16 @@ describe('[CL-32] privacy of the logs', () => {
     await handler(EVENT, ctx('rid-1'));
     spy.mockRestore();
     const text = lines.join('\n');
-    for (const secret of ['Mimosa', 'Vaxirab', 'DEMO-RB-0001', '250269800000678', 'Carnet', 'imports/', SUB, 'Demo Vet']) {
+    for (const secret of [
+      'Mimosa',
+      'Vaxirab',
+      'DEMO-RB-0001',
+      '250269800000678',
+      'Carnet',
+      'imports/',
+      SUB,
+      'Demo Vet',
+    ]) {
       expect(text).not.toContain(secret);
     }
   });

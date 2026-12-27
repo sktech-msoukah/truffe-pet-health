@@ -95,7 +95,10 @@ describe('deriveReminderProposals: booster (CL-28 a)', () => {
     put(store, acceptedProposal(1, 'vaccination', { valencesText: field('CHPPiL') }));
     put(
       store,
-      savedRecord(1, 'vaccination', { valences: ['distemper', 'parvovirus'], validUntil: '2027-06-01' }),
+      savedRecord(1, 'vaccination', {
+        valences: ['distemper', 'parvovirus'],
+        validUntil: '2027-06-01',
+      }),
     );
     await deriveReminderProposals(SUB, IMPORT, NOW);
     expect(rprops()[0]).toMatchObject({
@@ -141,7 +144,12 @@ describe('deriveReminderProposals: booster (CL-28 a)', () => {
   it('[FR-146] a merged record (mergedInto) is derived from the record it was merged into', async () => {
     put(
       store,
-      acceptedProposal(1, 'rabies_vaccination', {}, { createdRecordId: undefined, mergedInto: recordId(9) }),
+      acceptedProposal(
+        1,
+        'rabies_vaccination',
+        {},
+        { createdRecordId: undefined, mergedInto: recordId(9) },
+      ),
     );
     put(store, savedRecord(9, 'vaccination', { valences: ['rabies'], validUntil: '2027-02-28' }));
     expect(await deriveReminderProposals(SUB, IMPORT, NOW)).toBe(1);
@@ -154,7 +162,12 @@ describe('deriveReminderProposals: booster (CL-28 a)', () => {
     put(store, acceptedProposal(1, 'rabies_vaccination'));
     put(
       store,
-      acceptedProposal(2, 'identification', {}, { createdRecordId: undefined, createdPetId: created }),
+      acceptedProposal(
+        2,
+        'identification',
+        {},
+        { createdRecordId: undefined, createdPetId: created },
+      ),
     );
     put(store, {
       ...savedRecord(1, 'vaccination', { valences: ['rabies'], validUntil: '2027-02-28' }),
@@ -198,9 +211,15 @@ describe('deriveReminderProposals: recurrence (CL-28 c)', () => {
   });
 
   it('[FR-146] the interval the owner typed wins; an unparseable one gives nothing', async () => {
-    antiparasitic({ intervalText: field('unclear') }, { edited: { intervalText: 'every 2 weeks' } });
+    antiparasitic(
+      { intervalText: field('unclear') },
+      { edited: { intervalText: 'every 2 weeks' } },
+    );
     await deriveReminderProposals(SUB, IMPORT, NOW);
-    expect(rprops()[0]).toMatchObject({ interval: { unit: 'weeks', every: 2 }, dueDate: '2027-01-03' });
+    expect(rprops()[0]).toMatchObject({
+      interval: { unit: 'weeks', every: 2 },
+      dueDate: '2027-01-03',
+    });
     store.clear();
     put(store, importMeta());
     put(store, profile());
@@ -350,7 +369,9 @@ describe('deriveReminderProposals: equivalent reminder (FR-147)', () => {
     put(store, occurrence(MANUAL, '2027-03-01'));
     const found = await findPendingOccurrences(PET, 'vaccination', '2027-02-21', '2027-03-07');
     expect(found).toHaveLength(1);
-    expect(await findPendingOccurrences(PET, 'vaccination', '2027-03-02', '2027-03-07')).toHaveLength(0);
+    expect(
+      await findPendingOccurrences(PET, 'vaccination', '2027-03-02', '2027-03-07'),
+    ).toHaveLength(0);
   });
 });
 
@@ -385,7 +406,11 @@ describe('deriveReminderProposals: idempotency and writes', () => {
     await deriveReminderProposals(SUB, IMPORT, NOW);
     const calls = ddb.commandCalls(BatchWriteCommand);
     expect(calls).toHaveLength(1);
-    const put0 = (calls[0]!.args[0].input.RequestItems!.main as { PutRequest: { Item: Record<string, unknown> } }[])[0]!;
+    const put0 = (
+      calls[0]!.args[0].input.RequestItems!.main as {
+        PutRequest: { Item: Record<string, unknown> };
+      }[]
+    )[0]!;
     expect(put0.PutRequest.Item.PK).toBe(`IMPORT#${IMPORT}`);
   });
 
@@ -407,8 +432,17 @@ describe('deriveReminderProposals: idempotency and writes', () => {
     });
     expect(Object.keys(view).sort()).toEqual(
       [
-        'action', 'createdSeriesId', 'decision', 'dueDate', 'interval', 'kind', 'leadDays',
-        'petId', 'recordId', 'reminderProposalId', 'title',
+        'action',
+        'createdSeriesId',
+        'decision',
+        'dueDate',
+        'interval',
+        'kind',
+        'leadDays',
+        'petId',
+        'recordId',
+        'reminderProposalId',
+        'title',
       ].sort(),
     );
   });

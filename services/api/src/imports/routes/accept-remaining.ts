@@ -13,12 +13,7 @@ import { route } from '../../platform/middleware/index.ts';
 import { validationFailed, type ValidationIssue } from '../../platform/middleware/validate.ts';
 import { pendingFlags } from '../proposal-body.ts';
 import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
-import {
-  patchImportMeta,
-  proposalIdOf,
-  queryProposals,
-  updateProposal,
-} from '../repository.ts';
+import { patchImportMeta, proposalIdOf, queryProposals, updateProposal } from '../repository.ts';
 import { buildValidationEnv, decisionOf, issuesOf } from '../review-model.ts';
 import { importsNow, loadImportDetail, unavailableResponse } from './common.ts';
 import { PATCHABLE_STATUSES, readOnlyReasonOf } from './patch.ts';
@@ -40,12 +35,14 @@ export async function acceptRemaining(input: AcceptRemainingInput): Promise<numb
   if (!(PATCHABLE_STATUSES as readonly unknown[]).includes(detail.meta.status)) {
     throw new ResourceReadOnlyError({ details: { reason: readOnlyReasonOf(detail.meta.status) } });
   }
-  if (Number(detail.meta.version) !== input.expectedVersion) throw await importConflict(sub, importId, now);
+  if (Number(detail.meta.version) !== input.expectedVersion)
+    throw await importConflict(sub, importId, now);
 
   const proposals = await queryProposals(importId, { now });
   const undecided = proposals.filter((p) => decisionOf(p) === 'undecided');
   const blocked = undecided.filter((p) => pendingFlags(p).length > 0).map(proposalIdOf);
-  if (blocked.length > 0) throw new AcknowledgementRequiredError({ details: { proposals: blocked } });
+  if (blocked.length > 0)
+    throw new AcknowledgementRequiredError({ details: { proposals: blocked } });
   const env = await buildValidationEnv(sub, detail.meta, proposals, now);
   const issues: ValidationIssue[] = [];
   for (const p of undecided) {
@@ -66,7 +63,9 @@ export async function acceptRemaining(input: AcceptRemainingInput): Promise<numb
   if (claimed.outcome === 'not_found') throw await importConflict(sub, importId, now);
   if (claimed.outcome === 'conflict') {
     if (!(PATCHABLE_STATUSES as readonly unknown[]).includes(claimed.current.status)) {
-      throw new ResourceReadOnlyError({ details: { reason: readOnlyReasonOf(claimed.current.status) } });
+      throw new ResourceReadOnlyError({
+        details: { reason: readOnlyReasonOf(claimed.current.status) },
+      });
     }
     throw await importConflict(sub, importId, now);
   }

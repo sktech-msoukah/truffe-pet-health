@@ -81,7 +81,10 @@ const granting = (statements: Statement[], action: string): Statement[] =>
 
 /** IAM resource wildcard -> RegExp. */
 function iamGlob(pattern: string): RegExp {
-  const body = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  const body = pattern
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*')
+    .replace(/\?/g, '.');
   return new RegExp(`^${body}$`);
 }
 
@@ -104,9 +107,13 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     const apiStatements = statementsOf(api, apiFn);
     const workerStatements = statementsOf(workflows, worker);
     const docStatements = statementsOf(workflows, docProcessor);
-    const allTemplates = result.stackList.map((s) => [s.node.id, result.template(
-      s.node.id.split('-').pop() as Parameters<typeof result.template>[0],
-    )] as const);
+    const allTemplates = result.stackList.map(
+      (s) =>
+        [
+          s.node.id,
+          result.template(s.node.id.split('-').pop() as Parameters<typeof result.template>[0]),
+        ] as const,
+    );
 
     // --- api-imports -----------------------------------------------------------------------------
     it('[NFR-003] api-imports: 1,024 MB, 15 s, arm64, active tracing, no reserved concurrency', () => {
@@ -176,7 +183,9 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     });
 
     it('[NFR-013] api-imports DynamoDB: item actions on the table and exactly GSI1, LSI1, LSI2; no Scan', () => {
-      const ddb = apiStatements.filter((st) => actionsOf(st).some((a) => a.startsWith('dynamodb:')));
+      const ddb = apiStatements.filter((st) =>
+        actionsOf(st).some((a) => a.startsWith('dynamodb:')),
+      );
       expect(ddb).toHaveLength(1);
       expect([...actionsOf(ddb[0]!)].sort()).toEqual([...API_IMPORTS_TABLE_ACTIONS].sort());
       const suffixes = resourcesOf(ddb[0]!).map((r) => r.replace(/^<[^>]+>/, ''));
@@ -197,7 +206,11 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       expect(del).toHaveLength(1);
       expect(keyOf(del[0]!).sort()).toEqual(['/imports/*', '/uploads/*/imports/*']);
       // DeleteObjects without a version id: no DeleteObjectVersion, no tagging, no GetObjectVersion.
-      for (const action of ['s3:DeleteObjectVersion', 's3:PutObjectTagging', 's3:GetObjectVersion']) {
+      for (const action of [
+        's3:DeleteObjectVersion',
+        's3:PutObjectTagging',
+        's3:GetObjectVersion',
+      ]) {
         expect(granting(apiStatements, action), action).toHaveLength(0);
       }
       const list = granting(apiStatements, 's3:ListBucket');
@@ -207,7 +220,9 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       // The api role never matches a key under imports/ for a write.
       const sample = '/imports/sub/imp/file/pages/1.webp';
       for (const st of granting(apiStatements, 's3:PutObject')) {
-        expect(resourcesOf(st).some((r) => iamGlob(r.replace(/^<[^>]+>/, '')).test(sample))).toBe(false);
+        expect(resourcesOf(st).some((r) => iamGlob(r.replace(/^<[^>]+>/, '')).test(sample))).toBe(
+          false,
+        );
       }
     });
 
@@ -223,7 +238,9 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     it('[NFR-013] api-imports SSM: the two HMAC keys, and the extractor-mode parameter in dev only', () => {
       const ssm = granting(apiStatements, 'ssm:GetParameter');
       expect(ssm).toHaveLength(1);
-      const names = resourcesOf(ssm[0]!).map((r) => r.slice(r.indexOf(':parameter') + ':parameter'.length));
+      const names = resourcesOf(ssm[0]!).map((r) =>
+        r.slice(r.indexOf(':parameter') + ':parameter'.length),
+      );
       expect(names.sort()).toEqual(
         [
           `/truffe-pet-health/${envName}/api/cursor-hmac-key`,
@@ -237,12 +254,15 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     it('[ADR-0019] api-imports may invoke only import-worker and doc-processor; no Bedrock, no states, no SQS, no SES', () => {
       const invoke = granting(apiStatements, 'lambda:InvokeFunction');
       expect(invoke).toHaveLength(1);
-      expect(resourcesOf(invoke[0]!).map((r) => r.slice(r.indexOf(':function:'))).sort()).toEqual([
-        `:function:${prefix}-doc-processor`,
-        `:function:${prefix}-import-worker`,
-      ]);
+      expect(
+        resourcesOf(invoke[0]!)
+          .map((r) => r.slice(r.indexOf(':function:')))
+          .sort(),
+      ).toEqual([`:function:${prefix}-doc-processor`, `:function:${prefix}-import-worker`]);
       const actions = apiStatements.flatMap(actionsOf);
-      expect(actions.filter((a) => /^(bedrock|states|sqs|ses|cognito-idp|aws-marketplace):/.test(a))).toEqual([]);
+      expect(
+        actions.filter((a) => /^(bedrock|states|sqs|ses|cognito-idp|aws-marketplace):/.test(a)),
+      ).toEqual([]);
     });
 
     // --- import-worker ---------------------------------------------------------------------------------
@@ -305,7 +325,9 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     });
 
     it('[NFR-013] import-worker DynamoDB: item actions on the table, GSI1, LSI1, LSI2 only; no Scan, no DeleteItem', () => {
-      const ddb = workerStatements.filter((st) => actionsOf(st).some((a) => a.startsWith('dynamodb:')));
+      const ddb = workerStatements.filter((st) =>
+        actionsOf(st).some((a) => a.startsWith('dynamodb:')),
+      );
       expect(ddb).toHaveLength(1);
       expect([...actionsOf(ddb[0]!)].sort()).toEqual(
         [
@@ -324,10 +346,11 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     it('[NFR-012] import-worker S3 and KMS: GetObject on imports/* and vault/*/pages/*, Decrypt via S3; no write, no list', () => {
       const get = granting(workerStatements, 's3:GetObject');
       expect(get).toHaveLength(1);
-      expect(resourcesOf(get[0]!).map((r) => r.replace(/^<[^>]+>/, '')).sort()).toEqual([
-        '/imports/*',
-        '/vault/*/pages/*',
-      ]);
+      expect(
+        resourcesOf(get[0]!)
+          .map((r) => r.replace(/^<[^>]+>/, ''))
+          .sort(),
+      ).toEqual(['/imports/*', '/vault/*/pages/*']);
       const s3 = workerStatements.flatMap(actionsOf).filter((a) => a.startsWith('s3:'));
       expect(s3).toEqual(['s3:GetObject']);
       const kms = workerStatements.filter((st) => actionsOf(st).some((a) => a.startsWith('kms:')));
@@ -360,9 +383,13 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
         `arn:aws:bedrock:eu-west-1:${ACCOUNT}:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0`,
       ]);
       const models = config.ai.allowedModels.flatMap((m) =>
-        config.ai.eeaRegions.map((r) => `arn:aws:bedrock:${r}::foundation-model/${m.foundationModelId}`),
+        config.ai.eeaRegions.map(
+          (r) => `arn:aws:bedrock:${r}::foundation-model/${m.foundationModelId}`,
+        ),
       );
-      const bedrock = workerStatements.filter((st) => actionsOf(st).some((a) => a.startsWith('bedrock:')));
+      const bedrock = workerStatements.filter((st) =>
+        actionsOf(st).some((a) => a.startsWith('bedrock:')),
+      );
       expect(bedrock).toHaveLength(2);
       const byId = (sid: string): Statement => bedrock.find((st) => st.Sid === sid)!;
       const p = byId(BEDROCK_SIDS.profiles);
@@ -391,7 +418,14 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     it('[NFR-017] [SEC-007-01] foundation-model ARNs: exact EEA list, no eu-* wildcard, no London or Zurich', () => {
       const m = workerStatements.find((st) => st.Sid === BEDROCK_SIDS.models)!;
       const arns = resourcesOf(m);
-      const regions = ['eu-west-1', 'eu-west-3', 'eu-central-1', 'eu-north-1', 'eu-south-1', 'eu-south-2'];
+      const regions = [
+        'eu-west-1',
+        'eu-west-3',
+        'eu-central-1',
+        'eu-north-1',
+        'eu-south-1',
+        'eu-south-2',
+      ];
       expect([...config.ai.eeaRegions]).toEqual(regions);
       expect(arns).toHaveLength(config.ai.allowedModels.length * regions.length);
       for (const a of arns) {
@@ -516,7 +550,9 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       const statements = (props(policies[0]![1]).PolicyDocument as { Statement: Statement[] })
         .Statement;
       const events = statements.filter(
-        (st) => JSON.stringify((st as unknown as Json).Principal) === '{"Service":"events.amazonaws.com"}',
+        (st) =>
+          JSON.stringify((st as unknown as Json).Principal) ===
+          '{"Service":"events.amazonaws.com"}',
       );
       expect(events).toHaveLength(1);
       expect(events[0]!.Action).toBe('sqs:SendMessage');
@@ -593,7 +629,10 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     it('[NFR-031] owner cost rules: no reserved concurrency, state machine, event source mapping or alarm added by 007', () => {
       for (const [, template] of allTemplates) {
         for (const [, fn] of entries(template, 'AWS::Lambda::Function')) {
-          expect(props(fn).ReservedConcurrentExecutions, String(props(fn).FunctionName)).toBeUndefined();
+          expect(
+            props(fn).ReservedConcurrentExecutions,
+            String(props(fn).FunctionName),
+          ).toBeUndefined();
         }
         expect(entries(template, 'AWS::Lambda::Alias')).toHaveLength(0);
         for (const [, fn] of entries(template, 'AWS::Lambda::Function')) {
@@ -610,7 +649,9 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
         }
       }
       // Only the 000 scan queue feeds a function through an event source mapping (Data stack).
-      const mappings = allTemplates.flatMap(([, t]) => entries(t, 'AWS::Lambda::EventSourceMapping'));
+      const mappings = allTemplates.flatMap(([, t]) =>
+        entries(t, 'AWS::Lambda::EventSourceMapping'),
+      );
       expect(mappings).toHaveLength(1);
       expect(JSON.stringify(mappings[0])).toContain('ScannerSqsEventSource');
       // No custom metric (CD-4): the `Truffe/<env>/Imports` namespace is only an env variable, never read by an
@@ -683,7 +724,8 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
     });
 
     it('[NFR-029] outputs: ImportWorkerFunctionName, ImportsFailedQueueUrl, ExtractorModeParameterName (dev), ImportsApiFunctionName', () => {
-      const out = (template: Template): string[] => Object.keys((template.toJSON() as { Outputs?: Json }).Outputs ?? {});
+      const out = (template: Template): string[] =>
+        Object.keys((template.toJSON() as { Outputs?: Json }).Outputs ?? {});
       expect(out(workflows)).toEqual(
         expect.arrayContaining(['ImportWorkerFunctionName', 'ImportsFailedQueueUrl']),
       );
@@ -704,12 +746,16 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       const names = [
         ...entries(workflows, 'AWS::SQS::Queue').map(([, q]) => String(props(q).QueueName)),
         ...entries(workflows, 'AWS::Events::Rule').map(([, r]) => String(props(r).Name)),
-        ...entries(workflows, 'AWS::Lambda::Function').map(([, f]) => String(props(f).FunctionName)),
+        ...entries(workflows, 'AWS::Lambda::Function').map(([, f]) =>
+          String(props(f).FunctionName),
+        ),
         ...entries(workflows, 'AWS::Logs::LogGroup').map(([, g]) => String(props(g).LogGroupName)),
       ].filter((n) => n.includes('import'));
       expect(names.length).toBeGreaterThanOrEqual(4);
       for (const name of names) {
-        expect(name.startsWith(prefix) || name.startsWith(`/aws/lambda/${prefix}`), name).toBe(true);
+        expect(name.startsWith(prefix) || name.startsWith(`/aws/lambda/${prefix}`), name).toBe(
+          true,
+        );
       }
     });
   });
@@ -739,7 +785,8 @@ describe('007 deploy config (ai, imports)', () => {
 
   it('[NFR-027] the schema refuses a default model outside the allow-list, a non-eu profile and a prod extractor parameter', () => {
     expect(
-      envConfigSchema.safeParse({ ...base, ai: { ...base.ai, defaultModelId: 'eu.other:0' } }).success,
+      envConfigSchema.safeParse({ ...base, ai: { ...base.ai, defaultModelId: 'eu.other:0' } })
+        .success,
     ).toBe(false);
     const nonEu = { ...base.ai.allowedModels[0]!, modelId: 'us.amazon.nova-lite-v1:0' };
     expect(
@@ -767,7 +814,9 @@ describe('007 deploy config (ai, imports)', () => {
       ['eu-west-1', 'eu-west-1'],
       [],
     ]) {
-      expect(envConfigSchema.safeParse({ ...base, ai: { ...base.ai, eeaRegions } }).success).toBe(false);
+      expect(envConfigSchema.safeParse({ ...base, ai: { ...base.ai, eeaRegions } }).success).toBe(
+        false,
+      );
     }
     expect(devConfig.ai.eeaRegions).toEqual(prodConfig.ai.eeaRegions);
   });

@@ -63,7 +63,8 @@ const fileIdOf = (file: PlainItem): string => String(file.SK).replace(/^FILE#/, 
 /** True for a file the worker may extract: prepared and not failed (a retried `all_pages_failed` file is eligible). */
 export function isEligibleFile(file: PlainItem): boolean {
   if (typeof file.pages !== 'number' || file.pages < 1) return false;
-  if (file.status === 'queued' || file.status === 'processing' || file.status === 'done') return true;
+  if (file.status === 'queued' || file.status === 'processing' || file.status === 'done')
+    return true;
   return file.status === 'failed' && file.reason === 'all_pages_failed';
 }
 
@@ -159,12 +160,13 @@ export interface ExtractDeps {
 }
 
 export type PageOutcome =
-  { fileId: string; page: number; outcome: 'done'; billed: boolean; costMicroUsd: number } | {
-    fileId: string;
-    page: number;
-    outcome: 'failed';
-    failReason: ExtractorFailureCode;
-  }
+  | { fileId: string; page: number; outcome: 'done'; billed: boolean; costMicroUsd: number }
+  | {
+      fileId: string;
+      page: number;
+      outcome: 'failed';
+      failReason: ExtractorFailureCode;
+    }
   // The page's retries were cut short by the abort of a failing lane: nothing is checkpointed, so the Lambda retry plans it
   // again (CR-007-18).
   | { fileId: string; page: number; outcome: 'aborted' };
@@ -387,14 +389,21 @@ export async function extractPages(
       outcomes.push(outcome);
       const state = await readRunState(run.importId);
       if (!runIsCurrent(state, run.requestId)) {
-        if (state.status === 'discarded') await batchDeleteByKeys(run.importId, [pageSortKey(entry)]);
+        if (state.status === 'discarded')
+          await batchDeleteByKeys(run.importId, [pageSortKey(entry)]);
         stop(state.status === 'discarded' ? 'discarded' : 'lost');
         return;
       }
       sinceProgress += 1;
       if (sinceProgress >= deps.concurrency) {
         sinceProgress = 0;
-        if (!(await recordProgress({ importId: run.importId, requestId: run.requestId, now: deps.now() }))) {
+        if (
+          !(await recordProgress({
+            importId: run.importId,
+            requestId: run.requestId,
+            now: deps.now(),
+          }))
+        ) {
           stop('lost');
           return;
         }

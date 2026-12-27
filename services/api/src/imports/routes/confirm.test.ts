@@ -63,7 +63,11 @@ vi.mock('../repository.ts', async (orig) => ({
     }),
   ),
   completeProposalForConfirm: vi.fn((i: { sk: string; results: object }) => {
-    Object.assign(h.proposals.find((p) => p.SK === i.sk)!, i.results, { confirmState: 'done' });
+    Object.assign(
+      h.proposals.find((p) => p.SK === i.sk)!,
+      i.results,
+      { confirmState: 'done' },
+    );
     return Promise.resolve(true);
   }),
   finishConfirm: vi.fn(() => {
@@ -107,12 +111,23 @@ const call = makeCall(handler as never);
 const URL = `/v1/imports/${IMPORT}/confirm`;
 const PROP3 = '01JH8Z3K6Q2W9V7R5T4N3M2P1F';
 
-const ok = (value: string) => ({ value, status: 'found', confidence: 'high', sources: [], requiresAck: false });
+const ok = (value: string) => ({
+  value,
+  status: 'found',
+  confidence: 'high',
+  sources: [],
+  requiresAck: false,
+});
 const rabies = (id: string, over: Record<string, unknown> = {}) =>
   proposalItem({
     SK: `PROP#g1#rabies_vaccination#${id}`,
     decision: 'accepted',
-    fields: { product: ok('Rabisin'), batch: ok('A123'), date: ok('2026-03-01'), validUntil: ok('2027-02-28') },
+    fields: {
+      product: ok('Rabisin'),
+      batch: ok('A123'),
+      date: ok('2026-03-01'),
+      validUntil: ok('2027-02-28'),
+    },
     ...over,
   });
 const identification = (id: string, over: Record<string, unknown> = {}) =>
@@ -125,9 +140,19 @@ const identification = (id: string, over: Record<string, unknown> = {}) =>
   });
 
 const events: any[] = [];
-const seed = (proposals: Record<string, any>[], metaOver: Record<string, unknown> = {}, group: Record<string, unknown> = {}) => {
+const seed = (
+  proposals: Record<string, any>[],
+  metaOver: Record<string, unknown> = {},
+  group: Record<string, unknown> = {},
+) => {
   h.proposals = proposals;
-  serve(ddb, [profile(), petMeta(), metaItem({ groups: [groupItem(group)], ...metaOver }), fileItem(), ...proposals] as never);
+  serve(ddb, [
+    profile(),
+    petMeta(),
+    metaItem({ groups: [groupItem(group)], ...metaOver }),
+    fileItem(),
+    ...proposals,
+  ] as never);
   ddb.on(UpdateCommand).callsFake(() => ({ Attributes: { count: 1, version: 5 } }));
 };
 const post = (body: unknown = { disc3: true }) => call('POST', URL, { body, headers: idemKey() });
@@ -159,7 +184,15 @@ afterEach(() => {
 describe('POST confirm: the happy path (CL-23, CL-27)', () => {
   it('[FR-142] [FR-143] creates the new pet first, then the records, derives the reminders, finishes, then starts the originals job', async () => {
     seed(
-      [rabies(PROP2), identification(PROP1), rabies(PROP3, { SK: `PROP#g1#rabies_vaccination#${PROP3}`, duplicateOf: { recordId: 'OLDREC', category: 'vaccination', date: '2026-03-01' }, duplicateAction: 'skip' })],
+      [
+        rabies(PROP2),
+        identification(PROP1),
+        rabies(PROP3, {
+          SK: `PROP#g1#rabies_vaccination#${PROP3}`,
+          duplicateOf: { recordId: 'OLDREC', category: 'vaccination', date: '2026-03-01' },
+          duplicateAction: 'skip',
+        }),
+      ],
       {},
       { assignment: { kind: 'new_pet' }, matchedPetId: undefined },
     );
@@ -182,10 +215,17 @@ describe('POST confirm: the happy path (CL-23, CL-27)', () => {
   });
 
   it('[FR-143] an accepted merge goes through the merge writer with the duplicate record id', async () => {
-    seed([rabies(PROP1, { duplicateOf: { recordId: 'OLDREC', category: 'vaccination', date: '2026-03-01' }, duplicateAction: 'merge' })]);
+    seed([
+      rabies(PROP1, {
+        duplicateOf: { recordId: 'OLDREC', category: 'vaccination', date: '2026-03-01' },
+        duplicateAction: 'merge',
+      }),
+    ]);
     const res = await post();
     expect(bodyOf(res)).toMatchObject({ createdRecords: 0, mergedRecords: 1 });
-    expect(mergeProposalInto).toHaveBeenCalledWith(expect.objectContaining({ recordId: 'OLDREC', petId: PET }));
+    expect(mergeProposalInto).toHaveBeenCalledWith(
+      expect.objectContaining({ recordId: 'OLDREC', petId: PET }),
+    );
     expect(h.order).toEqual(['merge', 'derive', 'finish', 'originals']);
   });
 
@@ -193,7 +233,11 @@ describe('POST confirm: the happy path (CL-23, CL-27)', () => {
     vi.mocked(resolveVetContact).mockResolvedValueOnce({ skipped: true });
     seed([rabies(PROP1)]);
     const res = await post();
-    expect(bodyOf(res)).toMatchObject({ createdRecords: 1, createdContacts: 0, skippedContacts: 1 });
+    expect(bodyOf(res)).toMatchObject({
+      createdRecords: 1,
+      createdContacts: 0,
+      skippedContacts: 1,
+    });
   });
 
   it('[FR-214] a failure of the originals invoke does not fail the confirmation (the job is retried by the sweep)', async () => {
@@ -223,7 +267,9 @@ describe('POST confirm: the 7 s budget and resumes (CL-23)', () => {
   });
 
   it('[NFR-034] a resume on a confirming import skips the done proposals and does not start again', async () => {
-    seed([rabies(PROP1, { confirmState: 'done', createdRecordId: 'RECONE' }), rabies(PROP2)], { status: 'confirming' });
+    seed([rabies(PROP1, { confirmState: 'done', createdRecordId: 'RECONE' }), rabies(PROP2)], {
+      status: 'confirming',
+    });
     const res = await post();
     expect(res.statusCode).toBe(200);
     expect(h.order).toEqual(['record', 'derive', 'finish', 'originals']);
@@ -298,7 +344,10 @@ describe('POST confirm: refusals before anything is written (CL-15, CL-20)', () 
     seed([rabies(PROP1, { decision: 'undecided' }), rabies(PROP2)]);
     const res = await post();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'review_incomplete', undecided: 1 } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'review_incomplete', undecided: 1 },
+    });
     expect(h.order).toEqual([]);
     expect(startConfirm).not.toHaveBeenCalled();
   });
@@ -306,7 +355,9 @@ describe('POST confirm: refusals before anything is written (CL-15, CL-20)', () 
   it('[FR-142] a group with accepted proposals but no pet is 409 review_incomplete (unassignedGroups)', async () => {
     seed([rabies(PROP1)], {}, { assignment: undefined });
     const res = await post();
-    expect(bodyOf(res)).toMatchObject({ details: { reason: 'review_incomplete', unassignedGroups: 1 } });
+    expect(bodyOf(res)).toMatchObject({
+      details: { reason: 'review_incomplete', unassignedGroups: 1 },
+    });
   });
 
   it('[FR-140] a proposal that no longer validates is 400 with the proposal id in the path', async () => {
@@ -314,7 +365,14 @@ describe('POST confirm: refusals before anything is written (CL-15, CL-20)', () 
     const res = await post();
     expect(res.statusCode).toBe(400);
     expect(bodyOf(res)).toMatchObject({
-      details: { issues: [{ path: ['proposals', PROP1, 'fields', 'validUntil'], code: 'valid_until_not_after_date' }] },
+      details: {
+        issues: [
+          {
+            path: ['proposals', PROP1, 'fields', 'validUntil'],
+            code: 'valid_until_not_after_date',
+          },
+        ],
+      },
     });
     expect(startConfirm).not.toHaveBeenCalled();
   });
@@ -326,7 +384,12 @@ describe('POST confirm: refusals before anything is written (CL-15, CL-20)', () 
         recordType: 'antiparasitic',
         decision: 'accepted',
         acknowledged: ['treatmentKind'],
-        fields: { treatmentKind: ok('spot-on'), product: ok('Frontline'), date: ok('2026-12-01'), vetName: ok('Dr M') },
+        fields: {
+          treatmentKind: ok('spot-on'),
+          product: ok('Frontline'),
+          date: ok('2026-12-01'),
+          vetName: ok('Dr M'),
+        },
         ...over,
       });
     seed([anti()]);
@@ -341,7 +404,9 @@ describe('POST confirm: refusals before anything is written (CL-15, CL-20)', () 
     seed([rabies(PROP1)], {}, { assignment: { kind: 'new_pet' }, matchedPetId: undefined });
     const res = await post();
     expect(res.statusCode).toBe(400);
-    expect(bodyOf(res)).toMatchObject({ details: { issues: [{ path: ['groups', 'g1'], code: 'identification_required' }] } });
+    expect(bodyOf(res)).toMatchObject({
+      details: { issues: [{ path: ['groups', 'g1'], code: 'identification_required' }] },
+    });
   });
 
   it('[FR-142] confirming the correction of a mismatch applies the identification to the matched pet', async () => {
@@ -357,7 +422,7 @@ describe('POST confirm: refusals before anything is written (CL-15, CL-20)', () 
 });
 
 describe('POST confirm: access (NFR-010)', () => {
-  it('[NFR-010] another user\'s import is 404, a missing import 404, an import still processing 409', async () => {
+  it("[NFR-010] another user's import is 404, a missing import 404, an import still processing 409", async () => {
     seed([rabies(PROP1)], { ownerId: OTHER_SUB });
     expect((await post()).statusCode).toBe(404);
     seed([rabies(PROP1)], { status: 'processing' });
@@ -376,7 +441,13 @@ describe('POST confirm: access (NFR-010)', () => {
 describe('POST confirm: archived or deleted target pet (SC-007-02, CL-33)', () => {
   const serveWith = (pet: Record<string, any> | undefined, proposals = [rabies(PROP1)]) => {
     h.proposals = proposals;
-    serve(ddb, [profile(), ...(pet === undefined ? [] : [pet]), metaItem({ groups: [groupItem()] }), fileItem(), ...proposals] as never);
+    serve(ddb, [
+      profile(),
+      ...(pet === undefined ? [] : [pet]),
+      metaItem({ groups: [groupItem()] }),
+      fileItem(),
+      ...proposals,
+    ] as never);
     ddb.on(UpdateCommand).callsFake(() => ({ Attributes: { count: 1, version: 5 } }));
   };
 
@@ -384,7 +455,10 @@ describe('POST confirm: archived or deleted target pet (SC-007-02, CL-33)', () =
     serveWith(petMeta({ status: 'archived' }));
     const res = await post();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'pet_not_active', groupId: 'g1' } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'pet_not_active', groupId: 'g1' },
+    });
     expect(startConfirm).not.toHaveBeenCalled();
     expect(h.order).toEqual([]);
   });
@@ -416,7 +490,12 @@ describe('POST confirm: the storage quota refusal (SC-007-04, CL-27, US-046)', (
     expect(res.statusCode).toBe(409);
     expect(bodyOf(res)).toMatchObject({
       code: 'LIMIT_REACHED',
-      details: { limit: 'storage_quota', usedBytes: 9_999_500, quotaBytes: 10_000_000, requestedBytes: 1000 },
+      details: {
+        limit: 'storage_quota',
+        usedBytes: 9_999_500,
+        quotaBytes: 10_000_000,
+        requestedBytes: 1000,
+      },
     });
     expect(startConfirm).not.toHaveBeenCalled();
     expect(h.order).toEqual([]);
@@ -428,7 +507,13 @@ describe('POST confirm: the storage quota refusal (SC-007-04, CL-27, US-046)', (
     vi.mocked(getStorageUsage).mockResolvedValue(over);
     expect((await post({ disc3: true, keepOriginals: false })).statusCode).toBe(200);
     seed([rabies(PROP1)]);
-    serve(ddb, [profile(), petMeta(), metaItem({ groups: [groupItem()] }), fileItem({ source: 'vault', docId: 'D1' }), rabies(PROP1)] as never);
+    serve(ddb, [
+      profile(),
+      petMeta(),
+      metaItem({ groups: [groupItem()] }),
+      fileItem({ source: 'vault', docId: 'D1' }),
+      rabies(PROP1),
+    ] as never);
     ddb.on(UpdateCommand).callsFake(() => ({ Attributes: { count: 1, version: 5 } }));
     expect((await post({ disc3: true, keepOriginals: true })).statusCode).toBe(200);
   });
@@ -436,7 +521,9 @@ describe('POST confirm: the storage quota refusal (SC-007-04, CL-27, US-046)', (
 
 describe('POST confirm: originals job and a unit that fails for good (CR-007-02, CR-007-06)', () => {
   it('[FR-214] a replay of a confirmed import with no originalsJob marker invokes the job again', async () => {
-    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], { status: 'confirmed' });
+    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], {
+      status: 'confirmed',
+    });
     const res = await post();
     expect(res.statusCode).toBe(200);
     expect(events).toEqual([{ kind: 'import-originals', sub: SUB, importId: IMPORT }]);
@@ -452,24 +539,34 @@ describe('POST confirm: originals job and a unit that fails for good (CR-007-02,
     expect(bodyOf(res)).toMatchObject({ details: { reason: 'pet_not_active' } });
     const aborts = ddb
       .commandCalls(UpdateCommand)
-      .filter((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] === 'ready_for_review');
+      .filter(
+        (c) =>
+          (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] === 'ready_for_review',
+      );
     expect(aborts).toHaveLength(1);
     expect(h.order).not.toContain('finish');
   });
 
   it('[FR-142] [R-33] an abort restores the pre-confirm status and marks the import partial once a unit was written', async () => {
-    seed(
-      [rabies(PROP1, { confirmState: 'done', createdRecordId: 'RECONE' }), rabies(PROP2)],
-      { status: 'confirming', preConfirmStatus: 'partially_completed' },
-    );
+    seed([rabies(PROP1, { confirmState: 'done', createdRecordId: 'RECONE' }), rabies(PROP2)], {
+      status: 'confirming',
+      preConfirmStatus: 'partially_completed',
+    });
     vi.mocked(saveProposalRecord).mockRejectedValueOnce(
       new ResourceReadOnlyError({ details: { reason: 'pet_not_active' } }),
     );
     expect((await post()).statusCode).toBe(409);
     const abort = ddb
       .commandCalls(UpdateCommand)
-      .find((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':confirming'] === 'confirming' && (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] !== undefined);
-    expect(abort?.args[0].input.ExpressionAttributeValues).toMatchObject({ ':ready': 'partially_completed', ':true': true });
+      .find(
+        (c) =>
+          (c.args[0].input.ExpressionAttributeValues as any)?.[':confirming'] === 'confirming' &&
+          (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] !== undefined,
+      );
+    expect(abort?.args[0].input.ExpressionAttributeValues).toMatchObject({
+      ':ready': 'partially_completed',
+      ':true': true,
+    });
   });
 
   it('[FR-142] [R-33] an abort before any unit was written restores ready_for_review and does not mark the import partial', async () => {
@@ -481,14 +578,19 @@ describe('POST confirm: originals job and a unit that fails for good (CR-007-02,
     const abort = ddb
       .commandCalls(UpdateCommand)
       .find((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] !== undefined);
-    expect(abort?.args[0].input.ExpressionAttributeValues).toMatchObject({ ':ready': 'ready_for_review' });
+    expect(abort?.args[0].input.ExpressionAttributeValues).toMatchObject({
+      ':ready': 'ready_for_review',
+    });
     expect((abort?.args[0].input.ExpressionAttributeValues as any)[':true']).toBeUndefined();
   });
 
   it('[FR-142] [R-33] confirming again after an abort does not count the pet this import already created against the pet limit', async () => {
     const { assertPetCapacity } = await import('../confirm/pets.ts');
     seed(
-      [identification(PROP1, { createdPetId: 'PETNEW0000000000000000000A', confirmState: 'done' }), rabies(PROP2)],
+      [
+        identification(PROP1, { createdPetId: 'PETNEW0000000000000000000A', confirmState: 'done' }),
+        rabies(PROP2),
+      ],
       { partialConfirm: true },
       { assignment: { kind: 'new_pet' }, matchedPetId: undefined },
     );
@@ -505,7 +607,10 @@ describe('POST confirm: originals job and a unit that fails for good (CR-007-02,
     expect(res.statusCode).toBeGreaterThanOrEqual(500);
     const aborts = ddb
       .commandCalls(UpdateCommand)
-      .filter((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] === 'ready_for_review');
+      .filter(
+        (c) =>
+          (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] === 'ready_for_review',
+      );
     expect(aborts).toHaveLength(0);
   });
 });

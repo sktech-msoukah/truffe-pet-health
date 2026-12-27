@@ -35,7 +35,10 @@ export const REVIEW_STATUSES = [
 
 const order = (a: PlainItem, b: PlainItem): number => String(a.SK).localeCompare(String(b.SK));
 
-export async function getReview(sub: string, importId: string): Promise<{ review: ImportReview; version: number }> {
+export async function getReview(
+  sub: string,
+  importId: string,
+): Promise<{ review: ImportReview; version: number }> {
   const now = importsNow();
   const detail = await loadImportDetail(sub, importId, now);
   if (!(REVIEW_STATUSES as readonly unknown[]).includes(detail.meta.status)) {
@@ -46,7 +49,8 @@ export async function getReview(sub: string, importId: string): Promise<{ review
     queryPageResults(importId),
   ]);
   const proposals = [...proposalItems].sort(order);
-  const open = detail.meta.status === 'ready_for_review' || detail.meta.status === 'partially_completed';
+  const open =
+    detail.meta.status === 'ready_for_review' || detail.meta.status === 'partially_completed';
   const issues = new Map<string, readonly ValidationIssue[]>();
   if (open) {
     const env = await buildValidationEnv(sub, detail.meta, proposals, now);

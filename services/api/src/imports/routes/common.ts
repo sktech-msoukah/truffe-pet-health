@@ -82,7 +82,9 @@ export const unavailableResponse = (
   const retryAfter = Number(err.details?.retryAfter);
   return errorResponse(503, err.toApiError(), {
     correlationId,
-    headers: { 'retry-after': String(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 2) },
+    headers: {
+      'retry-after': String(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 2),
+    },
   });
 };
 

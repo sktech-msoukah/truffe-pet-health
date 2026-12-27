@@ -28,7 +28,15 @@ import {
 import { setImportWorkerInvoker } from '../trigger.ts';
 import { setImportsClock } from './common.ts';
 
-export { OTHER_SUB, SUB, PET_ID as PET, PET_ID_2 as PET2, canceled, conditionFailedError, petMeta } from '../../pets/test-helpers.ts';
+export {
+  OTHER_SUB,
+  SUB,
+  PET_ID as PET,
+  PET_ID_2 as PET2,
+  canceled,
+  conditionFailedError,
+  petMeta,
+} from '../../pets/test-helpers.ts';
 export { DOC, DOC2, docItem } from '../../documents/test-helpers.ts';
 
 export const IMPORT = '01JH8Z3K6Q2W9V7R5T4N3M2P1A';
@@ -109,8 +117,20 @@ export const proposalItem = (over: Record<string, unknown> = {}): PlainItem => (
   groupId: 'g1',
   recordType: 'rabies_vaccination',
   fields: {
-    product: { value: 'Rabisin', status: 'found', confidence: 'high', sources: [], requiresAck: false },
-    date: { value: '2026-03-01', status: 'found', confidence: 'high', sources: [], requiresAck: false },
+    product: {
+      value: 'Rabisin',
+      status: 'found',
+      confidence: 'high',
+      sources: [],
+      requiresAck: false,
+    },
+    date: {
+      value: '2026-03-01',
+      status: 'found',
+      confidence: 'high',
+      sources: [],
+      requiresAck: false,
+    },
   },
   decision: 'undecided',
   acknowledged: [],
@@ -155,38 +175,40 @@ export const serve = (
         return { Responses: out };
       },
     );
-  ddb.on(QueryCommand).callsFake(
-    (input: {
-      IndexName?: string;
-      ExpressionAttributeValues: Record<string, string>;
-    }) => {
-      const v = input.ExpressionAttributeValues;
-      const all = [...store.values()];
-      if (input.IndexName === 'GSI1') {
-        const prefix = v[':prefix'] ?? '';
-        const rows = all
-          .filter((i) => i.GSI1PK === v[':pk'] && String(i.GSI1SK).startsWith(prefix))
-          .sort((a, b) => String(b.GSI1SK).localeCompare(String(a.GSI1SK)));
-        return { Items: rows };
-      }
-      if (input.IndexName === 'LSI2') {
-        const prefix = v[':prefix'] ?? '';
-        return {
-          Items: all.filter((i) => i.PK === v[':pk'] && typeof i.LSI2SK === 'string' && i.LSI2SK.startsWith(prefix)),
-        };
-      }
-      const rows = all.filter((i) => {
-        if (i.PK !== v[':pk']) return false;
-        const sk = String(i.SK);
-        if (v[':prefix'] !== undefined) return sk.startsWith(v[':prefix']);
-        if (v[':from'] !== undefined && v[':to'] !== undefined) {
-          return sk >= v[':from'] && sk <= v[':to'];
+  ddb
+    .on(QueryCommand)
+    .callsFake(
+      (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+        const v = input.ExpressionAttributeValues;
+        const all = [...store.values()];
+        if (input.IndexName === 'GSI1') {
+          const prefix = v[':prefix'] ?? '';
+          const rows = all
+            .filter((i) => i.GSI1PK === v[':pk'] && String(i.GSI1SK).startsWith(prefix))
+            .sort((a, b) => String(b.GSI1SK).localeCompare(String(a.GSI1SK)));
+          return { Items: rows };
         }
-        return true;
-      });
-      return { Items: rows.sort((a, b) => String(a.SK).localeCompare(String(b.SK))) };
-    },
-  );
+        if (input.IndexName === 'LSI2') {
+          const prefix = v[':prefix'] ?? '';
+          return {
+            Items: all.filter(
+              (i) =>
+                i.PK === v[':pk'] && typeof i.LSI2SK === 'string' && i.LSI2SK.startsWith(prefix),
+            ),
+          };
+        }
+        const rows = all.filter((i) => {
+          if (i.PK !== v[':pk']) return false;
+          const sk = String(i.SK);
+          if (v[':prefix'] !== undefined) return sk.startsWith(v[':prefix']);
+          if (v[':from'] !== undefined && v[':to'] !== undefined) {
+            return sk >= v[':from'] && sk <= v[':to'];
+          }
+          return true;
+        });
+        return { Items: rows.sort((a, b) => String(a.SK).localeCompare(String(b.SK))) };
+      },
+    );
   ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
   ddb.on(TransactWriteCommand).resolves({});
   return store;
@@ -235,7 +257,11 @@ export interface CallOptions {
 /** Calls a handler through the real platform chain (JWT claims, session guard, validation, rate limits). */
 export const makeCall =
   (handler: (event: never, context: never) => Promise<unknown>) =>
-  (method: string, path: string, opts: CallOptions = {}): Promise<ReturnType<typeof asStructured>> =>
+  (
+    method: string,
+    path: string,
+    opts: CallOptions = {},
+  ): Promise<ReturnType<typeof asStructured>> =>
     handler(
       jwtEvent({
         method,
@@ -257,4 +283,7 @@ export const nonRateUpdates = (
   ddb
     .commandCalls(UpdateCommand)
     .map((c) => c.args[0].input as never)
-    .filter((i: { Key: { PK: string } }) => i.Key.PK.startsWith('IMPORT#') || i.Key.PK.startsWith('USER#'));
+    .filter(
+      (i: { Key: { PK: string } }) =>
+        i.Key.PK.startsWith('IMPORT#') || i.Key.PK.startsWith('USER#'),
+    );

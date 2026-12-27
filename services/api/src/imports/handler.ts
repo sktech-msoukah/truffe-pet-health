@@ -65,7 +65,11 @@ export const routes: HttpRoute[] = [
   { method: 'GET', path: '/v1/imports/{importId}/files/{fileId}/pages', handler: getFilePages },
   // --- T019: review and confirmation (review, proposals/{proposalId}, accept-remaining, confirm) -------------------
   { method: 'GET', path: '/v1/imports/{importId}/review', handler: getImportReview },
-  { method: 'PATCH', path: '/v1/imports/{importId}/proposals/{proposalId}', handler: patchOneProposal },
+  {
+    method: 'PATCH',
+    path: '/v1/imports/{importId}/proposals/{proposalId}',
+    handler: patchOneProposal,
+  },
   { method: 'POST', path: '/v1/imports/{importId}/accept-remaining', handler: postAcceptRemaining },
   { method: 'POST', path: '/v1/imports/{importId}/confirm', handler: postConfirm },
   // --- T020: reminder proposals (reminder-proposals, reminder-proposals/{reminderProposalId}) --------------------

@@ -1,7 +1,12 @@
 // Tests of the worker finalise (D10, D22) [US-044] [US-045] [US-046] [FR-126] [FR-127] [FR-128] [FR-133]: the I/O around the
 // aggregation (target pet, pets by chip, candidates, contacts) and the stored shapes.
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call, @typescript-eslint/consistent-type-imports -- untyped mock inputs and vi.mock factories */
-import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  BatchGetCommand,
+  DynamoDBDocumentClient,
+  GetCommand,
+  QueryCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
@@ -30,7 +35,14 @@ afterEach(() => expectAllCommandsSafe(ddb));
 
 function claimed(files: any[], meta: any = {}): ClaimedRun {
   resetStore(files, { status: 'processing', workerRequestId: 'rid-1', ...meta });
-  return { importId: IMPORT_ID, sub: SUB, requestId: 'rid-1', continuation: 0, meta: { ...store().meta }, files };
+  return {
+    importId: IMPORT_ID,
+    sub: SUB,
+    requestId: 'rid-1',
+    continuation: 0,
+    meta: { ...store().meta },
+    files,
+  };
 }
 function checkpoint(f: any, page: number, extraction: any): void {
   const id = fileIdOf(f);
@@ -49,7 +61,16 @@ const found = (value: string): any => ({ status: 'found', value, confidence: 'hi
 const identification = (number: string): any => ({
   docType: 'eu_passport_legacy',
   section: 'identification',
-  items: [{ kind: 'identification', fields: { name: found('Mimosa'), identificationType: found('Transponder'), identificationNumber: found(number) } }],
+  items: [
+    {
+      kind: 'identification',
+      fields: {
+        name: found('Mimosa'),
+        identificationType: found('Transponder'),
+        identificationNumber: found(number),
+      },
+    },
+  ],
 });
 
 describe('[US-048] aggregation context', () => {
@@ -57,12 +78,19 @@ describe('[US-048] aggregation context', () => {
     const f = file(0, IDENT);
     const run = claimed([f], { target: { kind: 'pet', petId: PET } });
     checkpoint(f, 1, identification('250269800000678'));
-    ddb.on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'META' } }).resolves({ Item: { ownerId: SUB, status: 'active', name: 'Rex' } });
-    ddb.on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'IDENT' } }).resolves({ Item: { normalisedNumber: '250269800000901' } });
+    ddb
+      .on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'META' } })
+      .resolves({ Item: { ownerId: SUB, status: 'active', name: 'Rex' } });
+    ddb
+      .on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'IDENT' } })
+      .resolves({ Item: { normalisedNumber: '250269800000901' } });
     const out = await finaliseRun(run, { now: () => NOW });
     expect(out.outcome).toBe('ready_for_review');
     const [group] = store().meta.groups as any[];
-    expect(group.mismatch).toEqual({ targetNumber: '250269800000901', documentNumber: '250269800000678' });
+    expect(group.mismatch).toEqual({
+      targetNumber: '250269800000901',
+      documentNumber: '250269800000678',
+    });
     expect(group.identity.number).toBe('250269800000678');
     expect(group.label).toBeUndefined();
     expect(group.assignment).toBeUndefined();
@@ -72,11 +100,20 @@ describe('[US-048] aggregation context', () => {
     const f = file(0, IDENT);
     const run = claimed([f], { target: { kind: 'new_pet' } });
     checkpoint(f, 1, identification('250269800000678'));
-    ddb.on(QueryCommand, { IndexName: 'GSI1' }).resolves({ Items: [{ GSI1SK: `CHIP#250269800000678#${PET_2}` }] });
-    ddb.on(BatchGetCommand).resolves({ Responses: { main: [{ PK: `PET#${PET_2}`, ownerId: SUB, status: 'active', name: 'Max' }] } });
-    ddb.on(QueryCommand, { IndexName: 'LSI2' }).resolves({ Items: [{ LSI2SK: 'REC#vaccination#2026-03-01#01JG', product: 'X' }] });
+    ddb
+      .on(QueryCommand, { IndexName: 'GSI1' })
+      .resolves({ Items: [{ GSI1SK: `CHIP#250269800000678#${PET_2}` }] });
+    ddb.on(BatchGetCommand).resolves({
+      Responses: { main: [{ PK: `PET#${PET_2}`, ownerId: SUB, status: 'active', name: 'Max' }] },
+    });
+    ddb
+      .on(QueryCommand, { IndexName: 'LSI2' })
+      .resolves({ Items: [{ LSI2SK: 'REC#vaccination#2026-03-01#01JG', product: 'X' }] });
     await finaliseRun(run, { now: () => NOW });
-    const lsi2 = ddb.commandCalls(QueryCommand).map((c) => c.args[0].input as any).filter((i) => i.IndexName === 'LSI2');
+    const lsi2 = ddb
+      .commandCalls(QueryCommand)
+      .map((c) => c.args[0].input as any)
+      .filter((i) => i.IndexName === 'LSI2');
     expect(lsi2).toHaveLength(1);
     expect(lsi2[0].ExpressionAttributeValues[':pk']).toBe(`PET#${PET_2}`);
     expect(lsi2[0].ConsistentRead).toBe(true);
@@ -88,9 +125,20 @@ describe('[US-048] aggregation context', () => {
     checkpoint(f, 1, {
       docType: 'eu_passport_legacy',
       section: 'rabies_vaccination',
-      items: [{ kind: 'rabies_vaccination', fields: { product: found('Vaxirab Demo'), date: found('10.05.2024'), clinicName: found('Demo Vet Clinic') } }],
+      items: [
+        {
+          kind: 'rabies_vaccination',
+          fields: {
+            product: found('Vaxirab Demo'),
+            date: found('10.05.2024'),
+            clinicName: found('Demo Vet Clinic'),
+          },
+        },
+      ],
     });
-    ddb.on(QueryCommand, { IndexName: 'LSI1' }).resolves({ Items: [{ entityType: 'VetContact', contactId: 'C1', clinicName: 'Demo Vet Clinic' }] });
+    ddb.on(QueryCommand, { IndexName: 'LSI1' }).resolves({
+      Items: [{ entityType: 'VetContact', contactId: 'C1', clinicName: 'Demo Vet Clinic' }],
+    });
     await finaliseRun(run, { now: () => NOW });
     const proposal = [...store().proposals.values()][0]!;
     expect(proposal.vetMatch).toMatchObject({ kind: 'match', contactIds: ['C1'] });
@@ -107,16 +155,23 @@ describe('[FR-127] stored shapes', () => {
   });
 
   it('[FR-127] a group is stored with identity, assignment, matched pet and mismatch, never a label', () => {
-    expect(storedGroup(group({ assignedPetId: PET, needsAssignment: false }), false, undefined)).toEqual({
+    expect(
+      storedGroup(group({ assignedPetId: PET, needsAssignment: false }), false, undefined),
+    ).toEqual({
       groupId: 'g1',
       identity: { number: '250269800000678', name: 'Mimosa' },
       assignment: { kind: 'pet', petId: PET },
     });
     expect(storedGroup(group(), true, undefined).assignment).toEqual({ kind: 'new_pet' });
-    expect(storedGroup(group({ matchedPet: { petId: PET_2, name: 'Max' } }), true, undefined)).toMatchObject({
+    expect(
+      storedGroup(group({ matchedPet: { petId: PET_2, name: 'Max' } }), true, undefined),
+    ).toMatchObject({
       matchedPetId: PET_2,
     });
-    expect((storedGroup(group({ matchedPet: { petId: PET_2, name: 'Max' } }), true, undefined) as any).assignment).toBeUndefined();
+    expect(
+      (storedGroup(group({ matchedPet: { petId: PET_2, name: 'Max' } }), true, undefined) as any)
+        .assignment,
+    ).toBeUndefined();
     expect(storedGroup(group(), false, undefined).assignment).toBeUndefined();
   });
 
@@ -148,9 +203,13 @@ describe('[FR-127] stored shapes', () => {
 describe('[FR-126] finalise outcomes', () => {
   it('[FR-126] failing with a reason releases the quota; a repeat after the commit is a no-op', async () => {
     const run = claimed([file(0, RABIES)]);
-    expect((await finaliseFailed(run, 'too_many_pages', { now: () => NOW })).outcome).toBe('failed');
+    expect((await finaliseFailed(run, 'too_many_pages', { now: () => NOW })).outcome).toBe(
+      'failed',
+    );
     expect(store().quota.counted).toBe(0);
-    expect((await finaliseFailed(run, 'too_many_pages', { now: () => NOW })).outcome).toBe('not_current');
+    expect((await finaliseFailed(run, 'too_many_pages', { now: () => NOW })).outcome).toBe(
+      'not_current',
+    );
     expect(store().quota.counted).toBe(0);
   });
 
@@ -161,7 +220,12 @@ describe('[FR-126] finalise outcomes', () => {
     const ex = {
       docType: 'eu_passport_legacy',
       section: 'rabies_vaccination',
-      items: [{ kind: 'rabies_vaccination', fields: { product: found('Vaxirab Demo'), date: found('10.05.2024') } }],
+      items: [
+        {
+          kind: 'rabies_vaccination',
+          fields: { product: found('Vaxirab Demo'), date: found('10.05.2024') },
+        },
+      ],
     };
     checkpoint(a, 1, ex);
     checkpoint(b, 1, ex);
@@ -175,11 +239,17 @@ describe('[FR-126] finalise outcomes', () => {
   it('[FR-126] a page that decodes but is refused by the aggregation is failed ai_invalid_output and its file is failed', async () => {
     const f = file(0, RABIES);
     const run = claimed([f]);
-    checkpoint(f, 1, { docType: 'eu_passport_legacy', section: 'rabies_vaccination', items: [{ kind: 'rabies_vaccination', fields: { unknown_field: found('x') } }] });
+    checkpoint(f, 1, {
+      docType: 'eu_passport_legacy',
+      section: 'rabies_vaccination',
+      items: [{ kind: 'rabies_vaccination', fields: { unknown_field: found('x') } }],
+    });
     const out = await finaliseRun(run, { now: () => NOW });
     expect(out.outcome).toBe('failed');
     expect(out.pagesFailed).toBe(1);
-    const updates = ddb.commandCalls((await import('@aws-sdk/lib-dynamodb')).UpdateCommand).map((c) => c.args[0].input as any);
+    const updates = ddb
+      .commandCalls((await import('@aws-sdk/lib-dynamodb')).UpdateCommand)
+      .map((c) => c.args[0].input as any);
     expect(updates.some((u) => u.UpdateExpression.includes('REMOVE #items'))).toBe(true);
   });
 });

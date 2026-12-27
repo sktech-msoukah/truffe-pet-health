@@ -11,7 +11,9 @@ import { editedOf, fieldCatalogue, kindOf } from '../proposal-body.ts';
 import { proposalIdOf } from '../repository.ts';
 
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
 /** `fileId` and 1-based page of the field the proposal is mostly read from (the date, else the first sourced field). */
@@ -39,7 +41,9 @@ export function recordOrigin(input: {
 }): ImportRecordOrigin {
   const { proposal } = input;
   const catalogue = fieldCatalogue(kindOf(proposal));
-  const editedFields = Object.keys(editedOf(proposal)).filter((n) => catalogue.includes(n)).slice(0, 30);
+  const editedFields = Object.keys(editedOf(proposal))
+    .filter((n) => catalogue.includes(n))
+    .slice(0, 30);
   const origin: ImportRecordOrigin = {
     importId: input.importId,
     proposalId: proposalIdOf(proposal),
@@ -51,9 +55,14 @@ export function recordOrigin(input: {
   if (source !== undefined) {
     if (source.page >= 1 && source.page <= 20) origin.sourcePage = source.page;
     const file = input.files.find((f) => String(f.SK) === `FILE#${source.fileId}`);
-    if (file?.source === 'vault' && str(file.docId) !== undefined) origin.sourceDocumentId = String(file.docId);
+    if (file?.source === 'vault' && str(file.docId) !== undefined)
+      origin.sourceDocumentId = String(file.docId);
     else if (file !== undefined && file.source !== 'vault' && input.keepOriginals) {
-      origin.sourceDocumentId = idFromKey(input.sub, 'document', `imp-${input.importId}-${source.fileId}`);
+      origin.sourceDocumentId = idFromKey(
+        input.sub,
+        'document',
+        `imp-${input.importId}-${source.fileId}`,
+      );
     }
   }
   return origin;

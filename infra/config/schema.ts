@@ -135,9 +135,14 @@ export const EEA_BEDROCK_REGIONS = [
 export const aiConfigSchema = z
   .strictObject({
     eeaRegions: z
-      .array(z.enum(EEA_BEDROCK_REGIONS, { error: '[NFR-017] ai.eeaRegions must be EEA regions only' }))
+      .array(
+        z.enum(EEA_BEDROCK_REGIONS, { error: '[NFR-017] ai.eeaRegions must be EEA regions only' }),
+      )
       .min(1)
-      .refine((r) => new Set(r).size === r.length, '[NFR-017] ai.eeaRegions must not repeat a region')
+      .refine(
+        (r) => new Set(r).size === r.length,
+        '[NFR-017] ai.eeaRegions must not repeat a region',
+      )
       .readonly(),
     allowedModels: z.array(aiModelSchema).min(1).readonly(),
     defaultModelId: z.string().min(1),

@@ -29,11 +29,15 @@ afterEach(() => {
 });
 
 const TWO: W.FixtureName[] = ['passport-legacy-rabies.png', 'stamped-batch.png'];
-const records = (): W.Row[] => world.table.all('REC#').sort((a, b) => String(a.SK).localeCompare(String(b.SK)));
+const records = (): W.Row[] =>
+  world.table.all('REC#').sort((a, b) => String(a.SK).localeCompare(String(b.SK)));
 const documents = (): W.Row[] => world.table.all('DOC#', `USER#${W.SUB}`);
 
 /** An import in review with every proposal accepted. */
-async function accepted(names: readonly W.FixtureName[] = TWO, opts: { target?: W.ImportTarget; key?: string } = {}): Promise<W.CreatedImport> {
+async function accepted(
+  names: readonly W.FixtureName[] = TWO,
+  opts: { target?: W.ImportTarget; key?: string } = {},
+): Promise<W.CreatedImport> {
   const created = await W.importToReview(world, names, opts);
   const res = await W.acceptAll(created.importId);
   expect(res.statusCode).toBe(200);
@@ -43,25 +47,41 @@ async function accepted(names: readonly W.FixtureName[] = TWO, opts: { target?: 
 describe('[FR-137] a confirm saves each record once', () => {
   it('[US-047] [FR-143] confirm creates the records with their deterministic ids, origin, reminder proposals and one originals invoke', async () => {
     const created = await accepted();
-    const proposalIds = W.proposals(world, created.importId).map((p) => String(p.SK).split('#').at(-1));
+    const proposalIds = W.proposals(world, created.importId).map((p) =>
+      String(p.SK).split('#').at(-1),
+    );
     expect(proposalIds).toHaveLength(2);
     const res = await W.confirmUntilDone(created.importId);
     expect(res.statusCode).toBe(200);
-    expect(res.body).toMatchObject({ status: 'confirmed', createdRecords: 2, mergedRecords: 0, skippedDuplicates: 0, originals: 'kept' });
+    expect(res.body).toMatchObject({
+      status: 'confirmed',
+      createdRecords: 2,
+      mergedRecords: 0,
+      skippedDuplicates: 0,
+      originals: 'kept',
+    });
 
     expect(records()).toHaveLength(2);
     for (const r of records()) {
-      expect(r).toMatchObject({ origin: 'ai-import', importId: created.importId, confirmedBy: W.SUB });
+      expect(r).toMatchObject({
+        origin: 'ai-import',
+        importId: created.importId,
+        confirmedBy: W.SUB,
+      });
       expect(proposalIds).toContain(r.proposalId);
       expect(r.PK).toBe(`PET#${W.PET}`);
     }
     const m = W.meta(world, created.importId)!;
     expect(m).toMatchObject({ status: 'confirmed', originalsJob: { status: 'pending' } });
     expect(m.expiresAt).toBeUndefined(); // META stays as history
-    expect(W.importItems(world, created.importId, 'FILE#').every((f) => typeof f.expiresAt === 'number')).toBe(true);
-    expect(world.originalsInvocations).toEqual([{ kind: 'import-originals', sub: W.SUB, importId: created.importId }]);
+    expect(
+      W.importItems(world, created.importId, 'FILE#').every((f) => typeof f.expiresAt === 'number'),
+    ).toBe(true);
+    expect(world.originalsInvocations).toEqual([
+      { kind: 'import-originals', sub: W.SUB, importId: created.importId },
+    ]);
     expect(W.quotaOf(world)).toMatchObject({ importsCounted: 1, importsCommitted: 1 });
-    expect(W.reminderProposals(world, created.importId).length).toBe((res.body).reminderProposals);
+    expect(W.reminderProposals(world, created.importId).length).toBe(res.body.reminderProposals);
   });
 
   it('[FR-137] a second sequential confirm answers 200 with the same counts and writes nothing', async () => {
@@ -79,9 +99,20 @@ describe('[FR-137] a confirm saves each record once', () => {
   it.each([1, 2, 3, 4, 5, 6, 7, 8])(
     '[FR-137] three concurrent confirms (interleaving seed %i): each record is saved once, the import is confirmed once',
     async (seed) => {
-      const created = await accepted(['passport-legacy-rabies.png', 'stamped-batch.png', 'rabies-no-valid-until.png']);
+      const created = await accepted([
+        'passport-legacy-rabies.png',
+        'stamped-batch.png',
+        'rabies-no-valid-until.png',
+      ]);
       world.jitter(seed);
-      const posts = await Promise.all([0, 1, 2].map(() => W.api('POST', `/v1/imports/${created.importId}/confirm`, { body: { disc3: true }, headers: W.idem() })));
+      const posts = await Promise.all(
+        [0, 1, 2].map(() =>
+          W.api('POST', `/v1/imports/${created.importId}/confirm`, {
+            body: { disc3: true },
+            headers: W.idem(),
+          }),
+        ),
+      );
       world.jitter(undefined);
       for (const p of posts) expect([200, 202, 409, 503]).toContain(p.statusCode);
       const final = await W.confirmUntilDone(created.importId);
@@ -99,15 +130,25 @@ describe('[FR-137] a confirm saves each record once', () => {
   );
 
   it('[FR-137] interrupted confirm: a 7 s budget of 0 does one unit per request (202) and the posts converge on one record each', async () => {
-    const created = await accepted(['passport-legacy-rabies.png', 'stamped-batch.png', 'rabies-no-valid-until.png']);
+    const created = await accepted([
+      'passport-legacy-rabies.png',
+      'stamped-batch.png',
+      'rabies-no-valid-until.png',
+    ]);
     setConfirmBudgetMs(-1);
     const seen: number[] = [];
     let last!: W.ApiResult;
     for (let i = 0; i < 10; i += 1) {
-      last = await W.api('POST', `/v1/imports/${created.importId}/confirm`, { body: { disc3: true }, headers: W.idem() });
+      last = await W.api('POST', `/v1/imports/${created.importId}/confirm`, {
+        body: { disc3: true },
+        headers: W.idem(),
+      });
       seen.push(last.statusCode);
       if (last.statusCode === 200) break;
-      expect(last.body).toMatchObject({ status: 'confirming', progress: { total: expect.any(Number) } });
+      expect(last.body).toMatchObject({
+        status: 'confirming',
+        progress: { total: expect.any(Number) },
+      });
       expect(last.headers['retry-after']).toBe('1');
     }
     expect(seen.slice(0, -1).every((s) => s === 202)).toBe(true);
@@ -125,7 +166,10 @@ describe('[FR-137] a confirm saves each record once', () => {
       async (n, when) => {
         const created = await accepted();
         world.crashAt(n, when);
-        const first = await W.api('POST', `/v1/imports/${created.importId}/confirm`, { body: { disc3: true }, headers: W.idem() });
+        const first = await W.api('POST', `/v1/imports/${created.importId}/confirm`, {
+          body: { disc3: true },
+          headers: W.idem(),
+        });
         world.resetCounts();
         const final = await W.confirmUntilDone(created.importId);
         expect(final.statusCode).toBe(200);
@@ -135,30 +179,45 @@ describe('[FR-137] a confirm saves each record once', () => {
         expect(W.meta(world, created.importId)!.status).toBe('confirmed');
         expect(W.quotaOf(world)).toMatchObject({ importsCounted: 1, importsCommitted: 1 });
         // a crash after the last writes still ends with one originals job requested or none lost to a 5xx
-        expect(first.statusCode === 200 || first.statusCode >= 500 || first.statusCode === 202 || first.statusCode === 409).toBe(true);
+        expect(
+          first.statusCode === 200 ||
+            first.statusCode >= 500 ||
+            first.statusCode === 202 ||
+            first.statusCode === 409,
+        ).toBe(true);
       },
     );
   });
 
-  it.each([5, 17, 41])('[NFR-029] seed %i: review and confirm under a 30 %% throttled table save each record once', async (seed) => {
-    const created = await W.importToReview(world, ['passport-legacy-rabies.png', 'stamped-batch.png', 'rabies-no-valid-until.png']);
-    world.throttle(0.3, seed);
-    const acc = await W.acceptAll(created.importId).catch(() => undefined);
-    void acc;
-    let guard = 0;
-    while (W.proposals(world, created.importId).some((p) => p.decision !== 'accepted') && guard < 8) {
-      guard += 1;
-      await W.acceptAll(created.importId).catch(() => undefined);
-    }
-    const final = await W.confirmUntilDone(created.importId, { max: 80 });
-    world.throttle(0);
-    expect(world.throttled()).toBeGreaterThan(0);
-    expect(final.statusCode).toBe(200);
-    const n = W.proposals(world, created.importId).length;
-    expect(records()).toHaveLength(n);
-    expect(new Set(records().map((r) => r.proposalId)).size).toBe(n);
-    expect(W.meta(world, created.importId)!.status).toBe('confirmed');
-  });
+  it.each([5, 17, 41])(
+    '[NFR-029] seed %i: review and confirm under a 30 %% throttled table save each record once',
+    async (seed) => {
+      const created = await W.importToReview(world, [
+        'passport-legacy-rabies.png',
+        'stamped-batch.png',
+        'rabies-no-valid-until.png',
+      ]);
+      world.throttle(0.3, seed);
+      const acc = await W.acceptAll(created.importId).catch(() => undefined);
+      void acc;
+      let guard = 0;
+      while (
+        W.proposals(world, created.importId).some((p) => p.decision !== 'accepted') &&
+        guard < 8
+      ) {
+        guard += 1;
+        await W.acceptAll(created.importId).catch(() => undefined);
+      }
+      const final = await W.confirmUntilDone(created.importId, { max: 80 });
+      world.throttle(0);
+      expect(world.throttled()).toBeGreaterThan(0);
+      expect(final.statusCode).toBe(200);
+      const n = W.proposals(world, created.importId).length;
+      expect(records()).toHaveLength(n);
+      expect(new Set(records().map((r) => r.proposalId)).size).toBe(n);
+      expect(W.meta(world, created.importId)!.status).toBe('confirmed');
+    },
+  );
 });
 
 describe('[FR-134] originals job (CL-27, D14)', () => {
@@ -171,7 +230,9 @@ describe('[FR-134] originals job (CL-27, D14)', () => {
     for (const fileId of created.fileIds) {
       const docId = idFromKey(W.SUB, 'document', `imp-${created.importId}-${fileId}`);
       expect(docs.map((d) => d.docId)).toContain(docId);
-      expect(world.s3.objects.get(documentS3Keys.original(W.SUB, docId))?.tagging).toBe('scan-status=clean');
+      expect(world.s3.objects.get(documentS3Keys.original(W.SUB, docId))?.tagging).toBe(
+        'scan-status=clean',
+      );
     }
     expect(world.s3.keys('imports/')).toEqual([]);
     expect(W.meta(world, created.importId)!.originalsJob).toMatchObject({ status: 'done' });
@@ -185,7 +246,10 @@ describe('[FR-134] originals job (CL-27, D14)', () => {
     world.crashAt(7, 'after');
     await expect(W.runOriginals(created.importId)).rejects.toThrow();
     world.resetCounts();
-    const [a, b] = await Promise.all([W.runOriginals(created.importId).catch((e: Error) => e), W.runOriginals(created.importId).catch((e: Error) => e)]);
+    const [a, b] = await Promise.all([
+      W.runOriginals(created.importId).catch((e: Error) => e),
+      W.runOriginals(created.importId).catch((e: Error) => e),
+    ]);
     expect([a, b].some((r) => !(r instanceof Error))).toBe(true);
     const third = await W.runOriginals(created.importId);
     expect(['originals_duplicate', 'originals_done']).toContain((third as any).outcome);
@@ -214,18 +278,40 @@ describe('[FR-134] originals job (CL-27, D14)', () => {
     const fixtures = {
       '': {
         file: 'vault',
-        pages: [{ page: 1, extraction: { docType: 'eu_passport_legacy',
+        pages: [
+          {
+            page: 1,
+            extraction: {
+              docType: 'eu_passport_legacy',
               section: 'rabies_vaccination',
               items: [
                 {
-                  kind: 'rabies_vaccination', fields: { product: { status: 'found', value: 'Demovac', confidence: 'high' }, date: { status: 'found', value: '12.06.2025', confidence: 'high' } } }] } }],
+                  kind: 'rabies_vaccination',
+                  fields: {
+                    product: { status: 'found', value: 'Demovac', confidence: 'high' },
+                    date: { status: 'found', value: '12.06.2025', confidence: 'high' },
+                  },
+                },
+              ],
+            },
+          },
+        ],
       },
     };
-    const created = await W.createImport([], { kind: 'pet', petId: W.PET }, { vaultDocIds: [docId] });
+    const created = await W.createImport(
+      [],
+      { kind: 'pet', petId: W.PET },
+      { vaultDocIds: [docId] },
+    );
     await W.submit(created.importId);
-    await W.runWorker(world, undefined, { extractor: new (await import('../ai/fake.ts')).FakePageExtractor(fixtures) });
+    await W.runWorker(world, undefined, {
+      extractor: new (await import('../ai/fake.ts')).FakePageExtractor(fixtures),
+    });
     expect((await W.acceptAll(created.importId)).statusCode).toBe(200);
-    expect((await W.confirmUntilDone(created.importId)).body).toMatchObject({ createdRecords: 1, originals: 'none' });
+    expect((await W.confirmUntilDone(created.importId)).body).toMatchObject({
+      createdRecords: 1,
+      originals: 'none',
+    });
     expect(records()[0]).toMatchObject({ sourceDocumentId: docId });
     await W.runOriginals(created.importId);
     expect(documents().map((d) => d.docId)).toEqual([docId]);
@@ -246,7 +332,10 @@ describe('[FR-134] the originals invoke fails after confirm (R-17: logged, confi
 
   it('[FR-134] the import is confirmed with originalsJob pending, the records exist, no document was created', async () => {
     const created = await confirmedWithFailedInvoke();
-    expect(W.meta(world, created.importId)).toMatchObject({ status: 'confirmed', originalsJob: { status: 'pending' } });
+    expect(W.meta(world, created.importId)).toMatchObject({
+      status: 'confirmed',
+      originalsJob: { status: 'pending' },
+    });
     expect(world.originalsInvocations).toEqual([]);
     expect(records()).toHaveLength(2);
     expect(documents()).toHaveLength(0);
@@ -257,9 +346,18 @@ describe('[FR-134] the originals invoke fails after confirm (R-17: logged, confi
 
   it('[FR-134] retry and discard stay refused on a confirmed import, and a GET does not invoke the job', async () => {
     const created = await confirmedWithFailedInvoke();
-    expect((await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() })).statusCode).toBe(409);
+    expect(
+      (await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() }))
+        .statusCode,
+    ).toBe(409);
     const view = await W.getView(created.importId);
-    expect((await W.api('DELETE', `/v1/imports/${created.importId}`, { headers: W.ifMatch(view.version) })).statusCode).toBe(409);
+    expect(
+      (
+        await W.api('DELETE', `/v1/imports/${created.importId}`, {
+          headers: W.ifMatch(view.version),
+        })
+      ).statusCode,
+    ).toBe(409);
     await W.api('GET', `/v1/imports/${created.importId}`);
     expect(world.originalsInvocations).toEqual([]);
     expect(W.meta(world, created.importId)!.originalsJob).toMatchObject({ status: 'pending' });
@@ -280,7 +378,9 @@ describe('[FR-134] the originals invoke fails after confirm (R-17: logged, confi
     const replay = await W.confirmUntilDone(created.importId);
     expect(replay.statusCode).toBe(200);
     expect(replay.body).toMatchObject({ status: 'confirmed', createdRecords: 2 });
-    expect(world.originalsInvocations).toEqual([{ kind: 'import-originals', sub: W.SUB, importId: created.importId }]);
+    expect(world.originalsInvocations).toEqual([
+      { kind: 'import-originals', sub: W.SUB, importId: created.importId },
+    ]);
     expect(await W.runOriginals(created.importId)).toEqual({ outcome: 'originals_done' });
     expect(W.meta(world, created.importId)!.originalsJob).toMatchObject({ status: 'done' });
     const docs = documents();
@@ -314,10 +414,19 @@ describe('[US-048] duplicates and new pets (FR-141, FR-142)', () => {
     const second = await W.importToReview(world, ['passport-legacy-rabies.png']);
     const review = await W.reviewOf(second.importId);
     const p = review.proposals[0];
-    const patch = await W.api('PATCH', `/v1/imports/${second.importId}/proposals/${String(p.proposalId)}`, {
-      body: { duplicateAction: 'merge', acknowledge: Object.entries(p.fields as Record<string, any>).filter(([, f]) => f.requiresAck === true).map(([k]) => k) },
-      headers: W.ifMatch(Number(p.version)),
-    });
+    const patch = await W.api(
+      'PATCH',
+      `/v1/imports/${second.importId}/proposals/${String(p.proposalId)}`,
+      {
+        body: {
+          duplicateAction: 'merge',
+          acknowledge: Object.entries(p.fields as Record<string, any>)
+            .filter(([, f]) => f.requiresAck === true)
+            .map(([k]) => k),
+        },
+        headers: W.ifMatch(Number(p.version)),
+      },
+    );
     expect(patch.statusCode).toBe(200);
     expect((await W.acceptAll(second.importId)).statusCode).toBe(200);
     const res = await W.confirmUntilDone(second.importId);
@@ -328,21 +437,33 @@ describe('[US-048] duplicates and new pets (FR-141, FR-142)', () => {
   });
 
   it('[US-048] [FR-142] a new pet is created once whatever the number of confirms, and its records are saved on it', async () => {
-    const created = await W.importToReview(world, ['passport-legacy-identification.png', 'passport-legacy-rabies.png'], { target: { kind: 'new_pet' } });
+    const created = await W.importToReview(
+      world,
+      ['passport-legacy-identification.png', 'passport-legacy-rabies.png'],
+      { target: { kind: 'new_pet' } },
+    );
     const review = await W.reviewOf(created.importId);
     expect(review.import.groups).toHaveLength(1);
     const acc = await W.acceptAll(created.importId);
     expect(acc.statusCode).toBe(200);
     const [a, b] = await Promise.all([
-      W.api('POST', `/v1/imports/${created.importId}/confirm`, { body: { disc3: true }, headers: W.idem() }),
-      W.api('POST', `/v1/imports/${created.importId}/confirm`, { body: { disc3: true }, headers: W.idem() }),
+      W.api('POST', `/v1/imports/${created.importId}/confirm`, {
+        body: { disc3: true },
+        headers: W.idem(),
+      }),
+      W.api('POST', `/v1/imports/${created.importId}/confirm`, {
+        body: { disc3: true },
+        headers: W.idem(),
+      }),
     ]);
     expect([a.statusCode, b.statusCode].every((s) => [200, 202, 409, 503].includes(s))).toBe(true);
     const final = await W.confirmUntilDone(created.importId);
     expect(final.statusCode).toBe(200);
-    const petIds = (final.body).createdPetIds as string[];
+    const petIds = final.body.createdPetIds as string[];
     expect(petIds).toHaveLength(1);
-    const pets = world.table.all('META').filter((r) => r.entityType === 'Pet' && r.ownerId === W.SUB);
+    const pets = world.table
+      .all('META')
+      .filter((r) => r.entityType === 'Pet' && r.ownerId === W.SUB);
     expect(pets.map((p) => String(p.PK))).toContain(`PET#${petIds[0]}`);
     expect(pets).toHaveLength(2); // Rex + the new pet
     expect(records().filter((r) => r.PK === `PET#${petIds[0]}`)).toHaveLength(1);

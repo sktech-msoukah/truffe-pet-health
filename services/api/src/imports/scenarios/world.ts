@@ -130,7 +130,11 @@ const INDEX_ATTRS: Record<string, [string, string]> = {
   LSI2: ['PK', 'LSI2SK'],
 };
 
-const project = (row: Row, expr: string | undefined, names: Record<string, string> | undefined): Row => {
+const project = (
+  row: Row,
+  expr: string | undefined,
+  names: Record<string, string> | undefined,
+): Row => {
   if (expr === undefined) return structuredClone(row);
   const out: Row = {};
   const res = (t: string): string => (t.startsWith('#') ? (names?.[t] ?? t) : t);
@@ -153,7 +157,8 @@ class ImportsTable extends MemTable {
     const [pkAttr, skAttr] = INDEX_ATTRS[input.IndexName as string] ?? ['PK', 'SK'];
     const names = input.ExpressionAttributeNames as Record<string, string> | undefined;
     const values = input.ExpressionAttributeValues as Record<string, unknown>;
-    const tuple = (r: Row): string => `${String(r[skAttr])}\u0000${String(r.PK)}\u0000${String(r.SK)}`;
+    const tuple = (r: Row): string =>
+      `${String(r[skAttr])}\u0000${String(r.PK)}\u0000${String(r.SK)}`;
     let rows = [...this.rows.values()]
       .filter((r) => r[pkAttr] !== undefined && typeof r[skAttr] === 'string')
       .filter((r) => holds(input.KeyConditionExpression, r, names, values))
@@ -162,7 +167,9 @@ class ImportsTable extends MemTable {
     const start = input.ExclusiveStartKey as Row | undefined;
     if (start !== undefined) {
       const mark = tuple({ ...start, [skAttr]: start[skAttr] ?? start.SK });
-      rows = rows.filter((r) => (input.ScanIndexForward === false ? tuple(r) < mark : tuple(r) > mark));
+      rows = rows.filter((r) =>
+        input.ScanIndexForward === false ? tuple(r) < mark : tuple(r) > mark,
+      );
     }
     const limit = (input.Limit as number | undefined) ?? rows.length;
     const evaluated = rows.slice(0, limit);
@@ -171,7 +178,9 @@ class ImportsTable extends MemTable {
     const lek =
       rows.length > limit && last !== undefined
         ? Object.fromEntries(
-            [...new Set(['PK', 'SK', pkAttr, skAttr])].filter((k) => last[k] !== undefined).map((k) => [k, last[k]]),
+            [...new Set(['PK', 'SK', pkAttr, skAttr])]
+              .filter((k) => last[k] !== undefined)
+              .map((k) => [k, last[k]]),
           )
         : undefined;
     if (input.Select === 'COUNT') return { Count: matching.length };
@@ -208,7 +217,13 @@ export class ImportsS3 {
   }
   put(key: string, body: Buffer, over: Partial<S3Object> = {}): string {
     const versionId = this.newVersion();
-    this.objects.set(key, { body: Buffer.from(body), versionId, tagging: undefined, contentType: undefined, ...over });
+    this.objects.set(key, {
+      body: Buffer.from(body),
+      versionId,
+      tagging: undefined,
+      contentType: undefined,
+      ...over,
+    });
     this.everWritten.add(key);
     return versionId;
   }
@@ -219,13 +234,37 @@ export class ImportsS3 {
 // ---------------------------------------------------------------------------
 
 export interface Cmd {
-  kind: 'Get' | 'Put' | 'Update' | 'Delete' | 'Transact' | 'Query' | 'BatchGet' | 'BatchWrite' | 'S3Get' | 'S3Put' | 'S3Delete' | 'S3DeleteMany' | 'S3List' | 'S3Head';
+  kind:
+    | 'Get'
+    | 'Put'
+    | 'Update'
+    | 'Delete'
+    | 'Transact'
+    | 'Query'
+    | 'BatchGet'
+    | 'BatchWrite'
+    | 'S3Get'
+    | 'S3Put'
+    | 'S3Delete'
+    | 'S3DeleteMany'
+    | 'S3List'
+    | 'S3Head';
   input: Record<string, unknown>;
 }
 
-const MUTATING = new Set<Cmd['kind']>(['Put', 'Update', 'Delete', 'Transact', 'BatchWrite', 'S3Put', 'S3Delete', 'S3DeleteMany']);
+const MUTATING = new Set<Cmd['kind']>([
+  'Put',
+  'Update',
+  'Delete',
+  'Transact',
+  'BatchWrite',
+  'S3Put',
+  'S3Delete',
+  'S3DeleteMany',
+]);
 
-export const crashError = (): Error => Object.assign(new Error('simulated crash'), { name: 'SimulatedCrash' });
+export const crashError = (): Error =>
+  Object.assign(new Error('simulated crash'), { name: 'SimulatedCrash' });
 
 const throttleError = (): Error =>
   Object.assign(new Error('Throughput exceeds the current capacity of your table'), {
@@ -364,7 +403,8 @@ export function createWorld(
   /** One command: delay, hooks, crash rule, throttle (with the SDK retry), effect. */
   const run = async <T>(cmd: Cmd, effect: () => T): Promise<T> => {
     log.push(cmd);
-    if (rng !== undefined) for (let k = Math.floor(rng() * 5); k > 0; k -= 1) await Promise.resolve();
+    if (rng !== undefined)
+      for (let k = Math.floor(rng() * 5); k > 0; k -= 1) await Promise.resolve();
     for (let h = hooks.length - 1; h >= 0; h -= 1) {
       const hook = hooks[h]!;
       if (!hook.match(cmd)) continue;
@@ -385,7 +425,12 @@ export function createWorld(
     // cancellation (the application retries 3 times); a BatchWrite leaves items unprocessed (handled in its effect).
     if (
       throttleRng !== undefined &&
-      (cmd.kind === 'Put' || cmd.kind === 'Update' || cmd.kind === 'Delete' || cmd.kind === 'Get' || cmd.kind === 'Query' || cmd.kind === 'BatchGet')
+      (cmd.kind === 'Put' ||
+        cmd.kind === 'Update' ||
+        cmd.kind === 'Delete' ||
+        cmd.kind === 'Get' ||
+        cmd.kind === 'Query' ||
+        cmd.kind === 'BatchGet')
     ) {
       let attempt = 0;
       while (shouldThrottle()) {
@@ -404,12 +449,20 @@ export function createWorld(
     if (crashAfter) throw crashError();
     return out;
   };
-  const cmd = (kind: Cmd['kind'], input: unknown): Cmd => ({ kind, input: input as Record<string, unknown> });
+  const cmd = (kind: Cmd['kind'], input: unknown): Cmd => ({
+    kind,
+    input: input as Record<string, unknown>,
+  });
 
   ddb.on(GetCommand).callsFake((input: any) =>
     run(cmd('Get', input), () => {
       const row = table.get(input.Key.PK, input.Key.SK);
-      return { Item: row === undefined ? undefined : project(row, input.ProjectionExpression, input.ExpressionAttributeNames) };
+      return {
+        Item:
+          row === undefined
+            ? undefined
+            : project(row, input.ProjectionExpression, input.ExpressionAttributeNames),
+      };
     }),
   );
   ddb.on(BatchGetCommand).callsFake((input: any) =>
@@ -419,7 +472,9 @@ export function createWorld(
           name,
           (spec.Keys as { PK: string; SK: string }[]).flatMap((k) => {
             const row = table.get(k.PK, k.SK);
-            return row === undefined ? [] : [project(row, spec.ProjectionExpression, spec.ExpressionAttributeNames)];
+            return row === undefined
+              ? []
+              : [project(row, spec.ProjectionExpression, spec.ExpressionAttributeNames)];
           }),
         ]),
       ),
@@ -471,15 +526,23 @@ export function createWorld(
       return Object.keys(unprocessed).length > 0 ? { UnprocessedItems: unprocessed } : {};
     }),
   );
-  ddb.on(QueryCommand).callsFake((input: any) => run(cmd('Query', input), () => table.query(input)));
+  ddb
+    .on(QueryCommand)
+    .callsFake((input: any) => run(cmd('Query', input), () => table.query(input)));
 
   // --- S3 -------------------------------------------------------------------
-  const noSuchKey = (): Error => Object.assign(new Error('The specified key does not exist.'), { name: 'NoSuchKey' });
+  const noSuchKey = (): Error =>
+    Object.assign(new Error('The specified key does not exist.'), { name: 'NoSuchKey' });
   s3mock.on(GetObjectCommand).callsFake((input: any) =>
     run(cmd('S3Get', input), () => {
       const obj = s3.objects.get(input.Key);
-      if (obj === undefined || (input.VersionId !== undefined && obj.versionId !== input.VersionId)) throw noSuchKey();
-      return { Body: sdkStreamMixin(Readable.from([obj.body])), VersionId: obj.versionId, ContentType: obj.contentType };
+      if (obj === undefined || (input.VersionId !== undefined && obj.versionId !== input.VersionId))
+        throw noSuchKey();
+      return {
+        Body: sdkStreamMixin(Readable.from([obj.body])),
+        VersionId: obj.versionId,
+        ContentType: obj.contentType,
+      };
     }),
   );
   s3mock.on(HeadObjectCommand).callsFake((input: any) =>
@@ -492,10 +555,16 @@ export function createWorld(
   s3mock.on(PutObjectCommand).callsFake((input: any) =>
     run(cmd('S3Put', input), () => {
       // The scan gate: processed objects are only written with the clean tag.
-      if ((input.Key.startsWith('vault/') || input.Key.startsWith('imports/')) && input.Tagging !== 'scan-status=clean') {
+      if (
+        (input.Key.startsWith('vault/') || input.Key.startsWith('imports/')) &&
+        input.Tagging !== 'scan-status=clean'
+      ) {
         throw Object.assign(new Error('Access Denied'), { name: 'AccessDenied' });
       }
-      const versionId = s3.put(input.Key, input.Body as Buffer, { tagging: input.Tagging, contentType: input.ContentType });
+      const versionId = s3.put(input.Key, input.Body as Buffer, {
+        tagging: input.Tagging,
+        contentType: input.ContentType,
+      });
       return { VersionId: versionId };
     }),
   );
@@ -518,7 +587,9 @@ export function createWorld(
   );
   s3mock.on(ListObjectsV2Command).callsFake((input: any) =>
     run(cmd('S3List', input), () => ({
-      Contents: s3.keys(input.Prefix ?? '').map((Key) => ({ Key, Size: s3.objects.get(Key)!.body.length })),
+      Contents: s3
+        .keys(input.Prefix ?? '')
+        .map((Key) => ({ Key, Size: s3.objects.get(Key)!.body.length })),
       IsTruncated: false,
     })),
   );
@@ -527,7 +598,9 @@ export function createWorld(
   setImportWorkerInvoker((event) => {
     if (world.failWorkerInvoke !== undefined && world.failWorkerInvoke.times > 0) {
       world.failWorkerInvoke.times -= 1;
-      return Promise.reject(Object.assign(new Error('invoke failed'), { name: 'TooManyRequestsException' }));
+      return Promise.reject(
+        Object.assign(new Error('invoke failed'), { name: 'TooManyRequestsException' }),
+      );
     }
     world.workerInvocations.push({ ...event });
     return Promise.resolve();
@@ -535,7 +608,9 @@ export function createWorld(
   setOriginalsInvoker((event) => {
     if (world.failOriginalsInvoke !== undefined && world.failOriginalsInvoke.times > 0) {
       world.failOriginalsInvoke.times -= 1;
-      return Promise.reject(Object.assign(new Error('invoke failed'), { name: 'TooManyRequestsException' }));
+      return Promise.reject(
+        Object.assign(new Error('invoke failed'), { name: 'TooManyRequestsException' }),
+      );
     }
     world.originalsInvocations.push({ ...event });
     return Promise.resolve();
@@ -546,7 +621,13 @@ export function createWorld(
   setImportsDeps({ now });
   setVaultDeps({ now, sleep: () => Promise.resolve(), random: () => 0 });
   setOriginalsDeps({ now, sleep: () => Promise.resolve(), random: () => 0 });
-  setWorkerDeps({ now, sleep: () => Promise.resolve(), random: () => 0, readPage: (key) => readPageFrom(s3, key), env: { APP_ENV: 'dev' } });
+  setWorkerDeps({
+    now,
+    sleep: () => Promise.resolve(),
+    random: () => 0,
+    readPage: (key) => readPageFrom(s3, key),
+    env: { APP_ENV: 'dev' },
+  });
   setDefaultProfileReader(() =>
     Promise.resolve({
       status: 'active',
@@ -564,7 +645,9 @@ export function createWorld(
 
 const readPageFrom = (s3: ImportsS3, key: string): Promise<Uint8Array> => {
   const obj = s3.objects.get(key);
-  return obj === undefined ? Promise.reject(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' })) : Promise.resolve(new Uint8Array(obj.body));
+  return obj === undefined
+    ? Promise.reject(Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' }))
+    : Promise.resolve(new Uint8Array(obj.body));
 };
 
 /** Restores the module clocks and hooks; call in `afterEach`. */
@@ -585,7 +668,8 @@ export function disposeWorld(): void {
 // Matchers for hooks and crash rules
 // ---------------------------------------------------------------------------
 
-const txItems = (c: Cmd): any[] => (c.kind === 'Transact' ? ((c.input as any).TransactItems as any[]) : []);
+const txItems = (c: Cmd): any[] =>
+  c.kind === 'Transact' ? ((c.input as any).TransactItems as any[]) : [];
 
 /** An `Update` of the import `META` whose expression sets `status` to `value` (worker finalise, confirm, discard...). */
 export const setsImportStatus =
@@ -596,16 +680,20 @@ export const setsImportStatus =
       (u) =>
         u?.Key?.SK === 'META' &&
         String(u.Key.PK).startsWith('IMPORT#') &&
-        Object.values((u.ExpressionAttributeValues ?? {}) as Record<string, unknown>).includes(value) &&
+        Object.values((u.ExpressionAttributeValues ?? {}) as Record<string, unknown>).includes(
+          value,
+        ) &&
         String(u.UpdateExpression).includes('status'),
     );
   };
 
 /** The first `Put` of a `PAGE#` item (the extraction checkpoint). */
-export const putsPage = (c: Cmd): boolean => c.kind === 'Put' && String((c.input as any).Item?.SK).startsWith('PAGE#');
+export const putsPage = (c: Cmd): boolean =>
+  c.kind === 'Put' && String((c.input as any).Item?.SK).startsWith('PAGE#');
 
 /** The `TransactWriteItems` of the quota reservation (`AiQuotaUsage`). */
-export const touchesQuota = (c: Cmd): boolean => txItems(c).some((t) => String((t.Update ?? t.Put)?.Key?.SK ?? '').startsWith('AIQUOTA#'));
+export const touchesQuota = (c: Cmd): boolean =>
+  txItems(c).some((t) => String((t.Update ?? t.Put)?.Key?.SK ?? '').startsWith('AIQUOTA#'));
 
 // ---------------------------------------------------------------------------
 // Seeds
@@ -669,10 +757,14 @@ export interface CallOptions {
 }
 
 /** One request through `api-imports` (`withPlatform(httpRouter(...))`). */
-export async function api(method: string, path: string, opts: CallOptions = {}): Promise<ApiResult> {
+export async function api(
+  method: string,
+  path: string,
+  opts: CallOptions = {},
+): Promise<ApiResult> {
   const claims: Claims = accessClaims(opts.sub === undefined ? {} : { sub: opts.sub });
   const res = asStructured(
-    (await (apiHandler as unknown as (e: never, c: never) => Promise<unknown>)(
+    await (apiHandler as unknown as (e: never, c: never) => Promise<unknown>)(
       jwtEvent({
         method,
         path,
@@ -682,7 +774,7 @@ export async function api(method: string, path: string, opts: CallOptions = {}):
         ...(opts.body !== undefined && { body: JSON.stringify(opts.body) }),
       }) as never,
       lambdaContext() as never,
-    )),
+    ),
   );
   const raw = typeof (res as any).body === 'string' ? ((res as any).body as string) : '';
   return {
@@ -694,7 +786,12 @@ export async function api(method: string, path: string, opts: CallOptions = {}):
 }
 
 /** Same as `api`, retried like the web client on a 5xx (throttled table). */
-export async function apiRetrying(method: string, path: string, opts: CallOptions = {}, tries = 8): Promise<ApiResult> {
+export async function apiRetrying(
+  method: string,
+  path: string,
+  opts: CallOptions = {},
+  tries = 8,
+): Promise<ApiResult> {
   let last!: ApiResult;
   for (let i = 0; i < tries; i += 1) {
     last = await api(method, path, opts);
@@ -704,7 +801,9 @@ export async function apiRetrying(method: string, path: string, opts: CallOption
 }
 
 export const idem = (key = nextKey()): Record<string, string> => ({ 'idempotency-key': key });
-export const ifMatch = (version: number): Record<string, string> => ({ 'if-match': `"v${String(version)}"` });
+export const ifMatch = (version: number): Record<string, string> => ({
+  'if-match': `"v${String(version)}"`,
+});
 
 // ---------------------------------------------------------------------------
 // Pipeline drivers
@@ -714,7 +813,11 @@ export interface CreatedImport {
   importId: string;
   fileIds: string[];
   files: FixtureFile[];
-  uploads: { fileId: string; index: number; upload: { url: string; fields: Record<string, string> } }[];
+  uploads: {
+    fileId: string;
+    index: number;
+    upload: { url: string; fields: Record<string, string> };
+  }[];
   view: any;
 }
 
@@ -745,7 +848,10 @@ export async function createImport(
   if (res.statusCode !== 201 && res.statusCode !== 200) {
     throw new Error(`create failed: ${String(res.statusCode)} ${res.raw}`);
   }
-  const body = res.body as { import: { importId: string; files: { fileId: string }[] }; uploads: CreatedImport['uploads'] };
+  const body = res.body as {
+    import: { importId: string; files: { fileId: string }[] };
+    uploads: CreatedImport['uploads'];
+  };
   return {
     importId: body.import.importId,
     fileIds: body.import.files.map((f) => f.fileId),
@@ -756,9 +862,17 @@ export async function createImport(
 }
 
 /** The browser POST to the staging key; returns the new object version. */
-export function uploadFile(world: World, sub: string, created: CreatedImport, index: number, bytes?: Buffer): string {
+export function uploadFile(
+  world: World,
+  sub: string,
+  created: CreatedImport,
+  index: number,
+  bytes?: Buffer,
+): string {
   const key = s3Keys.importStaging(sub, created.importId, created.fileIds[index]!);
-  return world.s3.put(key, bytes ?? created.files[index]!.bytes, { contentType: created.files[index]!.mime });
+  return world.s3.put(key, bytes ?? created.files[index]!.bytes, {
+    contentType: created.files[index]!.mime,
+  });
 }
 
 /** The `ScanCompleted` event of an import staging object. */
@@ -785,10 +899,15 @@ export const scanEvent = (
   },
 });
 
-export const deliverScan = (event: unknown): ReturnType<typeof docProcessorHandler> => docProcessorHandler(event);
+export const deliverScan = (event: unknown): ReturnType<typeof docProcessorHandler> =>
+  docProcessorHandler(event);
 
 /** Uploads every file, delivers the clean scan events (the preparation branch) and returns the outcomes. */
-export async function uploadAndScan(world: World, created: CreatedImport, sub = SUB): Promise<unknown[]> {
+export async function uploadAndScan(
+  world: World,
+  created: CreatedImport,
+  sub = SUB,
+): Promise<unknown[]> {
   const out: unknown[] = [];
   for (let i = 0; i < created.fileIds.length; i += 1) {
     const versionId = uploadFile(world, sub, created, i);
@@ -806,7 +925,8 @@ export const getView = async (importId: string, opts: { sub?: string } = {}): Pr
   (await apiRetrying('GET', `/v1/imports/${importId}`, opts)).body;
 
 /** The deterministic fake extractor over the committed fixtures, or over `fixtures` when given. */
-export const fakeExtractor = (fixtures?: FixtureSet): FakePageExtractor => new FakePageExtractor(fixtures);
+export const fakeExtractor = (fixtures?: FixtureSet): FakePageExtractor =>
+  new FakePageExtractor(fixtures);
 
 export interface RunOptions {
   extractor?: PageExtractor;
@@ -835,7 +955,10 @@ export async function runWorker(
     ...(opts.remainingMs !== undefined && { remainingMs: opts.remainingMs }),
   });
   const requestId = opts.requestId ?? `req-${String((requestSeq += 1))}`;
-  return workerHandler(e, { awsRequestId: requestId, getRemainingTimeInMillis: opts.remainingMs ?? (() => 900_000) });
+  return workerHandler(e, {
+    awsRequestId: requestId,
+    getRemainingTimeInMillis: opts.remainingMs ?? (() => 900_000),
+  });
 }
 
 /**
@@ -865,15 +988,25 @@ export async function runWorkerWithRetries(
 // Observers
 // ---------------------------------------------------------------------------
 
-export const meta = (world: World, importId: string): Row | undefined => world.table.get(`IMPORT#${importId}`, 'META');
+export const meta = (world: World, importId: string): Row | undefined =>
+  world.table.get(`IMPORT#${importId}`, 'META');
 export const importItems = (world: World, importId: string, prefix?: string): Row[] =>
-  world.table.all(prefix, `IMPORT#${importId}`).sort((a, b) => String(a.SK).localeCompare(String(b.SK)));
-export const proposals = (world: World, importId: string): Row[] => importItems(world, importId, 'PROP#');
-export const reminderProposals = (world: World, importId: string): Row[] => importItems(world, importId, 'RPROP#');
-export const pageResults = (world: World, importId: string): Row[] => importItems(world, importId, 'PAGE#');
+  world.table
+    .all(prefix, `IMPORT#${importId}`)
+    .sort((a, b) => String(a.SK).localeCompare(String(b.SK)));
+export const proposals = (world: World, importId: string): Row[] =>
+  importItems(world, importId, 'PROP#');
+export const reminderProposals = (world: World, importId: string): Row[] =>
+  importItems(world, importId, 'RPROP#');
+export const pageResults = (world: World, importId: string): Row[] =>
+  importItems(world, importId, 'PAGE#');
 
 /** Counters of the monthly quota (`AiQuotaUsage`) of `sub` for `month`, or zeros. */
-export function quotaOf(world: World, month = '2026-12', sub = SUB): { importsCounted: number; importsCommitted: number; pages: number } {
+export function quotaOf(
+  world: World,
+  month = '2026-12',
+  sub = SUB,
+): { importsCounted: number; importsCommitted: number; pages: number } {
   const k = keys.aiQuotaUsage(sub, month);
   const row = world.table.get(k.PK, k.SK);
   return {
@@ -883,7 +1016,8 @@ export function quotaOf(world: World, month = '2026-12', sub = SUB): { importsCo
   };
 }
 
-export const notifications = (world: World, sub = SUB): Row[] => world.table.all('NOTIF#', `USER#${sub}`);
+export const notifications = (world: World, sub = SUB): Row[] =>
+  world.table.all('NOTIF#', `USER#${sub}`);
 
 /** All rows of the table outside the `IMPORT#` partition, as a snapshot (stable key order). */
 export const snapshotOutsideImports = (world: World): Record<string, string> =>
@@ -900,7 +1034,8 @@ export const snapshotOutsideImports = (world: World): Record<string, string> =>
 
 export const reviewOf = async (importId: string, opts: { sub?: string } = {}): Promise<any> => {
   const res = await apiRetrying('GET', `/v1/imports/${importId}/review`, opts);
-  if (res.statusCode !== 200) throw new Error(`review failed: ${String(res.statusCode)} ${res.raw}`);
+  if (res.statusCode !== 200)
+    throw new Error(`review failed: ${String(res.statusCode)} ${res.raw}`);
   return res.body;
 };
 
@@ -912,25 +1047,39 @@ export async function acceptAll(importId: string, opts: { sub?: string } = {}): 
       .filter(([, f]) => f.requiresAck === true && f.acknowledged !== true)
       .map(([name]) => name);
     if (pending.length === 0) continue;
-    const res = await apiRetrying('PATCH', `/v1/imports/${importId}/proposals/${String(p.proposalId)}`, {
-      body: { acknowledge: pending },
-      headers: ifMatch(Number(p.version)),
-      ...opts,
-    });
-    if (res.statusCode !== 200) throw new Error(`acknowledge failed: ${String(res.statusCode)} ${res.raw}`);
+    const res = await apiRetrying(
+      'PATCH',
+      `/v1/imports/${importId}/proposals/${String(p.proposalId)}`,
+      {
+        body: { acknowledge: pending },
+        headers: ifMatch(Number(p.version)),
+        ...opts,
+      },
+    );
+    if (res.statusCode !== 200)
+      throw new Error(`acknowledge failed: ${String(res.statusCode)} ${res.raw}`);
   }
   const view = await getView(importId, opts);
-  return apiRetrying('POST', `/v1/imports/${importId}/accept-remaining`, { headers: { ...idem(), ...ifMatch(Number(view.version)) }, ...opts });
+  return apiRetrying('POST', `/v1/imports/${importId}/accept-remaining`, {
+    headers: { ...idem(), ...ifMatch(Number(view.version)) },
+    ...opts,
+  });
 }
 
 /** `POST /confirm` until 200 (202 = keep posting, at most `max` times). */
-export async function confirmUntilDone(importId: string, opts: { sub?: string; keepOriginals?: boolean; max?: number } = {}): Promise<ApiResult & { posts: number }> {
+export async function confirmUntilDone(
+  importId: string,
+  opts: { sub?: string; keepOriginals?: boolean; max?: number } = {},
+): Promise<ApiResult & { posts: number }> {
   let last!: ApiResult;
   let posts = 0;
-  for (; posts < (opts.max ?? 40); ) {
+  for (; posts < (opts.max ?? 40);) {
     posts += 1;
     last = await apiRetrying('POST', `/v1/imports/${importId}/confirm`, {
-      body: { disc3: true, ...(opts.keepOriginals !== undefined && { keepOriginals: opts.keepOriginals }) },
+      body: {
+        disc3: true,
+        ...(opts.keepOriginals !== undefined && { keepOriginals: opts.keepOriginals }),
+      },
       headers: idem(),
       ...(opts.sub !== undefined && { sub: opts.sub }),
     });
@@ -994,7 +1143,10 @@ export function seedVaultDoc(world: World, docId: string, pages = 1, sub = SUB):
     version: 1,
   });
   for (let n = 1; n <= pages; n += 1) {
-    world.s3.put(documentS3Keys.page(sub, docId, n), Buffer.from([1, 2, 3, n]), { tagging: 'scan-status=clean', contentType: 'image/webp' });
+    world.s3.put(documentS3Keys.page(sub, docId, n), Buffer.from([1, 2, 3, n]), {
+      tagging: 'scan-status=clean',
+      contentType: 'image/webp',
+    });
   }
 }
 
@@ -1004,13 +1156,18 @@ export async function importToReview(
   names: readonly FixtureName[],
   opts: { target?: ImportTarget; key?: string; extractor?: PageExtractor; sub?: string } = {},
 ): Promise<CreatedImport> {
-  const created = await createImport(names.map(fixtureFile), opts.target ?? { kind: 'pet', petId: PET }, {
-    ...(opts.key !== undefined && { key: opts.key }),
-    ...(opts.sub !== undefined && { sub: opts.sub }),
-  });
+  const created = await createImport(
+    names.map(fixtureFile),
+    opts.target ?? { kind: 'pet', petId: PET },
+    {
+      ...(opts.key !== undefined && { key: opts.key }),
+      ...(opts.sub !== undefined && { sub: opts.sub }),
+    },
+  );
   await uploadAndScan(world, created, opts.sub ?? SUB);
   const sub = await submit(created.importId, opts.sub === undefined ? {} : { sub: opts.sub });
-  if (sub.statusCode !== 200) throw new Error(`submit failed: ${String(sub.statusCode)} ${sub.raw}`);
+  if (sub.statusCode !== 200)
+    throw new Error(`submit failed: ${String(sub.statusCode)} ${sub.raw}`);
   await runWorker(world, undefined, { extractor: opts.extractor ?? fakeExtractor() });
   return created;
 }
@@ -1029,7 +1186,10 @@ export async function withLambdaRetries<T>(run: () => Promise<T>, attempts = 3):
 }
 
 /** The scan event delivered with Lambda's retries (1 minute, then 2 minutes later, like the asynchronous retry). */
-export async function deliverScanRetrying(world: World, event: unknown): Promise<Awaited<ReturnType<typeof docProcessorHandler>>> {
+export async function deliverScanRetrying(
+  world: World,
+  event: unknown,
+): Promise<Awaited<ReturnType<typeof docProcessorHandler>>> {
   let last: unknown;
   for (let i = 0; i < 3; i += 1) {
     try {

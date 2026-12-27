@@ -41,10 +41,16 @@ const written = (): any =>
 describe('[FR-126] in-app notification', () => {
   it.each([
     ['ready_for_review', 'import_ready', 'notifications.import.ready'],
-    ['partially_completed', 'import_partially_completed', 'notifications.import.partiallyCompleted'],
+    [
+      'partially_completed',
+      'import_partially_completed',
+      'notifications.import.partiallyCompleted',
+    ],
     ['failed', 'import_failed', 'notifications.import.failed'],
   ] as const)('[FR-126] %s writes %s with ids and counts only', async (outcome, type, titleKey) => {
-    await notifyImportFinished(input(outcome, outcome === 'failed' ? 'all_files_failed' : undefined));
+    await notifyImportFinished(
+      input(outcome, outcome === 'failed' ? 'all_files_failed' : undefined),
+    );
     const item = written();
     expect(item).toMatchObject({ type, titleKey, link: `/app/imports/${IMPORT}` });
     expect(Object.keys(item.params).sort()).toEqual(
@@ -53,10 +59,15 @@ describe('[FR-126] in-app notification', () => {
   });
 
   it('[FR-126] a notification failure is logged by name and swallowed', async () => {
-    ddb.on(TransactWriteCommand).rejects(Object.assign(new Error('secret'), { name: 'InternalServerError' }));
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(Object.assign(new Error('secret'), { name: 'InternalServerError' }));
     const err = vi.spyOn(logger, 'error');
     await expect(notifyImportFinished(input('ready_for_review'))).resolves.toBeUndefined();
-    expect(err).toHaveBeenCalledWith('ImportNotificationFailed', expect.objectContaining({ errorName: expect.any(String) }));
+    expect(err).toHaveBeenCalledWith(
+      'ImportNotificationFailed',
+      expect.objectContaining({ errorName: expect.any(String) }),
+    );
   });
 });
 
@@ -65,16 +76,27 @@ describe('[FR-126] email (OQ-1)', () => {
     const info = vi.spyOn(logger, 'info');
     const getEmail = vi.fn();
     const mailer = { send: vi.fn() };
-    await notifyImportFinished(input('ready_for_review'), { senderConfigured: () => false, getEmail, mailer });
+    await notifyImportFinished(input('ready_for_review'), {
+      senderConfigured: () => false,
+      getEmail,
+      mailer,
+    });
     expect(getEmail).not.toHaveBeenCalled();
     expect(mailer.send).not.toHaveBeenCalled();
-    expect(info).toHaveBeenCalledWith('ImportEmailSkipped', { importId: IMPORT, reason: 'no_sender' });
+    expect(info).toHaveBeenCalledWith('ImportEmailSkipped', {
+      importId: IMPORT,
+      reason: 'no_sender',
+    });
   });
 
   it('[FR-126] opted out (importReadyEmails false): no email', async () => {
     ddb.on(GetCommand).resolves({ Item: { language: 'fr', notify: { importReadyEmails: false } } });
     const mailer = { send: vi.fn() };
-    await notifyImportFinished(input('ready_for_review'), { senderConfigured: () => true, getEmail: () => Promise.resolve('a@b.c'), mailer });
+    await notifyImportFinished(input('ready_for_review'), {
+      senderConfigured: () => true,
+      getEmail: () => Promise.resolve('a@b.c'),
+      mailer,
+    });
     expect(mailer.send).not.toHaveBeenCalled();
   });
 
@@ -82,23 +104,26 @@ describe('[FR-126] email (OQ-1)', () => {
     ['ready_for_review', 'import_ready'],
     ['partially_completed', 'import_ready'],
     ['failed', 'import_failed'],
-  ] as const)('[FR-126] %s sends the %s template in the profile language with a link and no value', async (outcome, template) => {
-    const mailer = { send: vi.fn().mockResolvedValue('sent') };
-    await notifyImportFinished(input(outcome), {
-      senderConfigured: () => true,
-      getEmail: () => Promise.resolve('owner@example.org'),
-      mailer,
-      webBase: () => 'https://app.example.org',
-    });
-    const url = `https://app.example.org/app/imports/${IMPORT}`;
-    expect(mailer.send).toHaveBeenCalledWith({
-      to: 'owner@example.org',
-      label: template,
-      content: renderImportEmail(template, 'en', url),
-    });
-    const sent = mailer.send.mock.calls[0]![0] as { content: { text: string } };
-    expect(JSON.stringify(sent.content)).toContain(url);
-  });
+  ] as const)(
+    '[FR-126] %s sends the %s template in the profile language with a link and no value',
+    async (outcome, template) => {
+      const mailer = { send: vi.fn().mockResolvedValue('sent') };
+      await notifyImportFinished(input(outcome), {
+        senderConfigured: () => true,
+        getEmail: () => Promise.resolve('owner@example.org'),
+        mailer,
+        webBase: () => 'https://app.example.org',
+      });
+      const url = `https://app.example.org/app/imports/${IMPORT}`;
+      expect(mailer.send).toHaveBeenCalledWith({
+        to: 'owner@example.org',
+        label: template,
+        content: renderImportEmail(template, 'en', url),
+      });
+      const sent = mailer.send.mock.calls[0]![0] as { content: { text: string } };
+      expect(JSON.stringify(sent.content)).toContain(url);
+    },
+  );
 
   it('[FR-126] a mailer or lookup error never fails the worker', async () => {
     const err = vi.spyOn(logger, 'error');
@@ -113,8 +138,15 @@ describe('[FR-126] email (OQ-1)', () => {
   it('[FR-126] no account address: skipped', async () => {
     const info = vi.spyOn(logger, 'info');
     const mailer = { send: vi.fn() };
-    await notifyImportFinished(input('ready_for_review'), { senderConfigured: () => true, getEmail: () => Promise.resolve(undefined), mailer });
+    await notifyImportFinished(input('ready_for_review'), {
+      senderConfigured: () => true,
+      getEmail: () => Promise.resolve(undefined),
+      mailer,
+    });
     expect(mailer.send).not.toHaveBeenCalled();
-    expect(info).toHaveBeenCalledWith('ImportEmailSkipped', { importId: IMPORT, reason: 'no_address' });
+    expect(info).toHaveBeenCalledWith('ImportEmailSkipped', {
+      importId: IMPORT,
+      reason: 'no_address',
+    });
   });
 });

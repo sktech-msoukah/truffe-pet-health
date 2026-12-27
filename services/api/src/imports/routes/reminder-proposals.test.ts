@@ -7,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { resetDocClient } from '../../platform/ddb.ts';
 import { idFromKey } from '../../platform/deterministic-id.ts';
-import { ConflictError, NotFoundError, ResourceReadOnlyError, ValidationError } from '../../platform/errors.ts';
+import {
+  ConflictError,
+  NotFoundError,
+  ResourceReadOnlyError,
+  ValidationError,
+} from '../../platform/errors.ts';
 import {
   accessClaims,
   asStructured,
@@ -96,7 +101,8 @@ const rprop = (
   action: 'create',
   petId: PET,
   recordId: recordId(n),
-  category: kind === 'recurrence' ? 'antiparasitic' : kind === 'doses' ? 'medication' : 'vaccination',
+  category:
+    kind === 'recurrence' ? 'antiparasitic' : kind === 'doses' ? 'medication' : 'vaccination',
   title: 'Rabies booster',
   dueDate: '2027-02-28',
   leadDays: [60, 30, 7],
@@ -148,22 +154,37 @@ beforeEach(() => {
 });
 
 const vaccinationRecord = (n = 1, over: Record<string, unknown> = {}) =>
-  put(store, savedRecord(n, 'vaccination', { valences: ['rabies'], validUntil: '2027-02-28', ...over }));
+  put(
+    store,
+    savedRecord(n, 'vaccination', { valences: ['rabies'], validUntil: '2027-02-28', ...over }),
+  );
 
 describe('GET reminder proposals', () => {
   it('[FR-146] [US-049] lists the views of a confirmed import, soonest due date first', async () => {
     put(store, rprop(1, 'booster'));
-    put(store, rprop(2, 'recurrence', { dueDate: '2027-01-10', title: 'Drontal treatment', interval: { unit: 'months', every: 3 } }));
+    put(
+      store,
+      rprop(2, 'recurrence', {
+        dueDate: '2027-01-10',
+        title: 'Drontal treatment',
+        interval: { unit: 'months', every: 3 },
+      }),
+    );
     const items = await listReminderProposalViews(SUB, IMPORT, NOW);
     expect(items.map((i) => i.kind)).toEqual(['recurrence', 'booster']);
-    expect(items[0]).toMatchObject({ interval: { unit: 'months', every: 3 }, decision: 'undecided' });
+    expect(items[0]).toMatchObject({
+      interval: { unit: 'months', every: 3 },
+      decision: 'undecided',
+    });
   });
 
   it('[FR-146] empty before the import is confirmed; 404 for another user (NFR-010)', async () => {
     put(store, rprop(1, 'booster'));
     put(store, importMeta({ status: 'confirming' }));
     expect(await listReminderProposalViews(SUB, IMPORT, NOW)).toEqual([]);
-    await expect(listReminderProposalViews(OTHER_SUB, IMPORT, NOW)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(listReminderProposalViews(OTHER_SUB, IMPORT, NOW)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
   });
 
   it('[FR-146] expired reminder proposals are not listed', async () => {
@@ -190,8 +211,14 @@ describe('POST decision: booster', () => {
     );
     const seriesId = boosterSeriesId(SUB, key);
     expect(view).toMatchObject({ decision: 'accepted', createdSeriesId: seriesId });
-    expect(stored(1, 'booster')).toMatchObject({ decision: 'accepted', createdSeriesId: seriesId, version: 2 });
-    expect(at(store, keys.healthRecord(PET, recordId(1)))).toMatchObject({ reminderSeriesId: seriesId });
+    expect(stored(1, 'booster')).toMatchObject({
+      decision: 'accepted',
+      createdSeriesId: seriesId,
+      version: 2,
+    });
+    expect(at(store, keys.healthRecord(PET, recordId(1)))).toMatchObject({
+      reminderSeriesId: seriesId,
+    });
   });
 
   it('[FR-146] [US-049] accepting with edits creates the reminder with the owner values', async () => {
@@ -227,7 +254,9 @@ describe('POST decision: booster', () => {
       decide(1, 'booster', { decision: 'accepted' }),
     ]);
     expect(a.createdSeriesId).toBe(b.createdSeriesId);
-    const keysUsed = new Set(vi.mocked(createBoosterSeries).mock.calls.map((c) => c[0].idempotencyKey));
+    const keysUsed = new Set(
+      vi.mocked(createBoosterSeries).mock.calls.map((c) => c[0].idempotencyKey),
+    );
     expect(keysUsed.size).toBe(1);
     expect(stored(1, 'booster')).toMatchObject({ decision: 'accepted', version: 2 });
   });
@@ -235,8 +264,12 @@ describe('POST decision: booster', () => {
   it('[FR-146] [US-049] decline creates nothing; a later accept answers 409 already_decided; the same decline is a replay', async () => {
     put(store, rprop(1, 'booster'));
     vaccinationRecord();
-    expect(await decide(1, 'booster', { decision: 'declined' })).toMatchObject({ decision: 'declined' });
-    expect(await decide(1, 'booster', { decision: 'declined' })).toMatchObject({ decision: 'declined' });
+    expect(await decide(1, 'booster', { decision: 'declined' })).toMatchObject({
+      decision: 'declined',
+    });
+    expect(await decide(1, 'booster', { decision: 'declined' })).toMatchObject({
+      decision: 'declined',
+    });
     expect(createBoosterSeries).not.toHaveBeenCalled();
     expect(createSeries).not.toHaveBeenCalled();
     const err = await decide(1, 'booster', { decision: 'accepted' }).catch((e: unknown) => e);
@@ -280,14 +313,20 @@ describe('POST decision: booster', () => {
 
 describe('POST decision: recurrence', () => {
   it('[FR-146] accept creates the recurrence from the record key and links the record', async () => {
-    put(store, rprop(1, 'recurrence', {
-      title: 'Drontal treatment',
-      dueDate: '2027-03-20',
-      leadDays: [7, 0],
-      interval: { unit: 'months', every: 3 },
-    }));
+    put(
+      store,
+      rprop(1, 'recurrence', {
+        title: 'Drontal treatment',
+        dueDate: '2027-03-20',
+        leadDays: [7, 0],
+        interval: { unit: 'months', every: 3 },
+      }),
+    );
     put(store, savedRecord(1, 'antiparasitic', { date: '2026-12-20' }));
-    const view = await decide(1, 'recurrence', { decision: 'accepted', edits: { dueDate: '2027-03-22' } });
+    const view = await decide(1, 'recurrence', {
+      decision: 'accepted',
+      edits: { dueDate: '2027-03-22' },
+    });
     const key = `${importRecordKey(IMPORT, PROPOSAL(1))}#recurrence`;
     expect(createSeries).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -312,15 +351,18 @@ describe('POST decision: recurrence', () => {
 
 describe('POST decision: dose reminders (D26)', () => {
   const course = (over: Record<string, unknown> = {}) =>
-    put(store, savedRecord(1, 'medication', {
-      medication: 'Amoxicillin',
-      dosageText: '1 tablet twice a day',
-      schedule: { kind: 'times', times: ['08:00', '20:00'] },
-      start: '2026-12-20',
-      lastDay: '2027-01-05',
-      doseEmails: true,
-      ...over,
-    }));
+    put(
+      store,
+      savedRecord(1, 'medication', {
+        medication: 'Amoxicillin',
+        dosageText: '1 tablet twice a day',
+        schedule: { kind: 'times', times: ['08:00', '20:00'] },
+        start: '2026-12-20',
+        lastDay: '2027-01-05',
+        doseEmails: true,
+        ...over,
+      }),
+    );
 
   it('[FR-146] [US-049] accept creates the dose series of the course (course id) and sets doseSeriesId', async () => {
     put(store, rprop(1, 'doses', { title: 'Amoxicillin', dueDate: '2026-12-26', leadDays: [0] }));
@@ -355,29 +397,38 @@ describe('POST decision: dose reminders (D26)', () => {
   it('[FR-146] doses take no edits (400 edits_not_allowed), and a missing course is 404', async () => {
     put(store, rprop(1, 'doses'));
     course();
-    const err = await decide(1, 'doses', { decision: 'accepted', edits: { title: 'x' } }).catch((e: unknown) => e);
+    const err = await decide(1, 'doses', { decision: 'accepted', edits: { title: 'x' } }).catch(
+      (e: unknown) => e,
+    );
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).details).toEqual({
       issues: [{ path: ['body', 'edits'], code: 'edits_not_allowed' }],
     });
-    store.delete(`${keys.healthRecord(PET, recordId(1)).PK}|${keys.healthRecord(PET, recordId(1)).SK}`);
-    await expect(decide(1, 'doses', { decision: 'accepted' })).rejects.toBeInstanceOf(NotFoundError);
+    store.delete(
+      `${keys.healthRecord(PET, recordId(1)).PK}|${keys.healthRecord(PET, recordId(1)).SK}`,
+    );
+    await expect(decide(1, 'doses', { decision: 'accepted' })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     expect(stored(1, 'doses').decision).toBe('undecided');
   });
 });
 
 describe('POST decision: update an equivalent reminder (FR-147)', () => {
   const update = () =>
-    put(store, rprop(1, 'booster', {
-      action: 'update',
-      existing: {
-        seriesId: MANUAL,
-        occurrenceId: `${PET}.${MANUAL}.000001`,
-        title: 'Rage',
-        dueDate: '2027-03-01',
-        version: 4,
-      },
-    }));
+    put(
+      store,
+      rprop(1, 'booster', {
+        action: 'update',
+        existing: {
+          seriesId: MANUAL,
+          occurrenceId: `${PET}.${MANUAL}.000001`,
+          title: 'Rage',
+          dueDate: '2027-03-01',
+          version: 4,
+        },
+      }),
+    );
 
   it('[FR-147] [US-049] accepting moves "Rage" from 2027-03-01 to 2027-02-28 through the 004 edit, no second reminder', async () => {
     update();
@@ -409,7 +460,9 @@ describe('POST decision: update an equivalent reminder (FR-147)', () => {
 
   it('[FR-147] the reminder changed meanwhile: 409 VERSION_CONFLICT, nothing edited, still undecided', async () => {
     update();
-    vi.mocked(getOccurrenceItem).mockResolvedValue(occurrence(MANUAL, '2027-03-02', { version: 5 }));
+    vi.mocked(getOccurrenceItem).mockResolvedValue(
+      occurrence(MANUAL, '2027-03-02', { version: 5 }),
+    );
     const err = await decide(1, 'booster', { decision: 'accepted' }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
     expect((err as ConflictError).code).toBe('VERSION_CONFLICT');
@@ -419,9 +472,15 @@ describe('POST decision: update an equivalent reminder (FR-147)', () => {
 
   it('[FR-147] the reminder was done meanwhile: conflict; replay after a crash (already moved) settles without a second edit', async () => {
     update();
-    vi.mocked(getOccurrenceItem).mockResolvedValue(occurrence(MANUAL, '2027-03-01', { state: 'done' }));
-    await expect(decide(1, 'booster', { decision: 'accepted' })).rejects.toBeInstanceOf(ConflictError);
-    vi.mocked(getOccurrenceItem).mockResolvedValue(occurrence(MANUAL, '2027-02-28', { version: 5 }));
+    vi.mocked(getOccurrenceItem).mockResolvedValue(
+      occurrence(MANUAL, '2027-03-01', { state: 'done' }),
+    );
+    await expect(decide(1, 'booster', { decision: 'accepted' })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    vi.mocked(getOccurrenceItem).mockResolvedValue(
+      occurrence(MANUAL, '2027-02-28', { version: 5 }),
+    );
     const view = await decide(1, 'booster', { decision: 'accepted' });
     expect(view.decision).toBe('accepted');
     expect(editOccurrence).not.toHaveBeenCalled();
@@ -429,10 +488,16 @@ describe('POST decision: update an equivalent reminder (FR-147)', () => {
 
   it('[FR-147] an update takes no title or lead edits; a missing occurrence is 404', async () => {
     update();
-    await expect(decide(1, 'booster', { decision: 'accepted', edits: { leadDays: [1] } })).rejects.toBeInstanceOf(ValidationError);
-    await expect(decide(1, 'booster', { decision: 'accepted', edits: { title: 'x' } })).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      decide(1, 'booster', { decision: 'accepted', edits: { leadDays: [1] } }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      decide(1, 'booster', { decision: 'accepted', edits: { title: 'x' } }),
+    ).rejects.toBeInstanceOf(ValidationError);
     vi.mocked(getOccurrenceItem).mockResolvedValue(undefined);
-    await expect(decide(1, 'booster', { decision: 'accepted' })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(decide(1, 'booster', { decision: 'accepted' })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
   });
 });
 
@@ -440,22 +505,36 @@ describe('POST decision: access and states', () => {
   it('[NFR-010] another user, an unknown id, a foreign pet and an expired item are all 404', async () => {
     put(store, rprop(1, 'booster'));
     vaccinationRecord();
-    await expect(decide(1, 'booster', { decision: 'declined' }, OTHER_SUB)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(decide(1, 'booster', { decision: 'declined' }, OTHER_SUB)).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     await expect(
-      decideReminderProposal({ sub: SUB, importId: IMPORT, reminderProposalId: idFromKey(SUB, 'x', 'y'), body: { decision: 'declined' }, now: NOW }),
+      decideReminderProposal({
+        sub: SUB,
+        importId: IMPORT,
+        reminderProposalId: idFromKey(SUB, 'x', 'y'),
+        body: { decision: 'declined' },
+        now: NOW,
+      }),
     ).rejects.toBeInstanceOf(NotFoundError);
     put(store, rprop(1, 'booster', { expiresAt: Math.floor(NOW.getTime() / 1000) - 5 }));
-    await expect(decide(1, 'booster', { decision: 'declined' })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(decide(1, 'booster', { decision: 'declined' })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     put(store, rprop(1, 'booster'));
     put(store, { ...pet(), ownerId: OTHER_SUB });
-    await expect(decide(1, 'booster', { decision: 'accepted' })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(decide(1, 'booster', { decision: 'accepted' })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     expect(createBoosterSeries).not.toHaveBeenCalled();
   });
 
   it('[FR-146] nothing can be decided before the import is confirmed (404)', async () => {
     put(store, importMeta({ status: 'confirming' }));
     put(store, rprop(1, 'booster'));
-    await expect(decide(1, 'booster', { decision: 'declined' })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(decide(1, 'booster', { decision: 'declined' })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
   });
 });
 
@@ -512,15 +591,29 @@ describe('HTTP routes', () => {
     put(store, rprop(1, 'booster'));
     const get = await call('GET', base, { importId: IMPORT }, undefined, OTHER_SUB);
     expect(get.statusCode).toBe(404);
-    const post = await call('POST', `${base}/${rpId(1, 'booster')}`, { importId: IMPORT, reminderProposalId: rpId(1, 'booster') }, { decision: 'declined' }, OTHER_SUB);
+    const post = await call(
+      'POST',
+      `${base}/${rpId(1, 'booster')}`,
+      { importId: IMPORT, reminderProposalId: rpId(1, 'booster') },
+      { decision: 'declined' },
+      OTHER_SUB,
+    );
     expect(post.statusCode).toBe(404);
   });
 
   it('[FR-146] POST declined answers 200 with the view', async () => {
     put(store, rprop(1, 'booster'));
-    const res = await call('POST', `${base}/${rpId(1, 'booster')}`, { importId: IMPORT, reminderProposalId: rpId(1, 'booster') }, { decision: 'declined' });
+    const res = await call(
+      'POST',
+      `${base}/${rpId(1, 'booster')}`,
+      { importId: IMPORT, reminderProposalId: rpId(1, 'booster') },
+      { decision: 'declined' },
+    );
     expect(res.statusCode).toBe(200);
-    expect(bodyOf(res)).toMatchObject({ reminderProposalId: rpId(1, 'booster'), decision: 'declined' });
+    expect(bodyOf(res)).toMatchObject({
+      reminderProposalId: rpId(1, 'booster'),
+      decision: 'declined',
+    });
   });
 
   it.each([
@@ -532,21 +625,36 @@ describe('HTTP routes', () => {
     ['missing decision', {}],
   ])('[FR-146] 400 for %s', async (_name, body) => {
     put(store, rprop(1, 'booster'));
-    const res = await call('POST', `${base}/${rpId(1, 'booster')}`, { importId: IMPORT, reminderProposalId: rpId(1, 'booster') }, body);
+    const res = await call(
+      'POST',
+      `${base}/${rpId(1, 'booster')}`,
+      { importId: IMPORT, reminderProposalId: rpId(1, 'booster') },
+      body,
+    );
     expect(res.statusCode).toBe(400);
     expect((bodyOf(res) as { code: string }).code).toBe('VALIDATION_FAILED');
   });
 
   it('[FR-146] 400 for a malformed path id', async () => {
-    const res = await call('GET', `/v1/imports/not-an-id/reminder-proposals`, { importId: 'not-an-id' });
+    const res = await call('GET', `/v1/imports/not-an-id/reminder-proposals`, {
+      importId: 'not-an-id',
+    });
     expect(res.statusCode).toBe(400);
   });
 
   it('[FR-146] a decided proposal answers 409 RESOURCE_READ_ONLY already_decided for another decision', async () => {
     put(store, rprop(1, 'booster', { decision: 'declined' }));
-    const res = await call('POST', `${base}/${rpId(1, 'booster')}`, { importId: IMPORT, reminderProposalId: rpId(1, 'booster') }, { decision: 'accepted' });
+    const res = await call(
+      'POST',
+      `${base}/${rpId(1, 'booster')}`,
+      { importId: IMPORT, reminderProposalId: rpId(1, 'booster') },
+      { decision: 'accepted' },
+    );
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'already_decided' } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'already_decided' },
+    });
   });
 
   it('[NFR-011] the decision route is rate limited on the imports write scope', () => {

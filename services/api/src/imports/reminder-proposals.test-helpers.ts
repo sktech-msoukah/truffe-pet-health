@@ -90,7 +90,12 @@ export const acceptedProposal = (
   ...over,
 });
 
-const found = (value: string): Record<string, unknown> => ({ status: 'found', value, sources: [], requiresAck: false });
+const found = (value: string): Record<string, unknown> => ({
+  status: 'found',
+  value,
+  sources: [],
+  requiresAck: false,
+});
 export const field = found;
 
 export const series = (seriesId: string, over: Record<string, unknown> = {}): PlainItem => ({
@@ -135,34 +140,36 @@ export function installFake(ddb: AwsClientStub<DynamoDBDocumentClient>, store: S
     const item = at(store, input.Key);
     return item === undefined ? {} : { Item: item };
   });
-  ddb.on(QueryCommand).callsFake(
-    (input: {
-      IndexName?: string;
-      ExpressionAttributeValues: Record<string, string>;
-      FilterExpression?: string;
-    }) => {
-      const v = input.ExpressionAttributeValues;
-      const all = [...store.values()];
-      if (input.IndexName === 'LSI1') {
+  ddb
+    .on(QueryCommand)
+    .callsFake(
+      (input: {
+        IndexName?: string;
+        ExpressionAttributeValues: Record<string, string>;
+        FilterExpression?: string;
+      }) => {
+        const v = input.ExpressionAttributeValues;
+        const all = [...store.values()];
+        if (input.IndexName === 'LSI1') {
+          return {
+            Items: all.filter(
+              (i) =>
+                i.PK === v[':pk'] &&
+                typeof i.LSI1SK === 'string' &&
+                i.LSI1SK >= v[':lo']! &&
+                i.LSI1SK <= v[':hi']! &&
+                i.state === v[':pending'] &&
+                i.category === v[':category'],
+            ),
+          };
+        }
         return {
-          Items: all.filter(
-            (i) =>
-              i.PK === v[':pk'] &&
-              typeof i.LSI1SK === 'string' &&
-              i.LSI1SK >= v[':lo']! &&
-              i.LSI1SK <= v[':hi']! &&
-              i.state === v[':pending'] &&
-              i.category === v[':category'],
-          ),
+          Items: all
+            .filter((i) => i.PK === v[':pk'] && String(i.SK).startsWith(v[':prefix'] ?? ''))
+            .sort((a, b) => String(a.SK).localeCompare(String(b.SK))),
         };
-      }
-      return {
-        Items: all
-          .filter((i) => i.PK === v[':pk'] && String(i.SK).startsWith(v[':prefix'] ?? ''))
-          .sort((a, b) => String(a.SK).localeCompare(String(b.SK))),
-      };
-    },
-  );
+      },
+    );
   ddb.on(BatchWriteCommand).callsFake((input: { RequestItems: Record<string, unknown[]> }) => {
     for (const requests of Object.values(input.RequestItems)) {
       for (const r of requests as { PutRequest?: { Item: PlainItem } }[]) {
@@ -172,34 +179,36 @@ export function installFake(ddb: AwsClientStub<DynamoDBDocumentClient>, store: S
     return {};
   });
   ddb.on(TransactWriteCommand).resolves({});
-  ddb.on(UpdateCommand).callsFake(
-    (input: {
-      Key: { PK: string; SK: string };
-      UpdateExpression: string;
-      ConditionExpression?: string;
-      ExpressionAttributeNames: Record<string, string>;
-      ExpressionAttributeValues: Record<string, unknown>;
-    }) => {
-      const current = at(store, input.Key);
-      const v = input.ExpressionAttributeValues;
-      if (current === undefined) throw conditionFailedError();
-      const wantVersion = (v[':v'] ?? v[':expected']) as number | undefined;
-      if (wantVersion !== undefined && current.version !== wantVersion) {
-        throw conditionFailedError(current);
-      }
-      if (v[':decision'] !== undefined && current.decision !== v[':decision']) {
-        throw conditionFailedError(current);
-      }
-      const next: PlainItem = { ...current };
-      const setPart = input.UpdateExpression.split(' ADD ')[0]!;
-      for (const [, name, value] of setPart.matchAll(NAME_VALUE)) {
-        const attr = input.ExpressionAttributeNames[name!]!;
-        if (attr === 'version') continue;
-        next[attr] = v[value!];
-      }
-      next.version = Number(current.version) + 1;
-      put(store, next);
-      return { Attributes: next };
-    },
-  );
+  ddb
+    .on(UpdateCommand)
+    .callsFake(
+      (input: {
+        Key: { PK: string; SK: string };
+        UpdateExpression: string;
+        ConditionExpression?: string;
+        ExpressionAttributeNames: Record<string, string>;
+        ExpressionAttributeValues: Record<string, unknown>;
+      }) => {
+        const current = at(store, input.Key);
+        const v = input.ExpressionAttributeValues;
+        if (current === undefined) throw conditionFailedError();
+        const wantVersion = (v[':v'] ?? v[':expected']) as number | undefined;
+        if (wantVersion !== undefined && current.version !== wantVersion) {
+          throw conditionFailedError(current);
+        }
+        if (v[':decision'] !== undefined && current.decision !== v[':decision']) {
+          throw conditionFailedError(current);
+        }
+        const next: PlainItem = { ...current };
+        const setPart = input.UpdateExpression.split(' ADD ')[0]!;
+        for (const [, name, value] of setPart.matchAll(NAME_VALUE)) {
+          const attr = input.ExpressionAttributeNames[name!]!;
+          if (attr === 'version') continue;
+          next[attr] = v[value!];
+        }
+        next.version = Number(current.version) + 1;
+        put(store, next);
+        return { Attributes: next };
+      },
+    );
 }

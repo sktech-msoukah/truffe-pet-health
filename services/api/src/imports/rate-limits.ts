@@ -1,9 +1,6 @@
 // Rate limits of the import routes (CL-30, ADR-0012) [NFR-011]: create per account and per IP, writes per account,
 // confirm per account. Scope names and numbers live in `packages/shared/src/imports/limits.ts`.
-import {
-  IMPORT_RATE_LIMITS,
-  IMPORT_RATE_SCOPES,
-} from '@truffe-pet-health/shared/imports/limits';
+import { IMPORT_RATE_LIMITS, IMPORT_RATE_SCOPES } from '@truffe-pet-health/shared/imports/limits';
 import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
 
 export const IMPORT_CREATE_SUB_RATE_LIMIT: RateLimitOptions = {

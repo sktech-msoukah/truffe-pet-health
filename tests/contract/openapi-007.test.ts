@@ -285,7 +285,8 @@ describe('openapi 007 component schemas vs Zod [NFR-032]', () => {
     const prop = asObj(asObj(asObj(schemas.ImportView, 'iv').properties, 'p').deletesOn, 'd');
     expect(String(prop.description)).toContain('Absent once confirmed');
     expect(
-      ImportViewSchema.safeParse({ ...importView, status: 'confirmed', deletesOn: undefined }).success,
+      ImportViewSchema.safeParse({ ...importView, status: 'confirmed', deletesOn: undefined })
+        .success,
     ).toBe(true);
     const view = readFileSync(join(repoRoot, 'services/api/src/imports/routes/view.ts'), 'utf8');
     expect(view).toMatch(/if \(date !== undefined\) view\.deletesOn = date/);
@@ -307,16 +308,20 @@ describe('openapi 007 component schemas vs Zod [NFR-032]', () => {
     expect(idPattern.test(ID)).toBe(true);
     expect(idPattern.test('U'.repeat(26))).toBe(false);
     expect(ImportTargetSchema.safeParse({ kind: 'pet', petId: ID }).success).toBe(true);
-    expect(ImportTargetSchema.safeParse({ kind: 'pet', petId: 'U'.repeat(26) }).success).toBe(false);
+    expect(ImportTargetSchema.safeParse({ kind: 'pet', petId: 'U'.repeat(26) }).success).toBe(
+      false,
+    );
     const datePattern = new RegExp(String(asObj(schemas.LocalDate, 'ld').pattern));
     expect(datePattern.test('2026-01-31')).toBe(true);
     expect(datePattern.test('31/01/2026')).toBe(false);
-    expect(ReminderProposalViewSchema.safeParse({ ...reminderProposal, dueDate: '31/01/2026' }).success).toBe(
-      false,
-    );
+    expect(
+      ReminderProposalViewSchema.safeParse({ ...reminderProposal, dueDate: '31/01/2026' }).success,
+    ).toBe(false);
     // GroupId pattern: the contract regex and the Zod regex agree on g1..g10 and `unassigned`
     const groupPattern = new RegExp(
-      String(asObj(asObj(asObj(schemas.ImportGroupView, 'g').properties, 'p').groupId, 'gid').pattern),
+      String(
+        asObj(asObj(asObj(schemas.ImportGroupView, 'g').properties, 'p').groupId, 'gid').pattern,
+      ),
     );
     for (const [value, ok] of [
       ['g1', true],
@@ -351,8 +356,11 @@ describe('openapi 007 component schemas vs Zod [NFR-032]', () => {
     expect(withPages(Number(pages.maximum) + 1)).toBe(false);
     const label = Number(asObj(file.label, 'l').maxLength);
     expect(
-      ImportCreateFileSchema.safeParse({ mime: 'image/jpeg', sizeBytes: 1, label: 'x'.repeat(label) })
-        .success,
+      ImportCreateFileSchema.safeParse({
+        mime: 'image/jpeg',
+        sizeBytes: 1,
+        label: 'x'.repeat(label),
+      }).success,
     ).toBe(true);
     expect(
       ImportCreateFileSchema.safeParse({
@@ -365,22 +373,34 @@ describe('openapi 007 component schemas vs Zod [NFR-032]', () => {
     for (const m of asObj(schemas.DeclaredMime, 'dm').enum as string[]) {
       expect(ImportCreateFileSchema.safeParse({ mime: m, sizeBytes: 1 }).success, m).toBe(true);
     }
-    expect(ImportCreateFileSchema.safeParse({ mime: 'image/gif', sizeBytes: 1 }).success).toBe(false);
+    expect(ImportCreateFileSchema.safeParse({ mime: 'image/gif', sizeBytes: 1 }).success).toBe(
+      false,
+    );
   });
 
   it('[NFR-032] ProposalField value, sources and box bounds of the contract hold', () => {
     const fieldProps = asObj(asObj(schemas.ProposalField, 'pf').properties, 'p');
-    const base = { status: 'found', sources: [], requiresAck: false, acknowledged: false, edited: false };
+    const base = {
+      status: 'found',
+      sources: [],
+      requiresAck: false,
+      acknowledged: false,
+      edited: false,
+    };
     const maxValue = Number(asObj(fieldProps.value, 'v').maxLength);
-    expect(ProposalFieldSchema.safeParse({ ...base, value: 'v'.repeat(maxValue) }).success).toBe(true);
-    expect(ProposalFieldSchema.safeParse({ ...base, value: 'v'.repeat(maxValue + 1) }).success).toBe(
-      false,
+    expect(ProposalFieldSchema.safeParse({ ...base, value: 'v'.repeat(maxValue) }).success).toBe(
+      true,
     );
+    expect(
+      ProposalFieldSchema.safeParse({ ...base, value: 'v'.repeat(maxValue + 1) }).success,
+    ).toBe(false);
     const maxSources = Number(asObj(fieldProps.sources, 's').maxItems);
     const source = { fileId: ID, page: 1 };
     expect(
-      ProposalFieldSchema.safeParse({ ...base, sources: Array.from({ length: maxSources }, () => source) })
-        .success,
+      ProposalFieldSchema.safeParse({
+        ...base,
+        sources: Array.from({ length: maxSources }, () => source),
+      }).success,
     ).toBe(true);
     expect(
       ProposalFieldSchema.safeParse({
@@ -407,8 +427,23 @@ const importView = {
   status: 'ready_for_review',
   target: { kind: 'pet', petId: ID2 },
   files: [
-    { fileId: ID3, index: 0, source: 'upload', label: 'Passport', mime: 'image/jpeg', pages: 1, status: 'done' },
-    { fileId: ID2, index: 1, source: 'vault', docId: ID3, status: 'failed', reason: 'password_protected' },
+    {
+      fileId: ID3,
+      index: 0,
+      source: 'upload',
+      label: 'Passport',
+      mime: 'image/jpeg',
+      pages: 1,
+      status: 'done',
+    },
+    {
+      fileId: ID2,
+      index: 1,
+      source: 'vault',
+      docId: ID3,
+      status: 'failed',
+      reason: 'password_protected',
+    },
   ],
   fileCount: 2,
   pageCount: 3,
@@ -452,12 +487,23 @@ const proposal = {
       acknowledged: false,
       edited: false,
     },
-    batch: { status: 'not_found', sources: [], requiresAck: false, acknowledged: false, edited: false },
+    batch: {
+      status: 'not_found',
+      sources: [],
+      requiresAck: false,
+      acknowledged: false,
+      edited: false,
+    },
   },
   validationIssues: [{ path: ['fields', 'vaccineName'], code: 'required', params: { max: 1 } }],
   duplicateOf: { recordId: ID3, date: '2026-01-01', title: 'Rabies' },
   duplicateAction: 'skip',
-  vetMatch: { kind: 'candidates', contactIds: [ID2, ID3], chosenContactId: null, createContact: false },
+  vetMatch: {
+    kind: 'candidates',
+    contactIds: [ID2, ID3],
+    chosenContactId: null,
+    createContact: false,
+  },
   decision: 'undecided',
   canAccept: false,
   result: { createdRecordId: ID2, skippedReason: 'duplicate_skipped' },
@@ -486,9 +532,9 @@ describe('openapi 007 samples valid for the contract parse with Zod [NFR-032]', 
         vaultDocIds: [ID],
       }).success,
     ).toBe(true);
-    expect(ImportCreateSchema.safeParse({ target: { kind: 'new_pet' }, vaultDocIds: [ID] }).success).toBe(
-      true,
-    );
+    expect(
+      ImportCreateSchema.safeParse({ target: { kind: 'new_pet' }, vaultDocIds: [ID] }).success,
+    ).toBe(true);
     expect(
       ImportCreateResponseSchema.safeParse({
         import: { ...importView, status: 'draft' },
@@ -520,7 +566,15 @@ describe('openapi 007 samples valid for the contract parse with Zod [NFR-032]', 
             petName: 'Rex',
             createdAt: NOW,
           },
-          { importId: ID2, status: 'failed', reason: 'processing_timeout', fileCount: 3, createdAt: NOW, notSaved: true, deletesOn: '2026-02-01' },
+          {
+            importId: ID2,
+            status: 'failed',
+            reason: 'processing_timeout',
+            fileCount: 3,
+            createdAt: NOW,
+            notSaved: true,
+            deletesOn: '2026-02-01',
+          },
         ],
         nextCursor: 'abc',
       }).success,
@@ -542,17 +596,44 @@ describe('openapi 007 samples valid for the contract parse with Zod [NFR-032]', 
       ImportReviewSchema.safeParse({
         import: importView,
         pages: [
-          { fileId: ID, page: 1, docType: 'eu_passport_legacy', section: 'rabies_vaccination', width: 800, height: 1200, outcome: 'done' },
-          { fileId: ID, page: 2, docType: 'other_or_unreadable', outcome: 'failed', failReason: 'ai_timeout', ownerSectionIgnored: true },
+          {
+            fileId: ID,
+            page: 1,
+            docType: 'eu_passport_legacy',
+            section: 'rabies_vaccination',
+            width: 800,
+            height: 1200,
+            outcome: 'done',
+          },
+          {
+            fileId: ID,
+            page: 2,
+            docType: 'other_or_unreadable',
+            outcome: 'failed',
+            failReason: 'ai_timeout',
+            ownerSectionIgnored: true,
+          },
         ],
         proposals: [proposal],
-        summary: { undecided: 1, unacknowledgedFlags: 1, canAcceptAllRemaining: false, canConfirm: false },
+        summary: {
+          undecided: 1,
+          unacknowledgedFlags: 1,
+          canAcceptAllRemaining: false,
+          canConfirm: false,
+        },
       }).success,
     ).toBe(true);
     expect(
       PageUrlsSchema.safeParse({
         fileId: ID,
-        pages: [{ page: 1, url: 'https://bucket.s3.eu-west-1.amazonaws.com/p', width: 800, expiresAt: NOW }],
+        pages: [
+          {
+            page: 1,
+            url: 'https://bucket.s3.eu-west-1.amazonaws.com/p',
+            width: 800,
+            expiresAt: NOW,
+          },
+        ],
       }).success,
     ).toBe(true);
     expect(
@@ -569,7 +650,9 @@ describe('openapi 007 samples valid for the contract parse with Zod [NFR-032]', 
   });
 
   it('[FR-143] confirm request and result samples parse; disc3 must be `true`', () => {
-    expect(ConfirmRequestSchema.safeParse({ disc3: true, keepOriginals: false }).success).toBe(true);
+    expect(ConfirmRequestSchema.safeParse({ disc3: true, keepOriginals: false }).success).toBe(
+      true,
+    );
     expect(zodIssues(ConfirmRequestSchema, { disc3: false })).toContainEqual({
       path: 'disc3',
       code: 'disc3_required',
@@ -649,7 +732,10 @@ describe('openapi 007 query parameters vs Zod [NFR-032]', () => {
   };
 
   it('[NFR-032] GET /imports: query names, required keys and strictness agree', () => {
-    const g = z.toJSONSchema(ListImportsQuerySchema, { io: 'input', unrepresentable: 'any' }) as Json;
+    const g = z.toJSONSchema(ListImportsQuerySchema, {
+      io: 'input',
+      unrepresentable: 'any',
+    }) as Json;
     const q = queryParams();
     expect(Object.keys(q).sort()).toEqual(Object.keys(asObj(g.properties, 'p')).sort());
     expect(
@@ -659,7 +745,9 @@ describe('openapi 007 query parameters vs Zod [NFR-032]', () => {
         .sort(),
     ).toEqual([...((g.required as string[] | undefined) ?? [])].sort());
     expect(
-      zodIssues(ListImportsQuerySchema, { __unknown: '1' }).some((i) => i.code === 'unrecognized_keys'),
+      zodIssues(ListImportsQuerySchema, { __unknown: '1' }).some(
+        (i) => i.code === 'unrecognized_keys',
+      ),
     ).toBe(true);
   });
 
@@ -691,11 +779,14 @@ describe('openapi 007 ValidationIssue codes, reasons and limits [FR-090]', () =>
   );
   // the 007 codes are the snake_case words of the description
   const listed = [
-    ...new Set(issueDescription.split(/[\s,().:;`]+/).filter((w) => /^[a-z0-9]+(_[a-z0-9]+)+$/.test(w))),
+    ...new Set(
+      issueDescription.split(/[\s,().:;`]+/).filter((w) => /^[a-z0-9]+(_[a-z0-9]+)+$/.test(w)),
+    ),
   ].sort();
 
   const sizeFile = { mime: 'image/jpeg', sizeBytes: 1000 };
-  const vaultIds = (n: number): string[] => Array.from({ length: n }, (_, i) => String(i).padStart(26, '0'));
+  const vaultIds = (n: number): string[] =>
+    Array.from({ length: n }, (_, i) => String(i).padStart(26, '0'));
   const SCHEMA_CASES: [string, z.ZodType, unknown, string][] = [
     ['no_files', ImportCreateSchema, { target: { kind: 'new_pet' } }, ''],
     [
@@ -890,17 +981,37 @@ describe('openapi 007 ValidationIssue codes, reasons and limits [FR-090]', () =>
       ['active_pets', 'import_files', 'import_pages', 'monthly_imports', 'storage_quota'].sort(),
     );
     for (const l of limits) expect(productionSource, l).toMatch(new RegExp(`limit: '${l}'`));
-    for (const k of ['usedBytes', 'quotaBytes', 'requestedBytes', 'max', 'docType', 'seq', 'fields', 'proposals', 'undecided', 'unassignedGroups', 'unresolvedMismatches', 'current']) {
+    for (const k of [
+      'usedBytes',
+      'quotaBytes',
+      'requestedBytes',
+      'max',
+      'docType',
+      'seq',
+      'fields',
+      'proposals',
+      'undecided',
+      'unassignedGroups',
+      'unresolvedMismatches',
+      'current',
+    ]) {
       expect(detailProps, k).toHaveProperty(k);
     }
     expect(asObj(detailProps.docType, 'dt').enum).toEqual(['disc2']);
   });
 
   it('[NFR-032] the rate-limit scopes written in the contract exist in the services', () => {
-    const description = String(asObj(asObj(components.responses, 'r').RateLimited, 'rl').description);
+    const description = String(
+      asObj(asObj(components.responses, 'r').RateLimited, 'rl').description,
+    );
     const scopes = [...description.matchAll(/`([a-z]+-[a-z-]+)`/g)].map((m) => m[1]!);
     expect(scopes.sort()).toEqual(
-      ['imports-confirm-sub', 'imports-create-ip', 'imports-create-sub', 'imports-write-sub'].sort(),
+      [
+        'imports-confirm-sub',
+        'imports-create-ip',
+        'imports-create-sub',
+        'imports-write-sub',
+      ].sort(),
     );
     for (const s of scopes) expect(productionSource, s).toContain(`'${s}'`);
   });
@@ -916,7 +1027,10 @@ describe('openapi 007 contract amendments of R-24 (T034 findings C01 to C07) [NF
   const issueDescription = String(
     asObj(asObj(asObj(schemas.ValidationIssue, 'vi').properties, 'p').code, 'code').description,
   );
-  const rawContract = readFileSync(resolve(repoRoot, 'specs/007-ai-import-review/contracts/openapi.yaml'), 'utf8');
+  const rawContract = readFileSync(
+    resolve(repoRoot, 'specs/007-ai-import-review/contracts/openapi.yaml'),
+    'utf8',
+  );
 
   it('C01: deletesOn is optional on ImportView (absent once confirmed), so on ImportCreateResponse and ImportReview', () => {
     expect(asObj(schemas.ImportView, 'iv').required as string[]).not.toContain('deletesOn');
@@ -941,7 +1055,12 @@ describe('openapi 007 contract amendments of R-24 (T034 findings C01 to C07) [NF
       expect(issueDescription).toContain(code);
     });
   }
-  for (const reason of ['file_not_available', 'proposal_busy', 'reminder_changed', 'idempotency_key_reused']) {
+  for (const reason of [
+    'file_not_available',
+    'proposal_busy',
+    'reminder_changed',
+    'idempotency_key_reused',
+  ]) {
     it(`C04: the emitted reason ${reason} is in the ApiError.details.reason enum`, () => {
       expect(productionSource).toMatch(new RegExp(`reason: '${reason}'`));
       expect(reasons).toContain(reason);
@@ -953,21 +1072,30 @@ describe('openapi 007 contract amendments of R-24 (T034 findings C01 to C07) [NF
       expect(limits).toContain(limit);
       const create = asObj(asObj(asObj(openapi.paths, 'paths')['/imports'], 'pi').post, 'post');
       expect(String(create.description)).toContain(limit);
-      expect(String(create.description)).toMatch(/400 `VALIDATION_FAILED`[\s\S]*too_many_files[\s\S]*409 `LIMIT_REACHED/);
+      expect(String(create.description)).toMatch(
+        /400 `VALIDATION_FAILED`[\s\S]*too_many_files[\s\S]*409 `LIMIT_REACHED/,
+      );
     });
   }
   it('C06: no operation documents 428; a missing If-Match is 400 (platform rule since 003)', () => {
     for (const [path, item] of Object.entries(asObj(openapi.paths, 'paths'))) {
       for (const [method, op] of Object.entries(asObj(item, path))) {
         if (method === 'parameters') continue;
-        expect(Object.keys(asObj(asObj(op, method).responses, 'r')), `${method} ${path}`).not.toContain('428');
+        expect(
+          Object.keys(asObj(asObj(op, method).responses, 'r')),
+          `${method} ${path}`,
+        ).not.toContain('428');
       }
     }
     expect(asObj(components.responses, 'r')).not.toHaveProperty('PreconditionRequired');
-    expect(readFileSync(join(repoRoot, 'services/api/src/platform/errors.ts'), 'utf8')).not.toMatch(/\b428\b/);
+    expect(readFileSync(join(repoRoot, 'services/api/src/platform/errors.ts'), 'utf8')).not.toMatch(
+      /\b428\b/,
+    );
   });
   it('C07: POST /v1/me/acceptances takes `{ items: [{ docType: "disc2", seq }] }`, never the bare item', () => {
-    expect(AcceptancesRequestSchema.safeParse({ items: [{ docType: 'disc2', seq: 1 }] }).success).toBe(true);
+    expect(
+      AcceptancesRequestSchema.safeParse({ items: [{ docType: 'disc2', seq: 1 }] }).success,
+    ).toBe(true);
     expect(AcceptancesRequestSchema.safeParse({ docType: 'disc2', seq: 1 }).success).toBe(false);
     expect(schemas).not.toHaveProperty('AcceptanceRequestDisc2');
     expect(diffsOf('AcceptancesRequest', AcceptancesRequestSchema)).toEqual([]);
@@ -990,7 +1118,9 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
   it('[NFR-032] the 005 allow-list is exactly the set of differences with the 005 contract (none stale, none missing)', () => {
     const observed = [
       ...diffsOf('Origin', OriginSchema, opts005),
-      ...diffsOf('RecordView', RecordViewSchema, opts005).filter((d) => d.startsWith('RecordView.origin')),
+      ...diffsOf('RecordView', RecordViewSchema, opts005).filter((d) =>
+        d.startsWith('RecordView.origin'),
+      ),
       ...diffsOf('DashboardResponse', DashboardResponseSchema, opts005),
     ].sort();
     expect(observed).toEqual([...ORIGIN_DIFFS, DASHBOARD_DIFF].sort());
@@ -1008,7 +1138,13 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
     const zn = norm(z1.node, z1.res);
     for (const key of Object.keys(additions)) {
       const diffs: string[] = [];
-      compare(key, norm(additions[key], contractResolver), norm(zn.props![key], zn.res), diffs, true);
+      compare(
+        key,
+        norm(additions[key], contractResolver),
+        norm(zn.props![key], zn.res),
+        diffs,
+        true,
+      );
       expect(diffs, key).toEqual([]);
       expect(zn.required, key).not.toContain(key);
     }
@@ -1026,19 +1162,29 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
       }).success,
     ).toBe(true);
     const sourcePage = asObj(additions.sourcePage, 'sp');
-    expect(OriginSchema.safeParse({ type: 'ai-import', sourcePage: Number(sourcePage.maximum) }).success).toBe(true);
-    expect(OriginSchema.safeParse({ type: 'ai-import', sourcePage: Number(sourcePage.maximum) + 1 }).success).toBe(false);
-    const edited = asObj(additions.editedFields, 'ef');
     expect(
-      OriginSchema.safeParse({ type: 'ai-import', editedFields: Array.from({ length: Number(edited.maxItems) }, () => 'f') })
-        .success,
+      OriginSchema.safeParse({ type: 'ai-import', sourcePage: Number(sourcePage.maximum) }).success,
     ).toBe(true);
     expect(
-      OriginSchema.safeParse({ type: 'ai-import', editedFields: Array.from({ length: Number(edited.maxItems) + 1 }, () => 'f') })
+      OriginSchema.safeParse({ type: 'ai-import', sourcePage: Number(sourcePage.maximum) + 1 })
         .success,
     ).toBe(false);
+    const edited = asObj(additions.editedFields, 'ef');
+    expect(
+      OriginSchema.safeParse({
+        type: 'ai-import',
+        editedFields: Array.from({ length: Number(edited.maxItems) }, () => 'f'),
+      }).success,
+    ).toBe(true);
+    expect(
+      OriginSchema.safeParse({
+        type: 'ai-import',
+        editedFields: Array.from({ length: Number(edited.maxItems) + 1 }, () => 'f'),
+      }).success,
+    ).toBe(false);
     // the info text of the contract names the three fields
-    for (const k of Object.keys(additions)) expect(String(asObj(openapi.info, 'i').description)).toContain(k);
+    for (const k of Object.keys(additions))
+      expect(String(asObj(openapi.info, 'i').description)).toContain(k);
   });
 
   it('[FR-047] DashboardResponse gains exactly pendingImports (max 5) and pendingImportsTotal, both optional', () => {
@@ -1053,8 +1199,10 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
       expect(zn.required, key).not.toContain(key);
     }
     // the item is the DashboardPendingImport mirror (checked in the mirror loop) and its statuses are a subset
-    const statusEnum = norm(asObj(asObj(schemas.DashboardPendingImport, 'd').properties, 'p').status, contractResolver)
-      .enumVals as string[];
+    const statusEnum = norm(
+      asObj(asObj(schemas.DashboardPendingImport, 'd').properties, 'p').status,
+      contractResolver,
+    ).enumVals as string[];
     for (const s of statusEnum) expect(IMPORT_STATUS_VALUES as readonly string[], s).toContain(s);
     const base = {
       generatedAt: NOW,
@@ -1062,13 +1210,25 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
       needsAttention: [],
       upcoming: [],
     };
-    const item = { importId: ID, status: 'ready_for_review', fileCount: 2, deletesOn: '2026-01-31' };
-    const parsedBase = DashboardResponseSchema.safeParse({ ...base, pendingImports: [item], pendingImportsTotal: 6 });
+    const item = {
+      importId: ID,
+      status: 'ready_for_review',
+      fileCount: 2,
+      deletesOn: '2026-01-31',
+    };
+    const parsedBase = DashboardResponseSchema.safeParse({
+      ...base,
+      pendingImports: [item],
+      pendingImportsTotal: 6,
+    });
     // a minimal 005 payload (without the 007 fields) stays valid whatever the 005 required keys are
     const without = DashboardResponseSchema.safeParse(base);
     expect(without.success === parsedBase.success).toBe(true);
     expect(
-      DashboardResponseSchema.safeParse({ ...base, pendingImports: Array.from({ length: 6 }, () => item) }).success,
+      DashboardResponseSchema.safeParse({
+        ...base,
+        pendingImports: Array.from({ length: 6 }, () => item),
+      }).success,
     ).toBe(false);
   });
 
@@ -1077,8 +1237,12 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
     const item = asObj(asObj(asObj(body.properties, 'p').items, 'i').items, 'ii');
     expect(asObj(asObj(item.properties, 'p').docType, 'dt').enum).toContain('disc2');
     // the route takes the item inside `items` (R-24 C07)
-    expect(AcceptancesRequestSchema.safeParse({ items: [{ docType: 'disc2', seq: 1 }] }).success).toBe(true);
-    expect(AcceptancesRequestSchema.safeParse({ items: [{ docType: 'other', seq: 1 }] }).success).toBe(false);
+    expect(
+      AcceptancesRequestSchema.safeParse({ items: [{ docType: 'disc2', seq: 1 }] }).success,
+    ).toBe(true);
+    expect(
+      AcceptancesRequestSchema.safeParse({ items: [{ docType: 'other', seq: 1 }] }).success,
+    ).toBe(false);
     // the manifest has a current disc2 version, with a seq >= 1
     expect(currentVersion('disc2', new Date())?.seq).toBeGreaterThanOrEqual(1);
   });
@@ -1090,8 +1254,12 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
     }
     const params = { importId: ID, fileCount: 2, reason: 'all_files_failed' };
     expect(ImportNotificationParamsSchema.safeParse(params).success).toBe(true);
-    expect(ImportNotificationParamsSchema.safeParse({ ...params, reason: 'nope' }).success).toBe(false);
-    expect(ImportNotificationParamsSchema.safeParse({ importId: ID, fileCount: 11 }).success).toBe(false);
+    expect(ImportNotificationParamsSchema.safeParse({ ...params, reason: 'nope' }).success).toBe(
+      false,
+    );
+    expect(ImportNotificationParamsSchema.safeParse({ importId: ID, fileCount: 11 }).success).toBe(
+      false,
+    );
     // `Notification.params` accepts the three values and the link `/app/imports/<id>` of the worker
     expect(
       NotificationSchema.safeParse({
@@ -1109,7 +1277,6 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
     expect(norm(reason, contractResolver).enumVals).toEqual([...IMPORT_FAIL_REASON_VALUES]);
   });
 });
-
 
 // ---------------------------------------------------------------------------------------------------------------
 // Routes: contract, router, CDK route table, PUBLIC_ROUTES
@@ -1173,20 +1340,31 @@ describe('openapi 007 routes vs router, CDK route table and PUBLIC_ROUTES [NFR-0
 
   it('[NFR-034] mutations require If-Match and document 409; creates require Idempotency-Key', () => {
     for (const k of mutating) {
-      expect(paramRefs(k).some((r) => r.endsWith('/IfMatch')), k).toBe(true);
+      expect(
+        paramRefs(k).some((r) => r.endsWith('/IfMatch')),
+        k,
+      ).toBe(true);
       expect(statuses(k), k).toContain('409');
     }
     for (const k of creates) {
-      expect(paramRefs(k).some((r) => r.endsWith('/IdempotencyKey')), k).toBe(true);
+      expect(
+        paramRefs(k).some((r) => r.endsWith('/IdempotencyKey')),
+        k,
+      ).toBe(true);
     }
-    expect(statuses('POST /v1/imports')).toEqual(expect.arrayContaining(['200', '201', '409', '503']));
+    expect(statuses('POST /v1/imports')).toEqual(
+      expect.arrayContaining(['200', '201', '409', '503']),
+    );
     expect(
       paramRefs('POST /v1/imports/{importId}/reminder-proposals/{reminderProposalId}').some(
         (r) => r.endsWith('/IfMatch') || r.endsWith('/IdempotencyKey'),
       ),
     ).toBe(false);
     for (const k of contractOps.filter((x) => x.startsWith('GET '))) {
-      expect(paramRefs(k).some((r) => r.endsWith('/IfMatch') || r.endsWith('/IdempotencyKey')), k).toBe(false);
+      expect(
+        paramRefs(k).some((r) => r.endsWith('/IfMatch') || r.endsWith('/IdempotencyKey')),
+        k,
+      ).toBe(false);
     }
   });
 
@@ -1204,10 +1382,19 @@ describe('openapi 007 routes vs router, CDK route table and PUBLIC_ROUTES [NFR-0
 
   it('[NFR-032] success statuses: discard 204, confirm 200 or 202 with Retry-After, ETag on reads and patches', () => {
     expect(statuses('DELETE /v1/imports/{importId}')).toContain('204');
-    expect(statuses('POST /v1/imports/{importId}/confirm')).toEqual(expect.arrayContaining(['200', '202']));
-    const accepted = asObj(operation('POST /v1/imports/{importId}/confirm').responses, 'r')['202'] as Json;
+    expect(statuses('POST /v1/imports/{importId}/confirm')).toEqual(
+      expect.arrayContaining(['200', '202']),
+    );
+    const accepted = asObj(operation('POST /v1/imports/{importId}/confirm').responses, 'r')[
+      '202'
+    ] as Json;
     expect(JSON.stringify(accepted.headers)).toContain('RetryAfter');
-    for (const k of ['GET /v1/imports/{importId}', 'PATCH /v1/imports/{importId}', 'GET /v1/imports/{importId}/review', 'PATCH /v1/imports/{importId}/proposals/{proposalId}']) {
+    for (const k of [
+      'GET /v1/imports/{importId}',
+      'PATCH /v1/imports/{importId}',
+      'GET /v1/imports/{importId}/review',
+      'PATCH /v1/imports/{importId}/proposals/{proposalId}',
+    ]) {
       const ok = asObj(operation(k).responses, k)['200'] as Json;
       expect(JSON.stringify(ok.headers), k).toContain('ETag');
     }
@@ -1218,7 +1405,10 @@ describe('openapi 007 routes vs router, CDK route table and PUBLIC_ROUTES [NFR-0
   it('[NFR-032] every operation documents one success status and every status is a known HTTP code', () => {
     for (const k of contractOps) {
       const s = statuses(k);
-      expect(s.some((c) => c.startsWith('2')), `${k} success`).toBe(true);
+      expect(
+        s.some((c) => c.startsWith('2')),
+        `${k} success`,
+      ).toBe(true);
       for (const code of s) expect(code, k).toMatch(/^[1-5]\d\d$/);
     }
   });
@@ -1235,7 +1425,9 @@ describe('openapi 007 routes vs router, CDK route table and PUBLIC_ROUTES [NFR-0
         String(p.$ref).replace(/^.*\//, ''),
       );
       for (const m of path.matchAll(/\{(\w+)\}/g)) {
-        expect(declared, `${path} {${m[1]}}`).toContain(`${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)}`);
+        expect(declared, `${path} {${m[1]}}`).toContain(
+          `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)}`,
+        );
       }
     }
   });
@@ -1265,11 +1457,14 @@ describe('cross-account registry of slice 007 [NFR-010] [NFR-032] [US-044..US-04
   const is007 = (k: string): boolean => /^\w+ \/v1\/imports/.test(k);
   const entries = crossAccountRegistry.filter((e) => is007(e.routeKey));
   const selfOnly = selfOnlyRoutes.filter(is007);
-  const find = (k: string) => crossAccountRegistry.find((e) => e.routeKey === k)!.buildRequest(owner);
+  const find = (k: string) =>
+    crossAccountRegistry.find((e) => e.routeKey === k)!.buildRequest(owner);
 
   it('[NFR-010] the shipped registry and the reference entries are valid', () => {
     expect(() => assertRegistryValid(crossAccountRegistry)).not.toThrow();
-    expect(() => assertForeignReferencesValid(foreignReferenceRegistry, listIsolationRegistry)).not.toThrow();
+    expect(() =>
+      assertForeignReferencesValid(foreignReferenceRegistry, listIsolationRegistry),
+    ).not.toThrow();
   });
 
   it('[NFR-010] the 14 routes are covered once: 13 foreign-id routes (14 entries) and 1 self-only route', () => {
@@ -1279,14 +1474,16 @@ describe('cross-account registry of slice 007 [NFR-010] [NFR-032] [US-044..US-04
     expect(entries).toHaveLength(14);
     // `POST /v1/imports` has two entries (foreign pet, foreign vault document); every other route one
     const counts = new Map<string, number>();
-    for (const e of entries) counts.set(strip(e.routeKey), (counts.get(strip(e.routeKey)) ?? 0) + 1);
+    for (const e of entries)
+      counts.set(strip(e.routeKey), (counts.get(strip(e.routeKey)) ?? 0) + 1);
     expect(counts.get('POST /v1/imports')).toBe(2);
-    expect([...counts.entries()].filter(([k, n]) => k !== 'POST /v1/imports' && n !== 1)).toEqual([]);
+    expect([...counts.entries()].filter(([k, n]) => k !== 'POST /v1/imports' && n !== 1)).toEqual(
+      [],
+    );
   });
 
   it('[NFR-010] entries answer 404 and send valid input (the 404 must come from the ownership check)', () => {
-    const needsIfMatch = (k: string): boolean =>
-      mutatingKeys.includes(strip(k));
+    const needsIfMatch = (k: string): boolean => mutatingKeys.includes(strip(k));
     const mutatingKeys = [
       'PATCH /v1/imports/{importId}',
       'DELETE /v1/imports/{importId}',
@@ -1315,12 +1512,16 @@ describe('cross-account registry of slice 007 [NFR-010] [NFR-032] [US-044..US-04
       }
     }
     // idempotency keys are distinct per entry (no replay across entries)
-    const keys = entries.map((e) => e.buildRequest(owner).headers?.['idempotency-key']).filter(Boolean);
+    const keys = entries
+      .map((e) => e.buildRequest(owner).headers?.['idempotency-key'])
+      .filter(Boolean);
     expect(new Set(keys).size).toBe(keys.length);
   });
 
   it('[NFR-010] user A ids sit in every foreign-id entry (import, file, proposal, reminder proposal, pet, vault document)', () => {
-    expect(find('GET /v1/imports/{importId}').path).toBe(`/v1/imports/${owner.resourceIds.importId}`);
+    expect(find('GET /v1/imports/{importId}').path).toBe(
+      `/v1/imports/${owner.resourceIds.importId}`,
+    );
     expect(find('GET /v1/imports/{importId}/files/{fileId}/pages').path).toBe(
       `/v1/imports/${owner.resourceIds.importId}/files/${owner.resourceIds.fileId}/pages`,
     );
@@ -1339,13 +1540,23 @@ describe('cross-account registry of slice 007 [NFR-010] [NFR-032] [US-044..US-04
   });
 
   it('[NFR-010] request bodies are valid for the Zod schemas, so validation never answers before ownership', () => {
-    expect(ImportCreateSchema.safeParse(find('POST /v1/imports?target=foreignPet').body).success).toBe(true);
-    expect(ImportCreateSchema.safeParse(find('POST /v1/imports?vaultDocIds=foreign').body).success).toBe(true);
-    expect(ImportPatchSchema.safeParse(find('PATCH /v1/imports/{importId}').body).success).toBe(true);
     expect(
-      ProposalPatchSchema.safeParse(find('PATCH /v1/imports/{importId}/proposals/{proposalId}').body).success,
+      ImportCreateSchema.safeParse(find('POST /v1/imports?target=foreignPet').body).success,
     ).toBe(true);
-    expect(ConfirmRequestSchema.safeParse(find('POST /v1/imports/{importId}/confirm').body).success).toBe(true);
+    expect(
+      ImportCreateSchema.safeParse(find('POST /v1/imports?vaultDocIds=foreign').body).success,
+    ).toBe(true);
+    expect(ImportPatchSchema.safeParse(find('PATCH /v1/imports/{importId}').body).success).toBe(
+      true,
+    );
+    expect(
+      ProposalPatchSchema.safeParse(
+        find('PATCH /v1/imports/{importId}/proposals/{proposalId}').body,
+      ).success,
+    ).toBe(true);
+    expect(
+      ConfirmRequestSchema.safeParse(find('POST /v1/imports/{importId}/confirm').body).success,
+    ).toBe(true);
     expect(
       ReminderProposalDecisionSchema.safeParse(
         find('POST /v1/imports/{importId}/reminder-proposals/{reminderProposalId}').body,
@@ -1356,7 +1567,10 @@ describe('cross-account registry of slice 007 [NFR-010] [NFR-032] [US-044..US-04
   it('[FR-124] the create entries need DISC-2 acknowledged first: the gate precedes the ownership check', () => {
     // plan of POST /imports (contract text): DISC-2, limits, pet, vault documents
     expect(String(operation('POST /v1/imports').description)).toMatch(/Checks DISC-2/);
-    const create = readFileSync(join(repoRoot, 'services/api/src/imports/routes/create.ts'), 'utf8');
+    const create = readFileSync(
+      join(repoRoot, 'services/api/src/imports/routes/create.ts'),
+      'utf8',
+    );
     expect(create.indexOf('requireDisc2(')).toBeGreaterThan(-1);
     expect(create.indexOf('requireDisc2(')).toBeLessThan(create.indexOf('batchGetDocuments('));
     expect(create.indexOf('requireDisc2(')).toBeLessThan(create.indexOf('loadOwnedPet('));
@@ -1367,7 +1581,9 @@ describe('cross-account registry of slice 007 [NFR-010] [NFR-032] [US-044..US-04
     );
     expect(suite).toContain("docType: 'disc2'");
     expect(suite).toContain('/v1/me/acceptances');
-    expect(AcceptancesRequestSchema.safeParse({ items: [{ docType: 'disc2', seq: 1 }] }).success).toBe(true);
+    expect(
+      AcceptancesRequestSchema.safeParse({ items: [{ docType: 'disc2', seq: 1 }] }).success,
+    ).toBe(true);
   });
 
   it('[NFR-010] user B lists never show user A imports: the import list and the dashboard `pendingImports`', () => {

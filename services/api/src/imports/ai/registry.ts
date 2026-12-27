@@ -10,8 +10,7 @@ const factories = new Map<Processor, ExtractorFactory>();
 const instances = new Map<Processor, PageExtractor>();
 
 /** True when `APP_ENV` is prod. `APP_ENV` only: it is reserved by `AppFunction`, `ENV_NAME` is not (SEC-007-02). */
-const isProd = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  env.APP_ENV === 'prod';
+const isProd = (env: NodeJS.ProcessEnv = process.env): boolean => env.APP_ENV === 'prod';
 
 /** Registers (or replaces) the factory of a processor. Tests and `registerExtractors()` use it. */
 export function registerExtractor(processor: Processor, factory: ExtractorFactory): void {

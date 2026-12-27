@@ -35,8 +35,19 @@ const RABIES = '9b9eef14559c3db839dfba2b33a04ae254094345b79c01f8458c49692d991426
 const s3 = mockClient(S3Client);
 
 function runOf(files: any[], requestId = 'rid-1'): ClaimedRun {
-  resetStore(files, { status: 'processing', workerRequestId: requestId, leaseUntil: '2026-12-26T10:16:00.000Z' });
-  return { importId: IMPORT_ID, sub: SUB, requestId, continuation: 0, meta: { ...store().meta }, files };
+  resetStore(files, {
+    status: 'processing',
+    workerRequestId: requestId,
+    leaseUntil: '2026-12-26T10:16:00.000Z',
+  });
+  return {
+    importId: IMPORT_ID,
+    sub: SUB,
+    requestId,
+    continuation: 0,
+    meta: { ...store().meta },
+    files,
+  };
 }
 const deps = (over: Partial<ExtractDeps> = {}): ExtractDeps => ({
   extractor: new FakePageExtractor(),
@@ -83,10 +94,20 @@ describe('[FR-133] page plan', () => {
 
   it('[FR-123] files failed at preparation or still uploading are not eligible; the page total counts eligible files only', () => {
     expect(isEligibleFile(file(0, RABIES, 2))).toBe(true);
-    expect(isEligibleFile(file(0, RABIES, 2, { status: 'failed', reason: 'malware_detected' }))).toBe(false);
-    expect(isEligibleFile(file(0, RABIES, 2, { status: 'failed', reason: 'all_pages_failed' }))).toBe(true);
+    expect(
+      isEligibleFile(file(0, RABIES, 2, { status: 'failed', reason: 'malware_detected' })),
+    ).toBe(false);
+    expect(
+      isEligibleFile(file(0, RABIES, 2, { status: 'failed', reason: 'all_pages_failed' })),
+    ).toBe(true);
     expect(isEligibleFile(file(0, '', 0, { status: 'uploading' }))).toBe(false);
-    expect(totalPages([file(0, RABIES, 20), file(1, RABIES, 11), file(2, RABIES, 5, { status: 'failed', reason: 'corrupted' })])).toBe(31);
+    expect(
+      totalPages([
+        file(0, RABIES, 20),
+        file(1, RABIES, 11),
+        file(2, RABIES, 5, { status: 'failed', reason: 'corrupted' }),
+      ]),
+    ).toBe(31);
   });
 
   it('[FR-133] the PAGE# sort key pads the page to 3 digits', () => {
@@ -97,7 +118,10 @@ describe('[FR-133] page plan', () => {
 describe('[FR-129] stored page content', () => {
   const item = (value: string, name = 'product'): unknown => ({
     kind: 'vaccination',
-    fields: { [name]: { status: 'found', value, confidence: 'high' }, date: { status: 'found', value: '2026-03-01' } },
+    fields: {
+      [name]: { status: 'found', value, confidence: 'high' },
+      date: { status: 'found', value: '2026-03-01' },
+    },
   });
 
   it('[FR-129] an owner page keeps no item', () => {
@@ -122,8 +146,16 @@ describe('[FR-129] stored page content', () => {
 
 describe('[NFR-021] [SEC-007-04] one scrub for the worker and the aggregation', () => {
   it('the stored items and the aggregation clear exactly what looksPersonal flags (owner-strings fixtures)', () => {
-    const item = (value: string): unknown => ({ kind: 'vaccination', fields: { product: { status: 'found', value } } });
-    const samples = ['zephyrine.quillfeather@example.invalid', '+00 555 010 0199', '+33 6 12 34 56 78', 'Vaxirab'];
+    const item = (value: string): unknown => ({
+      kind: 'vaccination',
+      fields: { product: { status: 'found', value } },
+    });
+    const samples = [
+      'zephyrine.quillfeather@example.invalid',
+      '+00 555 010 0199',
+      '+33 6 12 34 56 78',
+      'Vaxirab',
+    ];
     for (const v of samples) {
       const stored = (storedItems('vaccination', [item(v)]).items as any[])[0].fields.product;
       const scrubbed = scrubField('product', { status: 'found', value: v });
@@ -171,7 +203,10 @@ describe('[NFR-003] queue', () => {
     const files = [0, 1, 2, 3, 4, 5].map((i) => file(i, RABIES));
     const run = runOf(files);
     store().afterPut = (n) => {
-      if (n === 1) throw Object.assign(new Error('ddb down'), { name: 'ProvisionedThroughputExceededException' });
+      if (n === 1)
+        throw Object.assign(new Error('ddb down'), {
+          name: 'ProvisionedThroughputExceededException',
+        });
     };
     const calls = { n: 0 };
     const extractor = {
@@ -181,9 +216,15 @@ describe('[NFR-003] queue', () => {
         return new FakePageExtractor().extractPage(...args);
       },
     };
-    const err = await extractPages(run, planPages(run, []), deps({ extractor, concurrency: 2 })).catch((e: unknown) => e);
+    const err = await extractPages(
+      run,
+      planPages(run, []),
+      deps({ extractor, concurrency: 2 }),
+    ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ExtractRunFailure);
-    expect((err as ExtractRunFailure).cause).toMatchObject({ name: 'ProvisionedThroughputExceededException' });
+    expect((err as ExtractRunFailure).cause).toMatchObject({
+      name: 'ProvisionedThroughputExceededException',
+    });
     expect(calls.n).toBeLessThanOrEqual(2); // the second lane finishes its page in flight and starts no other
     expect((err as ExtractRunFailure).summary.outcomes.length).toBeLessThanOrEqual(1);
   });
@@ -192,7 +233,10 @@ describe('[NFR-003] queue', () => {
     const files = [file(0, RABIES), file(1, RABIES)];
     const run = runOf(files);
     store().afterPut = (n) => {
-      if (n === 1) throw Object.assign(new Error('ddb down'), { name: 'ProvisionedThroughputExceededException' });
+      if (n === 1)
+        throw Object.assign(new Error('ddb down'), {
+          name: 'ProvisionedThroughputExceededException',
+        });
     };
     let call = 0;
     const extractor = {
@@ -205,9 +249,13 @@ describe('[NFR-003] queue', () => {
       },
     };
     const plan = planPages(run, []);
-    const err = await extractPages(run, plan, deps({ extractor, concurrency: 2 })).catch((e: unknown) => e);
+    const err = await extractPages(run, plan, deps({ extractor, concurrency: 2 })).catch(
+      (e: unknown) => e,
+    );
     expect(err).toBeInstanceOf(ExtractRunFailure);
-    expect((err as ExtractRunFailure).summary.outcomes.some((o) => o.outcome === 'failed')).toBe(false);
+    expect((err as ExtractRunFailure).summary.outcomes.some((o) => o.outcome === 'failed')).toBe(
+      false,
+    );
     const secondKey = pageSortKey(plan[1]!);
     expect(store().pages.has(secondKey)).toBe(false);
     // the next run plans it again (no checkpoint)
@@ -220,7 +268,11 @@ describe('[NFR-003] queue', () => {
     const out = await extractPages(
       run,
       planPages(run, []),
-      deps({ readPage: () => (n++ === 0 ? Promise.reject(new Error('NoSuchKey')) : Promise.resolve(new Uint8Array([1]))), concurrency: 1 }),
+      deps({
+        readPage: () =>
+          n++ === 0 ? Promise.reject(new Error('NoSuchKey')) : Promise.resolve(new Uint8Array([1])),
+        concurrency: 1,
+      }),
     );
     expect(out.outcomes.map((o) => o.outcome)).toEqual(['failed', 'done']);
   });
@@ -244,7 +296,9 @@ describe('[FR-133] env config and the page reader', () => {
   });
 
   it('[FR-133] the page reader gets the object from the documents bucket', async () => {
-    s3.on(GetObjectCommand).resolves({ Body: { transformToByteArray: () => Promise.resolve(new Uint8Array([9])) } as any });
+    s3.on(GetObjectCommand).resolves({
+      Body: { transformToByteArray: () => Promise.resolve(new Uint8Array([9])) } as any,
+    });
     expect(await s3PageReader(new S3Client({}))('imports/k')).toEqual(new Uint8Array([9]));
     expect((s3.commandCalls(GetObjectCommand)[0]!.args[0].input as any).Bucket).toBe('docs');
     s3.on(GetObjectCommand).resolves({});

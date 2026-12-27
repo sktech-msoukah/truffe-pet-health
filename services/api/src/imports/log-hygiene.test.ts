@@ -39,14 +39,28 @@ const s3 = mockClient(S3Client);
 const call = makeCall(handler as never);
 let logs: LogCapture;
 
-const SECRETS = ['ZEBRALABEL', 'ZEBRAPET', 'X-Amz-Signature', 'signed.example', 'uploads/', 'imports/' + SUB, '250269800000678', 'Bearer ', 'eyJraWQi'];
+const SECRETS = [
+  'ZEBRALABEL',
+  'ZEBRAPET',
+  'X-Amz-Signature',
+  'signed.example',
+  'uploads/',
+  'imports/' + SUB,
+  '250269800000678',
+  'Bearer ',
+  'eyJraWQi',
+];
 
 beforeEach(() => {
   ddb.reset();
   s3.reset();
   setupRouterTest();
   logs = captureLogs();
-  h.post.mockReset().mockImplementation((_c: unknown, o: { Key: string }) => Promise.resolve({ url: 'https://s3.example', fields: { key: o.Key } }));
+  h.post
+    .mockReset()
+    .mockImplementation((_c: unknown, o: { Key: string }) =>
+      Promise.resolve({ url: 'https://s3.example', fields: { key: o.Key } }),
+    );
   h.sign.mockReset().mockResolvedValue('https://signed.example/k?X-Amz-Signature=abc');
   serve(ddb, [
     profile(),
@@ -55,7 +69,9 @@ beforeEach(() => {
     fileItem(),
     proposalItem(),
   ]);
-  s3.on(ListObjectsV2Command).resolves({ Contents: [{ Key: `uploads/${SUB}/imports/${IMPORT}/${FILE1}` }] });
+  s3.on(ListObjectsV2Command).resolves({
+    Contents: [{ Key: `uploads/${SUB}/imports/${IMPORT}/${FILE1}` }],
+  });
   s3.on(DeleteObjectsCommand).resolves({});
   ddb.on(BatchWriteCommand).resolves({});
 });
@@ -70,10 +86,16 @@ const ONE = `/v1/imports/${IMPORT}`;
 describe('api-imports log hygiene', () => {
   it('[NFR-021] no personal value, label, pet name, key, URL or token in any log line of any route and outcome', async () => {
     await call('POST', '/v1/imports', {
-      body: { target: { kind: 'pet', petId: PET }, files: [{ mime: 'image/jpeg', sizeBytes: 100, label: 'ZEBRALABEL.jpg' }] },
+      body: {
+        target: { kind: 'pet', petId: PET },
+        files: [{ mime: 'image/jpeg', sizeBytes: 100, label: 'ZEBRALABEL.jpg' }],
+      },
       headers: idemKey(KEY),
     });
-    await call('POST', '/v1/imports', { body: { files: [{ mime: 'text/plain', sizeBytes: 0, label: 'ZEBRALABEL' }] }, headers: idemKey() });
+    await call('POST', '/v1/imports', {
+      body: { files: [{ mime: 'text/plain', sizeBytes: 0, label: 'ZEBRALABEL' }] },
+      headers: idemKey(),
+    });
     await call('GET', '/v1/imports');
     await call('GET', ONE);
     await call('GET', `/v1/imports/${'0'.repeat(26)}`);
@@ -86,7 +108,10 @@ describe('api-imports log hygiene', () => {
     await call('DELETE', ONE, { headers: ifMatch(4) });
     ddb.on(UpdateCommand).callsFake(() => ({ Attributes: { count: 99999 } }));
     await call('POST', '/v1/imports', {
-      body: { target: { kind: 'new_pet' }, files: [{ mime: 'image/jpeg', sizeBytes: 100, label: 'ZEBRALABEL' }] },
+      body: {
+        target: { kind: 'new_pet' },
+        files: [{ mime: 'image/jpeg', sizeBytes: 100, label: 'ZEBRALABEL' }],
+      },
       headers: idemKey('key-another-0123456789'),
     });
     logs.restore();
@@ -98,11 +123,30 @@ describe('api-imports log hygiene', () => {
   it('[NFR-021] the lifecycle events log ids, statuses and counts only', async () => {
     await call('DELETE', ONE, { headers: ifMatch(4) });
     logs.restore();
-    const events = logs.lines().filter((l) => typeof l.event === 'string' && String(l.event).startsWith('Import'));
+    const events = logs
+      .lines()
+      .filter((l) => typeof l.event === 'string' && String(l.event).startsWith('Import'));
     expect(events.map((e) => e.event)).toContain('ImportDiscarded');
     for (const e of events) {
       for (const [k, v] of Object.entries(e)) {
-        if (['event', 'importId', 'correlationId', 'message', 'level', 'timestamp', 'service', 'app', 'env', 'version', 'cold_start', 'correlation_id', 'sampling_rate'].includes(k)) continue;
+        if (
+          [
+            'event',
+            'importId',
+            'correlationId',
+            'message',
+            'level',
+            'timestamp',
+            'service',
+            'app',
+            'env',
+            'version',
+            'cold_start',
+            'correlation_id',
+            'sampling_rate',
+          ].includes(k)
+        )
+          continue;
         if (k.startsWith('function_')) continue;
         expect(['number', 'boolean', 'string']).toContain(typeof v);
         if (typeof v === 'string') expect(v.length).toBeLessThan(30);

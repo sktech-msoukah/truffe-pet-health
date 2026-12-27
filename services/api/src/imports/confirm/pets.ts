@@ -72,7 +72,9 @@ export async function createPetFromProposal(input: {
     ...(values.sex === undefined ? {} : { sex: values.sex }),
     ...(values.breed === undefined ? {} : { breed: values.breed }),
     ...(values.colour === undefined ? {} : { colour: values.colour }),
-    ...(values.birthDate === undefined ? {} : { birthDate: values.birthDate, birthDateApproximate: false }),
+    ...(values.birthDate === undefined
+      ? {}
+      : { birthDate: values.birthDate, birthDateApproximate: false }),
     weightCount: 0,
     createdAt: now,
     updatedAt: now,
@@ -112,15 +114,31 @@ export async function createPetFromProposal(input: {
       },
       ...(identItem === undefined
         ? []
-        : [{ Put: { TableName: table, Item: identItem, ConditionExpression: 'attribute_not_exists(PK)' } }]),
+        : [
+            {
+              Put: {
+                TableName: table,
+                Item: identItem,
+                ConditionExpression: 'attribute_not_exists(PK)',
+              },
+            },
+          ]),
       {
         Update: {
           TableName: table,
           Key: keys.userCounters(sub),
           UpdateExpression: 'SET #et = if_not_exists(#et, :et) ADD #active :one, #total :one',
           ConditionExpression: 'attribute_not_exists(#active) OR #active < :max',
-          ExpressionAttributeNames: { '#et': 'entityType', '#active': 'activePets', '#total': 'petsTotal' },
-          ExpressionAttributeValues: { ':et': 'UserCounters', ':one': 1, ':max': limits.maxActivePets },
+          ExpressionAttributeNames: {
+            '#et': 'entityType',
+            '#active': 'activePets',
+            '#total': 'petsTotal',
+          },
+          ExpressionAttributeValues: {
+            ':et': 'UserCounters',
+            ':one': 1,
+            ':max': limits.maxActivePets,
+          },
           ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         },
       },
@@ -199,7 +217,12 @@ export async function applyIdentification(input: {
       '#v': 'version',
       '#updated': 'updatedAt',
     };
-    const vals: Record<string, unknown> = { ':sub': sub, ':v': pet.version, ':one': 1, ':now': now };
+    const vals: Record<string, unknown> = {
+      ':sub': sub,
+      ':v': pet.version,
+      ':one': 1,
+      ':now': now,
+    };
     const parts = ['#updated = :now'];
     Object.entries(set).forEach(([attr, value], i) => {
       names[`#a${i}`] = attr;
@@ -268,10 +291,16 @@ export async function applyIdentification(input: {
       set.isoCompliant = ident.type === 'microchip' && isIsoMicrochip(ident.number);
       Object.assign(set, gsi1.identificationNumber(sub, normalised, petId));
     }
-    if (str(ident.date) !== undefined && (str(stored.date) === undefined || useDocument.has('implantationDate'))) {
+    if (
+      str(ident.date) !== undefined &&
+      (str(stored.date) === undefined || useDocument.has('implantationDate'))
+    ) {
       set.date = ident.date;
     }
-    if (str(ident.location) !== undefined && (str(stored.location) === undefined || useDocument.has('implantationLocation'))) {
+    if (
+      str(ident.location) !== undefined &&
+      (str(stored.location) === undefined || useDocument.has('implantationLocation'))
+    ) {
       set.location = ident.location;
     }
     if (Object.keys(set).length === 0) return;

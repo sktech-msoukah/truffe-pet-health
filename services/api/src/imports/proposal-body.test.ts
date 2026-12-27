@@ -56,7 +56,7 @@ const rabies = (over: Record<string, unknown> = {}, edited: Record<string, unkno
   );
 
 describe('effective values and flags (CL-19)', () => {
-  it('[FR-138] the owner\'s edit wins over the extracted value, and an empty edit clears it', () => {
+  it("[FR-138] the owner's edit wins over the extracted value, and an empty edit clears it", () => {
     const p = rabies({}, { batch: 'B999', product: '' });
     expect(effective(p, 'batch')).toBe('B999');
     expect(effective(p, 'product')).toBeUndefined();
@@ -93,7 +93,10 @@ describe('effective values and flags (CL-19)', () => {
 
 describe('record bodies (CL-16)', () => {
   it('[FR-128] a rabies vaccination maps to the 005 vaccination with the fixed rabies valence and no booster', () => {
-    const { body, issues } = mapRecordBody(rabies({ clinicName: found('Clinique du Parc') }), 'C'.repeat(26));
+    const { body, issues } = mapRecordBody(
+      rabies({ clinicName: found('Clinique du Parc') }),
+      'C'.repeat(26),
+    );
     expect(issues).toEqual([]);
     expect(body).toEqual({
       category: 'vaccination',
@@ -109,7 +112,10 @@ describe('record bodies (CL-16)', () => {
   });
 
   it('[FR-128] a vaccination maps its valences text through the abbreviation table; an unmapped one is empty and flagged', () => {
-    const ok = proposal('vaccination', { valencesText: found('CHPPiL'), date: found('2026-03-01') });
+    const ok = proposal('vaccination', {
+      valencesText: found('CHPPiL'),
+      date: found('2026-03-01'),
+    });
     expect((mapRecordBody(ok).body as { valences: string[] }).valences).toEqual(
       expect.arrayContaining(['distemper', 'hepatitis', 'parvovirus', 'leptospirosis']),
     );
@@ -122,12 +128,24 @@ describe('record bodies (CL-16)', () => {
   });
 
   it('[FR-128] an antiparasitic given by a vet or a clinic is "vet"; with none it is empty (flagged); the kind comes from the table', () => {
-    const base = { treatmentKind: found('Vermifuge'), product: found('Milbemax'), date: found('2026-12-01') };
-    const withVet = mapRecordBody(proposal('antiparasitic', { ...base, clinicName: found('Clinique') }));
-    expect(withVet.body).toMatchObject({ type: 'internal', administeredBy: 'vet', clinic: 'Clinique' });
+    const base = {
+      treatmentKind: found('Vermifuge'),
+      product: found('Milbemax'),
+      date: found('2026-12-01'),
+    };
+    const withVet = mapRecordBody(
+      proposal('antiparasitic', { ...base, clinicName: found('Clinique') }),
+    );
+    expect(withVet.body).toMatchObject({
+      type: 'internal',
+      administeredBy: 'vet',
+      clinic: 'Clinique',
+    });
     const none = mapRecordBody(proposal('antiparasitic', base));
     expect(none.issues).toContainEqual({ path: ['fields', 'administeredBy'], code: 'required' });
-    const owner = mapRecordBody(proposal('antiparasitic', base, { edited: { administeredBy: 'owner' } }));
+    const owner = mapRecordBody(
+      proposal('antiparasitic', base, { edited: { administeredBy: 'owner' } }),
+    );
     expect(owner.issues).toEqual([]);
     expect(owner.body).toMatchObject({ administeredBy: 'owner' });
   });
@@ -162,7 +180,10 @@ describe('record bodies (CL-16)', () => {
   });
 
   it('[FR-128] a clinical examination is a completed check-up visit', () => {
-    const p = proposal('clinical_examination', { date: found('2026-12-01'), vetName: found('Dr M') });
+    const p = proposal('clinical_examination', {
+      date: found('2026-12-01'),
+      vetName: found('Dr M'),
+    });
     expect(mapRecordBody(p).body).toEqual({
       category: 'visit',
       status: 'completed',
@@ -180,15 +201,24 @@ describe('manual-entry validation (CL-20)', () => {
 
   it('[FR-140] a valid-until not after the date is refused on fields.validUntil', () => {
     const issues = validateProposal(rabies({ validUntil: found('2026-02-01') }), CTX);
-    expect(issues).toContainEqual({ path: ['fields', 'validUntil'], code: 'valid_until_not_after_date' });
+    expect(issues).toContainEqual({
+      path: ['fields', 'validUntil'],
+      code: 'valid_until_not_after_date',
+    });
   });
 
   it('[FR-140] a missing date is required, a future vaccination date is refused with the 005 code', () => {
     const noDate = rabies();
     delete (noDate.fields as Record<string, unknown>).date;
-    expect(validateProposal(noDate, CTX)).toContainEqual({ path: ['fields', 'date'], code: 'required' });
+    expect(validateProposal(noDate, CTX)).toContainEqual({
+      path: ['fields', 'date'],
+      code: 'required',
+    });
     const future = rabies({ date: found('2027-05-01'), validUntil: found('2028-05-01') });
-    expect(validateProposal(future, CTX)).toContainEqual({ path: ['fields', 'date'], code: 'date_in_future' });
+    expect(validateProposal(future, CTX)).toContainEqual({
+      path: ['fields', 'date'],
+      code: 'date_in_future',
+    });
   });
 
   it('[R-07] an unmapped antiparasitic kind fails the validation until the owner edits it', () => {
@@ -226,15 +256,22 @@ describe('manual-entry validation (CL-20)', () => {
     const p = proposal('identification', { identificationNumber: found('250269800000678') });
     expect(validateProposal(p, CTX)).toEqual([]);
     const bad = proposal('identification', { identificationNumber: found('ABC') });
-    expect(validateProposal(bad, CTX)).toContainEqual({ path: ['fields', 'identificationNumber'], code: 'invalid_format' });
+    expect(validateProposal(bad, CTX)).toContainEqual({
+      path: ['fields', 'identificationNumber'],
+      code: 'invalid_format',
+    });
   });
 
   it('[FR-140] a passport proposal needs a number', () => {
-    expect(validateProposal(proposal('passport', { issueDate: found('2026-01-01') }), CTX)).toContainEqual({
+    expect(
+      validateProposal(proposal('passport', { issueDate: found('2026-01-01') }), CTX),
+    ).toContainEqual({
       path: ['fields', 'passportNumber'],
       code: 'required',
     });
-    expect(validateProposal(proposal('passport', { passportNumber: found('FR123') }), CTX)).toEqual([]);
+    expect(validateProposal(proposal('passport', { passportNumber: found('FR123') }), CTX)).toEqual(
+      [],
+    );
   });
 });
 
@@ -265,7 +302,9 @@ describe('pet values', () => {
 
   it('[FR-142] passport values keep the country in upper case', () => {
     expect(
-      passportValuesOf(proposal('passport', { passportNumber: found('FR1'), country: found('fr') })),
+      passportValuesOf(
+        proposal('passport', { passportNumber: found('FR1'), country: found('fr') }),
+      ),
     ).toEqual({ number: 'FR1', country: 'FR' });
   });
 });

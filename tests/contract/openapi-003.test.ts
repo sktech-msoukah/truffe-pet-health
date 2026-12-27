@@ -237,7 +237,9 @@ describe('openapi 003 ErrorCode (full enum after 003) [CL-25]', () => {
     // 007 adds ACKNOWLEDGEMENT_REQUIRED (checked by tests/contract/openapi-007.test.ts): the 003 enum is the shared list
     // without the codes of later slices, in order.
     expect(codes).toEqual(ERROR_CODES.filter((c) => !CODES_ADDED_AFTER_003.has(c)));
-    expect([...codes, ...CODES_ADDED_AFTER_003].sort()).toEqual([...ErrorCodeSchema.options].sort());
+    expect([...codes, ...CODES_ADDED_AFTER_003].sort()).toEqual(
+      [...ErrorCodeSchema.options].sort(),
+    );
   });
 
   it('[CL-25] adds LIMIT_REACHED and RESOURCE_READ_ONLY', () => {

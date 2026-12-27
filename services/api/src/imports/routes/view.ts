@@ -18,17 +18,14 @@ import {
   queryReminderProposals,
   type ImportDetail,
 } from '../repository.ts';
-import {
-  deriveImportState,
-  deletesOn,
-  importActions,
-  type ImportState,
-} from '../status.ts';
+import { deriveImportState, deletesOn, importActions, type ImportState } from '../status.ts';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 /** Last three characters of an identification number (`...678`), never the whole number. */
 const suffix3 = (v: unknown): string | undefined => {
@@ -218,7 +215,11 @@ const countByGroup = (sks: readonly string[]): Map<string, number> => {
 };
 
 /** View of a freshly read detail: reads the owner's time zone and the extras. */
-export async function viewOfDetail(sub: string, detail: ImportDetail, now: Date): Promise<ImportView> {
+export async function viewOfDetail(
+  sub: string,
+  detail: ImportDetail,
+  now: Date,
+): Promise<ImportView> {
   const [owner, extras] = await Promise.all([readOwnerContext(sub), loadViewExtras(detail.meta)]);
   return buildImportView({
     meta: detail.meta,

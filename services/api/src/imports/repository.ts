@@ -1487,7 +1487,11 @@ export async function failStaleFile(importId: string, fileId: string, now: Date)
           // CR-007-19: a `checking` file is lost only when its claim is older than the takeover window (not being prepared now)
           ConditionExpression:
             'attribute_exists(PK) AND (#status = :uploading OR (#status = :checking AND (attribute_not_exists(#checkingAt) OR #checkingAt < :stale)))',
-          ExpressionAttributeNames: { '#status': 'status', '#reason': 'reason', '#checkingAt': 'checkingAt' },
+          ExpressionAttributeNames: {
+            '#status': 'status',
+            '#reason': 'reason',
+            '#checkingAt': 'checkingAt',
+          },
           ExpressionAttributeValues: {
             ':failed': 'failed',
             ':reason': 'upload_missing',
@@ -1502,7 +1506,8 @@ export async function failStaleFile(importId: string, fileId: string, now: Date)
           TableName: mainTableName(),
           Key: keys.import(importId),
           UpdateExpression: 'ADD #filesPending :minusOne',
-          ConditionExpression: 'attribute_exists(PK) AND #status = :queued AND #filesPending > :zero',
+          ConditionExpression:
+            'attribute_exists(PK) AND #status = :queued AND #filesPending > :zero',
           ExpressionAttributeNames: { '#filesPending': 'filesPending', '#status': 'status' },
           ExpressionAttributeValues: { ':minusOne': -1, ':queued': 'queued', ':zero': 0 },
         },

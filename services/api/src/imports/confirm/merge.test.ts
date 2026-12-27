@@ -7,7 +7,10 @@ import { ConflictError } from '../../platform/errors.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
 
 const h = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }));
-vi.mock('../../records/repository.ts', async (orig) => ({ ...(await orig<object>()), getRecordItem: h.get }));
+vi.mock('../../records/repository.ts', async (orig) => ({
+  ...(await orig<object>()),
+  getRecordItem: h.get,
+}));
 vi.mock('../../records/update.ts', () => ({ updateRecord: h.update }));
 
 import { fillableFields, mergeProposalInto } from './merge.ts';
@@ -16,12 +19,23 @@ const ddb = mockClient(DynamoDBDocumentClient);
 afterEach(() => expectAllCommandsSafe(ddb));
 const SUB = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
 const NOW = new Date('2026-12-26T09:00:00.000Z');
-const ok = (value: string) => ({ value, status: 'found', confidence: 'high', sources: [], requiresAck: false });
+const ok = (value: string) => ({
+  value,
+  status: 'found',
+  confidence: 'high',
+  sources: [],
+  requiresAck: false,
+});
 const proposal = {
   PK: 'IMPORT#I',
   SK: 'PROP#g1#rabies_vaccination#P1',
   recordType: 'rabies_vaccination',
-  fields: { product: ok('Rabisin'), batch: ok('A123'), date: ok('2026-03-01'), validUntil: ok('2027-02-28') },
+  fields: {
+    product: ok('Rabisin'),
+    batch: ok('A123'),
+    date: ok('2026-03-01'),
+    validUntil: ok('2027-02-28'),
+  },
   edited: {},
 };
 const existing = (over: Record<string, unknown> = {}) => ({
@@ -32,7 +46,8 @@ const existing = (over: Record<string, unknown> = {}) => ({
   version: 4,
   ...over,
 });
-const run = () => mergeProposalInto({ sub: SUB, petId: 'PET', recordId: 'REC', proposal, now: NOW });
+const run = () =>
+  mergeProposalInto({ sub: SUB, petId: 'PET', recordId: 'REC', proposal, now: NOW });
 
 beforeEach(() => {
   ddb.reset();
@@ -46,13 +61,19 @@ describe('mergeProposalInto (CL-21)', () => {
     expect(await run()).toBe('REC');
     const arg = h.update.mock.calls[0]![0] as any;
     expect(arg.expectedVersion).toBe(4);
-    expect(arg.body).toMatchObject({ category: 'vaccination', batch: 'A123', validUntil: '2027-02-28' });
+    expect(arg.body).toMatchObject({
+      category: 'vaccination',
+      batch: 'A123',
+      validUntil: '2027-02-28',
+    });
     expect(arg.body).not.toHaveProperty('product');
     expect(arg.body).not.toHaveProperty('date');
   });
 
   it('[FR-141] nothing to fill is no write at all', async () => {
-    h.get.mockResolvedValue(existing({ batch: 'B', validUntil: '2028-01-01', valences: ['rabies'] }));
+    h.get.mockResolvedValue(
+      existing({ batch: 'B', validUntil: '2028-01-01', valences: ['rabies'] }),
+    );
     expect(await run()).toBe('REC');
     expect(h.update).not.toHaveBeenCalled();
   });
@@ -82,7 +103,10 @@ describe('mergeProposalInto (CL-21)', () => {
   });
 
   it('[FR-141] fillableFields ignores empty strings and empty arrays on the existing record', () => {
-    const patch = fillableFields({ category: 'vaccination', batch: 'A', valences: ['rabies'], product: 'P' }, { batch: '', valences: [], product: 'X' } as never);
+    const patch = fillableFields(
+      { category: 'vaccination', batch: 'A', valences: ['rabies'], product: 'P' },
+      { batch: '', valences: [], product: 'X' } as never,
+    );
     expect(patch).toEqual({ batch: 'A', valences: ['rabies'] });
   });
 });

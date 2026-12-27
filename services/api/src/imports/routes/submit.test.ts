@@ -35,11 +35,26 @@ const URL_PATH = `/v1/imports/${IMPORT}/submit`;
 const submit = (headers: Record<string, string> = idemKey()) => call('POST', URL_PATH, { headers });
 
 const draft = (over: Record<string, unknown> = {}) =>
-  clean(metaItem({ status: 'draft', fileCount: 2, filesPending: 0, pageCount: 0, version: 1, readyAt: undefined, submittedAt: undefined, quotaMonth: undefined, quotaCommitted: undefined, lastProgressAt: '2026-12-26T08:59:00.000Z', ...over }));
+  clean(
+    metaItem({
+      status: 'draft',
+      fileCount: 2,
+      filesPending: 0,
+      pageCount: 0,
+      version: 1,
+      readyAt: undefined,
+      submittedAt: undefined,
+      quotaMonth: undefined,
+      quotaCommitted: undefined,
+      lastProgressAt: '2026-12-26T08:59:00.000Z',
+      ...over,
+    }),
+  );
 const clean = (o: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 const f1 = (over: Record<string, unknown> = {}) => fileItem({ status: 'checking', ...over });
-const f2 = (over: Record<string, unknown> = {}) => fileItem({ SK: `FILE#${FILE2}`, index: 1, status: 'done', ...over });
+const f2 = (over: Record<string, unknown> = {}) =>
+  fileItem({ SK: `FILE#${FILE2}`, index: 1, status: 'done', ...over });
 const stagingKey = (fileId: string) => `uploads/${SUB}/imports/${IMPORT}/${fileId}`;
 
 let store: Map<string, any>;
@@ -49,7 +64,13 @@ let invoker: ReturnType<typeof vi.fn>;
 const applySubmit = () =>
   ddb.on(TransactWriteCommand).callsFake(() => {
     const meta = store.get(`IMPORT#${IMPORT}|META`);
-    store.set(`IMPORT#${IMPORT}|META`, { ...meta, status: 'queued', version: 2, submittedAt: '2026-12-26T09:00:00.000Z', lastProgressAt: '2026-12-26T09:00:00.000Z' });
+    store.set(`IMPORT#${IMPORT}|META`, {
+      ...meta,
+      status: 'queued',
+      version: 2,
+      submittedAt: '2026-12-26T09:00:00.000Z',
+      lastProgressAt: '2026-12-26T09:00:00.000Z',
+    });
     return {};
   });
 
@@ -89,12 +110,20 @@ describe('POST /v1/imports/{importId}/submit', () => {
       ':draft': 'draft',
       ':quotaMonth': '2026-12',
     });
-    expect(Object.values(v)).toEqual(expect.arrayContaining(['fake', 'eu.amazon.nova-lite-v1:0', 'p1', 'c0']));
+    expect(Object.values(v)).toEqual(
+      expect.arrayContaining(['fake', 'eu.amazon.nova-lite-v1:0', 'p1', 'c0']),
+    );
     expect(v[':exp']).toBe(Math.floor(Date.parse('2026-12-26T08:00:00.000Z') / 1000) + 30 * 86_400);
     expect(tx[1].Update.Key).toEqual({ PK: `USER#${SUB}`, SK: 'QUOTA#2026-12' });
     expect(tx[1].Update.ExpressionAttributeValues[':limit']).toBe(20);
     // trigger: one conditional `triggeredAt` update, one asynchronous invoke
-    expect(nonRateUpdates(ddb).filter((u) => u.UpdateExpression.includes('triggeredAt') || JSON.stringify(u.ExpressionAttributeNames).includes('triggeredAt'))).toHaveLength(1);
+    expect(
+      nonRateUpdates(ddb).filter(
+        (u) =>
+          u.UpdateExpression.includes('triggeredAt') ||
+          JSON.stringify(u.ExpressionAttributeNames).includes('triggeredAt'),
+      ),
+    ).toHaveLength(1);
     expect(invoker).toHaveBeenCalledTimes(1);
     expect(invoker).toHaveBeenCalledWith({ importId: IMPORT, continuation: 0 });
   });
@@ -110,12 +139,18 @@ describe('POST /v1/imports/{importId}/submit', () => {
   });
 
   it('[FR-123] an upload whose object never arrived is marked failed upload_missing in the same transaction', async () => {
-    s3.on(ListObjectsV2Command).resolves({ Contents: [{ Key: stagingKey(FILE1) }], IsTruncated: false });
+    s3.on(ListObjectsV2Command).resolves({
+      Contents: [{ Key: stagingKey(FILE1) }],
+      IsTruncated: false,
+    });
     store.set(`IMPORT#${IMPORT}|FILE#${FILE2}`, f2({ status: 'uploading' }));
     await submit();
     const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems as any[];
     const missing = tx.find((t) => t.Update.Key.SK === `FILE#${FILE2}`).Update;
-    expect(missing.ExpressionAttributeValues).toMatchObject({ ':failed': 'failed', ':reason': 'upload_missing' });
+    expect(missing.ExpressionAttributeValues).toMatchObject({
+      ':failed': 'failed',
+      ':reason': 'upload_missing',
+    });
     expect(tx[0].Update.ExpressionAttributeValues[':minusMissing']).toBe(-1);
   });
 
@@ -124,7 +159,12 @@ describe('POST /v1/imports/{importId}/submit', () => {
     store.set(`IMPORT#${IMPORT}|FILE#${FILE1}`, f1({ status: 'uploading' }));
     store.set(`IMPORT#${IMPORT}|FILE#${FILE2}`, f2({ status: 'uploading' }));
     ddb.on(TransactWriteCommand).callsFake(() => {
-      store.set(`IMPORT#${IMPORT}|META`, { ...store.get(`IMPORT#${IMPORT}|META`), status: 'failed', reason: 'upload_missing', version: 2 });
+      store.set(`IMPORT#${IMPORT}|META`, {
+        ...store.get(`IMPORT#${IMPORT}|META`),
+        status: 'failed',
+        reason: 'upload_missing',
+        version: 2,
+      });
       return {};
     });
     const res = await submit();
@@ -136,7 +176,11 @@ describe('POST /v1/imports/{importId}/submit', () => {
   });
 
   it('[FR-126] a call on an already submitted import answers 200 with the current view and writes nothing (idempotent)', async () => {
-    serve(ddb, [profile(), metaItem({ status: 'queued', version: 2, lastProgressAt: '2026-12-26T08:59:00.000Z' }), fileItem()]);
+    serve(ddb, [
+      profile(),
+      metaItem({ status: 'queued', version: 2, lastProgressAt: '2026-12-26T08:59:00.000Z' }),
+      fileItem(),
+    ]);
     const res = await submit();
     expect(res.statusCode).toBe(200);
     expect((bodyOf(res) as any).status).toBe('queued');
@@ -146,12 +190,22 @@ describe('POST /v1/imports/{importId}/submit', () => {
   });
 
   it('[FR-126] [NFR-011] the monthly quota reached is 409 LIMIT_REACHED monthly_imports { max }', async () => {
-    ddb.on(TransactWriteCommand).rejects(
-      canceled([{ code: 'None' }, { code: 'ConditionalCheckFailed', item: { importsCounted: 20 } }, { code: 'None' }, { code: 'None' }]),
-    );
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        canceled([
+          { code: 'None' },
+          { code: 'ConditionalCheckFailed', item: { importsCounted: 20 } },
+          { code: 'None' },
+          { code: 'None' },
+        ]),
+      );
     const res = await submit();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'LIMIT_REACHED', details: { limit: 'monthly_imports', max: 20 } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'LIMIT_REACHED',
+      details: { limit: 'monthly_imports', max: 20 },
+    });
     expect(invoker).not.toHaveBeenCalled();
   });
 
@@ -159,8 +213,18 @@ describe('POST /v1/imports/{importId}/submit', () => {
     let n = 0;
     ddb.on(TransactWriteCommand).callsFake(() => {
       n += 1;
-      if (n === 1) throw canceled([{ code: 'ConditionalCheckFailed', item: draft({ version: 2 }) }, { code: 'None' }, { code: 'None' }, { code: 'None' }]);
-      store.set(`IMPORT#${IMPORT}|META`, { ...store.get(`IMPORT#${IMPORT}|META`), status: 'queued', version: 3 });
+      if (n === 1)
+        throw canceled([
+          { code: 'ConditionalCheckFailed', item: draft({ version: 2 }) },
+          { code: 'None' },
+          { code: 'None' },
+          { code: 'None' },
+        ]);
+      store.set(`IMPORT#${IMPORT}|META`, {
+        ...store.get(`IMPORT#${IMPORT}|META`),
+        status: 'queued',
+        version: 3,
+      });
       return {};
     });
     const res = await submit();
@@ -178,7 +242,7 @@ describe('POST /v1/imports/{importId}/submit', () => {
     expect(values).not.toContain('fake');
   });
 
-  it('[NFR-010] another user\'s, a missing and a discarded import are 404', async () => {
+  it("[NFR-010] another user's, a missing and a discarded import are 404", async () => {
     serve(ddb, [profile(), draft({ ownerId: OTHER_SUB }), f1()]);
     expect((await submit()).statusCode).toBe(404);
     serve(ddb, [profile()]);
@@ -204,7 +268,9 @@ describe('POST /v1/imports/{importId}/submit', () => {
 
   it('[NFR-011] consumes the imports-write-sub scope', async () => {
     await submit();
-    const scopes = ddb.commandCalls(UpdateCommand).map((c) => (c.args[0].input.Key as any).PK as string);
+    const scopes = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.some((s) => s.includes('imports-write-sub'))).toBe(true);
   });
 });

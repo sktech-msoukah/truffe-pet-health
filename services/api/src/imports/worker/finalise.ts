@@ -162,7 +162,9 @@ async function buildContext(
     if (found !== undefined) petsByNumber.set(n, found);
   }
   const petIds = new Set<string>(
-    [...petsByNumber.values()].map((p) => p.petId).concat(targetPet === undefined ? [] : [targetPet.petId]),
+    [...petsByNumber.values()]
+      .map((p) => p.petId)
+      .concat(targetPet === undefined ? [] : [targetPet.petId]),
   );
   const recordsByPet = new Map<string, readonly DuplicateCandidate[]>();
   for (const petId of petIds) recordsByPet.set(petId, await readCandidates(petId));
@@ -233,7 +235,10 @@ export function proposalItem(importId: string, p: Proposal, expiresAt: number): 
 
 const pageKey = (fileId: string, page: number): string => `${fileId}:${page}`;
 
-async function failPages(importId: string, pages: readonly { fileId: string; page: number }[]): Promise<void> {
+async function failPages(
+  importId: string,
+  pages: readonly { fileId: string; page: number }[],
+): Promise<void> {
   for (const p of pages) {
     await getDocClient().send(
       new UpdateCommand({
@@ -252,11 +257,7 @@ async function failPages(importId: string, pages: readonly { fileId: string; pag
   }
 }
 
-async function markFile(
-  importId: string,
-  file: PlainItem,
-  ok: boolean,
-): Promise<void> {
+async function markFile(importId: string, file: PlainItem, ok: boolean): Promise<void> {
   const fileId = String(file.SK).replace(/^FILE#/, '');
   const wanted = ok ? 'done' : 'failed';
   if (file.status === wanted && (ok || file.reason === 'all_pages_failed')) return;
@@ -267,7 +268,9 @@ async function markFile(
       UpdateExpression: ok ? 'SET #status = :s REMOVE #reason' : 'SET #status = :s, #reason = :r',
       ConditionExpression: 'attribute_exists(PK)',
       ExpressionAttributeNames: { '#status': 'status', '#reason': 'reason' },
-      ExpressionAttributeValues: ok ? { ':s': 'done' } : { ':s': 'failed', ':r': 'all_pages_failed' },
+      ExpressionAttributeValues: ok
+        ? { ':s': 'done' }
+        : { ':s': 'failed', ':r': 'all_pages_failed' },
     }),
   );
 }
@@ -307,7 +310,9 @@ export async function finaliseRun(run: ClaimedRun, deps: FinaliseDeps): Promise<
   const now = deps.now();
   const checkpoints = await queryPageResults(run.importId);
   const eligible = run.files.filter(isEligibleFile);
-  const fileOrder = new Map(eligible.map((f) => [String(f.SK).replace(/^FILE#/, ''), Number(f.index ?? 0)]));
+  const fileOrder = new Map(
+    eligible.map((f) => [String(f.SK).replace(/^FILE#/, ''), Number(f.index ?? 0)]),
+  );
 
   const pages: PageInput[] = checkpoints
     .filter((c) => c.outcome === 'done' && fileOrder.has(String(c.fileId)))
@@ -327,9 +332,11 @@ export async function finaliseRun(run: ClaimedRun, deps: FinaliseDeps): Promise<
 
   // Pages the aggregation refused (invalid or over the caps) count as failed `ai_invalid_output`.
   const refused = new Map<string, { fileId: string; page: number }>();
-  for (const p of [...result.invalidPages, ...result.overflowPages]) refused.set(pageKey(p.fileId, p.page), p);
+  for (const p of [...result.invalidPages, ...result.overflowPages])
+    refused.set(pageKey(p.fileId, p.page), p);
 
-  const expiresAt = Math.floor(Date.parse(String(run.meta.createdAt)) / 1000) + ttl.unconfirmedImport;
+  const expiresAt =
+    Math.floor(Date.parse(String(run.meta.createdAt)) / 1000) + ttl.unconfirmedImport;
   const items: PlainItem[] = [];
   for (const proposal of result.proposals) {
     const item = proposalItem(run.importId, proposal, expiresAt);
@@ -345,7 +352,9 @@ export async function finaliseRun(run: ClaimedRun, deps: FinaliseDeps): Promise<
   const donePages = pages.filter((p) => !refused.has(pageKey(p.fileId, p.page)));
   const doneByFile = new Map<string, number>();
   for (const p of donePages) doneByFile.set(p.fileId, (doneByFile.get(p.fileId) ?? 0) + 1);
-  const okFiles = eligible.filter((f) => (doneByFile.get(String(f.SK).replace(/^FILE#/, '')) ?? 0) > 0);
+  const okFiles = eligible.filter(
+    (f) => (doneByFile.get(String(f.SK).replace(/^FILE#/, '')) ?? 0) > 0,
+  );
   const totalPageCount = eligible.reduce((n, f) => n + Number(f.pages), 0);
   const pagesFailed = totalPageCount - donePages.length;
   const filesFailed = run.files.length - okFiles.length;
@@ -370,14 +379,21 @@ export async function finaliseRun(run: ClaimedRun, deps: FinaliseDeps): Promise<
     const after = await readRunState(run.importId);
     if (!runIsCurrent(after, run.requestId)) {
       if (after.status === 'discarded') {
-        await batchDeleteByKeys(run.importId, items.map((i) => String(i.SK)));
+        await batchDeleteByKeys(
+          run.importId,
+          items.map((i) => String(i.SK)),
+        );
       }
       return { outcome: 'stopped', ...base, proposals: 0 };
     }
   }
   if (refused.size > 0) await failPages(run.importId, [...refused.values()]);
   for (const file of eligible) {
-    await markFile(run.importId, file, (doneByFile.get(String(file.SK).replace(/^FILE#/, '')) ?? 0) > 0);
+    await markFile(
+      run.importId,
+      file,
+      (doneByFile.get(String(file.SK).replace(/^FILE#/, '')) ?? 0) > 0,
+    );
   }
 
   const readyAt = typeof run.meta.readyAt === 'string' ? Date.parse(run.meta.readyAt) : undefined;

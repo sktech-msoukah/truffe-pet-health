@@ -40,7 +40,9 @@ import { importsNow, loadImportDetail, unavailableResponse } from './common.ts';
 import { PATCHABLE_STATUSES, readOnlyReasonOf } from './patch.ts';
 
 const rec = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 
 export interface PatchProposalInput {
   sub: string;
@@ -55,7 +57,11 @@ export interface PatchProposalInput {
 function unknownFieldIssues(item: PlainItem, patch: ProposalPatch): ValidationIssue[] {
   const names = fieldCatalogue(kindOf(item));
   const issues: ValidationIssue[] = [];
-  const check = (list: readonly string[] | undefined, key: string, allowed: readonly string[]): void => {
+  const check = (
+    list: readonly string[] | undefined,
+    key: string,
+    allowed: readonly string[],
+  ): void => {
     (list ?? []).forEach((name, i) => {
       if (!allowed.includes(name)) issues.push({ path: ['body', key, i], code: 'unknown_field' });
     });
@@ -72,7 +78,11 @@ function unknownFieldIssues(item: PlainItem, patch: ProposalPatch): ValidationIs
 }
 
 /** The vet contact choice of the patch applied to the stored `vetMatch` (CL-22). */
-function nextVetMatch(item: PlainItem, patch: ProposalPatch, issues: ValidationIssue[]): Record<string, unknown> | undefined {
+function nextVetMatch(
+  item: PlainItem,
+  patch: ProposalPatch,
+  issues: ValidationIssue[],
+): Record<string, unknown> | undefined {
   const stored = rec(item.vetMatch);
   if (patch.vetContact === undefined) return undefined;
   if (stored === undefined) {
@@ -90,8 +100,15 @@ function nextVetMatch(item: PlainItem, patch: ProposalPatch, issues: ValidationI
     if (chosen !== null) next.createContact = false;
   }
   if (patch.vetContact.createContact !== undefined) {
-    if (patch.vetContact.createContact && next.chosenContactId !== null && next.chosenContactId !== undefined) {
-      issues.push({ path: ['body', 'vetContact', 'createContact'], code: 'contact_already_chosen' });
+    if (
+      patch.vetContact.createContact &&
+      next.chosenContactId !== null &&
+      next.chosenContactId !== undefined
+    ) {
+      issues.push({
+        path: ['body', 'vetContact', 'createContact'],
+        code: 'contact_already_chosen',
+      });
     }
     next.createContact = patch.vetContact.createContact;
   }
@@ -126,13 +143,16 @@ export async function patchProposal(input: PatchProposalInput): Promise<Proposal
   const edited: Record<string, unknown> = { ...editedOf(item) };
   for (const [name, value] of Object.entries(patch.edits ?? {})) edited[name] = value ?? '';
   const acknowledged = [
-    ...new Set([...acknowledgedOf(item), ...(patch.acknowledge ?? [])].filter(
-      (n) => !(patch.unacknowledge ?? []).includes(n),
-    )),
+    ...new Set(
+      [...acknowledgedOf(item), ...(patch.acknowledge ?? [])].filter(
+        (n) => !(patch.unacknowledge ?? []).includes(n),
+      ),
+    ),
   ];
   const current = decisionOf(item);
   // An edit of an accepted proposal sends it back to the owner (the new value must be accepted and validated again).
-  const decision = patch.decision ?? (patch.edits !== undefined && current === 'accepted' ? 'undecided' : current);
+  const decision =
+    patch.decision ?? (patch.edits !== undefined && current === 'accepted' ? 'undecided' : current);
   const next: PlainItem = {
     ...item,
     edited,
@@ -144,7 +164,8 @@ export async function patchProposal(input: PatchProposalInput): Promise<Proposal
 
   if (patch.decision === 'accepted') {
     const pending = pendingFlags(next);
-    if (pending.length > 0) throw new AcknowledgementRequiredError({ details: { fields: pending } });
+    if (pending.length > 0)
+      throw new AcknowledgementRequiredError({ details: { fields: pending } });
     const env = await buildValidationEnv(sub, detail.meta, proposals, now);
     const found = issuesOf(next, env);
     if (found.length > 0) throw validationFailed(found);
@@ -154,7 +175,8 @@ export async function patchProposal(input: PatchProposalInput): Promise<Proposal
   if (decision !== 'undecided') set.decidedAt = now.toISOString();
   if (patch.duplicateAction !== undefined) set.duplicateAction = patch.duplicateAction;
   if (vetMatch !== undefined) set.vetMatch = vetMatch;
-  if (patch.useDocumentValue !== undefined) set.useDocumentValue = [...new Set(patch.useDocumentValue)];
+  if (patch.useDocumentValue !== undefined)
+    set.useDocumentValue = [...new Set(patch.useDocumentValue)];
   const setEdited = Object.fromEntries(Object.keys(patch.edits ?? {}).map((n) => [n, edited[n]]));
   const result = await updateProposal({
     importId,

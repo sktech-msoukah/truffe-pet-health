@@ -130,8 +130,10 @@ describe('[SEC-007-06] [NFR-017] the harness pins its Bedrock client to eu-west-
       expect(await client.config.maxAttempts()).toBe(1);
       expect(defaultDeps().createBedrockExtractor(DEFAULT_MODELS).processor).toBe('amazon-bedrock');
     } finally {
-      if (saved.region === undefined) delete process.env.AWS_REGION; else process.env.AWS_REGION = saved.region;
-      if (saved.def === undefined) delete process.env.AWS_DEFAULT_REGION; else process.env.AWS_DEFAULT_REGION = saved.def;
+      if (saved.region === undefined) delete process.env.AWS_REGION;
+      else process.env.AWS_REGION = saved.region;
+      if (saved.def === undefined) delete process.env.AWS_DEFAULT_REGION;
+      else process.env.AWS_DEFAULT_REGION = saved.def;
     }
   });
 });

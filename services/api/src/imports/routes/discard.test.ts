@@ -38,7 +38,13 @@ const call = makeCall(handler as never);
 const ONE = `/v1/imports/${IMPORT}`;
 const del = (headers: Record<string, string> = ifMatch(4)) => call('DELETE', ONE, { headers });
 const vaultFile = () =>
-  fileItem({ SK: `FILE#${FILE2}`, index: 1, source: 'vault', docId: '3H4J5K6M7N8P9Q0R1S2T3V4W5X', pages: 2 });
+  fileItem({
+    SK: `FILE#${FILE2}`,
+    index: 1,
+    source: 'vault',
+    docId: '3H4J5K6M7N8P9Q0R1S2T3V4W5X',
+    pages: 2,
+  });
 
 const world = (metaOver: Record<string, unknown> = {}) => [
   profile(),
@@ -63,20 +69,27 @@ afterEach(() => {
 });
 
 describe('DELETE /v1/imports/{importId}', () => {
-  it('[FR-145] tombstones the import, deletes every child and the uploaded files\' objects, then sets the 1-day TTL; 204', async () => {
+  it("[FR-145] tombstones the import, deletes every child and the uploaded files' objects, then sets the 1-day TTL; 204", async () => {
     const res = await del();
     expect(res.statusCode).toBe(204);
     const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems as any[];
     expect(tx).toHaveLength(1);
-    expect(tx[0].Update.ExpressionAttributeValues).toMatchObject({ ':discarded': 'discarded', ':v': 4 });
+    expect(tx[0].Update.ExpressionAttributeValues).toMatchObject({
+      ':discarded': 'discarded',
+      ':v': 4,
+    });
     // children (FILE#, FILE#, PROP#) but never META
     const deleted = ddb
       .commandCalls(BatchWriteCommand)
       .flatMap((c) => Object.values(c.args[0].input.RequestItems as any).flat() as any[])
       .map((r) => r.DeleteRequest.Key.SK);
-    expect(deleted.sort()).toEqual([`FILE#${FILE1}`, `FILE#${FILE2}`, expect.stringMatching(/^PROP#/)].sort());
+    expect(deleted.sort()).toEqual(
+      [`FILE#${FILE1}`, `FILE#${FILE2}`, expect.stringMatching(/^PROP#/)].sort(),
+    );
     // objects: the uploaded file only; vault sources are never touched
-    const keys = s3.commandCalls(DeleteObjectsCommand).flatMap((c) => (c.args[0].input.Delete?.Objects ?? []).map((o) => o.Key as string));
+    const keys = s3
+      .commandCalls(DeleteObjectsCommand)
+      .flatMap((c) => (c.args[0].input.Delete?.Objects ?? []).map((o) => o.Key as string));
     expect(keys).toContain(`uploads/${SUB}/imports/${IMPORT}/${FILE1}`);
     expect(keys).toContain(`imports/${SUB}/${IMPORT}/${FILE1}/original`);
     expect(keys.some((k) => k.startsWith('vault/'))).toBe(false);
@@ -104,7 +117,10 @@ describe('DELETE /v1/imports/{importId}', () => {
     serve(ddb, world({ status: 'confirming' }));
     let res = await del();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'import_confirming' } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'import_confirming' },
+    });
     serve(ddb, world({ status: 'confirmed' }));
     res = await del();
     expect(bodyOf(res)).toMatchObject({ details: { reason: 'import_confirmed' } });
@@ -115,7 +131,10 @@ describe('DELETE /v1/imports/{importId}', () => {
     serve(ddb, world({ status: 'ready_for_review', partialConfirm: true }));
     const res = await del();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'import_partially_confirmed' } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'import_partially_confirmed' },
+    });
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
@@ -133,7 +152,7 @@ describe('DELETE /v1/imports/{importId}', () => {
     expect(ddb.commandCalls(BatchWriteCommand)).toHaveLength(0);
   });
 
-  it('[NFR-010] another user\'s, a missing and an expired import are 404', async () => {
+  it("[NFR-010] another user's, a missing and an expired import are 404", async () => {
     serve(ddb, world({ ownerId: OTHER_SUB }));
     expect((await del()).statusCode).toBe(404);
     serve(ddb, [profile()]);
@@ -145,10 +164,15 @@ describe('DELETE /v1/imports/{importId}', () => {
   it('[FR-144] If-Match is required (400); a stale one is 409 VERSION_CONFLICT with the current view', async () => {
     const missing = await del({});
     expect(missing.statusCode).toBe(400);
-    ddb.on(TransactWriteCommand).rejects(canceled([{ code: 'ConditionalCheckFailed', item: metaItem({ version: 5 }) }]));
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(canceled([{ code: 'ConditionalCheckFailed', item: metaItem({ version: 5 }) }]));
     const res = await del();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'VERSION_CONFLICT', details: { current: { version: 4 } } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { version: 4 } },
+    });
   });
 
   it('[FR-145] an S3 failure leaves the discard resumable: 503 with Retry-After', async () => {
@@ -162,7 +186,9 @@ describe('DELETE /v1/imports/{importId}', () => {
 
   it('[NFR-011] consumes the imports-write-sub scope', async () => {
     await del();
-    const scopes = ddb.commandCalls(UpdateCommand).map((c) => (c.args[0].input.Key as any).PK as string);
+    const scopes = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.some((s) => s.includes('imports-write-sub'))).toBe(true);
   });
 });

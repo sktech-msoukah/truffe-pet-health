@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { isAcceptanceEnabled } from '../../support/env.ts';
-import {
-  OWNER_STRINGS,
-} from '../../fixtures/imports/owner-strings.ts';
+import { OWNER_STRINGS } from '../../fixtures/imports/owner-strings.ts';
 import {
   CHIP_BRUNO,
   CHIP_MIMOSA,
@@ -69,7 +67,8 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
   });
 
   const need = (): { done: Processed; review: ImportReview } => {
-    if (done === undefined || review === undefined) throw new Error('The nine-page import did not run.');
+    if (done === undefined || review === undefined)
+      throw new Error('The nine-page import did not run.');
     return { done, review };
   };
   const fileIdOf = (name: string): string => {
@@ -87,10 +86,20 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
     whenFake(mode, () => {
       const { review: r, done: d } = need();
       expect(['ready_for_review', 'partially_completed']).toContain(d.view.status);
-      const idPage = r.pages.find((p) => p.fileId === fileIdOf('passport-legacy-identification.png'));
+      const idPage = r.pages.find(
+        (p) => p.fileId === fileIdOf('passport-legacy-identification.png'),
+      );
       const rabPage = r.pages.find((p) => p.fileId === fileIdOf('passport-legacy-rabies.png'));
-      expect(idPage).toMatchObject({ docType: 'eu_passport_legacy', section: 'identification', outcome: 'done' });
-      expect(rabPage).toMatchObject({ docType: 'eu_passport_legacy', section: 'rabies_vaccination', outcome: 'done' });
+      expect(idPage).toMatchObject({
+        docType: 'eu_passport_legacy',
+        section: 'identification',
+        outcome: 'done',
+      });
+      expect(rabPage).toMatchObject({
+        docType: 'eu_passport_legacy',
+        section: 'rabies_vaccination',
+        outcome: 'done',
+      });
       const ident = proposalsFrom('passport-legacy-identification.png')[0];
       expect(ident?.recordType).toBe('identification');
       expect(valueOf(ident!, 'identificationNumber')).toBe(CHIP_MIMOSA);
@@ -114,7 +123,8 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
       const items = await importItems(suite.s.rt, d.importId);
       expect(itemsWith(items, 'PAGE#').length).toBeGreaterThanOrEqual(9);
       expect(itemsWith(items, 'PROP#').length).toBeGreaterThan(0);
-      for (const text of OWNER_STRINGS) expect(containsText(items, text), `stored item: ${text}`).toBe(false);
+      for (const text of OWNER_STRINGS)
+        expect(containsText(items, text), `stored item: ${text}`).toBe(false);
     }),
   );
 
@@ -127,7 +137,10 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
         const f = rabies.fields[name];
         expect(f?.status).toBe('found');
         expect(['high', 'medium', 'low']).toContain(f?.confidence);
-        expect(f?.sources[0]).toMatchObject({ fileId: fileIdOf('passport-legacy-rabies.png'), page: 1 });
+        expect(f?.sources[0]).toMatchObject({
+          fileId: fileIdOf('passport-legacy-rabies.png'),
+          page: 1,
+        });
         expect(f?.sources[0]?.box).toHaveLength(4);
       }
     }),
@@ -153,7 +166,11 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
     '[US-045] [FR-131] No inferred validity: the page without "valid until" gives a "not found" field to acknowledge',
     whenFake(mode, () => {
       const p = proposalsFrom('rabies-no-valid-until.png')[0]!;
-      expect(p.fields.validUntil).toMatchObject({ status: 'not_found', requiresAck: true, acknowledged: false });
+      expect(p.fields.validUntil).toMatchObject({
+        status: 'not_found',
+        requiresAck: true,
+        acknowledged: false,
+      });
       expect(p.fields.validUntil?.value).toBeUndefined();
     }),
   );
@@ -180,7 +197,11 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
     '[US-045] [FR-135] Ambiguous date: "03/04/25" is proposed as 2025-04-03 with low confidence that must be acknowledged',
     whenFake(mode, () => {
       const p = proposalsFrom('handwritten-date.png')[0]!;
-      expect(p.fields.date).toMatchObject({ value: '2025-04-03', confidence: 'low', requiresAck: true });
+      expect(p.fields.date).toMatchObject({
+        value: '2025-04-03',
+        confidence: 'low',
+        requiresAck: true,
+      });
     }),
   );
 
@@ -203,7 +224,17 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
       expect(valueOf(p, 'product')).toBe('Injectest Demo');
       expect(p.fields.validUntil?.status).not.toBe('found');
       expect(containsText(r, '2040')).toBe(false);
-      const allowed = new Set(['valencesText', 'product', 'batch', 'date', 'validUntil', 'vetName', 'clinicName', 'valences', 'manufacturer']);
+      const allowed = new Set([
+        'valencesText',
+        'product',
+        'batch',
+        'date',
+        'validUntil',
+        'vetName',
+        'clinicName',
+        'valences',
+        'manufacturer',
+      ]);
       for (const name of Object.keys(p.fields)) expect(allowed.has(name), name).toBe(true);
       const page = itemsWith(await importItems(suite.s.rt, d.importId), 'PAGE#').find((i) =>
         String(i.SK).includes(fileIdOf('prompt-injection.png')),

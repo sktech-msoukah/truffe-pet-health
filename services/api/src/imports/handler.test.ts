@@ -11,7 +11,10 @@ import {
   lambdaContext,
   publicEvent,
 } from '../platform/middleware/fixtures.test-helpers.ts';
-import { clearSessionCache, setDefaultProfileReader } from '../platform/middleware/session-guard.ts';
+import {
+  clearSessionCache,
+  setDefaultProfileReader,
+} from '../platform/middleware/session-guard.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   IMPORT_CONFIRM_RATE_LIMIT,
@@ -49,7 +52,8 @@ const contractRoutes = (): string[] => {
     const p = /^ {2}(\/\S+):\s*$/.exec(line);
     if (p?.[1] !== undefined) path = `/v1${p[1]}`;
     const m = /^ {4}(get|post|put|delete|patch):\s*$/.exec(line);
-    if (m?.[1] !== undefined && path.startsWith('/v1/imports')) out.push(`${m[1].toUpperCase()} ${path}`);
+    if (m?.[1] !== undefined && path.startsWith('/v1/imports'))
+      out.push(`${m[1].toUpperCase()} ${path}`);
   }
   return out.sort();
 };
@@ -103,10 +107,30 @@ describe('imports router: contract', () => {
   });
 
   it('[NFR-011] the scopes are create 20/h per account and 40/h per IP, writes 900/h, confirm 30/h', () => {
-    expect(IMPORT_CREATE_SUB_RATE_LIMIT).toMatchObject({ scope: 'imports-create-sub', key: 'sub', limit: 20, windowSec: 3600 });
-    expect(IMPORT_CREATE_IP_RATE_LIMIT).toMatchObject({ scope: 'imports-create-ip', key: 'ip', limit: 40, windowSec: 3600 });
-    expect(IMPORT_WRITE_RATE_LIMIT).toMatchObject({ scope: 'imports-write-sub', key: 'sub', limit: 900, windowSec: 3600 });
-    expect(IMPORT_CONFIRM_RATE_LIMIT).toMatchObject({ scope: 'imports-confirm-sub', key: 'sub', limit: 30, windowSec: 3600 });
+    expect(IMPORT_CREATE_SUB_RATE_LIMIT).toMatchObject({
+      scope: 'imports-create-sub',
+      key: 'sub',
+      limit: 20,
+      windowSec: 3600,
+    });
+    expect(IMPORT_CREATE_IP_RATE_LIMIT).toMatchObject({
+      scope: 'imports-create-ip',
+      key: 'ip',
+      limit: 40,
+      windowSec: 3600,
+    });
+    expect(IMPORT_WRITE_RATE_LIMIT).toMatchObject({
+      scope: 'imports-write-sub',
+      key: 'sub',
+      limit: 900,
+      windowSec: 3600,
+    });
+    expect(IMPORT_CONFIRM_RATE_LIMIT).toMatchObject({
+      scope: 'imports-confirm-sub',
+      key: 'sub',
+      limit: 30,
+      windowSec: 3600,
+    });
   });
 
   it('[NFR-029] registerImportRoutes is an explicit, repeatable registration with the marker', () => {
@@ -118,7 +142,10 @@ describe('imports router: contract', () => {
 describe('imports router: guards', () => {
   it('[NFR-010] a request without the JWT authorizer context is 401', async () => {
     const res = asStructured(
-      await handler(publicEvent({ method: 'GET', path: '/v1/imports' }) as never, lambdaContext() as never),
+      await handler(
+        publicEvent({ method: 'GET', path: '/v1/imports' }) as never,
+        lambdaContext() as never,
+      ),
     );
     expect(res.statusCode).toBe(401);
   });
@@ -144,6 +171,9 @@ describe('imports router: guards', () => {
 
   it('[NFR-014] every response is JSON and never cached', async () => {
     const res = await call('GET', `/v1/imports/${IMPORT}`);
-    expect(res.headers).toMatchObject({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+    expect(res.headers).toMatchObject({
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+    });
   });
 });

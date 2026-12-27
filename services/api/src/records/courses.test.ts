@@ -178,7 +178,10 @@ describe('create (005-A + 005-K)', () => {
     });
     expect(stored).not.toHaveProperty('doseSeriesId');
     expect(record.linkedReminders).toEqual([]);
-    expect(record).toMatchObject({ doseSeries: 'deferred', origin: { type: 'ai-import', sourcePage: 2 } });
+    expect(record).toMatchObject({
+      doseSeries: 'deferred',
+      origin: { type: 'ai-import', sourcePage: 2 },
+    });
   });
 
   it('[FR-070] writes the record (date = start, last day) then the dose series with its current dose', async () => {

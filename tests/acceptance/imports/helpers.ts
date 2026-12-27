@@ -93,7 +93,12 @@ export const CHIP_LUNA = '250269800000001';
 /** A chip that matches no fixture (used to give Rex a stored chip that differs from every passport). */
 export const CHIP_OTHER = '250269800000555';
 
-export const TERMINAL: readonly string[] = ['ready_for_review', 'partially_completed', 'failed', 'confirmed'];
+export const TERMINAL: readonly string[] = [
+  'ready_for_review',
+  'partially_completed',
+  'failed',
+  'confirmed',
+];
 
 // ---------------------------------------------------------------------------------------------------------
 // Wire types the suites read beyond the shared schemas
@@ -269,7 +274,8 @@ export async function readDisc2(
       ConsistentRead: true,
     }),
   );
-  const consents = out.Item?.consents as { disc2?: { seq?: number; acceptedAt?: string } } | undefined;
+  const consents = out.Item?.consents as
+    { disc2?: { seq?: number; acceptedAt?: string } } | undefined;
   return consents?.disc2;
 }
 
@@ -282,7 +288,11 @@ export const TIMINGS_FILE_007 = fileURLToPath(
   new URL('../../../.tmp/acceptance-007-timings.jsonl', import.meta.url),
 );
 
-export function recordTiming007(kind: string, ms: number, extra: Record<string, unknown> = {}): void {
+export function recordTiming007(
+  kind: string,
+  ms: number,
+  extra: Record<string, unknown> = {},
+): void {
   try {
     mkdirSync(dirname(TIMINGS_FILE_007), { recursive: true });
     appendFileSync(
@@ -299,7 +309,8 @@ export function recordTiming007(kind: string, ms: number, extra: Record<string, 
 // Imports API
 // ---------------------------------------------------------------------------------------------------------
 
-export const importPath = (importId: string, suffix = ''): string => `/v1/imports/${importId}${suffix}`;
+export const importPath = (importId: string, suffix = ''): string =>
+  `/v1/imports/${importId}${suffix}`;
 
 let lastCreateAt = 0;
 
@@ -346,7 +357,8 @@ export const getReview = (s: PetsSuite, importId: string): Promise<Res<ImportRev
 
 export async function mustReview(s: PetsSuite, importId: string): Promise<ImportReview> {
   const res = await getReview(s, importId);
-  if (res.status !== 200) throw new Error(`Review answered ${res.status}: ${JSON.stringify(res.body)}`);
+  if (res.status !== 200)
+    throw new Error(`Review answered ${res.status}: ${JSON.stringify(res.body)}`);
   return res.body;
 }
 
@@ -489,7 +501,9 @@ export async function startImport(
         mime: f.mime,
         sizeBytes: f.bytes.length,
         label: f.name.slice(0, 120),
-        ...(typeof input.estimatedPages?.[i] === 'number' && { estimatedPages: input.estimatedPages[i] }),
+        ...(typeof input.estimatedPages?.[i] === 'number' && {
+          estimatedPages: input.estimatedPages[i],
+        }),
       })),
     }),
     ...(input.vaultDocIds !== undefined && { vaultDocIds: input.vaultDocIds }),
@@ -567,7 +581,12 @@ export async function runImport(
   label: string,
 ): Promise<Processed> {
   const started = await startImport(suite, input);
-  const view = await pollImport(suite.s, started.importId, isTerminal, `${label} reaches a terminal status`);
+  const view = await pollImport(
+    suite.s,
+    started.importId,
+    isTerminal,
+    `${label} reaches a terminal status`,
+  );
   const ms = Date.now() - started.submittedAtMs;
   recordTiming007(`SC-007 ${label}`, ms, {
     status: view.status,
@@ -587,13 +606,20 @@ export const proposalsOf = (
   groupId?: string,
 ): ProposalView[] =>
   review.proposals.filter(
-    (p) => (recordType === undefined || p.recordType === recordType) && (groupId === undefined || p.groupId === groupId),
+    (p) =>
+      (recordType === undefined || p.recordType === recordType) &&
+      (groupId === undefined || p.groupId === groupId),
   );
 
-export const valueOf = (p: ProposalView, field: string): string | undefined => p.fields[field]?.value;
+export const valueOf = (p: ProposalView, field: string): string | undefined =>
+  p.fields[field]?.value;
 
 /** The only proposal of a type (fails the test when there are none or several). */
-export function oneProposal(review: ImportReview, recordType: string, groupId?: string): ProposalView {
+export function oneProposal(
+  review: ImportReview,
+  recordType: string,
+  groupId?: string,
+): ProposalView {
   const found = proposalsOf(review, recordType, groupId);
   if (found.length !== 1)
     throw new Error(`Expected one ${recordType} proposal, found ${found.length}`);
@@ -900,23 +926,50 @@ export const SES_SEND_EVENTS = ['EmailSent', 'MailSent', 'SesSend', 'ImportEmail
 export async function s3Lifecycle(
   rt: IdentityRuntime,
   bucket: string,
-): Promise<{ ID?: string; Status?: string; Filter?: { Prefix?: string }; Prefix?: string; Expiration?: { Days?: number } }[]> {
+): Promise<
+  {
+    ID?: string;
+    Status?: string;
+    Filter?: { Prefix?: string };
+    Prefix?: string;
+    Expiration?: { Days?: number };
+  }[]
+> {
   try {
     const { stdout } = await execFileAsync(
       'aws',
-      ['s3api', 'get-bucket-lifecycle-configuration', '--bucket', bucket, '--region', rt.region, '--output', 'json'],
+      [
+        's3api',
+        'get-bucket-lifecycle-configuration',
+        '--bucket',
+        bucket,
+        '--region',
+        rt.region,
+        '--output',
+        'json',
+      ],
       { maxBuffer: 5_000_000, shell: process.platform === 'win32' },
     );
     return (JSON.parse(stdout) as { Rules?: never[] }).Rules ?? [];
   } catch (e) {
-    if (`${(e as Error).message}${(e as { stderr?: string }).stderr ?? ''}`.includes('NoSuchLifecycleConfiguration')) return [];
+    if (
+      `${(e as Error).message}${(e as { stderr?: string }).stderr ?? ''}`.includes(
+        'NoSuchLifecycleConfiguration',
+      )
+    )
+      return [];
     throw e;
   }
 }
 
 /** The local date (owner zone) of an instant. */
 export const localDateOf = (iso: string, zone = ZONE): string =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(iso));
 
 /** A second session of the same user (another device): a new sign-in, other tokens, same account. */
 export async function secondSession(s: PetsSuite): Promise<PetsSuite> {

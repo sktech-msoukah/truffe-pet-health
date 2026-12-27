@@ -21,7 +21,9 @@ describe('[NFR-027] extractor registry', () => {
   it('[NFR-016] [SEC-007-02] ENV_NAME cannot override APP_ENV: prod still refuses fake', () => {
     registerExtractors();
     expect(() => getExtractor('fake', { APP_ENV: 'prod', ENV_NAME: 'dev' })).toThrow(/prod/);
-    expect(getExtractor('fake', { APP_ENV: 'dev', ENV_NAME: 'prod' })).toBeInstanceOf(FakePageExtractor);
+    expect(getExtractor('fake', { APP_ENV: 'dev', ENV_NAME: 'prod' })).toBeInstanceOf(
+      FakePageExtractor,
+    );
   });
   it('refuses a processor that is not registered', () => {
     registerExtractors();

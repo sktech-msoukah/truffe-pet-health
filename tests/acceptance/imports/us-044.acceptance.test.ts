@@ -77,7 +77,10 @@ describe.skipIf(!enabled)('US-044 acceptance (dev, fake extractor)', { timeout: 
         headers: { 'idempotency-key': `acc7-${fresh.runId}-pet-0001` },
       });
       expect(petRes.status).toBe(201);
-      const body: CreateInput = { target: { kind: 'pet', petId: petRes.body.pet.petId }, files: [{ mime: 'image/png', sizeBytes: 1000 }] };
+      const body: CreateInput = {
+        target: { kind: 'pet', petId: petRes.body.pet.petId },
+        files: [{ mime: 'image/png', sizeBytes: 1000 }],
+      };
       const refused = await createImport(fresh, body);
       expect(refused.status, JSON.stringify(refused.body)).toBe(409);
       expect(refused.body.code).toBe('ACKNOWLEDGEMENT_REQUIRED');
@@ -115,7 +118,11 @@ describe.skipIf(!enabled)('US-044 acceptance (dev, fake extractor)', { timeout: 
         fixture('rabies-no-valid-until.png'),
         fixture('prescription-2p.pdf'),
       ];
-      const started = await startImport(suite, { target: target(), files, estimatedPages: [1, 1, 1, 1, 2] });
+      const started = await startImport(suite, {
+        target: target(),
+        files,
+        estimatedPages: [1, 1, 1, 1, 2],
+      });
       expect(started.created.import.status).toBe('draft');
       expect(started.created.uploads).toHaveLength(5);
       expect(started.created.import.deletesOn).toBeDefined();
@@ -124,7 +131,12 @@ describe.skipIf(!enabled)('US-044 acceptance (dev, fake extractor)', { timeout: 
       const states = new Set(['uploading', 'checking', 'queued', 'processing', 'done', 'failed']);
       expect(started.submitted.files.every((f) => states.has(f.status))).toBe(true);
       // The user can leave: nothing is needed from the client, the import ends by itself.
-      const view = await pollImport(s, started.importId, isTerminal, 'five files reach a terminal status');
+      const view = await pollImport(
+        s,
+        started.importId,
+        isTerminal,
+        'five files reach a terminal status',
+      );
       expect(view.status, JSON.stringify(view)).toBe('ready_for_review');
       expect(view.files.map((f) => f.status)).toEqual(['done', 'done', 'done', 'done', 'done']);
       expect(view.processor).toBe('fake');
@@ -161,7 +173,12 @@ describe.skipIf(!enabled)('US-044 acceptance (dev, fake extractor)', { timeout: 
       const skipped = await pollUntil(
         'ImportEmailSkipped log',
         async () => {
-          const events = await logEvents(s.rt, fn, ['ImportEmailSkipped', uploaded?.importId ?? ''], notifiedSince - 60_000);
+          const events = await logEvents(
+            s.rt,
+            fn,
+            ['ImportEmailSkipped', uploaded?.importId ?? ''],
+            notifiedSince - 60_000,
+          );
           return events.length > 0 ? events : undefined;
         },
         90_000,
@@ -221,11 +238,35 @@ describe.skipIf(!enabled)('US-044 acceptance (dev, fake extractor)', { timeout: 
       const tr = docTracker(s);
       const a = fixture('passport-legacy-identification.png');
       const b = fixture('passport-legacy-rabies.png');
-      const docA = await uploadOne(s, { bytes: a.bytes, mime: a.mime, title: 'US-044 vault A', docType: 'other', petIds: [rexId] }, tr);
-      const docB = await uploadOne(s, { bytes: b.bytes, mime: b.mime, title: 'US-044 vault B', docType: 'other', petIds: [rexId] }, tr);
+      const docA = await uploadOne(
+        s,
+        {
+          bytes: a.bytes,
+          mime: a.mime,
+          title: 'US-044 vault A',
+          docType: 'other',
+          petIds: [rexId],
+        },
+        tr,
+      );
+      const docB = await uploadOne(
+        s,
+        {
+          bytes: b.bytes,
+          mime: b.mime,
+          title: 'US-044 vault B',
+          docType: 'other',
+          petIds: [rexId],
+        },
+        tr,
+      );
       try {
         expect([docA.final.status, docB.final.status]).toEqual(['available', 'available']);
-        const done = await runImport(suite, { target: target(), vaultDocIds: [docA.docId, docB.docId] }, 'vault sources');
+        const done = await runImport(
+          suite,
+          { target: target(), vaultDocIds: [docA.docId, docB.docId] },
+          'vault sources',
+        );
         expect(done.created.uploads).toEqual([]); // nothing to upload
         expect(done.view.status).toBe('ready_for_review');
         expect(done.view.files.map((f) => f.source)).toEqual(['vault', 'vault']);
@@ -319,5 +360,7 @@ describe.skipIf(!enabled)('US-044 acceptance (dev, fake extractor)', { timeout: 
 });
 
 function recordNote(kind: string, ms: number): void {
-  console.info(`[T036] ${kind}: ${Math.round(ms / 1000)} s (budget ${IMPORT_POLL_TIMEOUT_MS / 1000} s), reference chip ${CHIP_MIMOSA.slice(-3)}`);
+  console.info(
+    `[T036] ${kind}: ${Math.round(ms / 1000)} s (budget ${IMPORT_POLL_TIMEOUT_MS / 1000} s), reference chip ${CHIP_MIMOSA.slice(-3)}`,
+  );
 }

@@ -41,7 +41,11 @@ const mismatchGroup = () =>
     identity: { number: '250269800000901' },
     matchedPetId: PET2,
     assignment: undefined,
-    mismatch: { targetNumber: '250269800000678', documentNumber: '250269800000901', otherPetId: PET2 },
+    mismatch: {
+      targetNumber: '250269800000678',
+      documentNumber: '250269800000901',
+      otherPetId: PET2,
+    },
   });
 const pet2 = () => petMeta({ PK: `PET#${PET2}`, name: 'Max' });
 const rec = (over: Record<string, unknown> = {}) => ({
@@ -70,11 +74,13 @@ beforeEach(() => {
   ddb.reset();
   setupRouterTest();
   serve(ddb, base());
-  ddb.on(UpdateCommand).callsFake((input: { Key: { PK: string } }) =>
-    input.Key.PK.startsWith('IMPORT#')
-      ? { Attributes: { ...metaItem({ groups: [], version: 5 }), keepOriginals: false } }
-      : { Attributes: { count: 1 } },
-  );
+  ddb
+    .on(UpdateCommand)
+    .callsFake((input: { Key: { PK: string } }) =>
+      input.Key.PK.startsWith('IMPORT#')
+        ? { Attributes: { ...metaItem({ groups: [], version: 5 }), keepOriginals: false } }
+        : { Attributes: { count: 1 } },
+    );
 });
 afterEach(() => {
   expectAllCommandsSafe(ddb);
@@ -94,11 +100,15 @@ describe('PATCH /v1/imports/{importId}', () => {
     expect(Object.values(u.ExpressionAttributeValues)).toContain('partially_completed');
   });
 
-  it('[FR-132] assigning a group to another pet checks that pet is the caller\'s and active, and stores the assignment without a label', async () => {
-    const res = await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }] });
+  it("[FR-132] assigning a group to another pet checks that pet is the caller's and active, and stores the assignment without a label", async () => {
+    const res = await patch({
+      groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }],
+    });
     expect(res.statusCode).toBe(200);
     const u = nonRateUpdates(ddb).find((x) => x.Key.SK === 'META') as any;
-    const groups = Object.values(u.ExpressionAttributeValues).find((v) => Array.isArray(v)) as any[];
+    const groups = Object.values(u.ExpressionAttributeValues).find((v) =>
+      Array.isArray(v),
+    ) as any[];
     expect(groups[0]).toMatchObject({ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } });
     expect(groups[0].label).toBeUndefined();
   });
@@ -119,45 +129,65 @@ describe('PATCH /v1/imports/{importId}', () => {
   it('[FR-141] CR-007-22: an owner assignment is marked assignedBy owner', async () => {
     await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }] });
     const u = nonRateUpdates(ddb).find((x) => x.Key.SK === 'META') as any;
-    const groups = Object.values(u.ExpressionAttributeValues).find((v) => Array.isArray(v)) as any[];
+    const groups = Object.values(u.ExpressionAttributeValues).find((v) =>
+      Array.isArray(v),
+    ) as any[];
     expect(groups[0]).toMatchObject({ groupId: 'g1', assignedBy: 'owner' });
   });
 
   it('[FR-141] CR-007-24: a written proposal of a reassigned group is left alone (its decision is final)', async () => {
-    serve(ddb, base({}, [
-      proposalItem({
-        SK: `PROP#g1#rabies_vaccination#${PROP1}`,
-        decision: 'accepted',
-        confirmState: 'done',
-        createdRecordId: 'REC1',
-        version: 3,
-        duplicateOf: { recordId: 'old', category: 'vaccination', date: '2026-03-01' },
-      }),
-    ]));
-    ddb.on(UpdateCommand).callsFake((input: { Key: { PK: string } }) =>
-      input.Key.PK.startsWith('IMPORT#') ? { Attributes: metaItem({ version: 5 }) } : { Attributes: { count: 1 } },
+    serve(
+      ddb,
+      base({}, [
+        proposalItem({
+          SK: `PROP#g1#rabies_vaccination#${PROP1}`,
+          decision: 'accepted',
+          confirmState: 'done',
+          createdRecordId: 'REC1',
+          version: 3,
+          duplicateOf: { recordId: 'old', category: 'vaccination', date: '2026-03-01' },
+        }),
+      ]),
     );
+    ddb
+      .on(UpdateCommand)
+      .callsFake((input: { Key: { PK: string } }) =>
+        input.Key.PK.startsWith('IMPORT#')
+          ? { Attributes: metaItem({ version: 5 }) }
+          : { Attributes: { count: 1 } },
+      );
     await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'new_pet' } }] });
     expect(nonRateUpdates(ddb).some((x) => String(x.Key.SK).startsWith('PROP#g1#'))).toBe(false);
   });
 
   it('[FR-141] a group moved to a new pet loses the duplicate it had (a decided proposal returns to undecided)', async () => {
-    serve(ddb, base({}, [
-      proposalItem({
-        SK: `PROP#g1#rabies_vaccination#${PROP1}`,
-        decision: 'accepted',
-        version: 3,
-        duplicateOf: { recordId: 'old', category: 'vaccination', date: '2026-03-01' },
-        duplicateAction: 'skip',
-      }),
-    ]));
-    ddb.on(UpdateCommand).callsFake((input: { Key: { PK: string } }) =>
-      input.Key.PK.startsWith('IMPORT#') ? { Attributes: metaItem({ version: 5 }) } : { Attributes: { count: 1 } },
+    serve(
+      ddb,
+      base({}, [
+        proposalItem({
+          SK: `PROP#g1#rabies_vaccination#${PROP1}`,
+          decision: 'accepted',
+          version: 3,
+          duplicateOf: { recordId: 'old', category: 'vaccination', date: '2026-03-01' },
+          duplicateAction: 'skip',
+        }),
+      ]),
     );
+    ddb
+      .on(UpdateCommand)
+      .callsFake((input: { Key: { PK: string } }) =>
+        input.Key.PK.startsWith('IMPORT#')
+          ? { Attributes: metaItem({ version: 5 }) }
+          : { Attributes: { count: 1 } },
+      );
     await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'new_pet' } }] });
-    const u = nonRateUpdates(ddb).find((x) => x.Key.SK === `PROP#g1#rabies_vaccination#${PROP1}`) as any;
+    const u = nonRateUpdates(ddb).find(
+      (x) => x.Key.SK === `PROP#g1#rabies_vaccination#${PROP1}`,
+    ) as any;
     expect(u.UpdateExpression).toMatch(/REMOVE/);
-    expect(Object.values(u.ExpressionAttributeNames)).toEqual(expect.arrayContaining(['duplicateOf', 'duplicateAction', 'decidedAt']));
+    expect(Object.values(u.ExpressionAttributeNames)).toEqual(
+      expect.arrayContaining(['duplicateOf', 'duplicateAction', 'decidedAt']),
+    );
     expect(Object.values(u.ExpressionAttributeValues)).toContain('undecided');
     expect(u.ExpressionAttributeValues[':v']).toBe(3);
   });
@@ -166,7 +196,10 @@ describe('PATCH /v1/imports/{importId}', () => {
     await patch({ groups: [{ groupId: 'g2', resolution: 'assign_other' }] });
     let u = nonRateUpdates(ddb).find((x) => x.Key.SK === 'META') as any;
     let groups = Object.values(u.ExpressionAttributeValues).find((v) => Array.isArray(v)) as any[];
-    expect(groups[1]).toMatchObject({ assignment: { kind: 'pet', petId: PET2 }, mismatch: { resolution: 'assign_other' } });
+    expect(groups[1]).toMatchObject({
+      assignment: { kind: 'pet', petId: PET2 },
+      mismatch: { resolution: 'assign_other' },
+    });
 
     ddb.resetHistory();
     await patch({ groups: [{ groupId: 'g2', resolution: 'new_pet' }] });
@@ -190,21 +223,46 @@ describe('PATCH /v1/imports/{importId}', () => {
     });
     expect(res.statusCode).toBe(400);
     const issues = (bodyOf(res) as any).details.issues;
-    expect(issues).toContainEqual({ path: ['body', 'groups', 0, 'resolution'], code: 'no_mismatch' });
-    expect(issues).toContainEqual({ path: ['body', 'groups', 1, 'groupId'], code: 'unknown_group' });
+    expect(issues).toContainEqual({
+      path: ['body', 'groups', 0, 'resolution'],
+      code: 'no_mismatch',
+    });
+    expect(issues).toContainEqual({
+      path: ['body', 'groups', 1, 'groupId'],
+      code: 'unknown_group',
+    });
     expect(nonRateUpdates(ddb)).toHaveLength(0);
   });
 
-  it('[NFR-010] assigning a group to another user\'s pet is 404; to a pet that is not active is 409', async () => {
-    serve(ddb, base().map((i) => (i.PK === `PET#${PET2}` && i.SK === 'META' ? petMeta({ PK: `PET#${PET2}`, ownerId: OTHER_SUB }) : i)));
-    expect((await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }] })).statusCode).toBe(404);
-    serve(ddb, base().map((i) => (i.PK === `PET#${PET2}` && i.SK === 'META' ? petMeta({ PK: `PET#${PET2}`, status: 'deceased' }) : i)));
-    const res = await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }] });
+  it("[NFR-010] assigning a group to another user's pet is 404; to a pet that is not active is 409", async () => {
+    serve(
+      ddb,
+      base().map((i) =>
+        i.PK === `PET#${PET2}` && i.SK === 'META'
+          ? petMeta({ PK: `PET#${PET2}`, ownerId: OTHER_SUB })
+          : i,
+      ),
+    );
+    expect(
+      (await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }] }))
+        .statusCode,
+    ).toBe(404);
+    serve(
+      ddb,
+      base().map((i) =>
+        i.PK === `PET#${PET2}` && i.SK === 'META'
+          ? petMeta({ PK: `PET#${PET2}`, status: 'deceased' })
+          : i,
+      ),
+    );
+    const res = await patch({
+      groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }],
+    });
     expect(res.statusCode).toBe(409);
     expect(bodyOf(res)).toMatchObject({ details: { reason: 'pet_not_active' } });
   });
 
-  it('[NFR-010] another user\'s import is 404', async () => {
+  it("[NFR-010] another user's import is 404", async () => {
     serve(ddb, base({ ownerId: OTHER_SUB }));
     expect((await patch({ keepOriginals: false })).statusCode).toBe(404);
   });
@@ -212,7 +270,10 @@ describe('PATCH /v1/imports/{importId}', () => {
   it('[FR-144] a stale If-Match is 409 VERSION_CONFLICT with the current view; nothing is written', async () => {
     const res = await patch({ keepOriginals: false }, ifMatch(3));
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'VERSION_CONFLICT', details: { current: { importId: IMPORT, version: 4 } } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'VERSION_CONFLICT',
+      details: { current: { importId: IMPORT, version: 4 } },
+    });
     expect(nonRateUpdates(ddb)).toHaveLength(0);
   });
 
@@ -229,7 +290,10 @@ describe('PATCH /v1/imports/{importId}', () => {
   it('[FR-144] If-Match is required (400 on the header) and an empty patch is refused', async () => {
     const res = await patch({ keepOriginals: false }, {});
     expect(res.statusCode).toBe(400);
-    expect((bodyOf(res) as any).details.issues).toContainEqual({ path: ['header', 'If-Match'], code: 'required' });
+    expect((bodyOf(res) as any).details.issues).toContainEqual({
+      path: ['header', 'If-Match'],
+      code: 'required',
+    });
     expect((await patch({})).statusCode).toBe(400);
   });
 
@@ -249,7 +313,9 @@ describe('PATCH /v1/imports/{importId}', () => {
 
   it('[NFR-011] writes consume the imports-write-sub scope', async () => {
     await patch({ keepOriginals: true });
-    const scopes = ddb.commandCalls(UpdateCommand).map((c) => (c.args[0].input.Key as any).PK as string);
+    const scopes = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.some((s) => s.includes('imports-write-sub'))).toBe(true);
   });
 });

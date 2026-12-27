@@ -68,7 +68,8 @@ async function invokeContinuation(importId: string, continuation: number): Promi
       await invokeImportWorker({ importId, continuation });
       return true;
     } catch {
-      if (attempt < 3) await (deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(200 * attempt);
+      if (attempt < 3)
+        await (deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(200 * attempt);
     }
   }
   return false;
@@ -89,9 +90,17 @@ async function recordRunSpend(
   });
 }
 
-async function finish(run: ClaimedRun, summary: FinishSummary, started: number): Promise<WorkerResult> {
+async function finish(
+  run: ClaimedRun,
+  summary: FinishSummary,
+  started: number,
+): Promise<WorkerResult> {
   const now = deps.now();
-  if (summary.outcome === 'ready_for_review' || summary.outcome === 'partially_completed' || summary.outcome === 'failed') {
+  if (
+    summary.outcome === 'ready_for_review' ||
+    summary.outcome === 'partially_completed' ||
+    summary.outcome === 'failed'
+  ) {
     await notifyImportFinished(
       {
         sub: run.sub,
@@ -154,7 +163,11 @@ export async function handler(event: unknown, context?: LambdaContext): Promise<
           importId: run.importId,
           errorName: error instanceof Error ? error.name : 'UnknownError',
         });
-        return finish(run, await finaliseFailed(run, 'all_files_failed', { now: deps.now }), started);
+        return finish(
+          run,
+          await finaliseFailed(run, 'all_files_failed', { now: deps.now }),
+          started,
+        );
       }
     }
 
@@ -191,7 +204,14 @@ export async function handler(event: unknown, context?: LambdaContext): Promise<
     if (summary.stopped === 'time' && run.continuation < MAX_CONTINUATIONS) {
       const next = run.continuation + 1;
       // Release the lease and bump the continuation BEFORE invoking, so a late retry of this run cannot claim (D4).
-      if (!(await releaseForContinuation({ importId: run.importId, requestId, nextContinuation: next, now: deps.now() }))) {
+      if (
+        !(await releaseForContinuation({
+          importId: run.importId,
+          requestId,
+          nextContinuation: next,
+          now: deps.now(),
+        }))
+      ) {
         return { outcome: 'stopped', reason: 'lost' };
       }
       if (!(await invokeContinuation(run.importId, next))) {
@@ -208,9 +228,10 @@ export async function handler(event: unknown, context?: LambdaContext): Promise<
     logger.error('ImportWorkerFailed', {
       ...eventIds,
       errorName: typeof e.name === 'string' ? e.name : 'Error',
-      ...(typeof e.$metadata?.httpStatusCode === 'number' && { httpStatusCode: e.$metadata.httpStatusCode }),
+      ...(typeof e.$metadata?.httpStatusCode === 'number' && {
+        httpStatusCode: e.$metadata.httpStatusCode,
+      }),
     });
     throw new Error('import worker failed');
   }
 }
-

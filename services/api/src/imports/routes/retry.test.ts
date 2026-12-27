@@ -37,7 +37,15 @@ const page = (n: number, outcome: string) => ({
   attempts: 4,
 });
 const failedMeta = (over: Record<string, unknown> = {}) =>
-  metaItem({ status: 'failed', reason: 'all_files_failed', quotaReleased: true, quotaCommitted: undefined, lastProgressAt: FRESH, version: 6, ...over });
+  metaItem({
+    status: 'failed',
+    reason: 'all_files_failed',
+    quotaReleased: true,
+    quotaCommitted: undefined,
+    lastProgressAt: FRESH,
+    version: 6,
+    ...over,
+  });
 
 let store: Map<string, any>;
 let invoker: ReturnType<typeof vi.fn>;
@@ -52,7 +60,12 @@ const world = (meta: Record<string, unknown>, extra: Record<string, unknown>[] =
     ...extra,
   ]);
   ddb.on(TransactWriteCommand).callsFake(() => {
-    store.set(`IMPORT#${IMPORT}|META`, { ...store.get(`IMPORT#${IMPORT}|META`), status: 'queued', version: 7, lastProgressAt: FRESH });
+    store.set(`IMPORT#${IMPORT}|META`, {
+      ...store.get(`IMPORT#${IMPORT}|META`),
+      status: 'queued',
+      version: 7,
+      lastProgressAt: FRESH,
+    });
     return {};
   });
 };
@@ -70,7 +83,14 @@ afterEach(() => {
 describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01, CR-007-14)', () => {
   const stuck = (over: Record<string, unknown> = {}) =>
     world(
-      metaItem({ status: 'processing', filesPending: 1, lastProgressAt: '2026-12-26T08:00:00.000Z', quotaCommitted: undefined, version: 6, ...over }),
+      metaItem({
+        status: 'processing',
+        filesPending: 1,
+        lastProgressAt: '2026-12-26T08:00:00.000Z',
+        quotaCommitted: undefined,
+        version: 6,
+        ...over,
+      }),
       [fileItem({ SK: `FILE#${FILE1}`, status: 'checking', reason: undefined })],
     );
 
@@ -79,10 +99,14 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
     store.set(`IMPORT#${IMPORT}|FILE#${FILE1}`, fileItem({ status: 'checking' }));
     const res = await retry();
     expect(res.statusCode).toBe(200);
-    const txs = ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems as any[]);
+    const txs = ddb
+      .commandCalls(TransactWriteCommand)
+      .map((c) => c.args[0].input.TransactItems as any[]);
     expect(txs).toHaveLength(2);
     expect(txs[1]).toHaveLength(2);
-    expect(txs[1]![0].Update.ExpressionAttributeValues).toMatchObject({ ':reason': 'upload_missing' });
+    expect(txs[1]![0].Update.ExpressionAttributeValues).toMatchObject({
+      ':reason': 'upload_missing',
+    });
     expect(txs[1]![1].Update.ExpressionAttributeValues[':minusOne']).toBe(-1);
   });
 
@@ -100,7 +124,12 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
     ddb.on(TransactWriteCommand).callsFake(() => {
       n += 1;
       if (n === 2) throw canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]);
-      store.set(`IMPORT#${IMPORT}|META`, { ...store.get(`IMPORT#${IMPORT}|META`), status: 'queued', version: 7, lastProgressAt: FRESH });
+      store.set(`IMPORT#${IMPORT}|META`, {
+        ...store.get(`IMPORT#${IMPORT}|META`),
+        status: 'queued',
+        version: 7,
+        lastProgressAt: FRESH,
+      });
       return {};
     });
     expect((await retry()).statusCode).toBe(200);
@@ -108,7 +137,10 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
 
   it('[FR-133] CR-007-19: the stale-file transaction only takes a checking file whose claim is older than 150 s', async () => {
     stuck();
-    store.set(`IMPORT#${IMPORT}|FILE#${FILE1}`, fileItem({ status: 'checking', checkingAt: '2026-12-26T08:59:30.000Z' }));
+    store.set(
+      `IMPORT#${IMPORT}|FILE#${FILE1}`,
+      fileItem({ status: 'checking', checkingAt: '2026-12-26T08:59:30.000Z' }),
+    );
     await retry();
     const tx = ddb.commandCalls(TransactWriteCommand)[1]!.args[0].input.TransactItems as any[];
     expect(tx[0].Update.ConditionExpression).toContain('#checkingAt < :stale');
@@ -116,7 +148,9 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
   });
 
   it('[FR-133] CR-007-21: a resend after a retry that died after the status change finishes the stale files and triggers the worker', async () => {
-    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, filesPending: 0 }));
+    world(
+      failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, filesPending: 0 }),
+    );
     const res = await retry();
     expect(res.statusCode).toBe(200);
     expect(invoker).toHaveBeenCalledTimes(1);
@@ -124,7 +158,9 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
   });
 
   it('[FR-133] CR-007-27: a resend while queued and not triggered redoes the failed-page reset and the file requeue', async () => {
-    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, filesPending: 0 }));
+    world(
+      failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, filesPending: 0 }),
+    );
     await retry();
     const ups = nonRateUpdates(ddb);
     expect(ups.some((u) => u.Key.SK === `PAGE#${FILE1}#001`)).toBe(true);
@@ -133,7 +169,14 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
   });
 
   it('[FR-133] CR-007-27: a resend while a run is active (triggeredAt set) touches no page', async () => {
-    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, triggeredAt: FRESH }));
+    world(
+      failedMeta({
+        status: 'queued',
+        lastProgressAt: FRESH,
+        reason: undefined,
+        triggeredAt: FRESH,
+      }),
+    );
     await retry();
     expect(nonRateUpdates(ddb).some((u) => String(u.Key.SK).startsWith('PAGE#'))).toBe(false);
   });
@@ -154,7 +197,12 @@ describe('POST /v1/imports/{importId}/retry', () => {
     expect(bodyOf(res)).toMatchObject({ status: 'queued', version: 7 });
     const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems as any[];
     expect(tx).toHaveLength(2);
-    expect(tx[0].Update.ExpressionAttributeValues).toMatchObject({ ':queued': 'queued', ':from': 'failed', ':v': 6, ':month': '2026-12' });
+    expect(tx[0].Update.ExpressionAttributeValues).toMatchObject({
+      ':queued': 'queued',
+      ':from': 'failed',
+      ':v': 6,
+      ':month': '2026-12',
+    });
     expect(tx[1].Update.ExpressionAttributeValues[':limit']).toBe(20);
     const ups = nonRateUpdates(ddb);
     const resets = ups.filter((u) => String(u.Key.SK).startsWith('PAGE#'));
@@ -179,14 +227,34 @@ describe('POST /v1/imports/{importId}/retry', () => {
       ['an edit', [proposalItem({ edited: { batch: 'X' } })], {}],
       ['an acknowledgement', [proposalItem({ acknowledged: ['batch'] })], {}],
       ['a duplicateAction patch', [proposalItem({ version: 2, duplicateAction: 'merge' })], {}],
-      ['a group assigned by the owner (even to the matched pet)', [proposalItem()], { groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET_ID }, matchedPetId: PET_ID, assignedBy: 'owner' }] }],
-      ['a resolved mismatch', [proposalItem()], { groups: [{ groupId: 'g1', mismatch: { resolution: 'new_pet' } }] }],
+      [
+        'a group assigned by the owner (even to the matched pet)',
+        [proposalItem()],
+        {
+          groups: [
+            {
+              groupId: 'g1',
+              assignment: { kind: 'pet', petId: PET_ID },
+              matchedPetId: PET_ID,
+              assignedBy: 'owner',
+            },
+          ],
+        },
+      ],
+      [
+        'a resolved mismatch',
+        [proposalItem()],
+        { groups: [{ groupId: 'g1', mismatch: { resolution: 'new_pet' } }] },
+      ],
     ];
     for (const [, props, metaOver] of cases) {
       world(metaItem({ status: 'partially_completed', lastProgressAt: FRESH, ...metaOver }), props);
       const res = await retry();
       expect(res.statusCode).toBe(409);
-      expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'review_in_progress' } });
+      expect(bodyOf(res)).toMatchObject({
+        code: 'RESOURCE_READ_ONLY',
+        details: { reason: 'review_in_progress' },
+      });
     }
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
     expect(nonRateUpdates(ddb)).toHaveLength(0);
@@ -198,7 +266,13 @@ describe('POST /v1/imports/{importId}/retry', () => {
       metaItem({
         status: 'partially_completed',
         lastProgressAt: FRESH,
-        groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET_ID }, matchedPetId: 'MATCHEDOTHER' }],
+        groups: [
+          {
+            groupId: 'g1',
+            assignment: { kind: 'pet', petId: PET_ID },
+            matchedPetId: 'MATCHEDOTHER',
+          },
+        ],
       }),
       [proposalItem()],
     );
@@ -207,7 +281,14 @@ describe('POST /v1/imports/{importId}/retry', () => {
   });
 
   it('[FR-133] a stuck import (no progress for 20 minutes, stored processing) is retried without a second reservation', async () => {
-    world(metaItem({ status: 'processing', lastProgressAt: '2026-12-26T08:00:00.000Z', quotaCommitted: undefined, version: 6 }));
+    world(
+      metaItem({
+        status: 'processing',
+        lastProgressAt: '2026-12-26T08:00:00.000Z',
+        quotaCommitted: undefined,
+        version: 6,
+      }),
+    );
     const res = await retry();
     expect(res.statusCode).toBe(200);
     const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems as any[];
@@ -230,14 +311,24 @@ describe('POST /v1/imports/{importId}/retry', () => {
   });
 
   it('[FR-126] [NFR-011] the monthly quota reached is 409 LIMIT_REACHED monthly_imports', async () => {
-    ddb.on(TransactWriteCommand).rejects(canceled([{ code: 'None' }, { code: 'ConditionalCheckFailed', item: { importsCounted: 20 } }]));
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        canceled([
+          { code: 'None' },
+          { code: 'ConditionalCheckFailed', item: { importsCounted: 20 } },
+        ]),
+      );
     const res = await retry();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'LIMIT_REACHED', details: { limit: 'monthly_imports', max: 20 } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'LIMIT_REACHED',
+      details: { limit: 'monthly_imports', max: 20 },
+    });
     expect(invoker).not.toHaveBeenCalled();
   });
 
-  it('[NFR-010] another user\'s and a missing import are 404', async () => {
+  it("[NFR-010] another user's and a missing import are 404", async () => {
     world(failedMeta({ ownerId: OTHER_SUB }));
     expect((await retry()).statusCode).toBe(404);
     serve(ddb, [profile()]);
@@ -250,7 +341,9 @@ describe('POST /v1/imports/{importId}/retry', () => {
 
   it('[NFR-011] consumes the imports-write-sub scope', async () => {
     await retry();
-    const scopes = ddb.commandCalls(UpdateCommand).map((c) => (c.args[0].input.Key as any).PK as string);
+    const scopes = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.some((s) => s.includes('imports-write-sub'))).toBe(true);
   });
 });

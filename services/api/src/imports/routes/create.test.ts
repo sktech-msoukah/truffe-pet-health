@@ -99,7 +99,11 @@ describe('POST /v1/imports', () => {
       version: 1,
     });
     expect(items[0].Put.ConditionExpression).toBe('attribute_not_exists(PK)');
-    expect(items[1].Put.Item).toMatchObject({ SK: `FILE#${fileIdOf(0)}`, source: 'upload', status: 'uploading' });
+    expect(items[1].Put.Item).toMatchObject({
+      SK: `FILE#${fileIdOf(0)}`,
+      source: 'upload',
+      status: 'uploading',
+    });
 
     const [, opts] = h.post.mock.calls[0]!;
     expect(opts.Key).toBe(`uploads/${SUB}/imports/${importId}/${fileIdOf(0)}`);
@@ -115,7 +119,12 @@ describe('POST /v1/imports', () => {
     expect(res.statusCode).toBe(201);
     const out = bodyOf(res) as any;
     expect(out.uploads).toEqual([]);
-    expect(out.import.files[0]).toMatchObject({ source: 'vault', docId: DOC, status: 'queued', pages: 2 });
+    expect(out.import.files[0]).toMatchObject({
+      source: 'vault',
+      docId: DOC,
+      status: 'queued',
+      pages: 2,
+    });
     expect(transactItems()[0].Put.Item.filesPending).toBe(0);
     expect(h.post).not.toHaveBeenCalled();
   });
@@ -166,7 +175,10 @@ describe('POST /v1/imports', () => {
   it('[FR-123] a vault document counts in the 30 pages: 409 LIMIT_REACHED import_pages', async () => {
     serve(ddb, [profile(), petMeta(), docItem({ pages: 11 })]);
     const res = await post(
-      body({ files: [{ mime: 'application/pdf', sizeBytes: 100, estimatedPages: 20 }], vaultDocIds: [DOC] }),
+      body({
+        files: [{ mime: 'application/pdf', sizeBytes: 100, estimatedPages: 20 }],
+        vaultDocIds: [DOC],
+      }),
     );
     expect(res.statusCode).toBe(409);
     expect(bodyOf(res)).toMatchObject({
@@ -190,7 +202,7 @@ describe('POST /v1/imports', () => {
     expect(codes).toContain('unsupported_type');
   });
 
-  it('[NFR-010] another user\'s pet is 404 (no existence oracle)', async () => {
+  it("[NFR-010] another user's pet is 404 (no existence oracle)", async () => {
     serve(ddb, [profile(), petMeta({ ownerId: OTHER_SUB })]);
     const res = await post();
     expect(res.statusCode).toBe(404);
@@ -201,10 +213,13 @@ describe('POST /v1/imports', () => {
     serve(ddb, [profile(), petMeta({ status: 'deceased' })]);
     const res = await post();
     expect(res.statusCode).toBe(409);
-    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'pet_not_active' } });
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'pet_not_active' },
+    });
   });
 
-  it('[NFR-010] [FR-125] another user\'s or a missing vault document is 404', async () => {
+  it("[NFR-010] [FR-125] another user's or a missing vault document is 404", async () => {
     serve(ddb, [profile(), petMeta(), docItem({ ownerId: OTHER_SUB })]);
     const res = await post(body({ files: undefined, vaultDocIds: [DOC] }));
     expect(res.statusCode).toBe(404);
@@ -222,7 +237,13 @@ describe('POST /v1/imports', () => {
     serve(ddb, [
       profile(),
       petMeta(),
-      { PK: `USER#${SUB}`, SK: 'QUOTA#2026-12', importsCounted: 20, importsCommitted: 18, pages: 40 },
+      {
+        PK: `USER#${SUB}`,
+        SK: 'QUOTA#2026-12',
+        importsCounted: 20,
+        importsCommitted: 18,
+        pages: 40,
+      },
     ]);
     const res = await post();
     expect(res.statusCode).toBe(409);
@@ -237,9 +258,30 @@ describe('POST /v1/imports', () => {
     serve(ddb, [
       profile({ consents: {} }),
       petMeta(),
-      metaItem({ PK: `IMPORT#${importId}`, GSI1SK: `IMPORT#${CREATED_AT}#${importId}`, status: 'draft', requestHash: await hashOf(), fileCount: 2, filesPending: 1, version: 1 }),
-      fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(0)}`, status: 'uploading', declaredMime: 'image/jpeg', declaredSize: 123_456 }),
-      fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(1)}`, index: 1, status: 'checking', declaredMime: 'application/pdf', declaredSize: 5000 }),
+      metaItem({
+        PK: `IMPORT#${importId}`,
+        GSI1SK: `IMPORT#${CREATED_AT}#${importId}`,
+        status: 'draft',
+        requestHash: await hashOf(),
+        fileCount: 2,
+        filesPending: 1,
+        version: 1,
+      }),
+      fileItem({
+        PK: `IMPORT#${importId}`,
+        SK: `FILE#${fileIdOf(0)}`,
+        status: 'uploading',
+        declaredMime: 'image/jpeg',
+        declaredSize: 123_456,
+      }),
+      fileItem({
+        PK: `IMPORT#${importId}`,
+        SK: `FILE#${fileIdOf(1)}`,
+        index: 1,
+        status: 'checking',
+        declaredMime: 'application/pdf',
+        declaredSize: 5000,
+      }),
     ]);
     const res = await post();
     expect(res.statusCode).toBe(200);
@@ -255,9 +297,30 @@ describe('POST /v1/imports', () => {
     serve(ddb, [
       profile({ consents: {} }),
       petMeta(),
-      metaItem({ PK: `IMPORT#${importId}`, GSI1SK: `IMPORT#${CREATED_AT}#${importId}`, status: 'queued', requestHash: await hashOf(), fileCount: 2, filesPending: 1, version: 2 }),
-      fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(0)}`, status: 'uploading', declaredMime: 'image/jpeg', declaredSize: 123_456 }),
-      fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(1)}`, index: 1, status: 'checking', declaredMime: 'application/pdf', declaredSize: 5000 }),
+      metaItem({
+        PK: `IMPORT#${importId}`,
+        GSI1SK: `IMPORT#${CREATED_AT}#${importId}`,
+        status: 'queued',
+        requestHash: await hashOf(),
+        fileCount: 2,
+        filesPending: 1,
+        version: 2,
+      }),
+      fileItem({
+        PK: `IMPORT#${importId}`,
+        SK: `FILE#${fileIdOf(0)}`,
+        status: 'uploading',
+        declaredMime: 'image/jpeg',
+        declaredSize: 123_456,
+      }),
+      fileItem({
+        PK: `IMPORT#${importId}`,
+        SK: `FILE#${fileIdOf(1)}`,
+        index: 1,
+        status: 'checking',
+        declaredMime: 'application/pdf',
+        declaredSize: 5000,
+      }),
     ]);
     const res = await post();
     expect(res.statusCode).toBe(200);
@@ -280,10 +343,25 @@ describe('POST /v1/imports', () => {
     const store = serve(ddb, [profile(), petMeta()]);
     const hash = await hashOf();
     ddb.on(TransactWriteCommand).callsFake(() => {
-      store.set(`IMPORT#${importId}|META`, metaItem({ PK: `IMPORT#${importId}`, status: 'draft', requestHash: hash, fileCount: 2, version: 1 }));
-      store.set(`IMPORT#${importId}|FILE#${fileIdOf(0)}`, fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(0)}`, status: 'uploading' }));
+      store.set(
+        `IMPORT#${importId}|META`,
+        metaItem({
+          PK: `IMPORT#${importId}`,
+          status: 'draft',
+          requestHash: hash,
+          fileCount: 2,
+          version: 1,
+        }),
+      );
+      store.set(
+        `IMPORT#${importId}|FILE#${fileIdOf(0)}`,
+        fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(0)}`, status: 'uploading' }),
+      );
       throw canceled([
-        { code: 'ConditionalCheckFailed', item: metaItem({ PK: `IMPORT#${importId}`, requestHash: hash }) },
+        {
+          code: 'ConditionalCheckFailed',
+          item: metaItem({ PK: `IMPORT#${importId}`, requestHash: hash }),
+        },
         { code: 'None' },
         { code: 'None' },
       ]);
@@ -300,14 +378,18 @@ describe('POST /v1/imports', () => {
     const res = await post();
     expect(res.statusCode).toBe(429);
     expect(Number(res.headers?.['retry-after'])).toBeGreaterThan(0);
-    const scopes = ddb.commandCalls(UpdateCommand).map((c) => (c.args[0].input.Key as any).PK as string);
+    const scopes = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.some((s) => s.includes('imports-create-sub'))).toBe(true);
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
   it('[NFR-011] the first request consumes both create scopes (account and IP)', async () => {
     await post();
-    const scopes = ddb.commandCalls(UpdateCommand).map((c) => (c.args[0].input.Key as any).PK as string);
+    const scopes = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.filter((s) => s.includes('imports-create-sub'))).toHaveLength(1);
     expect(scopes.filter((s) => s.includes('imports-create-ip'))).toHaveLength(1);
   });
@@ -320,7 +402,10 @@ describe('POST /v1/imports', () => {
 
   it('[NFR-014] the response is JSON and never cached', async () => {
     const res = await post();
-    expect(res.headers).toMatchObject({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+    expect(res.headers).toMatchObject({
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+    });
   });
 
   it('[FR-123] control characters in a label are replaced by spaces and collapsed', async () => {

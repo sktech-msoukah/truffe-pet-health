@@ -30,11 +30,7 @@ import { editOccurrence } from '../../reminders/occurrences.ts';
 import { createSeries, getOccurrenceItem } from '../../reminders/series.ts';
 import type { PlainItem } from '../../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../../platform/ddb.ts';
-import {
-  ConflictError,
-  NotFoundError,
-  ResourceReadOnlyError,
-} from '../../platform/errors.ts';
+import { ConflictError, NotFoundError, ResourceReadOnlyError } from '../../platform/errors.ts';
 import { json, parseResponseBody } from '../../platform/http.ts';
 import { logger } from '../../platform/logger.ts';
 import { route } from '../../platform/middleware/index.ts';
@@ -42,16 +38,8 @@ import { validationFailed } from '../../platform/middleware/validate.ts';
 import { loadOwnedPet } from '../../platform/ownership.ts';
 import type { HttpRoute } from '../../platform/router.ts';
 import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
-import {
-  getOwnedImport,
-  queryReminderProposals,
-  updateReminderProposal,
-} from '../repository.ts';
-import {
-  cleanLeads,
-  importRecordKey,
-  toReminderProposalView,
-} from '../reminder-proposals.ts';
+import { getOwnedImport, queryReminderProposals, updateReminderProposal } from '../repository.ts';
+import { cleanLeads, importRecordKey, toReminderProposalView } from '../reminder-proposals.ts';
 
 const CHANNELS = ['inapp', 'email'] as ('inapp' | 'email')[];
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -80,7 +68,8 @@ export async function listReminderProposalViews(
     .map(toReminderProposalView)
     .sort(
       (a, b) =>
-        a.dueDate.localeCompare(b.dueDate) || a.reminderProposalId.localeCompare(b.reminderProposalId),
+        a.dueDate.localeCompare(b.dueDate) ||
+        a.reminderProposalId.localeCompare(b.reminderProposalId),
     );
 }
 
@@ -317,7 +306,8 @@ export async function decideReminderProposal(input: {
   const kind = String(item.kind);
   const isUpdate = item.action === 'update';
   // Doses follow the course (record-managed series): nothing to edit. An update moves the date and renames only.
-  if (kind === 'doses' && Object.values(edits).some((v) => v !== undefined)) throw issue('edits_not_allowed');
+  if (kind === 'doses' && Object.values(edits).some((v) => v !== undefined))
+    throw issue('edits_not_allowed');
   if (isUpdate && edits.leadDays !== undefined) throw issue('edits_not_allowed');
   if (isUpdate && edits.title !== undefined) throw issue('edits_not_allowed');
 
@@ -328,7 +318,8 @@ export async function decideReminderProposal(input: {
     item,
     title: edits.title ?? String(item.title),
     dueDate: edits.dueDate ?? String(item.dueDate),
-    leadDays: edits.leadDays === undefined ? (item.leadDays as number[]) : cleanLeads(edits.leadDays),
+    leadDays:
+      edits.leadDays === undefined ? (item.leadDays as number[]) : cleanLeads(edits.leadDays),
     now,
     correlationId: input.correlationId,
   };
@@ -346,7 +337,9 @@ export async function decideReminderProposal(input: {
     'accepted',
     {
       createdSeriesId: seriesId,
-      ...(kind === 'doses' ? {} : { title: ctx.title, dueDate: ctx.dueDate, leadDays: ctx.leadDays }),
+      ...(kind === 'doses'
+        ? {}
+        : { title: ctx.title, dueDate: ctx.dueDate, leadDays: ctx.leadDays }),
     },
     now,
   );
@@ -399,7 +392,11 @@ export const decideReminderProposalRoute = route<
 
 /** Routes for the `imports/handler.ts` router (T018). */
 export const reminderProposalRoutes: HttpRoute[] = [
-  { method: 'GET', path: '/v1/imports/{importId}/reminder-proposals', handler: listReminderProposalsRoute },
+  {
+    method: 'GET',
+    path: '/v1/imports/{importId}/reminder-proposals',
+    handler: listReminderProposalsRoute,
+  },
   {
     method: 'POST',
     path: '/v1/imports/{importId}/reminder-proposals/{reminderProposalId}',
