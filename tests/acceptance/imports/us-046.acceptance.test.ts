@@ -17,6 +17,7 @@ import {
   readQuota,
   retryImport,
   runImport,
+  currentKeysUnder,
   s3KeysUnder,
   s3Lifecycle,
   startImports,
@@ -172,7 +173,8 @@ describe.skipIf(!enabled)('US-046 acceptance (dev, fake extractor)', { timeout: 
       expect(recordIds).toHaveLength(1);
       await pollUntil(
         'import objects deleted',
-        async () => ((await s3KeysUnder(s.rt, bucket, prefix)).length === 0 ? true : undefined),
+        async () =>
+          (await currentKeysUnder(s.rt, bucket, prefix)).length === 0 ? true : undefined,
         90_000,
         5_000,
       );

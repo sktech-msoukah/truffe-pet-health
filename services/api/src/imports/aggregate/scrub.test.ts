@@ -6,6 +6,14 @@ import { looksPersonal, scrubField } from './scrub.ts';
 import { baseContext, fixturePages, found, page } from './test-helpers.ts';
 
 describe('scrub (CL-10)', () => {
+  it('[FR-127] date and time fields are not phone numbers; free text still is', () => {
+    expect(looksPersonal('validUntil', '09.05.2027', 'rabies_vaccination')).toBe(false);
+    expect(looksPersonal('date', '01-02-2026', 'rabies_vaccination')).toBe(false);
+    expect(looksPersonal('time', '09.30')).toBe(false);
+    expect(looksPersonal('clinicName', '06 12 34 56 78', 'rabies_vaccination')).toBe(true);
+    expect(looksPersonal('validUntil', 'jean@example.org', 'rabies_vaccination')).toBe(true);
+  });
+
   it('[FR-129] an owner page yields no item and no proposal', () => {
     const r = aggregate(fixturePages('owner-page', 0), baseContext);
     expect(r.proposals).toEqual([]);

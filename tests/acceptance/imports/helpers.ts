@@ -260,7 +260,7 @@ export async function ensureDisc2(s: PetsSuite): Promise<void> {
 export const acknowledgeDisc2 = (s: PetsSuite, seq: number): Promise<ApiResult<ImportErr>> =>
   api(s.rt, 'POST', '/v1/me/acceptances', {
     token: token(s),
-    body: { docType: 'disc2', seq },
+    body: { items: [{ docType: 'disc2', seq }] },
   });
 
 /** `PROFILE.consents.disc2` read strongly consistent from the table (undefined when not acknowledged). */
@@ -276,7 +276,14 @@ export async function readDisc2(
   );
   const consents = out.Item?.consents as
     { disc2?: { seq?: number; acceptedAt?: string } } | undefined;
-  return consents?.disc2;
+  const d = consents?.disc2 as { seq?: number; at?: string; acceptedAt?: string } | undefined;
+  const acceptedAt = d?.acceptedAt ?? d?.at;
+  return d === undefined
+    ? undefined
+    : {
+        ...(d.seq === undefined ? {} : { seq: d.seq }),
+        ...(acceptedAt === undefined ? {} : { acceptedAt }),
+      };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -648,13 +655,19 @@ export async function acceptProposal(
   if (res.status === 409 && res.body.code === 'ACKNOWLEDGEMENT_REQUIRED') {
     const fields = res.body.details?.fields ?? [];
     const ticked = await patchProposal(s, importId, current, { ...extra, acknowledge: fields });
-    if (ticked.status !== 200) return { ok: false, status: ticked.status, error: ticked.body };
+    if (ticked.status !== 200)
+      return {
+        ok: false,
+        status: ticked.status,
+        error: ticked.body,
+        proposal: current as ProposalView,
+      };
     current = ticked.body;
     res = await patchProposal(s, importId, current, { decision: 'accepted' });
   }
   return res.status === 200
     ? { ok: true, status: 200, proposal: res.body }
-    : { ok: false, status: res.status, error: res.body };
+    : { ok: false, status: res.status, error: res.body, proposal: current as ProposalView };
 }
 
 export async function rejectProposal(
@@ -691,7 +704,7 @@ export async function decideAll(
     const a = await acceptProposal(s, importId, p);
     if (a.ok) accepted.push(p.proposalId);
     else {
-      const r = await rejectProposal(s, importId, p);
+      const r = await rejectProposal(s, importId, a.proposal ?? p);
       if (!r.ok) throw new Error(`Reject after refused accept answered ${r.status}`);
       rejected.push(p.proposalId);
     }

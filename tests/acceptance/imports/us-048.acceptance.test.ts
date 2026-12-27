@@ -186,7 +186,8 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
       const blocked = await postConfirm(s, done.importId, { disc3: true });
       expect(blocked.status, JSON.stringify(blocked.body)).toBe(409);
       expect(blocked.body.details?.reason).toBe('review_incomplete');
-      expect(blocked.body.details?.unresolvedMismatches?.length).toBe(2);
+      // Only groups with an accepted proposal block (CL-14/15): Bruno's identification was rejected.
+      expect(blocked.body.details?.unresolvedMismatches).toEqual([mimosa!.groupId]);
 
       const latest = await getImport(s, done.importId);
       const resolved = await patchImport(s, done.importId, latest.body.version, {

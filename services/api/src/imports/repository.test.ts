@@ -474,6 +474,25 @@ describe('[FR-123] preparation (step 3)', () => {
     expect(meta!.Update.UpdateExpression).not.toContain('version');
   });
 
+  it('[FR-123] a TransactionConflict is retried up to 3 attempts, then rethrown', async () => {
+    const input = {
+      sub: SUB,
+      importId: IMPORT,
+      fileId: F1,
+      stagingVersionId: 'v1',
+      attributes: { status: 'queued' },
+      pageCount: 1,
+    };
+    const conflict = canceled([{ code: 'TransactionConflict' }, { code: 'None' }]);
+    ddb.on(TransactWriteCommand).rejectsOnce(conflict).rejectsOnce(conflict).resolves({});
+    expect(await completeFilePreparation(input)).toEqual({ outcome: 'prepared' });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(3);
+    ddb.reset();
+    ddb.on(TransactWriteCommand).rejects(conflict);
+    await expect(completeFilePreparation(input)).rejects.toBeDefined();
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(3);
+  });
+
   it('[FR-123] a discarded import is gone and a taken-over file is fenced', async () => {
     const input = {
       sub: SUB,

@@ -248,6 +248,23 @@ export async function s3KeysUnder(
   return [...(res?.Versions ?? []), ...(res?.DeleteMarkers ?? [])].map((o) => o.Key);
 }
 
+/** Current objects only under a prefix (no noncurrent versions or delete markers of a versioned bucket). */
+export async function currentKeysUnder(
+  rt: IdentityRuntime,
+  bucket: string,
+  prefix: string,
+): Promise<string[]> {
+  const res = (await awsJson(rt, [
+    's3api',
+    'list-objects-v2',
+    '--bucket',
+    bucket,
+    '--prefix',
+    prefix,
+  ])) as { Contents?: { Key: string }[] } | undefined;
+  return (res?.Contents ?? []).map((o) => o.Key);
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Photo upload
 // ---------------------------------------------------------------------------------------------------------

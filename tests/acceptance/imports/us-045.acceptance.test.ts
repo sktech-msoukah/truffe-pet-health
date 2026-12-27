@@ -44,7 +44,6 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
     'passport-legacy-rabies.png',
     'owner-page.png',
     'stamped-batch.png',
-    'rabies-no-valid-until.png',
     'passport-2-identification.png',
     'handwritten-date.png',
     'prompt-injection.png',
@@ -164,8 +163,15 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
 
   it(
     '[US-045] [FR-131] No inferred validity: the page without "valid until" gives a "not found" field to acknowledge',
-    whenFake(mode, () => {
-      const p = proposalsFrom('rabies-no-valid-until.png')[0]!;
+    whenFake(mode, async () => {
+      // Own one-file import: merged with the legacy rabies page in the batch, the record would carry its valid until (CL-16).
+      const rexId = await fixedPet(suite.s, 'Rex');
+      const single = await runImport(
+        suite,
+        { target: { kind: 'pet', petId: rexId }, files: [fixture('rabies-no-valid-until.png')] },
+        'rabies page without valid until',
+      );
+      const p = proposalsOf(await mustReview(suite.s, single.importId), 'rabies_vaccination')[0]!;
       expect(p.fields.validUntil).toMatchObject({
         status: 'not_found',
         requiresAck: true,

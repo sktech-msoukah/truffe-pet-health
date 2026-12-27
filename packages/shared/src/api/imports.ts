@@ -149,8 +149,8 @@ export type ImportCreateFile = z.infer<typeof ImportCreateFileSchema>;
 export const ImportCreateSchema = z
   .strictObject({
     target: ImportTargetSchema,
-    files: z.array(ImportCreateFileSchema).max(L.maxFiles).optional(),
-    vaultDocIds: z.array(Id26Schema).max(L.maxFiles).optional(),
+    files: z.array(ImportCreateFileSchema).optional(),
+    vaultDocIds: z.array(Id26Schema).optional(),
   })
   .superRefine((v, ctx) => {
     const files = v.files ?? [];

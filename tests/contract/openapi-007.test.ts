@@ -872,17 +872,13 @@ describe('openapi 007 ValidationIssue codes, reasons and limits [FR-090]', () =>
     },
   );
 
-  it('[FR-090] R-16: 11 uploaded files answer `too_big` on `files` (array bound); `too_many_files` is for uploads + vault > 10', () => {
+  it('[FR-090] [FR-123] 11 uploaded files answer `too_many_files` (no array bound `too_big`)', () => {
     const files = Array.from({ length: 11 }, () => sizeFile);
-    expect(zodIssues(ImportCreateSchema, { target: { kind: 'new_pet' }, files })).toContainEqual({
-      path: 'files',
-      code: 'too_big',
-    });
-    expect(
-      zodIssues(ImportCreateSchema, { target: { kind: 'new_pet' }, files })
-        .map((i) => i.code)
-        .includes('too_many_files'),
-    ).toBe(false);
+    const codes = zodIssues(ImportCreateSchema, { target: { kind: 'new_pet' }, files }).map(
+      (i) => i.code,
+    );
+    expect(codes).toContain('too_many_files');
+    expect(codes).not.toContain('too_big');
     // 10 sources in total are accepted (1 + 9, 10 + 0, 0 + 10)
     for (const [f, v] of [
       [1, 9],

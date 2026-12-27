@@ -356,7 +356,16 @@ describe('POST confirm: refusals before anything is written (CL-15, CL-20)', () 
     seed([rabies(PROP1)], {}, { assignment: undefined });
     const res = await post();
     expect(bodyOf(res)).toMatchObject({
-      details: { reason: 'review_incomplete', unassignedGroups: 1 },
+      details: { reason: 'review_incomplete', unassignedGroups: ['g1'], unresolvedMismatches: [] },
+    });
+  });
+
+  it('[FR-142] an unresolved chip mismatch is 409 review_incomplete (unresolvedMismatches, group ids)', async () => {
+    seed([rabies(PROP1)], {}, { mismatch: { kind: 'chip' } });
+    const res = await post();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({
+      details: { reason: 'review_incomplete', unassignedGroups: [], unresolvedMismatches: ['g1'] },
     });
   });
 
