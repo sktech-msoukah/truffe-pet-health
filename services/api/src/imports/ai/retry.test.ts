@@ -34,6 +34,26 @@ describe('[NFR-027] retry', () => {
     expect(n).toBe(1);
     expect(sleep).not.toHaveBeenCalled();
   });
+  it('[CR-007-26] an invalid error on attempt 2 after a retryable one is flagged cut short when the run is aborted', async () => {
+    const controller = new AbortController();
+    const kinds: ('retryable' | 'invalid')[] = ['retryable', 'invalid'];
+    const err = await retryExtraction(
+      (attempt) => {
+        if (attempt === 2) controller.abort();
+        throw new ExtractorError(kinds[attempt - 1]!, 'X');
+      },
+      { sleep: () => Promise.resolve(), signal: controller.signal },
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({ kind: 'invalid', attempts: 2, cutShort: true });
+    // without the abort a spent budget is not "cut short"
+    const spent = await retryExtraction(
+      () => {
+        throw new ExtractorError('fatal', 'X');
+      },
+      { sleep: () => Promise.resolve() },
+    ).catch((e: unknown) => e);
+    expect((spent as ExtractorError).cutShort).toBe(false);
+  });
   it('gives up after 3 retries', async () => {
     const fn = vi
       .fn<() => Promise<string>>()

@@ -21,7 +21,7 @@ import {
   type TokenUsage,
 } from '../ai/extractor.ts';
 import { costForModel, type AllowedModel } from '../ai/pricing.ts';
-import { MAX_RETRIES, retryExtraction } from '../ai/retry.ts';
+import { retryExtraction } from '../ai/retry.ts';
 import { isSpendGuardReached, monthOf } from '../ai/spend.ts';
 import {
   batchDeleteByKeys,
@@ -302,11 +302,7 @@ export async function extractOnePage(
       // A storage or programming error is not a page failure: let the Lambda retry (same request id) take over.
       throw error;
     }
-    const cutShort =
-      signal?.aborted === true &&
-      ((error.kind === 'retryable' && error.attempts <= MAX_RETRIES) ||
-        (error.kind === 'invalid' && error.attempts === 1));
-    if (cutShort) {
+    if (error.cutShort) {
       log('aborted', error.attempts, { errorKind: error.kind });
       return { fileId: plan.fileId, page: plan.page, outcome: 'aborted' };
     }

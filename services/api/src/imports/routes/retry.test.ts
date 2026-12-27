@@ -123,6 +123,21 @@ describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01,
     expect(invoker).toHaveBeenCalledWith({ importId: IMPORT, continuation: 0 });
   });
 
+  it('[FR-133] CR-007-27: a resend while queued and not triggered redoes the failed-page reset and the file requeue', async () => {
+    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, filesPending: 0 }));
+    await retry();
+    const ups = nonRateUpdates(ddb);
+    expect(ups.some((u) => u.Key.SK === `PAGE#${FILE1}#001`)).toBe(true);
+    expect(ups.some((u) => u.Key.SK === `FILE#${FILE1}`)).toBe(true);
+    expect(invoker).toHaveBeenCalledTimes(1);
+  });
+
+  it('[FR-133] CR-007-27: a resend while a run is active (triggeredAt set) touches no page', async () => {
+    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined, triggeredAt: FRESH }));
+    await retry();
+    expect(nonRateUpdates(ddb).some((u) => String(u.Key.SK).startsWith('PAGE#'))).toBe(false);
+  });
+
   it('[NFR-010] a resend of a retry that already worked answers the current view, not 409', async () => {
     world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined }));
     const res = await retry();
@@ -164,7 +179,7 @@ describe('POST /v1/imports/{importId}/retry', () => {
       ['an edit', [proposalItem({ edited: { batch: 'X' } })], {}],
       ['an acknowledgement', [proposalItem({ acknowledged: ['batch'] })], {}],
       ['a duplicateAction patch', [proposalItem({ version: 2, duplicateAction: 'merge' })], {}],
-      ['a pet assigned by the owner', [proposalItem()], { groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: 'OTHERPET' }, matchedPetId: PET_ID }] }],
+      ['a group assigned by the owner (even to the matched pet)', [proposalItem()], { groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET_ID }, matchedPetId: PET_ID, assignedBy: 'owner' }] }],
       ['a resolved mismatch', [proposalItem()], { groups: [{ groupId: 'g1', mismatch: { resolution: 'new_pet' } }] }],
     ];
     for (const [, props, metaOver] of cases) {
@@ -176,6 +191,19 @@ describe('POST /v1/imports/{importId}/retry', () => {
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
     expect(nonRateUpdates(ddb)).toHaveLength(0);
     expect(invoker).not.toHaveBeenCalled();
+  });
+
+  it('[FR-133] [R-32] CR-007-22: an automatic assignment is not owner work, even when it differs from the matched pet', async () => {
+    world(
+      metaItem({
+        status: 'partially_completed',
+        lastProgressAt: FRESH,
+        groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET_ID }, matchedPetId: 'MATCHEDOTHER' }],
+      }),
+      [proposalItem()],
+    );
+    const res = await retry();
+    expect(res.statusCode).toBe(200);
   });
 
   it('[FR-133] a stuck import (no progress for 20 minutes, stored processing) is retried without a second reservation', async () => {

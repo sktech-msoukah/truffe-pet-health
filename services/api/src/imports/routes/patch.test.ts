@@ -116,6 +116,31 @@ describe('PATCH /v1/imports/{importId}', () => {
     expect(Object.values(u.ExpressionAttributeValues)).toContain('skip');
   });
 
+  it('[FR-141] CR-007-22: an owner assignment is marked assignedBy owner', async () => {
+    await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'pet', petId: PET2 } }] });
+    const u = nonRateUpdates(ddb).find((x) => x.Key.SK === 'META') as any;
+    const groups = Object.values(u.ExpressionAttributeValues).find((v) => Array.isArray(v)) as any[];
+    expect(groups[0]).toMatchObject({ groupId: 'g1', assignedBy: 'owner' });
+  });
+
+  it('[FR-141] CR-007-24: a written proposal of a reassigned group is left alone (its decision is final)', async () => {
+    serve(ddb, base({}, [
+      proposalItem({
+        SK: `PROP#g1#rabies_vaccination#${PROP1}`,
+        decision: 'accepted',
+        confirmState: 'done',
+        createdRecordId: 'REC1',
+        version: 3,
+        duplicateOf: { recordId: 'old', category: 'vaccination', date: '2026-03-01' },
+      }),
+    ]));
+    ddb.on(UpdateCommand).callsFake((input: { Key: { PK: string } }) =>
+      input.Key.PK.startsWith('IMPORT#') ? { Attributes: metaItem({ version: 5 }) } : { Attributes: { count: 1 } },
+    );
+    await patch({ groups: [{ groupId: 'g1', assignment: { kind: 'new_pet' } }] });
+    expect(nonRateUpdates(ddb).some((x) => String(x.Key.SK).startsWith('PROP#g1#'))).toBe(false);
+  });
+
   it('[FR-141] a group moved to a new pet loses the duplicate it had (a decided proposal returns to undecided)', async () => {
     serve(ddb, base({}, [
       proposalItem({

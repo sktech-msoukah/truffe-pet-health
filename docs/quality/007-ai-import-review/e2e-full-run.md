@@ -27,3 +27,21 @@ New specs per project (run 1): import-wizard 22 tests, import-review 22, import-
 - No open product bug.
 
 Older specs: no older spec was broken by the fixture changes.
+
+## Pre-PR run (728022b)
+Full suite on the rebuilt app at HEAD 728022b (after the review loop 2 fixes), each project run alone with a bounded timeout. The mock `imports-api.ts` does not send `actions` on the import view, so nothing needed aligning with R-32. No test change was needed.
+
+Because the machine was slower than in the earlier run, the firefox and webkit runs exceeded the 1500 s limit as single runs, so they were rerun in 3 shards each (same total test count, 417 per project).
+
+| Project | Passed | Failed | Skipped | Notes |
+|---|---|---|---|---|
+| chromium | 415 | 1 | 1 | calendar timing test, passed on rerun |
+| firefox (3 shards) | 408 | 1 | 8 | pwa timing flake, passed on rerun |
+| webkit (3 shards) | 403 | 1 | 13 | same pwa test, passed 3 of 3 on rerun |
+| mobile-320 | 411 | 0 | 6 | |
+
+Failures and cause (none caused by 007):
+- chromium, `calendar.spec` "a month of 200 items is rendered in 1 s or less" (US-031, NFR-002): a render-time budget missed under machine load; passes alone (rerun).
+- firefox and webkit, `pwa.spec` "a new version asks for confirmation when a sensitive field holds input" (FR-041): timing flake in the service-worker update prompt (a page `load` event timeout on firefox, the prompt text on webkit); the PWA code was not changed since the foundation slice; the test passes on rerun (webkit 3 of 3, firefox and chromium 1 of 1).
+
+Product bugs: none found. The new `import-wizard`, `import-review` and `import-reminders` specs passed on all 4 projects in this run. The regenerated `docs/quality/004-*/visual/*.png` were reverted.

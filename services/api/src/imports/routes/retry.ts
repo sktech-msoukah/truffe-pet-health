@@ -91,6 +91,20 @@ async function failStaleFiles(
   return ended;
 }
 
+/** Failed pages back to `attempts = 0` and the files that failed only through their pages back to `queued` (idempotent). */
+async function resetAndRequeue(importId: string, files: readonly PlainItem[]): Promise<number> {
+  const failedPages = (await queryPageResults(importId)).filter((p) => p.outcome === 'failed');
+  await resetFailedPages(
+    importId,
+    failedPages.map((p) => String(p.SK)),
+  );
+  await requeueFailedFiles(
+    importId,
+    files.filter((f) => f.status === 'failed' && f.reason === 'all_pages_failed').map(fileIdOf),
+  );
+  return failedPages.length;
+}
+
 export interface RetryImportInput {
   sub: string;
   importId: string;
@@ -111,6 +125,10 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
       // CR-007-21: the first call may have died after the status change: finish the idempotent steps, then trigger
       // (both are no-ops when nothing is stale, `triggeredAt` is set or files are still pending).
       try {
+        // CR-007-27: while no run can be active (`queued`, not triggered) redo the failed-page reset and the file requeue too
+        if (detail.meta.status === 'queued' && detail.meta.triggeredAt === undefined) {
+          await resetAndRequeue(importId, detail.files);
+        }
         await failStaleFiles(importId, detail.meta, detail.files, now);
       } catch (err) {
         throw asUnavailable(err);
@@ -143,18 +161,7 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
     let pagesReset = 0;
     let staleEnded = 0;
     try {
-      const failedPages = (await queryPageResults(importId)).filter((p) => p.outcome === 'failed');
-      await resetFailedPages(
-        importId,
-        failedPages.map((p) => String(p.SK)),
-      );
-      pagesReset = failedPages.length;
-      await requeueFailedFiles(
-        importId,
-        detail.files
-          .filter((f) => f.status === 'failed' && f.reason === 'all_pages_failed')
-          .map(fileIdOf),
-      );
+      pagesReset = await resetAndRequeue(importId, detail.files);
       staleEnded = await failStaleFiles(importId, detail.meta, detail.files, now);
     } catch (err) {
       throw asUnavailable(err);

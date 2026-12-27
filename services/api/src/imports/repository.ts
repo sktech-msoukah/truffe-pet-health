@@ -2036,7 +2036,7 @@ export async function abortConfirm(input: {
         Key: keys.import(input.importId),
         UpdateExpression:
           input.partial === true
-            ? 'SET #status = :ready, #lastProgressAt = :now, #partial = :true ADD #version :one REMOVE #progress'
+            ? 'SET #status = :ready, #lastProgressAt = :now, #partial = :true ADD #version :one REMOVE #progress, #exp'
             : 'SET #status = :ready, #lastProgressAt = :now ADD #version :one REMOVE #progress',
         ConditionExpression: 'attribute_exists(PK) AND #ownerId = :sub AND #status = :confirming',
         ExpressionAttributeNames: {
@@ -2045,7 +2045,8 @@ export async function abortConfirm(input: {
           '#version': 'version',
           '#progress': 'confirmProgress',
           '#ownerId': 'ownerId',
-          ...(input.partial === true && { '#partial': 'partialConfirm' }),
+          // CR-007-25 (ruling): a partly written import is never TTL-deleted, only confirm sets the confirmed expiry
+          ...(input.partial === true && { '#partial': 'partialConfirm', '#exp': 'expiresAt' }),
         },
         ExpressionAttributeValues: {
           ':ready': input.restoreTo ?? 'ready_for_review',

@@ -96,6 +96,8 @@ export interface ActionOptions {
   hasDecision?: boolean;
   /** Pending reminder proposals exist after confirm. */
   hasPendingReminders?: boolean;
+  /** A confirm was aborted after records were written: discard is refused (R-33). */
+  partialConfirm?: boolean;
 }
 
 /** `actions` of the import view (OpenAPI `ImportView.actions`), from the displayed state. */
@@ -120,7 +122,7 @@ export function importActions(state: ImportState, options: ActionOptions = {}): 
     default:
       break;
   }
-  if (!(IMPORT_NO_DISCARD_STATUSES as readonly string[]).includes(state.status)) {
+  if (!(IMPORT_NO_DISCARD_STATUSES as readonly string[]).includes(state.status) && options.partialConfirm !== true) {
     if (state.status !== 'discarded') out.push('discard');
   }
   return out;

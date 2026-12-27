@@ -1213,7 +1213,9 @@ describe('[FR-133] CR-007-01 failStaleFile and CR-007-06 abortConfirm', () => {
     await abortConfirm({ sub: SUB, importId: IMPORT, now: NOW, restoreTo: 'partially_completed', partial: true });
     const second = ddb.commandCalls(UpdateCommand)[1]!.args[0].input;
     expect(second.ExpressionAttributeValues).toMatchObject({ ':ready': 'partially_completed', ':true': true });
-    expect(second.ExpressionAttributeNames).toMatchObject({ '#partial': 'partialConfirm' });
+    expect(second.ExpressionAttributeNames).toMatchObject({ '#partial': 'partialConfirm', '#exp': 'expiresAt' });
+    expect(second.UpdateExpression).toContain('REMOVE #progress, #exp'); // CR-007-25: never TTL-deleted
+    expect(input.UpdateExpression).not.toContain('#exp');
     ddb.on(UpdateCommand).rejects(conditionFailedError());
     expect(await abortConfirm({ sub: SUB, importId: IMPORT, now: NOW })).toBe(false);
   });

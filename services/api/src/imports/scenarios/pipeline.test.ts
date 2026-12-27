@@ -77,7 +77,7 @@ describe('[US-044] happy paths reach review', () => {
     expect(W.meta(world, created.importId)!.status).toBe('ready_for_review');
     expect(W.proposals(world, created.importId).some((p) => String(p.recordType) === 'prescription')).toBe(true);
     expect(W.quotaOf(world).pages).toBe(2);
-  });
+  }, 30_000); // real PDF render; slow under full-suite load
 
   it('[US-044] [FR-124] a vault source is read from its page renditions, never copied, and the import reaches review', async () => {
     const docId = '01JDX5K8Q2N3V4W5X6Y7Z8A9BE';

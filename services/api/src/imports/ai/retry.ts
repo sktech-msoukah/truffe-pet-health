@@ -42,6 +42,7 @@ export async function retryExtraction<T>(
         retries < MAX_RETRIES &&
         (err.kind === 'retryable' ||
           (err.kind === 'invalid' && invalidRetries < MAX_INVALID_RETRIES));
+      if (canRetry && options.signal?.aborted === true) err.cutShort = true;
       if (!canRetry || options.signal?.aborted === true) throw err;
       if (err.kind === 'invalid') invalidRetries += 1;
       const base = BACKOFF_MS[Math.min(retries, BACKOFF_MS.length - 1)] ?? 10_000;

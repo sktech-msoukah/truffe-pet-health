@@ -391,3 +391,89 @@ The two MAJOR findings are recovery gaps that leave an import stuck without any 
 | Nit | 4 | CR-007-18, CR-007-19, CR-007-20, CR-007-21 |
 
 Iteration-1 findings: 13 resolved (CR-007-01, -02, -04, -06 to -15), 1 accepted (CR-007-05, R-30), 1 not resolved (CR-007-03, superseded by CR-007-16).
+
+## Iteration 3 (review loop 3, fix commit `728022b`, diff vs `4324301`)
+
+Scope: the fix diff (32 files) and the code paths it touches: `owner-work.ts`, `routes/retry.ts`, `routes/view.ts`, `status.ts`, `repository.ts` (`startConfirm`, `abortConfirm`, `beginDiscard`, `failStaleFile`), `confirm/index.ts`, `routes/discard.ts`, `routes/proposal.ts`, `routes/patch.ts`, `routes/accept-remaining.ts`, `worker/extract.ts`, `worker/finalise.ts` (`storedGroup`), `aggregate/pet-match.ts`, and the web (`ReviewScreen`, `ImportStatus`, `hooks`, `reviewHelpers`, i18n en/fr). Rulings applied: R-32, R-33, CR-007-20 accepted.
+
+Targeted tests run (read-only, no install): `retry`, `discard`, `proposal`, `confirm` route tests, `worker/extract.test.ts` and `repository.test.ts`: 6 files, 157 tests passed in 18 s. The orchestrator reports full suites green on `728022b`.
+
+### Verdict: APPROVED
+
+**0 blocker, 0 major, 1 minor, 5 nit** new findings. Every iteration-2 finding is resolved or accepted. The new findings are follow-ups. None of them can write a record to the wrong pet or lose a written record.
+
+### Status of the iteration-2 findings
+
+| Finding | Status | Evidence |
+|---|---|---|
+| CR-007-16 (MAJOR) | **Resolved (R-32)** | The positional merge is gone from `finalise.ts` (`mergeProposals`/`mergeGroups` and their tests removed), so a re-run writes fresh groups and proposals only. `retry.ts:123` refuses a `partially_completed` retry with 409 `review_in_progress` when `hasOwnerWork` is true. `view.ts:194` uses the same function to hide `retry` from `actions`, so the route and the view agree. Proposal side: `version > 1` is a sound proxy. Proposals are created with `version = 1` (`aggregate/build.ts:95`), and the only writers that bump it are the owner's PATCH, accept-remaining, the duplicate refresh of an owner reassignment, and the confirm claim, all owner-driven. Group side: see CR-007-22. Its errors are false refusals and lost assignments, never misplacement. |
+| CR-007-17 (MINOR) | **Resolved (R-33)** | `startConfirm` stores `preConfirmStatus` in the same update as `confirming`. The abort restores `meta.status` (first call) or `preConfirmStatus` (resume), and falls back to `ready_for_review` for imports started before the deploy. `partialConfirm` is set in the same `UpdateItem` as the status change, from a strongly consistent `queryProposals` (`consistent` defaults to `true`). The discard race is closed: `beginDiscard` adds `attribute_not_exists(partialConfirm)` to its `status`/`version` condition, so a discard that read the import before the abort fails on `version` and then sees `partialConfirm` in `result.current` (`discard.ts:68`). PATCH of a `done` proposal answers `proposal_written` (`proposal.ts:112`). It is checked after the status check, so a confirmed import still answers `import_confirmed`. The capacity check leaves out groups with a `createdPetId` (`confirm/index.ts:178`), and `createdPets` reuses that pet on the re-run. `IMPORT_TRANSITIONS.confirming` lists `partially_completed`. Left open, out of R-33 scope: group reassignment of a group with written units (records split across two pets, inherent to R-27) and CR-007-23 to CR-007-25. |
+| CR-007-18 (NIT) | **Resolved** | `extractOnePage` returns `aborted` when the signal is aborted and the error still had retries left. Nothing is checkpointed. The lane returns without pushing the outcome, and `extractPages` rethrows `ExtractRunFailure` (abort happens only on a lane failure), so the Lambda retry plans the page again. Spend is unchanged: `billedPages`/`costMicroUsd` sum `done` outcomes only, and an aborted page had no successful call. The optional second point (a billed page whose `putPageResult` threw is billed twice) was not addressed. It is accepted as a rare cost-accounting gap. Edge: CR-007-26. |
+| CR-007-19 (NIT) | **Resolved** | `failStaleFile` (`repository.ts:1489`) fails `checking` only when `checkingAt` is missing or older than `FILE_CHECKING_TAKEOVER_MS` (150 s), the same window as the takeover (`:774`). A file being prepared now is left alone and its own fenced commit triggers the worker. |
+| CR-007-20 (NIT) | **Accepted** (orchestrator ruling) | Boundary unchanged. |
+| CR-007-21 (NIT) | **Resolved, follow-up CR-007-27** | The replay branch (`retry.ts:110`) runs `failStaleFiles` and `triggerIfReady` before answering. Both are idempotent. `failStaleFile` requires META `queued` (a no-op while `processing`), `failStaleFiles` keeps the 10-minute grace from `submittedAt`, and `claimTrigger` is conditional on `triggeredAt` being absent and `filesPending = 0`. |
+
+### Web, checked
+
+- `ImportStatus`: a 409 `review_in_progress` on Retry shows `readOnly.review_in_progress` and refetches. The refetched view no longer lists `retry`, because the view and the route use the same `hasOwnerWork`. A discard 409 `import_partially_confirmed` shows its own message in the dialog and refetches. Both strings exist in `en` and `fr`.
+- `ReviewScreen`: 409 `pet_not_active` maps to `petMissing` (the reassignment message, not "try again"), refetches the review (the import is editable again after the abort) and focuses `[data-group-id]` (`tabIndex=-1`, so focus is legal). The proposal autosave 409 `proposal_written` shows its message, invalidates the review and is no longer reported as a generic autosave failure.
+- `readOnlyReasonOf` only accepts `RESOURCE_READ_ONLY` with one of the three new reasons, so other 409s keep their existing handling.
+
+### New findings
+
+#### CR-007-22 (MINOR): `groupHasOwnerWork` compares against `matchedPetId`, but the automatic assignment never uses it
+
+- **Where**: `services/api/src/imports/owner-work.ts:27-29`, against `services/api/src/imports/worker/finalise.ts:192-196` (`storedGroup`) and `services/api/src/imports/aggregate/pet-match.ts:52-57`.
+- **Evidence**: `storedGroup` writes an automatic assignment in two cases only: `{pet, target.petId}` when `matchPet` set `assignedPetId` (always the target), or `{new_pet}` for a new-pet target without a matched pet. `matchedPetId` is stored next to it but never turned into an assignment. The rule's "automatic" pet is `matchedPetId ?? target.petId`, which gives:
+  - **False positive**: a single group, a target pet with no stored number, and a document chip that matches another pet M of the owner. `matchPet` assigns the target (`stored === undefined && groupCount === 1`) and stores `matchedPetId = M`. Then `assignment.petId (target) !== automatic (M)`, so an untouched import's retry is refused with `review_in_progress`, and the status page hides Retry.
+  - **False negatives**: with several groups, the owner assigns a group to its proposed `matchedPetId` (no automatic assignment existed), which is not counted. A `new_pet` choice for a new-pet target group that has a matched pet (automatic assignment `undefined`) is not counted either. A retry then silently drops that assignment, and the group comes back unassigned.
+  
+  Both directions are safe: the merge is gone, so nothing moves to a wrong pet. The cost is either a refused retry or a lost click. The new test (`retry.test.ts:167`) covers only `OTHERPET` against `matchedPetId`.
+- **Fix**: make the signal exact instead of re-deriving it. Have `patch.ts` set `assignedBy: 'owner'` on a group whenever `change.assignment` or `change.resolution` is applied, and have `groupHasOwnerWork` return `group.assignedBy === 'owner' || mismatch.resolution !== undefined`. A smaller alternative is to compare against what `storedGroup` writes: automatic is `{pet, target.petId}` or `{new_pet}`, never `matchedPetId`. Add the two cases above as tests.
+- **Owner**: backend-developer.
+
+#### CR-007-23 (NIT): the view still offers `discard` for a `partialConfirm` import
+
+- **Where**: `services/api/src/imports/status.ts:121-123` (`importActions`), `services/api/src/imports/routes/view.ts:174`.
+- **Evidence**: `actions` lists `discard` for `ready_for_review`/`partially_completed` whatever `partialConfirm` says, so the web shows a Discard button whose only outcome is the new 409 message.
+- **Fix**: add `partialConfirm?: boolean` to `ActionOptions` (from `meta.partialConfirm === true`) and leave out `discard` when it is set.
+- **Owner**: backend-developer (one line plus a test). The web needs no change.
+
+#### CR-007-24 (NIT): a group reassignment after a partial write can un-decide a written proposal that can then no longer be patched
+
+- **Where**: `services/api/src/imports/routes/patch.ts:238-247` (`own` includes `confirmState = done` proposals), `:139-150` (`refreshGroupDuplicates` sets `decision: 'undecided'` when `duplicateOf` changes).
+- **Evidence**: after an abort (target pet archived), the owner reassigns the group to pet Y. If Y holds a record that matches an already written proposal, that proposal gets `duplicateOf` and goes back to `undecided`. Proposal PATCH now refuses it (`proposal_written`), confirm refuses with `review_incomplete`, and discard is refused. Only accept-remaining (no `confirmState` check) unblocks the import, and the written unit is skipped anyway.
+- **Fix**: filter `p.confirmState === undefined` in `own` before `refreshGroupDuplicates`, because a written proposal's decision is final.
+- **Owner**: backend-developer.
+
+#### CR-007-25 (NIT): a `partialConfirm` import still expires 30 days after creation
+
+- **Where**: `services/api/src/imports/repository.ts:616` (`expiresAt = createdAt + ttl.unconfirmedImport`) and `abortConfirm` (`expiresAt` untouched).
+- **Evidence**: R-33 refuses discard because written records point at the import and its originals job would never run. The TTL reaches the same end state: META, PROP# and FILE# expire, the `imports/` lifecycle removes the objects, and the originals are never kept. `deletesOn` still shows the date, so the owner is told.
+- **Fix**: either accept it and add a sentence to R-33 ("finish confirming before `deletesOn`"), or on an abort with `partial` remove `expiresAt` from META (children keep theirs until confirm sets the confirmed TTL). Accepting is reasonable.
+- **Owner**: se-architect (ruling), backend-developer if the TTL changes.
+
+#### CR-007-26 (NIT): the `aborted` test misses an `invalid` error on a later attempt
+
+- **Where**: `services/api/src/imports/worker/extract.ts:305-308` against `services/api/src/imports/ai/retry.ts:40-45`.
+- **Evidence**: `retryExtraction` would retry an `invalid` error whenever `invalidRetries < 1`, which includes attempts 2 and 3 after earlier `retryable` errors. The new test only treats `invalid` at `attempts === 1` as cut short, so in that sequence the page is checkpointed `failed ai_invalid_output` and not re-planned. This is the CR-007-18 effect, in a much rarer sequence.
+- **Fix**: let `retryExtraction` record why it stopped (for example `err.abortedRetry = canRetry && signal.aborted`) and test that flag in `extractOnePage`, instead of re-deriving the budget.
+- **Owner**: backend-developer.
+
+#### CR-007-27 (NIT): the replay branch does not redo `resetFailedPages`/`requeueFailedFiles`
+
+- **Where**: `services/api/src/imports/routes/retry.ts:110-121` against `:139-152`.
+- **Evidence**: if the first call died in `resetFailedPages` or `requeueFailedFiles`, the replay now triggers the worker (CR-007-21). The `PAGE#` items that are still `failed` (with `attempts >= 1`) are skipped by `planPages`, so the run ends `partially_completed` with the same failures and uses the monthly import it reserved. My iteration-2 fix note listed only `failStaleFiles` and the trigger, which is incomplete.
+- **Fix**: in the replay branch, while the stored status is `queued` and `triggeredAt` is absent (no run can be active), also run the failed-page reset and the file requeue before the trigger. Both are conditional and idempotent.
+- **Owner**: backend-developer.
+
+### Counts (iteration 3)
+
+| Severity | Count | IDs |
+|---|---|---|
+| Blocker | 0 | |
+| Major | 0 | |
+| Minor | 1 | CR-007-22 (follow-up) |
+| Nit | 5 | CR-007-23, CR-007-24, CR-007-25, CR-007-26, CR-007-27 (follow-ups) |
+
+Iteration-2 findings: 5 resolved (CR-007-16, -17, -18, -19, -21), 1 accepted (CR-007-20). All iteration-1 findings stay resolved or accepted (CR-007-03 closed through CR-007-16 and R-32). Verdict **APPROVED**. The follow-ups can go to the FU7 list.

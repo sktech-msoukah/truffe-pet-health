@@ -104,6 +104,11 @@ describe('[FR-126] actions', () => {
     expect(canRetry(st('partially_completed'), { hasDecision: true })).toBe(false);
   });
 
+  it('[FR-134] [R-33] CR-007-23: no discard action once a confirm was aborted after records were written', () => {
+    expect(importActions(st('ready_for_review'), { partialConfirm: true })).toEqual(['review']);
+    expect(importActions(st('partially_completed'), { partialConfirm: true })).toEqual(['review', 'retry']);
+  });
+
   it('[FR-133] failed offers retry (not for upload_missing), manual entry and discard', () => {
     expect(importActions(st('failed', 'all_files_failed'))).toEqual([
       'retry',

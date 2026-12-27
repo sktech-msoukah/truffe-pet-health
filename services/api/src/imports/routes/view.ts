@@ -174,6 +174,7 @@ export function buildImportView(input: BuildViewInput): ImportView {
   const actions = importActions(state, {
     hasDecision: extras.hasDecision === true,
     hasPendingReminders: extras.hasPendingReminders === true,
+    partialConfirm: meta.partialConfirm === true,
   });
   if (actions.length > 0) view.actions = actions;
   return view as unknown as ImportView;

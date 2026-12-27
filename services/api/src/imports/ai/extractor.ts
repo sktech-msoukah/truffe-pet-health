@@ -27,6 +27,8 @@ export class ExtractorError extends Error {
   readonly errorName: string;
   /** Attempts made when the retry helper gave up (set by `retryExtraction`). */
   attempts = 1;
+  /** The retry helper would have retried this error but the run was aborted (CR-007-26). */
+  cutShort = false;
 
   constructor(kind: ExtractorErrorKind, errorName: string) {
     super(`extractor ${kind}: ${errorName}`);

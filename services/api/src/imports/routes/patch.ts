@@ -218,6 +218,7 @@ export async function patchImport(input: PatchImportInput): Promise<ImportView> 
     }
     if (after !== undefined) {
       group.assignment = after;
+      group.assignedBy = 'owner'; // CR-007-22: owner work for the retry rule, even when it equals the automatic choice
       if (!sameAssignment(before, after)) reassigned.push({ index, before, after });
     }
   }
@@ -238,7 +239,8 @@ export async function patchImport(input: PatchImportInput): Promise<ImportView> 
     const candidatesByPet = new Map<string, DuplicateCandidate[]>();
     for (const r of reassigned) {
       const group = groups[r.index]!;
-      const own = proposals.filter((p) => p.groupId === group.groupId);
+      // CR-007-24: a written proposal's decision is final
+      const own = proposals.filter((p) => p.groupId === group.groupId && p.confirmState === undefined);
       if (own.length === 0) continue;
       let candidates: DuplicateCandidate[] = [];
       if (r.after.kind === 'pet') {

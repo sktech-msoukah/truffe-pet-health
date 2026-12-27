@@ -313,3 +313,78 @@ REPORT: docs/quality/007-ai-import-review/spec-compliance.md (Iteration 2)
 ```
 
 Iteration 3 can approve once SC-007-08 is fixed and `ReviewScreen.test.tsx` is green. No new server or full review is needed.
+
+---
+
+## Iteration 3 (fix commit 728022b)
+
+**Scope**: SC-007-08, SC-007-09 and SC-007-10 against `git show 728022b`, plus rulings R-32 and R-33 checked against spec.md (FR-133, FR-142, FR-143, FR-145, CL-23, CL-25, CL-26, CL-33). Code was only read. No install, no AWS or Bedrock call.
+
+**Targeted runs on 728022b** (all green):
+- `apps/web`: `ReviewScreen.test.tsx` and `ImportStatus.test.tsx`: 2 files, 31 passed.
+- `services/api`: `routes/retry.test.ts`, `routes/confirm.test.ts`, `routes/discard.test.ts`, `routes/proposal.test.ts` and `repository.test.ts`: 5 files, 141 passed.
+- `tests`: `contract/openapi-007.test.ts`: 104 passed.
+- typecheck, lint, full suites and `cdk synth`: reported green on 728022b by the orchestrator. Not re-run here.
+
+### Status of the iteration 2 findings
+
+| ID | Sev | Status | Evidence |
+|---|---|---|---|
+| SC-007-08 | major | **FIXED** | `ReviewScreen.tsx` `confirmErrorOf` maps 409 `RESOURCE_READ_ONLY {reason:'pet_not_active'}` to `petMissing` and keeps the 404 mapping. On `petMissing`, `doConfirm` refetches the review and stores `details.groupId`. An effect then scrolls to the `section[data-group-id]` (now `tabIndex=-1`) and focuses it. The en and fr `confirm.petMissing` text now says "archived or no longer exists". The new `ReviewScreen.test.tsx` case "[US-048] [FR-142] [CL-33] a 409 pet_not_active…" asserts the reassignment text, that `could not be saved` is absent, that the review is fetched again, that `[data-group-id="g1"]` has focus, and that axe is clean. It also adds `proposal_written` on autosave, and `ImportStatus.test.tsx` adds `review_in_progress` on retry and `import_partially_confirmed` on discard. |
+| SC-007-09 | minor | **FIXED** | `startConfirm` stores `preConfirmStatus`. `confirmImport` passes `restoreTo` (either `partially_completed` or `ready_for_review`) and `partial` (any `confirmState = done`) to `abortConfirm`. `status.ts` adds `confirming → partially_completed`. Tests in `confirm.test.ts` cover the restore to partial with `partialConfirm` set, the restore to ready without the flag, and the pet that was already created not being counted again. |
+| SC-007-10 | minor | **FIXED** | `openapi.yaml`: confirm describes `pet_not_active` with `groupId`, the abort and the R-33 effects. Discard lists `import_partially_confirmed` and retry lists `review_in_progress`. The `details.reason` enum and its description gain `review_in_progress`, `import_partially_confirmed` and `proposal_written`. `IMPORT_READ_ONLY_REASONS` in `packages/shared/src/errors.ts` matches. `openapi-007.test.ts` asserts the sorted enum. |
+
+### R-32 / R-33 against spec.md
+
+- **R-32 (retry refused after owner work), FR-133 and CL-26**: CL-26 already allows retry of `partially_completed` only "with no decision yet". R-32 widens "decision" to any owner work: edits, acknowledgements, `useDocumentValue`, any PATCH (`version > 1`), a non-automatic group assignment or a resolved mismatch. It also changes the refusal reason from `import_not_retryable` to the new `review_in_progress`. FR-133 is still met, because the user can retry before review or switch to manual entry. The rule is stricter than the CL-26 text, though, and the reason is new. **spec.md needs a clarification line** (proposed CL-37 below). `view.ts` sets `hasDecision = hasOwnerWork`, so Retry is hidden in the same cases.
+- **R-33 (abort restores the prior status; discard and PATCH refused after written units)**:
+  - FR-143 and CL-23: the order, the deterministic ids and the resume are unchanged. CL-23 does not describe an abort out of `confirming` at all (R-27, now R-33), so spec.md should say so.
+  - **FR-145 and CL-25**: CL-25 says DELETE "is allowed in every status except `confirming` and `confirmed`". R-33 refuses it on `ready_for_review` or `partially_completed` when `partialConfirm = true`. **This changes spec behaviour.** It is a reasonable change, since records already written point at the import. FR-145 ("allow discarding an entire import") still holds for every import with no written record. A clarification is needed.
+  - CL-33 ("a deleted target pet makes confirm answer 409 and the user reassigns"): this now holds end to end, on the server and on the web.
+  - FR-142 and CL-15 (active-pets limit): excluding pets this import already created matches the intent (a pet is counted once).
+
+### New findings
+
+#### SC-007-11 [SEV: minor] [CL-25] [CL-26] [CL-23]: spec.md does not record R-32 and R-33
+
+- **What**: the code and the contract now differ from the CL-25 text (discard refused after a partial confirm) and the CL-26 text (the "no decision" rule is wider and has a new 409 reason). CL-23 does not mention the abort.
+- **Expected**: add CL-37 (text below) and a pointer in CL-23, CL-25 and CL-26, for example "(see CL-37)".
+- **Owner**: se-architect (doc only). It does not block approval.
+
+#### SC-007-12 [SEV: minor] [FR-145] [R-33]: `actions` still offers `discard` on a partially confirmed import
+
+- **What**: `importActions` in `status.ts` does not read `partialConfirm`. After a partial abort, the status screen still shows "Discard the import", and the server then answers 409 `import_partially_confirmed`. The UI handles this with the `readOnly.import_partially_confirmed` message and a refetch (tested), so the user is not stuck. The button just leads to a refusal.
+- **Expected**: leave `discard` out of `actions` when `partialConfirm === true`, and add a `status.test.ts` case.
+- **Owner**: backend-developer. Can be deferred: log it as FU7-13.
+
+### Proposed spec.md clarification (append to the Clarifications table)
+
+```
+| CL-37 | **Retry after review work and aborted confirmations** (review loop rulings R-32, R-33). (a) `POST /retry` on `partially_completed` is refused with 409 `RESOURCE_READ_ONLY { reason: 'review_in_progress' }`, nothing written, once the owner has worked on the review: any proposal edited, acknowledged, decided, patched (duplicate action, "use the document value", vet contact choice), any group assigned to a pet other than the automatic one, or any resolved mismatch. Retry is then hidden; the owner confirms what was read and imports the failed pages again in a new import. This replaces "with no decision yet" in CL-26. (b) If a unit fails for good during the confirm (target pet archived, deleted or missing; invalid data), the import leaves `confirming` and returns to its status before the confirm (`ready_for_review` or `partially_completed`) with the 409 or 404, so the owner can fix it and confirm again (CL-23, CL-33). (c) Once at least one record was written by such a confirm (`partialConfirm`): DELETE is refused with 409 `import_partially_confirmed` (an exception to CL-25), a PATCH of a written proposal is refused with 409 `proposal_written`, and pets this import already created are not counted again against the active-pets limit (CL-15). | FR-133, FR-142, FR-143, FR-145, FR-214 |
+```
+
+### Updated matrix rows (007, iteration 3)
+
+| Req ID | Description | Feature | Code location | Test(s) | Status |
+|---|---|---|---|---|---|
+| FR-142 | Pet matching, mismatch, new pet at confirm; archived/deleted target → 409 and reassign | 007 | `confirm/index.ts` `assertPetsUsable`, `abortConfirm`; `ReviewScreen.tsx` `confirmErrorOf` | `routes/confirm.test.ts` (R-27/R-33 cases), `ReviewScreen.test.tsx` pet_not_active case | IMPLEMENTED+TESTED |
+| FR-133 | Retry, stale files, retry refused after owner work (R-32) | 007 | `routes/retry.ts`, `owner-work.ts`, `view.ts` | `retry.test.ts` (R-32, CR-007-19, CR-007-21), `ImportStatus.test.tsx` review_in_progress | IMPLEMENTED+TESTED (spec text: SC-007-11) |
+| FR-145 | Discard; refused after a partial confirm (R-33) | 007 | `routes/discard.ts`, `repository.ts` `beginDiscard` | `discard.test.ts`, `ImportStatus.test.tsx` import_partially_confirmed | IMPLEMENTED+TESTED (spec text: SC-007-11; actions: SC-007-12) |
+| FR-143 / FR-214 | Confirm order, idempotency, abort to the prior status | 007 | `confirm/index.ts`, `repository.ts` `startConfirm`/`abortConfirm` | `routes/confirm.test.ts`, `repository.test.ts` | IMPLEMENTED+TESTED |
+
+### Return (iteration 3)
+
+```
+VERDICT: APPROVED
+ITERATION: 3
+COVERAGE: 27/27 FRs IMPLEMENTED+TESTED (US-045 real-model run pending T043, owner-gated; FU7-09 deferred)
+CHECKS: typecheck pass (reported), lint pass (reported), tests pass (targeted: web 31, api 141, contract 104; full suites reported green), synth pass (reported)
+FINDINGS_BY_OWNER:
+  backend-developer: [SC-007-12 minor, deferrable as FU7-13]
+  frontend-developer: []
+  aws-infrastructure-engineer: []
+  aws-iam-security-engineer: []
+  test-writer: []
+  se-architect: [SC-007-11 minor: add CL-37 to spec.md]
+REPORT: docs/quality/007-ai-import-review/spec-compliance.md (Iteration 3)
+```
