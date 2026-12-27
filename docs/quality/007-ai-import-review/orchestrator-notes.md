@@ -54,3 +54,5 @@
 - **FU7-13 (SC-007-12)**: `importActions` drops `discard` when `partialConfirm` is true (today the button leads to the tested refusal message).
 - **SC-007-11**: spec.md CL-37 added (R-32, R-33), cross-referenced from CL-23, CL-25, CL-26.
 - **R-33 addendum (CR-007-25)**: an abort with written units also removes `expiresAt`, so a partly confirmed import is never TTL-deleted; only `finishConfirm` sets the confirmed expiry. Iteration-3 follow-ups CR-007-22..27 fixed before the PR (`assignedBy: owner` flag for owner-work, discard hidden on `partialConfirm` = FU7-13 closed).
+- **CD-2 run approval (owner, 2026-12-27)**: T043 approved for Nova Lite only (one gated run on dev, ≈ USD 0.01). Other models not approved.
+- **R-34 (dev run, RC-3, supersedes the first part of R-16)**: more than 10 sources answer 400 with issue `too_many_files` (contract), also for 11 uploads alone or 11 vault ids alone; the array `.max(10)` bounds are removed. `openapi-007.test.ts` R-16 case updated.

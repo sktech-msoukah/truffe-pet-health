@@ -271,7 +271,10 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
           p.duplicateOf ? { duplicateAction: 'add' } : {},
         );
         if (res.ok) accepted += 1;
-        else await rejectProposal(s, done.importId, p);
+        else {
+          const rej = await rejectProposal(s, done.importId, res.proposal ?? p);
+          expect(rej.ok, JSON.stringify(rej.error)).toBe(true);
+        }
       }
       expect(accepted).toBeGreaterThan(0);
       const res = await confirmUntilDone(s, done.importId, { disc3: true, keepOriginals: false });

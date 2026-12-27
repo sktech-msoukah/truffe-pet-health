@@ -317,10 +317,10 @@ describe.skipIf(!enabled)('US-030 acceptance (dev)', { timeout: 600_000 }, () =>
     expect((await listDoses(s, rexId, rec.recordId, start, plus(start, 5))).status).toBe(404);
   });
 
-  it('[FR-082] strict schemas: an unknown key such as vetContactId is refused (unrecognized_keys), and a replayed create answers 200 with the same record', async () => {
+  it('[FR-082] strict schemas: an unknown key is refused (unrecognized_keys), and a replayed create answers 200 with the same record', async () => {
     const bad = await t.create(rexId, {
       ...vaccination(plus(today, -3), 'Strict'),
-      vetContactId: 'x',
+      unknownKey: 'x',
     });
     expect(bad.status).toBe(400);
     expect(issueCodes(bad.body)).toContain('unrecognized_keys');

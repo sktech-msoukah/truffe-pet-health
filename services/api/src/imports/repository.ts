@@ -33,6 +33,7 @@ import {
 import {
   cancellationReasons,
   conditionFailedItem,
+  hasRetryableCancellation,
   type PlainItem,
 } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
@@ -797,6 +798,25 @@ export type PrepareFileResult =
  * `pageCount: 0` (it still decrements `filesPending`, otherwise the import never triggers). The trigger follows.
  */
 export async function completeFilePreparation(input: {
+  sub: string;
+  importId: string;
+  fileId: string;
+  stagingVersionId: string;
+  attributes: Record<string, unknown>;
+  pageCount: number;
+}): Promise<PrepareFileResult> {
+  // Parallel file preparations of one import all update the same META item: retry a TransactionConflict a few times.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await completeFilePreparationOnce(input);
+    } catch (err) {
+      if (!isTransactionCanceled(err) || !hasRetryableCancellation(err) || attempt >= 3) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 25 * attempt + Math.random() * 50));
+    }
+  }
+}
+
+async function completeFilePreparationOnce(input: {
   sub: string;
   importId: string;
   fileId: string;

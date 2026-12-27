@@ -23,6 +23,7 @@ import {
   proposalsOf,
   rejectProposal,
   runImport,
+  currentKeysUnder,
   s3KeysUnder,
   bucketOf,
   secondSession,
@@ -178,7 +179,7 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
         (p) => p.proposalId !== hand.proposalId,
       )!;
       const corrected = await acceptProposal(s, importId(), hand, {
-        edits: { date: '2025-04-03' },
+        edits: { date: '2025-04-03', valences: 'DHPPi' },
       });
       expect(corrected.ok, JSON.stringify(corrected.error)).toBe(true);
       expect(corrected.proposal?.fields.date).toMatchObject({ edited: true, value: '2025-04-03' });
@@ -268,7 +269,7 @@ describe.skipIf(!enabled)('US-047 acceptance (dev, fake extractor)', { timeout: 
         async () => {
           const items = await importItems(s.rt, done.importId);
           const children = items.filter((i) => i.SK !== 'META');
-          const keys = await s3KeysUnder(s.rt, bucket, prefix);
+          const keys = await currentKeysUnder(s.rt, bucket, prefix);
           return children.length === 0 && keys.length === 0 ? true : undefined;
         },
         90_000,

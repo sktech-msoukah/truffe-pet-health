@@ -145,11 +145,11 @@ describe('POST /v1/imports', () => {
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
-  it('[FR-123] [US-044] 11 uploaded files are refused (400, array bound of the schema)', async () => {
+  it('[FR-123] [US-044] 11 uploaded files are refused (400 too_many_files)', async () => {
     const files = Array.from({ length: 11 }, () => JPEG);
     const res = await post(body({ files }));
     expect(res.statusCode).toBe(400);
-    expect(issuesOf(res)).toContainEqual({ path: ['body', 'files'], code: 'too_big' });
+    expect(issuesOf(res)).toContainEqual({ path: ['body'], code: 'too_many_files' });
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 

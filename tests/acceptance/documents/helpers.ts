@@ -333,17 +333,26 @@ export function recordTiming006(
   }
 }
 
-/** SC-006-003: `samples` calls after `warmups`, every timing recorded, p95 returned (the caller asserts the budget). */
+/**
+ * SC-006-003: `samples` calls after `warmups`, every timing recorded, p95 returned (the caller asserts the budget).
+ * About 120 ms between samples keeps the run under the dev stage throttle (10 rps, burst 20); 40 samples make p95 the
+ * 38th, so one cold sandbox cannot decide it; a single 429 is retried once and not recorded.
+ */
 export async function measureRead(
   route: string,
   call: () => Promise<ApiResult<unknown>>,
-  samples = 15,
+  samples = 40,
   warmups = 2,
 ): Promise<number> {
   for (let i = 0; i < warmups; i += 1) await call();
   const ms: number[] = [];
   for (let i = 0; i < samples; i += 1) {
-    const res = await call();
+    await new Promise((r) => setTimeout(r, 120)); // about 8 calls/s, under the dev stage throttle (10 rps / 20 burst)
+    let res = await call();
+    if (res.status === 429) {
+      await new Promise((r) => setTimeout(r, 1_000)); // one retry of a stage throttle, never recorded
+      res = await call();
+    }
     if (res.status !== 200) throw new Error(`${route} answered ${res.status} while timing`);
     ms.push(res.ms);
     recordTiming006(`SC-006-003 ${route}`, res.ms);

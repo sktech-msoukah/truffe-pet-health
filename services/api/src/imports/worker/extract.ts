@@ -132,7 +132,9 @@ export function storedItems(
       fields: Object.fromEntries(
         Object.entries(item.fields).map(([name, f]) => [
           name,
-          f.status === 'found' && typeof f.value === 'string' && looksPersonal(name, f.value)
+          f.status === 'found' &&
+          typeof f.value === 'string' &&
+          looksPersonal(name, f.value, item.kind)
             ? { status: 'not_found' }
             : f,
         ]),

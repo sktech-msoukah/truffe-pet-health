@@ -272,7 +272,13 @@ describe.skipIf(!enabled)('US-044 acceptance (dev, fake extractor)', { timeout: 
         expect(done.view.files.map((f) => f.source)).toEqual(['vault', 'vault']);
         expect(done.view.files.map((f) => f.docId).sort()).toEqual([docA.docId, docB.docId].sort());
         const review = await mustReview(s, done.importId);
-        expect(review.proposals.length).toBeGreaterThanOrEqual(2);
+        // The fake extractor keys fixtures by the staging SHA-256, which vault sources have not: content is covered by
+        // the real-model run (bedrock.acceptance.test.ts). Here both vault pages are processed.
+        expect(review.pages).toHaveLength(2);
+        expect(review.pages.map((p) => p.outcome)).toEqual(['done', 'done']);
+        expect(review.pages.map((p) => p.fileId).sort()).toEqual(
+          done.view.files.map((f) => f.fileId).sort(),
+        );
         // Discarding the import keeps the vault documents (US-046, CL-06).
         const latest = await getImport(s, done.importId);
         const gone = await api(s.rt, 'DELETE', `/v1/imports/${done.importId}`, {

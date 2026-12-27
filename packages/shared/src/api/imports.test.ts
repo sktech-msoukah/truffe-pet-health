@@ -84,6 +84,19 @@ describe('[FR-123] [FR-124] import create', () => {
       }),
     ).toContain('too_many_files');
   });
+  it('[FR-123] 11 files alone, 11 vault ids alone and 6+5 combined give too_many_files and no too_big', () => {
+    const ids = Array.from({ length: 11 }, (_, i) => `${ID.slice(0, 25)}${'ABCDEFGHJKM'[i]}`);
+    const cases = [
+      { target: { kind: 'new_pet' }, files: Array(11).fill(png) },
+      { target: { kind: 'new_pet' }, vaultDocIds: ids },
+      { target: { kind: 'new_pet' }, files: Array(6).fill(png), vaultDocIds: ids.slice(0, 5) },
+    ];
+    for (const c of cases) {
+      const r = codes(ImportCreateSchema, c);
+      expect(r).toContain('too_many_files');
+      expect(r).not.toContain('too_big');
+    }
+  });
   it('[FR-123] 31 estimated pages give too_many_pages; 30 pass', () => {
     const pdf = (n: number) => ({ mime: 'application/pdf', sizeBytes: 5, estimatedPages: n });
     expect(

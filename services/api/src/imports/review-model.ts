@@ -68,22 +68,23 @@ export function vetContactIdOf(p: PlainItem): string | undefined {
 
 export interface GroupGaps {
   /** Groups with an accepted proposal and no pet assignment. */
-  unassignedGroups: number;
+  unassignedGroups: string[];
   /** Groups with an accepted proposal and a chip mismatch that is not resolved. */
-  unresolvedMismatches: number;
+  unresolvedMismatches: string[];
 }
 
 export function groupGaps(meta: PlainItem, proposals: readonly PlainItem[]): GroupGaps {
   const accepted = new Set(
     proposals.filter((p) => decisionOf(p) === 'accepted').map((p) => String(p.groupId)),
   );
-  let unassignedGroups = 0;
-  let unresolvedMismatches = 0;
+  const unassignedGroups: string[] = [];
+  const unresolvedMismatches: string[] = [];
   for (const g of groupsOf(meta)) {
     if (!accepted.has(String(g.groupId))) continue;
     const mismatch = rec(g.mismatch);
-    if (mismatch !== undefined && str(mismatch.resolution) === undefined) unresolvedMismatches += 1;
-    else if (assignmentOf(g) === undefined) unassignedGroups += 1;
+    if (mismatch !== undefined && str(mismatch.resolution) === undefined)
+      unresolvedMismatches.push(String(g.groupId));
+    else if (assignmentOf(g) === undefined) unassignedGroups.push(String(g.groupId));
   }
   return { unassignedGroups, unresolvedMismatches };
 }
@@ -303,8 +304,8 @@ export function summaryOf(
     canAcceptAllRemaining: undecided.length > 0 && acceptable,
     canConfirm:
       undecided.length === 0 &&
-      gaps.unassignedGroups === 0 &&
-      gaps.unresolvedMismatches === 0 &&
+      gaps.unassignedGroups.length === 0 &&
+      gaps.unresolvedMismatches.length === 0 &&
       !acceptedInvalid,
   };
 }

@@ -157,7 +157,7 @@ async function preflight(input: {
   const { sub, meta, proposals } = input;
   const undecided = proposals.filter((p) => decisionOf(p) === 'undecided').length;
   const gaps = groupGaps(meta, proposals);
-  if (undecided > 0 || gaps.unassignedGroups > 0 || gaps.unresolvedMismatches > 0) {
+  if (undecided > 0 || gaps.unassignedGroups.length > 0 || gaps.unresolvedMismatches.length > 0) {
     throw new ResourceReadOnlyError({
       details: {
         reason: 'review_incomplete',

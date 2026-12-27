@@ -142,6 +142,34 @@ describe('[FR-129] stored page content', () => {
     expect(fields[3].product.value).toBe('Vaxirab');
     expect(out.ownerSectionIgnored).toBe(false);
   });
+
+  it('[FR-127] raw dd.mm.yyyy dates starting with 0 are kept in date fields; a phone in a free-text field is still cleared', () => {
+    const out = storedItems('rabies_vaccination', [
+      {
+        kind: 'rabies_vaccination',
+        fields: {
+          date: { status: 'found', value: '01.02.2026' },
+          validFrom: { status: 'found', value: '05-03-2026' },
+          validUntil: { status: 'found', value: '09.05.2027' },
+          notes: { status: 'found', value: '06 12 34 56 78' },
+        },
+      },
+    ]);
+    const f = (out.items as any[])[0].fields;
+    expect(f.date.value).toBe('01.02.2026');
+    expect(f.validFrom.value).toBe('05-03-2026');
+    expect(f.validUntil.value).toBe('09.05.2027');
+    expect(f.notes).toEqual({ status: 'not_found' });
+  });
+
+  it('[FR-127] [FR-128] the fake extractor and the worker path keep validUntil of passport-legacy-rabies.png', async () => {
+    const run = runOf([file(0, RABIES)]);
+    await extractPages(run, planPages(run, []), deps());
+    const page = [...store().pages.values()][0] as { items: any[] };
+    const rabies = page.items.find((i) => i.kind === 'rabies_vaccination');
+    expect(rabies.fields.validUntil.status).toBe('found');
+    expect(rabies.fields.validUntil.value).toBe('09.05.2027');
+  });
 });
 
 describe('[NFR-021] [SEC-007-04] one scrub for the worker and the aggregation', () => {
