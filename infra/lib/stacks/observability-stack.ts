@@ -543,6 +543,23 @@ export class ObservabilityStack extends AppStack {
       );
     }
 
+    // Imports (007, NFR-029): one Logs Insights widget over the structured log events (no alarm, no custom metric,
+    // CD-4). Ids, outcomes and counts only: the logs hold no extracted value (CL-32).
+    this.dashboard.addWidgets(
+      new LogQueryWidget({
+        title: 'imports finished (ImportFinished log events)',
+        logGroupNames: [props.workflows.importFlows.worker.logGroup.logGroupName],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "ImportFinished"',
+          'stats count(*) as finished by bin(1h)',
+        ],
+        view: LogQueryVisualizationType.BAR,
+        width: 12,
+        height: 6,
+      }),
+    );
+
     // --- Budgets (NFR-031) -------------------------------------------------------------------
     const subscribers: CfnBudget.SubscriberProperty[] = [
       { subscriptionType: 'SNS', address: topic.topicArn },

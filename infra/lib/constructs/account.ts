@@ -251,7 +251,16 @@ export class Account extends Construct {
     );
     allow(purgeFn, ['ssm:GetParameter'], [hmacKeyArn]);
     const purgePrefixes: readonly (readonly [Bucket, readonly string[]])[] = [
-      [documents, [DOCUMENT_PREFIXES.vault, DOCUMENT_PREFIXES.uploads, DOCUMENT_PREFIXES.photos]],
+      [
+        documents,
+        [
+          DOCUMENT_PREFIXES.vault,
+          DOCUMENT_PREFIXES.uploads,
+          DOCUMENT_PREFIXES.photos,
+          // 007 import outputs `imports/<sub>/` (CL-33); staging `uploads/<sub>/imports/` is under uploads/.
+          DOCUMENT_PREFIXES.imports,
+        ],
+      ],
       [exports, [EXPORT_PREFIXES.exports, EXPORT_PREFIXES.summaries]],
     ];
     for (const [bucket, prefixes] of purgePrefixes) {

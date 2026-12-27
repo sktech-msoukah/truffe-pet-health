@@ -407,6 +407,19 @@ export const NAG_SUPPRESSIONS: readonly NagSuppressionEntry[] = [
     references: ['plan D19', 'FR-215', 'NFR-013'],
   },
 
+  // --- Workflows: imports (007 T027) -------------------------------------------------------
+  {
+    key: 'workflows-imports-failed-queue-no-dlq',
+    stack: 'Workflows',
+    path: 'Imports/ImportsFailedQueue/Resource',
+    cfnType: 'AWS::SQS::Queue',
+    rules: ['AwsSolutions-SQS3'],
+    reason:
+      'imports-failed IS the dead-letter queue (scan-completed-imports rule target DLQ and on-failure ' +
+      'destination of import-worker); it has no consumer by design (no polling cost), a DLQ of it adds nothing.',
+    references: ['plan D19', 'ADR-0019', 'NFR-031', 'FR-133'],
+  },
+
   // --- Workflows: reminders (004 T029) -------------------------------------------------------
   {
     key: 'workflows-notifications-failed-queue-no-dlq',

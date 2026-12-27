@@ -215,6 +215,15 @@ describe('[FR-123] reads', () => {
 });
 
 describe('[FR-123] create (step 1)', () => {
+  // createImport reads the wall clock for the expiry check; pin it so fixtures stay valid.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('[FR-123] one transaction of META + files, each guarded by attribute_not_exists', async () => {
     ddb.on(TransactWriteCommand).resolves({});
     const files = Array.from({ length: 10 }, (_, i) =>

@@ -105,7 +105,7 @@
     "ended": "C’était la dernière occurrence : le rappel est terminé.",
     "offer": {
       "title": "Enregistrer dans le carnet de santé ?",
-      "body": "Nous pouvons préparer l’enregistrement « {title} » pour {petName}, daté du {date}.",
+      "body": "Nous pouvons préparer l’enregistrement « {title} » pour {petName}, daté du {date}.",
       "accept": "Préparer l’enregistrement",
       "decline": "Plus tard"
     }

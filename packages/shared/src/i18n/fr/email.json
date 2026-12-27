@@ -33,7 +33,7 @@
     "subject": "Tentative d’inscription avec votre adresse e-mail",
     "title": "Quelqu’un a tenté de créer un compte",
     "body": "Une personne a essayé de créer un compte Truffe avec cette adresse e-mail, qui est déjà associée à un compte. Aucun nouveau compte n’a été créé.",
-    "action": "Si c’était vous, connectez-vous avec votre compte ou utilisez « Mot de passe oublié » si besoin.",
+    "action": "Si c’était vous, connectez-vous avec votre compte ou utilisez « Mot de passe oublié » si besoin.",
     "ignore": "Sinon, vous pouvez ignorer ce message."
   },
   "passwordResetDone": {

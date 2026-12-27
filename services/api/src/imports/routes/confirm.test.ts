@@ -224,6 +224,46 @@ describe('POST confirm: the 7 s budget and resumes (CL-23)', () => {
     expect(bodyOf(res)).toMatchObject({ createdRecords: 2 });
   });
 
+  it('[PB-007-01] [FR-214] an invoke that failed is retried by a replay of the confirm: still 200, the same counts, no second record', async () => {
+    setOriginalsInvoker(() => Promise.reject(new Error('boom')));
+    seed([rabies(PROP1)]);
+    const first = await post();
+    expect(first.statusCode).toBe(200);
+    const records = h.order.filter((x) => x === 'record').length;
+    // the import is now confirmed with originalsJob pending (what setOriginalsJob stored)
+    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], {
+      status: 'confirmed',
+      originalsJob: { invokedAt: '2026-12-26T09:00:00.000Z', status: 'pending' },
+    });
+    setOriginalsInvoker((e) => {
+      h.order.push('originals');
+      events.push(e);
+      return Promise.resolve();
+    });
+    h.order.length = 0;
+    const replay = await post();
+    expect(replay.statusCode).toBe(200);
+    expect(bodyOf(replay)).toMatchObject({ status: 'confirmed', createdRecords: 1 });
+    expect(events).toEqual([{ kind: 'import-originals', sub: SUB, importId: IMPORT }]);
+    expect(h.order).toEqual(['originals']);
+    expect(records).toBe(1);
+  });
+
+  it('[PB-007-01] a replay whose originals job is done, or a replay whose re-invoke fails again, stays 200; done never invokes', async () => {
+    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], {
+      status: 'confirmed',
+      originalsJob: { invokedAt: '2026-12-26T09:00:00.000Z', status: 'done' },
+    });
+    expect((await post()).statusCode).toBe(200);
+    expect(events).toEqual([]);
+    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], {
+      status: 'confirmed',
+      originalsJob: { invokedAt: '2026-12-26T09:00:00.000Z', status: 'pending' },
+    });
+    setOriginalsInvoker(() => Promise.reject(new Error('boom')));
+    expect((await post()).statusCode).toBe(200);
+  });
+
   it('[NFR-034] a confirmed import answers 200 with the same counts and writes nothing', async () => {
     seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], { status: 'confirmed' });
     const res = await post();

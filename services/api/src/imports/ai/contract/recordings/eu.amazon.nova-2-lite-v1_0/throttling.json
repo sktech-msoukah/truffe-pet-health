@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "modelId": "eu.amazon.nova-2-lite-v1:0",
+  "source": "Bedrock Converse API reference (hand-built)",
+  "kind": "error",
+  "error": {
+    "name": "ThrottlingException",
+    "message": "Too many requests, please wait before trying again.",
+    "httpStatusCode": 429
+  }
+}

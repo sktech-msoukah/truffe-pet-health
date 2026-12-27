@@ -21,6 +21,7 @@ import type { ResolvedConfig } from '../../config/index.ts';
 import { Account } from '../constructs/account.ts';
 import { BUCKET_NAMES } from '../constructs/buckets.ts';
 import { EnvScopedRule } from '../constructs/env-scoped-rule.ts';
+import { Imports } from '../constructs/imports.ts';
 import { Pets } from '../constructs/pets.ts';
 import { Reminders } from '../constructs/reminders.ts';
 import { bucketName, logGroupName, resourceName } from '../naming.ts';
@@ -105,6 +106,8 @@ export class WorkflowsStack extends AppStack {
   public readonly petFlows: Pets;
   /** notification-sweep, ses-events, notifications-failed (004 T029). */
   public readonly reminderFlows: Reminders;
+  /** import-worker, imports-failed, scan-completed-imports, dev extractor-mode parameter (007 T027). */
+  public readonly importFlows: Imports;
 
   public constructor(scope: Construct, id: string, props: WorkflowsStackProps) {
     super(scope, id, props);
@@ -203,6 +206,32 @@ export class WorkflowsStack extends AppStack {
       value: this.petFlows.failedQueue.queueUrl,
       description: 'URL of the pets-failed queue (no consumer; triage by the operator).',
     });
+    // --- Imports (007 T027): import-worker, imports-failed, scan-completed-imports rule ------------------
+    this.importFlows = new Imports(this, 'Imports', {
+      config,
+      mainTable: tables.main,
+      documents: buckets.documents,
+      userContentKey: foundation.userContentKey,
+      docProcessor: this.petFlows.docProcessor,
+      userPool: props.auth.userPool,
+      sesIdentityArn: props.messaging.emailIdentity?.emailIdentityArn,
+      configurationSetName: props.messaging.configurationSetName,
+      webBaseUrl: web.webOrigin,
+    });
+    new CfnOutput(this, 'ImportWorkerFunctionName', {
+      value: this.importFlows.worker.functionName,
+      description: 'Name of the import-worker function (runbook re-invoke, acceptance).',
+    });
+    new CfnOutput(this, 'ImportsFailedQueueUrl', {
+      value: this.importFlows.failedQueue.queueUrl,
+      description: 'URL of the imports-failed queue (no consumer; triage by the operator).',
+    });
+    if (this.importFlows.extractorMode !== undefined) {
+      new CfnOutput(this, 'ExtractorModeParameterName', {
+        value: this.importFlows.extractorMode.parameterName,
+        description: 'Dev only: SSM parameter holding the import extractor mode (Bedrock window).',
+      });
+    }
     new CfnOutput(this, 'ExportWorkerFunctionName', {
       value: this.accountFlows.exportWorker.functionName,
       description: 'Name of the export-worker function (async invoke from api-account).',

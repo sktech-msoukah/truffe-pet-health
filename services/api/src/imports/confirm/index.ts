@@ -321,6 +321,20 @@ export interface ConfirmOutcome {
   body: ConfirmResult;
 }
 
+/** Starts the originals job; a failure is logged (ids only) and never fails the confirmation (a replay retries it). */
+async function tryInvokeOriginals(sub: string, importId: string, correlationId: string | undefined): Promise<void> {
+  try {
+    await invokeOriginalsJob({ kind: 'import-originals', sub, importId });
+  } catch (err) {
+    logger.warn('import originals invoke failed', {
+      event: 'ImportOriginalsInvokeFailed',
+      correlationId,
+      importId,
+      errorName: err instanceof Error ? err.name : 'unknown',
+    });
+  }
+}
+
 export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome> {
   const startedAt = Date.now();
   const budget = budgetOverride ?? CONFIRM_BUDGET_MS;
@@ -334,6 +348,10 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
       queryProposals(importId, { now }),
       queryReminderProposals(importId, { now }),
     ]);
+    // PB-007-01: a first invoke that failed leaves originalsJob pending; a replay invokes again (import-originals is idempotent, R-13).
+    if (rec(meta.originalsJob)?.status === 'pending') {
+      await tryInvokeOriginals(sub, importId, input.correlationId);
+    }
     return { status: 200, body: resultOf(meta, detail.files, proposals, reminders.length) };
   }
   if (meta.status !== 'confirming' && !(PATCHABLE_STATUSES as readonly unknown[]).includes(meta.status)) {
@@ -407,16 +425,7 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
   });
   if (finished.outcome === 'confirmed') {
     await setOriginalsJob(importId, 'pending', now);
-    try {
-      await invokeOriginalsJob({ kind: 'import-originals', sub, importId });
-    } catch (err) {
-      logger.warn('import originals invoke failed', {
-        event: 'ImportOriginalsInvokeFailed',
-        correlationId: input.correlationId,
-        importId,
-        errorName: err instanceof Error ? err.name : 'unknown',
-      });
-    }
+    await tryInvokeOriginals(sub, importId, input.correlationId);
   }
   const finalProposals = await queryProposals(importId, { now });
   const body = resultOf(meta, detail.files, finalProposals, reminderProposals);

@@ -10,7 +10,7 @@
   "saveFailed": "La modification n’a pas pu être enregistrée. Réessayez.",
   "reviewScreen": {
     "editedByUser": "Modifié par vous",
-    "keyHint": "Les flèches déplacent entre les propositions. Entrée modifie le champ actif et Espace coche « Vérifié ».",
+    "keyHint": "Les flèches déplacent entre les propositions. Entrée modifie le champ actif et Espace coche « Vérifié ».",
     "noPages": "Aucune page à afficher pour cet import.",
     "proposalList": "Propositions à vérifier",
     "groupHeading": "Propositions pour {group}",

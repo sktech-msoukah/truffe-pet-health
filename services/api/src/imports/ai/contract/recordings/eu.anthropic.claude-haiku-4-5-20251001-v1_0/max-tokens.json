@@ -1,0 +1,37 @@
+{
+  "synthetic": true,
+  "modelId": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+  "source": "Bedrock Converse API reference (hand-built)",
+  "kind": "response",
+  "response": {
+    "$metadata": {
+      "httpStatusCode": 200
+    },
+    "stopReason": "max_tokens",
+    "metrics": {
+      "latencyMs": 5200
+    },
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_synthetic_0001",
+              "name": "extract_page",
+              "input": {
+                "docType": "eu_passport_legacy",
+                "items": []
+              }
+            }
+          }
+        ]
+      }
+    },
+    "usage": {
+      "inputTokens": 1450,
+      "outputTokens": 2000,
+      "totalTokens": 3450
+    }
+  }
+}

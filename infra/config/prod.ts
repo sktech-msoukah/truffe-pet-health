@@ -1,5 +1,6 @@
 // prod environment (plan "Configuration" table, data-model §13). [PFR-002] [PFR-004] [NFR-031]
 import { RemovalPolicy } from 'aws-cdk-lib';
+import { AI_ALLOWED_MODELS } from './shared.ts';
 import type { EnvConfig } from './types.ts';
 
 const MAIN_MAX = { maxRead: 2000, maxWrite: 1000 } as const;
@@ -40,4 +41,15 @@ export const prodConfig: EnvConfig = {
   hstsPreload: true,
   allowClockOverride: false,
   notifications: { sesSendRatePerSecond: 10, sweepGroupsPerSecond: 20 },
+  ai: {
+    allowedModels: AI_ALLOWED_MODELS,
+    defaultModelId: 'eu.amazon.nova-lite-v1:0',
+    spendGuardMicroUsd: 10_000_000,
+  },
+  imports: {
+    // No extractor-mode parameter in prod: the extractor is forced to amazon-bedrock (D17).
+    monthlyImportQuota: 20,
+    pageConcurrency: 3,
+    workerMemoryMb: 512,
+  },
 };

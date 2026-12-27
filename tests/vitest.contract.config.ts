@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     name: 'contract',
     environment: 'node',
-    include: ['contract/**/*.test.ts'],
+    include: ['contract/**/*.test.ts', 'guards/**/*.test.ts'],
     passWithNoTests: true,
   },
 });

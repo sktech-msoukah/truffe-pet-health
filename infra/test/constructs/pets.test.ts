@@ -247,7 +247,8 @@ for (const env of ['dev', 'prod'] as const) {
       expect(actionsOf(table)).not.toContain('dynamodb:DeleteItem');
       expect(text(table.Resource)).not.toContain('/index/');
       const puts = statements.filter((st) => actionsOf(st).includes('s3:PutObject'));
-      expect(puts).toHaveLength(2);
+      // photos/*, vault/* and (007) imports/*: never uploads/.
+      expect(puts).toHaveLength(3);
       for (const put of puts) {
         expect(actionsOf(put).sort()).toEqual(['s3:PutObject', 's3:PutObjectTagging']);
         expect(put.Condition).toEqual({
@@ -257,8 +258,11 @@ for (const env of ['dev', 'prod'] as const) {
       }
       const photoPut = puts.find((st) => text(st.Resource).includes('/photos/*'))!;
       const vaultPut = puts.find((st) => text(st.Resource).includes('/vault/*'))!;
+      const importsPut = puts.find((st) => text(st.Resource).includes('/imports/*'))!;
       expect(photoPut).toBeDefined();
       expect(vaultPut).toBeDefined();
+      expect(importsPut).toBeDefined();
+      expect(text(importsPut.Resource)).not.toContain('/vault/');
       expect(text(vaultPut.Resource)).not.toContain('/photos/');
       const staging = statements.find(
         (st) =>
@@ -310,7 +314,10 @@ for (const env of ['dev', 'prod'] as const) {
           StringEquals: { 'kms:ViaService': 's3.eu-west-1.amazonaws.com' },
         });
       }
-      expect(statements.some((st) => actionsOf(st).includes('lambda:InvokeFunction'))).toBe(false);
+      // 007: the only invoke is the import-worker (the imports branch triggers it after the last file is ready).
+      const invokes = statements.filter((st) => actionsOf(st).includes('lambda:InvokeFunction'));
+      expect(invokes).toHaveLength(1);
+      expect(text(invokes[0]!.Resource)).toContain('-import-worker');
     });
 
     it('[FR-055] [NFR-029] pet-purge: Standard, 1 h, ERROR logs without execution data, X-Ray, log group 30 d', () => {

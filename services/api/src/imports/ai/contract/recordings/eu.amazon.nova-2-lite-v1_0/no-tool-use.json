@@ -1,0 +1,30 @@
+{
+  "synthetic": true,
+  "modelId": "eu.amazon.nova-2-lite-v1:0",
+  "source": "Bedrock Converse API reference (hand-built)",
+  "kind": "response",
+  "response": {
+    "$metadata": {
+      "httpStatusCode": 200
+    },
+    "stopReason": "end_turn",
+    "metrics": {
+      "latencyMs": 900
+    },
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "text": "I cannot read this page."
+          }
+        ]
+      }
+    },
+    "usage": {
+      "inputTokens": 1450,
+      "outputTokens": 12,
+      "totalTokens": 1462
+    }
+  }
+}

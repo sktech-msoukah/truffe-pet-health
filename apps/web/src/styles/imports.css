@@ -143,6 +143,11 @@
   color: var(--color-warning);
 }
 
+.imports-file .imports-status,
+.imports-card .imports-status {
+  justify-self: start;
+}
+
 .imports-status-line {
   margin: 0 0 var(--space-3);
 }

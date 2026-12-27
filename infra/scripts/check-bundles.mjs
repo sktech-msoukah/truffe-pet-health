@@ -28,7 +28,24 @@ const TIMEOUT_MS = 60_000;
 const CONCURRENCY = 4;
 const DEAD_ENDPOINT = 'http://127.0.0.1:9';
 
-/** Function name suffix -> marker strings that must be present in its bundle (FR-054, FR-098, FR-099, FR-104, 006). */
+// 007 (R-12): the 12 fake-extractor fixtures are imported statically (fixtures-static.ts) so the import-worker bundle
+// needs no file access. Each value is the `file` field of one fixture JSON, which esbuild inlines into the bundle.
+export const IMPORT_WORKER_FIXTURE_MARKERS = [
+  'always-unavailable.png',
+  'blurred-page.png',
+  'handwritten-date.png',
+  'owner-page.png',
+  'pages-21.pdf',
+  'passport-2-identification.png',
+  'passport-legacy-identification.png',
+  'passport-legacy-rabies.png',
+  'prescription-2p.pdf',
+  'prompt-injection.png',
+  'rabies-no-valid-until.png',
+  'stamped-batch.png',
+];
+
+/** Function name suffix -> marker strings that must be present in its bundle (FR-054, FR-098, FR-099, FR-104, 006, 007). */
 export const REQUIRED_MARKERS = {
   '-api-account': ['reminders.preferences-listener'],
   '-api-pets': ['reminders.pet-status-listener'],
@@ -37,6 +54,10 @@ export const REQUIRED_MARKERS = {
   '-api-contacts': ['contacts.hooks-registered'],
   '-pet-purge-worker': ['documents.pet-purge-unit'],
   '-notification-sweep': ['notifications.dose-chain-hook'],
+  // 007 (R-12): returned by registerImportRoutes(), registerExtractors() and registerDocProcessorBranches().
+  '-api-imports': ['imports.routes-registered'],
+  '-import-worker': ['imports.extractors-registered', ...IMPORT_WORKER_FIXTURE_MARKERS],
+  '-doc-processor': ['doc-processor.branches-registered'],
 };
 
 // 006 doc-processor (R-5, plan D5): pdf.js (legacy build, loaded by path) and the arm64 canvas addon are native or

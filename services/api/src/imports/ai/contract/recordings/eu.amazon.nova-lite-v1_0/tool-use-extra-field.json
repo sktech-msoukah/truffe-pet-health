@@ -1,0 +1,143 @@
+{
+  "synthetic": true,
+  "modelId": "eu.amazon.nova-lite-v1:0",
+  "source": "Bedrock Converse API reference (hand-built)",
+  "kind": "response",
+  "response": {
+    "$metadata": {
+      "httpStatusCode": 200
+    },
+    "stopReason": "tool_use",
+    "metrics": {
+      "latencyMs": 1900
+    },
+    "output": {
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "text": "Reading the page."
+          },
+          {
+            "toolUse": {
+              "toolUseId": "tooluse_synthetic_0001",
+              "name": "extract_page",
+              "input": {
+                "docType": "eu_passport_legacy",
+                "section": "rabies_vaccination",
+                "items": [
+                  {
+                    "kind": "rabies_vaccination",
+                    "fields": {
+                      "product": {
+                        "status": "found",
+                        "value": "Vaxirab Demo",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.111,
+                          0.673,
+                          0.144
+                        ],
+                        "unexpectedFieldKey": true
+                      },
+                      "manufacturer": {
+                        "status": "found",
+                        "value": "Demolab",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.176,
+                          0.564,
+                          0.209
+                        ]
+                      },
+                      "batch": {
+                        "status": "found",
+                        "value": "DEMO-RB-0001",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.242,
+                          0.673,
+                          0.275
+                        ]
+                      },
+                      "date": {
+                        "status": "found",
+                        "value": "10.05.2024",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.307,
+                          0.63,
+                          0.34
+                        ]
+                      },
+                      "validFrom": {
+                        "status": "found",
+                        "value": "10.05.2024",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.373,
+                          0.63,
+                          0.405
+                        ]
+                      },
+                      "validUntil": {
+                        "status": "found",
+                        "value": "09.05.2027",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.438,
+                          0.63,
+                          0.471
+                        ]
+                      },
+                      "vetName": {
+                        "status": "found",
+                        "value": "Dr. Demo Veterinarian",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.504,
+                          0.868,
+                          0.536
+                        ]
+                      },
+                      "clinicName": {
+                        "status": "found",
+                        "value": "Demo Vet Clinic",
+                        "confidence": "high",
+                        "box": [
+                          0.413,
+                          0.569,
+                          0.738,
+                          0.602
+                        ]
+                      },
+                      "notInAllowList": {
+                        "status": "found",
+                        "value": "x",
+                        "confidence": "high"
+                      }
+                    },
+                    "unexpectedItemField": 42
+                  }
+                ],
+                "unexpectedTopLevel": "ignored"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "usage": {
+      "inputTokens": 1450,
+      "outputTokens": 310,
+      "totalTokens": 1760
+    }
+  }
+}

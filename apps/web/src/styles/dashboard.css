@@ -236,6 +236,14 @@
   min-height: 11rem;
 }
 
+.dashboard-imports-slot--placeholder {
+  visibility: hidden;
+}
+
+.dashboard-imports__button {
+  min-height: var(--target-min);
+}
+
 .dashboard-imports {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

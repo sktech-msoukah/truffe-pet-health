@@ -20,10 +20,10 @@
   "allMarked": "Toutes les notifications sont marquées comme lues.",
   "open": "Ouvrir",
   "reminder": {
-    "lead": "{petName} : « {title} » arrive à échéance le {dueDate}",
-    "due": "{petName} : « {title} » est à faire aujourd’hui",
-    "followup": "{petName} : « {title} » est en retard (échéance le {dueDate})",
-    "snooze": "{petName} : « {title} » attend toujours votre action"
+    "lead": "{petName} : « {title} » arrive à échéance le {dueDate}",
+    "due": "{petName} : « {title} » est à faire aujourd’hui",
+    "followup": "{petName} : « {title} » est en retard (échéance le {dueDate})",
+    "snooze": "{petName} : « {title} » attend toujours votre action"
   },
   "export": {
     "ready": "Votre export de données est prêt à être téléchargé"

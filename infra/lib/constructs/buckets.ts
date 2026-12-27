@@ -40,6 +40,8 @@ export const DOCUMENT_PREFIXES = {
   uploads: 'uploads/',
   vault: 'vault/',
   photos: 'photos/',
+  /** 007 import outputs (originals, page renditions): written by `doc-processor` only, never scanned (CL-33). */
+  imports: 'imports/',
 } as const;
 
 /** Key prefixes of the exports bucket (architecture §8.3). */
@@ -53,6 +55,9 @@ export const BUCKET_LIFECYCLE_DAYS = {
   uploadsExpiration: 31,
   /** Uploads are transient staging: the noncurrent copy goes 1 day after the delete marker (32 d total, NFR-020). */
   uploadsNoncurrentVersionExpiration: 1,
+  /** 007 `imports/` outputs: 30 days, noncurrent copy 1 day after (FR-134, NFR-035). */
+  importsExpiration: 30,
+  importsNoncurrentVersionExpiration: 1,
   vaultToInfrequentAccess: 30,
   noncurrentVersionExpiration: 30,
   abortIncompleteMultipartUpload: 1,
@@ -86,6 +91,14 @@ export function documentsLifecycleRules(): LifecycleRule[] {
       prefix: DOCUMENT_PREFIXES.uploads,
       expiration: Duration.days(days.uploadsExpiration),
       noncurrentVersionExpiration: Duration.days(days.uploadsNoncurrentVersionExpiration),
+    },
+    {
+      // 007 (plan "S3"): import originals and page renditions live at most 30 days (FR-134, NFR-035).
+      id: 'imports-expire',
+      prefix: DOCUMENT_PREFIXES.imports,
+      expiration: Duration.days(days.importsExpiration),
+      noncurrentVersionExpiration: Duration.days(days.importsNoncurrentVersionExpiration),
+      abortIncompleteMultipartUploadAfter: Duration.days(days.abortIncompleteMultipartUpload),
     },
     {
       // A prefix filter cannot select only `vault/<sub>/<docId>/original`; renditions below the

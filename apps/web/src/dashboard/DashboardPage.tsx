@@ -91,7 +91,7 @@ function Content({
         />
       </DashboardSection>
       {data.pendingImports && data.pendingImports.length > 0 ? (
-        <Suspense fallback={<div className="dashboard-imports-slot" aria-hidden="true" />}>
+        <Suspense fallback={<PendingImportsPlaceholder items={data.pendingImports} />}>
           <PendingImportsCard items={data.pendingImports} total={data.pendingImportsTotal} />
         </Suspense>
       ) : null}
@@ -120,6 +120,38 @@ function Content({
         hideWhenEmpty
       />
     </>
+  );
+}
+
+// Same length as the real line "N fichiers · Supprimé le JJ/MM/AAAA" (never shown: the twin is hidden).
+const PLACEHOLDER_META = '0 fichiers · Supprimé le 00/00/0000';
+
+/** Invisible twin of the pending imports card (same classes, same number of rows): reserves its height, so the lazy
+ *  chunk arriving does not shift the page (CLS, NFR-002). Hidden from every user and every assistive technology. */
+function PendingImportsPlaceholder({
+  items,
+}: {
+  items: readonly { importId: string; status: string }[];
+}): ReactElement {
+  return (
+    <section
+      className="dashboard-section dashboard-imports-slot dashboard-imports-slot--placeholder"
+      aria-hidden="true"
+    >
+      <h2 className="dashboard-section__title">&nbsp;</h2>
+      <ul className="dashboard-imports">
+        {items.map((item) => (
+          <li key={item.importId} className="dashboard-imports__item">
+            <p>&nbsp;</p>
+            <p className="dashboard-imports__meta">{PLACEHOLDER_META}</p>
+            <p className={item.status === 'confirming' ? undefined : 'dashboard-imports__button'}>
+              &nbsp;
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p>&nbsp;</p>
+    </section>
   );
 }
 

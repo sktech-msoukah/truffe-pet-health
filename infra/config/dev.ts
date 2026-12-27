@@ -1,5 +1,6 @@
 // dev environment (plan "Configuration" table, data-model §13). [PFR-002] [NFR-031]
 import { RemovalPolicy } from 'aws-cdk-lib';
+import { AI_ALLOWED_MODELS } from './shared.ts';
 import type { EnvConfig } from './types.ts';
 
 export const devConfig: EnvConfig = {
@@ -44,4 +45,15 @@ export const devConfig: EnvConfig = {
   hstsPreload: false,
   allowClockOverride: true,
   notifications: { sesSendRatePerSecond: 1, sweepGroupsPerSecond: 1 },
+  ai: {
+    allowedModels: AI_ALLOWED_MODELS,
+    defaultModelId: 'eu.amazon.nova-lite-v1:0',
+    spendGuardMicroUsd: 250_000,
+  },
+  imports: {
+    extractorModeParameter: '/truffe-pet-health/dev/imports/extractor-mode',
+    monthlyImportQuota: 500,
+    pageConcurrency: 2,
+    workerMemoryMb: 512,
+  },
 };
