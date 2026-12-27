@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OWNER_NAME } from '../../tests/fixtures/imports/owner-strings.ts';
 import {
   DEFAULT_MAX_USD,
+  BENCHMARK_REGION,
   DEFAULT_MODELS,
+  createBenchmarkBedrockClient,
   defaultDeps,
   estimateCost,
   main,
@@ -113,6 +115,24 @@ describe('[NFR-026] benchmark harness, dry run with the fake extractor', () => {
     expect(report.dryRun).toBe(true);
     expect(deps.createBedrockExtractor).not.toHaveBeenCalled();
     expect(deps.readWindowValue).not.toHaveBeenCalled();
+  });
+});
+
+describe('[SEC-007-06] [NFR-017] the harness pins its Bedrock client to eu-west-1', () => {
+  it('builds the client with the pinned region and one attempt; nothing is sent', async () => {
+    const saved = { region: process.env.AWS_REGION, def: process.env.AWS_DEFAULT_REGION };
+    process.env.AWS_REGION = 'us-east-1';
+    process.env.AWS_DEFAULT_REGION = 'us-east-1';
+    try {
+      const client = createBenchmarkBedrockClient();
+      expect(BENCHMARK_REGION).toBe('eu-west-1');
+      expect(await client.config.region()).toBe('eu-west-1');
+      expect(await client.config.maxAttempts()).toBe(1);
+      expect(defaultDeps().createBedrockExtractor(DEFAULT_MODELS).processor).toBe('amazon-bedrock');
+    } finally {
+      if (saved.region === undefined) delete process.env.AWS_REGION; else process.env.AWS_REGION = saved.region;
+      if (saved.def === undefined) delete process.env.AWS_DEFAULT_REGION; else process.env.AWS_DEFAULT_REGION = saved.def;
+    }
   });
 });
 

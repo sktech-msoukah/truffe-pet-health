@@ -7,7 +7,9 @@
 // reminder of the same pet and category within +-7 days turns a `create` into an `update` (FR-147).
 // Reads go through `repository.ts` and the 004/005 helpers; the extracted values never reach a log.
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { IntlMessageFormat } from 'intl-messageformat';
 import { DEFAULT_NOTIFY_PREFERENCES } from '@truffe-pet-health/shared/api/account';
+import { DEFAULT_LANG, isSupportedLang, resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
 import type { ReminderProposalView } from '@truffe-pet-health/shared/api/imports';
 import { parseInterval, type ParsedInterval } from '@truffe-pet-health/shared/imports/interval';
 import {
@@ -166,6 +168,7 @@ async function findEquivalent(input: {
 // ---------------------------------------------------------------------------
 
 interface OwnerPlanning {
+  language: SupportedLang;
   timeZone: string;
   defaultLeadDays: number[];
 }
@@ -195,15 +198,16 @@ async function readOwnerPlanning(sub: string): Promise<OwnerPlanning> {
     new GetCommand({
       TableName: mainTableName(),
       Key: keys.userProfile(sub),
-      ProjectionExpression: '#tz, #notify',
-      ExpressionAttributeNames: { '#tz': 'timeZone', '#notify': 'notify' },
+      ProjectionExpression: '#tz, #notify, #lang',
+      ExpressionAttributeNames: { '#tz': 'timeZone', '#notify': 'notify', '#lang': 'language' },
       ConsistentRead: true,
     }),
   );
-  const item = out.Item as { timeZone?: unknown; notify?: { defaultLeadDays?: unknown } } | undefined;
+  const item = out.Item as { timeZone?: unknown; language?: unknown; notify?: { defaultLeadDays?: unknown } } | undefined;
   const stored = item?.notify?.defaultLeadDays;
   const leads = Array.isArray(stored) ? cleanLeads(stored) : [];
   return {
+    language: isSupportedLang(item?.language) ? item.language : DEFAULT_LANG,
     timeZone: validZone(item?.timeZone) ? item.timeZone : DEFAULT_TIME_ZONE,
     defaultLeadDays: leads.length > 0 ? leads : [...DEFAULT_NOTIFY_PREFERENCES.defaultLeadDays],
   };
@@ -254,12 +258,27 @@ function petIdOf(
   return idFromKey(sub, ID_SCOPES.pet, `imp-${importId}-${groupId}`);
 }
 
-const valencesTitle = (record: PlainItem, proposal: PlainItem): string => {
+/**
+ * Title of a proposal in the owner's language, from the shared `imports` catalogue (`reminders.title*` keys, CL-28,
+ * NFR-023). The stored reminder title is a plain string, so it is rendered here at derivation time.
+ */
+const titleOf = (
+  lang: SupportedLang,
+  key: 'titleRabies' | 'titleVaccine' | 'titleBooster' | 'titleAntiparasitic' | 'titleTreatment',
+  params: Record<string, string> = {},
+): string => {
+  const message = resources[lang].imports.reminders[key];
+  return clip(String(new IntlMessageFormat(message, lang).format(params)));
+};
+
+const valencesTitle = (lang: SupportedLang, record: PlainItem, proposal: PlainItem): string => {
   const valences = Array.isArray(record.valences) ? (record.valences as string[]) : [];
-  if (valences.includes('rabies')) return 'Rabies booster';
+  if (valences.includes('rabies')) return titleOf(lang, 'titleRabies');
   const text =
     confirmedText(proposal, 'valencesText') ?? valences.map((v) => v.replaceAll('_', ' ')).join(', ');
-  return text === '' ? 'Vaccine booster' : `${clip(text, TITLE_MAX - ' booster'.length)} booster`;
+  return text === ''
+    ? titleOf(lang, 'titleVaccine')
+    : titleOf(lang, 'titleBooster', { valences: clip(text, TITLE_MAX - 20) });
 };
 
 async function deriveOne(
@@ -303,7 +322,7 @@ async function deriveOne(
       ...base,
       kind: 'booster',
       action: existing === undefined ? 'create' : 'update',
-      title: valencesTitle(record, proposal),
+      title: valencesTitle(planning.language, record, proposal),
       dueDate: validUntil,
       leadDays,
       ...(existing === undefined ? {} : { existing }),
@@ -326,7 +345,10 @@ async function deriveOne(
       ...base,
       kind: 'recurrence',
       action: existing === undefined ? 'create' : 'update',
-      title: product === undefined ? 'Antiparasitic treatment' : `${clip(product, TITLE_MAX - ' treatment'.length)} treatment`,
+      title:
+        product === undefined
+          ? titleOf(planning.language, 'titleAntiparasitic')
+          : titleOf(planning.language, 'titleTreatment', { product: clip(product, TITLE_MAX - 20) }),
       dueDate,
       leadDays: fitting.length > 0 ? fitting : [0],
       interval,

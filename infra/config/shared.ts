@@ -1,5 +1,5 @@
 // Settings shared by dev and prod (one AWS account, ADR-0016). [PFR-002] [PFR-004]
-import type { AiModelConfig, SharedConfig } from './types.ts';
+import type { AiConfig, AiModelConfig, SharedConfig } from './types.ts';
 
 export const sharedConfig: SharedConfig = {
   project: 'truffe-pet-health',
@@ -15,6 +15,20 @@ export const sharedConfig: SharedConfig = {
   githubOwner: 'sktech-msoukah',
   repo: 'truffe-pet-health',
 };
+
+/**
+ * EEA destination regions of the `eu.` inference profiles (SEC-007-01, NFR-017): one foundation-model ARN per region
+ * and model in the `import-worker` policy, no `eu-*` wildcard (it would match London and Zurich). Before activating a
+ * model, compare `aws bedrock get-inference-profile` destinations with this list. Not listed means AccessDenied.
+ */
+export const AI_EEA_REGIONS: AiConfig['eeaRegions'] = [
+  'eu-west-1',
+  'eu-west-3',
+  'eu-central-1',
+  'eu-north-1',
+  'eu-south-1',
+  'eu-south-2',
+];
 
 /**
  * Bedrock models the import pipeline may call (007 plan "Configuration", T006 `iam-precheck.md` section 7).

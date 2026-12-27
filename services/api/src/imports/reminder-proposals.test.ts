@@ -413,3 +413,36 @@ describe('deriveReminderProposals: idempotency and writes', () => {
     );
   });
 });
+
+describe('deriveReminderProposals: titles in the owner language (CL-28, NFR-023)', () => {
+  it('[FR-146] [NFR-023] a French owner gets French titles from the imports catalogue', async () => {
+    put(store, profile({ language: 'fr' }));
+    rabies(1);
+    put(store, acceptedProposal(2, 'antiparasitic', { intervalText: field('tous les 3 mois') }));
+    put(store, savedRecord(2, 'antiparasitic', { product: 'Drontal', date: '2026-12-20' }));
+    await deriveReminderProposals(SUB, IMPORT, NOW);
+    const titles = rprops().map((i) => i.title);
+    expect(titles).toContain('Rappel antirabique');
+    expect(titles).toContain('Traitement Drontal');
+    expect(titles.some((t) => /rabies|booster|treatment/i.test(String(t)))).toBe(false);
+  });
+
+  it('[FR-146] [NFR-023] a profile without language falls back to French', async () => {
+    put(store, profile({ language: undefined }));
+    rabies(1);
+    await deriveReminderProposals(SUB, IMPORT, NOW);
+    expect(rprops()[0]).toMatchObject({ title: 'Rappel antirabique' });
+  });
+
+  it('[FR-146] [NFR-023] other vaccine and no product use the localised generic titles', async () => {
+    put(store, profile({ language: 'fr' }));
+    put(store, acceptedProposal(1, 'vaccination'));
+    put(store, savedRecord(1, 'vaccination', { valences: [], validUntil: '2027-06-01' }));
+    put(store, acceptedProposal(2, 'antiparasitic', { intervalText: field('tous les 3 mois') }));
+    put(store, savedRecord(2, 'antiparasitic', { date: '2026-12-20' }));
+    await deriveReminderProposals(SUB, IMPORT, NOW);
+    const titles = rprops().map((i) => i.title);
+    expect(titles).toContain('Rappel de vaccin');
+    expect(titles).toContain('Traitement antiparasitaire');
+  });
+});

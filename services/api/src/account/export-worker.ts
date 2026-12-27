@@ -400,6 +400,10 @@ export async function runExport(
         // Metadata-only entities (007 `Import`, CL-33): keep the registered attributes, nothing else.
         const projection = entry.projection;
         if (projection !== undefined) {
+          // CR-007-08: `PK` is internal and already stripped; the import id travels as `importId` (joins `origin.importId` of records).
+          if (entry.entityType === 'Import' && typeof item.PK === 'string') {
+            out = { ...out, importId: item.PK.replace(/^IMPORT#/, '') };
+          }
           out = Object.fromEntries(Object.entries(out).filter(([k]) => projection.includes(k)));
         }
         if (fileKey !== undefined) delete out[fileKey];

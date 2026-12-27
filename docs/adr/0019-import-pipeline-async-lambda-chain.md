@@ -42,3 +42,8 @@ Option D:
 - **Idempotency** (NFR-034): deterministic ids (`importId` from the `Idempotency-Key`, `fileId`, `proposalId`, page keys `PAGE#<fileId>#<page3>`), conditional state transitions and page checkpoints replace the execution-name guarantee of Step Functions.
 - **Revisit** if imports need human-in-the-loop waits measured in days inside the pipeline, steps longer than 15 minutes, or a visual audit of every run: then go back to Option A with an ADR amendment.
 - ADR-0003's reserved concurrency on `extract-page` and the `extract-page`, `import-prepare`, `import-aggregate`, `import-finalize` function names are dropped. Architecture §5, §10 and §14 carry an amendment note (2026-12-26, spec 007).
+
+## Amendment 2026-12-27 (T040, spec 007, ruling R-22)
+
+- **Failure destination of `doc-processor`**: `doc-processor` keeps its single asynchronous on-failure destination `pets-failed`, because a function has one asynchronous configuration. Consequence: an import invocation of `doc-processor` that fails after its retries lands in `pets-failed`, not in `imports-failed`. Only the `scan-completed-imports` rule dead-letter queue is `imports-failed`. The operator triage for `pets-failed` is in `docs/runbooks/documents.md`; the import runbook is `docs/runbooks/imports.md` (section 3).
+- **Pending owner confirmation before the first prod deploy**: the prod spend guard (10,000,000 micro-USD, USD 10 per month) and the prod import quota (20 imports per month) are config defaults in `infra/config/prod.ts`. They are not yet confirmed by the owner.

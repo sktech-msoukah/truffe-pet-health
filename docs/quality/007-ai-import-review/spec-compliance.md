@@ -1,0 +1,231 @@
+# 007 spec-compliance review (T038, iteration 1)
+
+- **Branch / HEAD**: `007-ai-import-review` @ `3da1d39` (base `origin/main`), clean worktree.
+- **Reviewer**: spec-compliance-reviewer, 2026-12-27.
+- **Inputs**: `specs/007-ai-import-review/{spec,plan,data-model,tasks}.md`, `contracts/openapi.yaml` (R-24 amendments applied), `checklists/requirements.md`, `docs/quality/007-ai-import-review/{orchestrator-notes,iam-precheck,iam-reconciliation,e2e-full-run}.md`, and the slice's code and tests.
+- **Settled rulings**: R-01 to R-25 and FU7-01 to FU7-08 in `orchestrator-notes.md` are decisions. They are not raised as defects here. R-14's open point (proposal titles in English, "check in T037") is **not** settled, so it is raised as SC-007-03.
+
+## Verdict
+
+**CHANGES_REQUESTED**: 0 blockers, 4 majors, 3 minors.
+
+The slice is complete and well tested. Every FR in scope has code and passing unit, depth, contract or e2e tests that carry its ID. The contract, the data model, IAM and the 008 hand-offs conform. Four items stop approval:
+
+1. **SC-007-01**: the gated suite `tests/acceptance/imports/bedrock.acceptance.test.ts` is a T036 deliverable (T036 is ticked `[X]`), but the file does not exist. T043 cannot run without it.
+2. **SC-007-02**: suppose the pet a group is assigned to is archived or deleted after submit. Confirm moves the import to `confirming` first and only then fails with 409 or 404. The import is then stuck: PATCH and DELETE are both refused while it is `confirming`. The spec says confirm answers 409 and the user reassigns the group.
+3. **SC-007-03**: the server writes reminder-proposal titles in English ("Rabies booster", "… treatment"), and the web app shows them as they are. French users get English titles in their calendar (NFR-023).
+4. **SC-007-04**: no server test asserts the US-046 refinement "Originals and the storage quota" (409 `storage_quota` at confirm, nothing saved).
+
+None of these needs a contract or data-model change. SC-007-02 and SC-007-03 are small backend fixes. SC-007-01 and SC-007-04 are tests only. Once they are fixed and the targeted tests are green, iteration 2 can approve without a new full code review.
+
+## Checks run (targeted only, per the brief)
+
+| Check | Result |
+|---|---|
+| `vitest` services/api `src/imports`, `src/doc-processor/imports`, `src/doc-processor/import-originals` | 55 files, **770 passed** |
+| `vitest` services/api `account/export-worker`, `account/purge-worker`, `reminders/dashboard`, `account/acceptances` | 4 files, **96 passed** |
+| `vitest` packages/shared `src/imports`, `src/api/imports`, `src/legal` | 10 files, **144 passed** |
+| `vitest` apps/web `src/features/imports`, `src/dashboard` | 21 files, **146 passed** |
+| `vitest` tests `contract/openapi-007`, `contract/cross-account*` | 2 files, **120 passed** |
+| `vitest` infra `test/imports.test.ts` | 1 file, **91 passed** |
+| `npm run test:tools` (benchmark harness) and `tests/guards/no-bedrock-in-tests` | 13 passed, 3 passed |
+| `npm run lint`, `npm run typecheck`, full `npm test`, `cdk synth` | **Not re-run here** (the brief allows targeted runs only). The orchestrator reports them green: lint, typecheck, shared 872, api 3509, web 1040, contract 667, infra 1040, synth OK. |
+| Playwright | Not run. `e2e-full-run.md`: 4 projects, every 007 spec green after the spec fixes, no open product bug. |
+| Dev acceptance (`RUN_ACCEPTANCE`) | 9 suite files written (42 tests). They run in T042 after deploy (R-25). Expected pending. |
+
+## Hand-off and gating rulings (asked by the brief)
+
+| Topic | Ruling | Evidence |
+|---|---|---|
+| **FR-047 / US-018 split** | **Conformant.** The pending-import half is built: `GET /v1/dashboard` has optional `pendingImports` (max 5) and `pendingImportsTotal`, and the card shows "Review now", the deletion date and "See all". The trip half (FR-046) stays in 010, as the feature map and spec say. | `services/api/src/reminders/dashboard.ts`, `dashboard.test.ts:447,454`; `apps/web/src/dashboard/DashboardPage.test.tsx:110,295,321`; contract `openapi-007.test.ts:1041`; e2e `import-reminders.spec.ts:216,248,260,274`; acceptance `us-018-pending.acceptance.test.ts` (T042) |
+| **FR-148 / FR-149 / FR-150 → 008** | **Correctly deferred, not silently missing.** 007 delivers what 008 needs. (1) The monthly counter `QUOTA#<month>.importsCounted`: reserved at submit, released on failure in the same transaction, committed at ready (`quota.ts`, `repository.test.ts:314,734,757,864`, `scenarios/failures.test.ts` SC-007-007). (2) `PAGE#.usage` and `AISPEND#<month>` (`ai/spend.ts`, `spend.test.ts`). (3) `origin.type = 'ai-import'` with `confirmedAt` and `confirmedBy` (`confirm/origin.ts`, contract `:1001`). A reached quota answers a plain 409 `LIMIT_REACHED monthly_imports { max }` (`submit.ts:79`, `create.ts:200`, `submit.test.ts:147`). The remaining-quota UI, the reset date, the global cap pause and the "Imported with AI" label are absent, as intended. The engineering spend guard (CL-31) is not FR-149. Feature-map row 8 owns them. | as listed |
+| **FR-196 to FR-199 → 008** | **Correctly deferred.** Each import pins `processor`, `modelId` and `configVersion` at submit (`submit.ts:69`, `submit.test.ts:78,170`). Allowed models, the IAM narrowing and `AI_ALLOWED_MODELS` all come from one deploy-config block (`infra/test/imports.test.ts:272,353,700-740`). The DISC-2 gate compares the stored seq with `currentVersion('disc2')` and refuses an older seq (`disc2.ts:14-28`, `disc2.test.ts:46`), so the FR-199 re-acknowledgement only needs a new manifest seq in 008. No admin model-selection code exists. | as listed |
+| **Email step (OQ-1, SES off)** | **ENVIRONMENT-BLOCKED, as the spec allows, and unit-tested.** Without a sender, the worker logs `ImportEmailSkipped { reason: 'no_sender' }` before any account lookup. `opted_out` and `no_address` are covered too. The worker has no SES grant. | `worker/notify.ts:117-126`, `notify.test.ts:64,118`; `infra/test/imports.test.ts:602` |
+| **Owner-gated Bedrock step (T043)** | **Expected pending, not a defect.** The extractor-mode window, the spend guard, the IAM narrowing and the contract tests on synthetic recordings (R-18) are in place. T043 still needs the gated suite file: see **SC-007-01**. | `ai/mode.test.ts`, `ai/contract/bedrock-contract.test.ts`, `infra/test/imports.test.ts:353-409` |
+
+## Traceability matrix (007)
+
+Status legend: `IMPLEMENTED+TESTED` means code plus a passing automated test that carries the ID or the behaviour. `acc. T042` means the dev acceptance test is written and runs after deploy. `T043` means the real-model step is owner-gated.
+
+### Functional requirements
+
+| Req ID | Description | Code location | Test(s) | Status |
+|---|---|---|---|---|
+| FR-047 | Dashboard pending imports, "Review now", deletion date | `imports/queries.ts`, `reminders/dashboard.ts`, `apps/web/src/dashboard/DashboardPage.tsx` | `dashboard.test.ts:447,454`, `DashboardPage.test.tsx:295,321`, contract `:1041`, e2e `import-reminders.spec.ts:216-274`; acc. `us-018-pending` | IMPLEMENTED+TESTED (acc. T042) |
+| FR-123 | Start points, target or new pet, 1-10 files, camera/picker, ≤ 30 pages | `shared/imports/{limits,pdf-count}.ts`, `routes/create.ts`, `ImportWizard.tsx`, worker `too_many_pages` | `limits.test.ts`, `pdf-count.test.ts`, `create.test.ts:156,200`, `ImportWizard.test.tsx:94-169`, `failures.test.ts:91`, e2e `import-wizard.spec.ts:188,243,675-725`; acc. `us-044` | IMPLEMENTED+TESTED |
+| FR-124 | DISC-2 before the first import, acknowledgement and version recorded | `legal/manifest.ts`, `account/acceptances.ts`, `imports/disc2.ts`, `Disc2Dialog.tsx` | `disc2.test.ts`, `Disc2Dialog.test.tsx`, `ImportWizard.test.tsx:212,230`, contract `:966,1072,1353`, e2e `import-wizard.spec.ts:149` | IMPLEMENTED+TESTED |
+| FR-125 | Vault documents as sources, never deleted | `routes/create.ts`, `worker/extract.ts`, `VaultSourcePicker.tsx`, `doc-processor/import-originals.ts` | `scenarios/pipeline.test.ts:82`, `scenarios/confirm.test.ts:211`, `import-originals.test.ts:210,234`, `VaultSourcePicker.test.tsx:41`, e2e `import-wizard.spec.ts:332` | IMPLEMENTED+TESTED |
+| FR-126 | Background processing, per-import/per-file statuses, in-app + email notification | `doc-processor/imports.ts`, `trigger.ts`, `worker/*`, `status.ts`, `ImportStatus.tsx` | `doc-processor/imports.test.ts`, `scenarios/pipeline.test.ts` (claim, lease, continuation), `notify.test.ts`, `ImportStatus.test.tsx`, e2e `import-wizard.spec.ts:416,475,516` | IMPLEMENTED+TESTED (email **ENV-BLOCKED**, unit-tested) |
+| FR-127 | Document type and passport section | `shared/imports/extraction.ts`, `aggregate/*`, catalogue `imports` | `extraction.test.ts`, `aggregate/index.test.ts`, fixtures; acc. `us-045` | IMPLEMENTED+TESTED (fake); real model **T043** |
+| FR-128 | Extraction of identification, passport, vaccinations, antiparasitics, prescriptions, exams | `extraction.ts`, `mapping.ts`, `ai/bedrock.ts`, `aggregate/build.ts` | `extraction.test.ts`, `mapping.test.ts`, `bedrock.test.ts`, `bedrock-contract.test.ts`, `aggregate/index.test.ts` | IMPLEMENTED+TESTED (fake/recordings); real model **T043** |
+| FR-129 | Owner and third-party data never extracted or stored | schema without owner fields, `aggregate/scrub.ts`, `ai/prompt.ts` | `scrub.test.ts:9`, `aggregate/index.test.ts:27,153`, `scenarios/privacy.test.ts:35,45,77`, `log-hygiene*.test.ts` | IMPLEMENTED+TESTED (SC-007-005; real model **T043**) |
+| FR-130 | Confidence, source file/page, box when available | `aggregate/validate.ts`, `PageHighlight.tsx`, `FieldRow.tsx` | `PageHighlight.test.tsx`, `ReviewScreen.test.tsx:109`, contract `:371` | IMPLEMENTED+TESTED |
+| FR-131 | Empty + flagged, no inference | `aggregate/normalise.ts`, `bedrock.ts` caps | `normalise.test.ts:37,55`, `aggregate/index.test.ts:32`, `bedrock.test.ts:153` | IMPLEMENTED+TESTED |
+| FR-132 | Grouping per pet, assignment | `aggregate/group.ts`, `routes/patch.ts`, `GroupAssignment.tsx` | `group.test.ts:33`, `aggregate/index.test.ts:8`, `get.test.ts:94`, `patch.test.ts:97`, `ReviewScreen.test.tsx:231,244` | IMPLEMENTED+TESTED |
+| FR-133 | 3 retries then failed, retry / manual entry, not counted | `ai/retry.ts`, `routes/retry.ts`, `status.ts`, `quota.ts` | `retry.test.ts`, `failures.test.ts:161-258`, `get.test.ts:86`, `retry.test.ts:103`, `ImportStatus.test.tsx:50,84`, e2e `import-wizard.spec.ts:531,617` | IMPLEMENTED+TESTED |
+| FR-134 | Originals kept/linked or deleted, 30-day expiry, deletion date | `confirm/index.ts:148-163`, `doc-processor/import-originals.ts`, repository TTLs, `imports/` lifecycle | `import-originals.test.ts:161-336`, `scenarios/confirm.test.ts:165-296`, `repository.test.ts:114,163`, `get.test.ts:79`, `infra/test/constructs/buckets.test.ts:165` | IMPLEMENTED+TESTED; the CL-27 server refusal has no test (**SC-007-04**) |
+| FR-135 | DMY dates, ambiguous → low | `shared/imports/dates.ts` | `dates.test.ts` | IMPLEMENTED+TESTED |
+| FR-136 | Side by side / stacked toggle, highlight, zoom, grouped, editable | `ReviewScreen.tsx`, `ProposalCard.tsx`, `routes/pages.ts` | `ReviewScreen.test.tsx:57-172`, `pages.test.ts`, e2e `import-review.spec.ts:69,104,570,643` | IMPLEMENTED+TESTED |
+| FR-137 | Nothing saved before confirm, "Not saved, to review" | confirm-only writers | `scenarios/privacy.test.ts:90,109` (SC-007-006), `ReviewScreen.test.tsx:57`, e2e `import-review.spec.ts:124` | IMPLEMENTED+TESTED |
+| FR-138 | Accept / edit / reject, flagged fields acknowledged | `shared/imports/flags.ts`, `routes/proposal.ts` | `flags.test.ts`, `proposal.test.ts`, `ReviewScreen.test.tsx:79`, e2e `import-review.spec.ts:142,170` | IMPLEMENTED+TESTED |
+| FR-139 | "Accept all remaining" only without open flags | `routes/accept-remaining.ts` | `accept-remaining.test.ts:58,70`, `ReviewScreen.test.tsx:268,286`, e2e `:279` | IMPLEMENTED+TESTED |
+| FR-140 | Same validation as manual entry | `proposal-body.ts`, `review-model.ts` | `proposal-body.test.ts`, `accept-remaining.test.ts:81`, `confirm.test.ts:303,313`, e2e `:197` | IMPLEMENTED+TESTED |
+| FR-141 | Duplicate flagged, skip default, add / merge | `aggregate/duplicates.ts`, `confirm/merge.ts` | `duplicates.test.ts`, `merge.test.ts`, `patch.test.ts:106,119`, `scenarios/confirm.test.ts:296,311`, e2e `:368` | IMPLEMENTED+TESTED |
+| FR-142 | Pet matching, blocking mismatch, new pet only at confirm | `aggregate/pet-match.ts`, `routes/patch.ts`, `confirm/pets.ts` | `pet-match.test.ts:43`, `patch.test.ts:140,173`, `confirm.test.ts:154,331,338`, `pets.test.ts:89`, `scenarios/confirm.test.ts:330`, e2e `:392,438`, `import-wizard.spec.ts:363` | IMPLEMENTED+TESTED; an archived target pet at confirm DEVIATES (**SC-007-02**) |
+| FR-143 | DISC-3 next to DISC-1; origin, user, time, edited fields | `confirm/origin.ts`, `ConfirmFooter.tsx`, `records/create.ts` | `origin.test.ts`, `confirm.test.ts:277`, `ConfirmFooter.test.tsx`, `ReviewScreen.test.tsx:306`, contract `:571,1001`, e2e `:226` | IMPLEMENTED+TESTED |
+| FR-144 | Autosave, resume on another device, conflicts | `routes/proposal.ts`, `routes/patch.ts`, `hooks.ts` autosave | `repository.test.ts:940`, `patch.test.ts:187-204`, `ReviewScreen.test.tsx:210`, `hooks.test.ts`, e2e `:301,326` | IMPLEMENTED+TESTED |
+| FR-145 | Discard with confirmation, vault kept | `routes/discard.ts`, worker stop check | `discard.test.ts`, `failures.test.ts:287,315`, `worker/handler.test.ts:310`, `ImportStatus.test.tsx:115,136`, e2e `import-wizard.spec.ts:588` | IMPLEMENTED+TESTED |
+| FR-146 | Reminder proposals from confirmed data only; accept / edit / decline | `reminder-proposals.ts`, `routes/reminder-proposals.ts`, `ReminderProposals.tsx` | `reminder-proposals.test.ts:109-243`, `routes/reminder-proposals.test.ts:154-355`, `ReminderProposals.test.tsx`, e2e `import-reminders.spec.ts:44-154` | IMPLEMENTED+TESTED; titles not localised (**SC-007-03**, NFR-023) |
+| FR-147 | Equivalent reminder within 7 days → update | `reminder-proposals.ts` (`findPendingOccurrences`), 004 series edit | `routes/reminder-proposals.test.ts:382-430`, `ReminderProposals.test.tsx:112`, e2e `:118` | IMPLEMENTED+TESTED |
+| FR-214 | Same proposal confirmed more than once → one record | `importRecordKey`, `confirm/index.ts` claim/resume | `scenarios/confirm.test.ts:67,101,182,330`, `confirm.test.ts:219,227,267`, `routes/reminder-proposals.test.ts:212,222` | IMPLEMENTED+TESTED |
+
+### User stories, refinements and re-runs
+
+| Req ID | Scenarios | Status |
+|---|---|---|
+| US-044 | First import notice, upload several files (email ENV-BLOCKED), limits, from the vault, unauthorised status; refinements: start points, new pet, acknowledged once, infected (`doc-processor/imports.test.ts:157`), password PDF (`:172`), per-file status, uploads never finished (`get.test.ts:79`, `buckets.test.ts:165`) | IMPLEMENTED+TESTED (unit/depth/e2e); acc. T042 |
+| US-045 | Sections, owner ignored, confidence and source, illegible, no inferred validity, two pets, ambiguous date; refinements: unreadable, unambiguous date, impossible date, injection (`aggregate/index.test.ts:153`), other persons | IMPLEMENTED+TESTED (fake); acc. T042; real model T043, **gated suite missing (SC-007-01)** |
+| US-046 | Retry then failure, originals kept or not, expiry; refinements: partial, retry failed pages, stuck 20 min, storage quota, vault never deleted | IMPLEMENTED+TESTED, except "Originals and the storage quota" server side (**SC-007-04**) |
+| US-047 | Side by side, nothing saved, low-confidence acknowledgement, edit/reject, validation, DISC-3, resume, discard, double confirm; refinements: keyboard, every proposal decided, two devices, interrupted, discard while processing | IMPLEMENTED+TESTED |
+| US-048 | Duplicate, chip mismatch, new pet; refinements: add anyway, confirm correction, unknown chip | IMPLEMENTED+TESTED; archived-pet edge case (**SC-007-02**) |
+| US-049 | Booster, no data, past validity, declined, existing updated; refinements: edit, doses, written interval | IMPLEMENTED+TESTED; titles (**SC-007-03**) |
+| RR US-018 (FR-047) | Pending-import half; trip half → 010 | IMPLEMENTED+TESTED |
+| RR US-058 (FR-176) | Match from import, unknown clinic created only when ticked | IMPLEMENTED+TESTED (`vet-match.test.ts:15-45`, `confirm/contacts.test.ts:28,33`, `confirm.test.ts:186`, e2e `import-review.spec.ts:494`, acc. `us-058-match`) |
+| RR US-011 (FR-024) | Purge removes import partitions and `uploads/`, `imports/` objects | IMPLEMENTED+TESTED (`purge-worker.test.ts:367,439,767-818`, `infra/test/imports.test.ts:614`) |
+| RR US-010 (FR-020) | Export holds import metadata only | IMPLEMENTED+TESTED (`export-worker.test.ts` 007 block, lines ~1020-1061) |
+
+### NFRs and success criteria
+
+| ID | Evidence | Status |
+|---|---|---|
+| NFR-001 / SC-007-003 | 7 s confirm budget and 202 (`confirm.test.ts:209`); timings in T042 | PENDING (T042) |
+| NFR-003 / SC-007-002 | continuation chain (`pipeline.test.ts:302,332`); timings in T042/T043 | PENDING (T042, T043) |
+| NFR-008 | one worker per import, no reserved concurrency (`infra/test/imports.test.ts:112,249,572`), async configs | IMPLEMENTED+TESTED (throttles observed in T042) |
+| NFR-009 | CMK via S3, TLS, file sniffing on the imports branch | IMPLEMENTED+TESTED (T039 review pending) |
+| NFR-010 / SC-007-004 | cross-account registry, 14 routes (`openapi-007.test.ts:1267-1370`) | IMPLEMENTED+TESTED (dev run T042) |
+| NFR-011 | scopes and route throttle (`infra/test/imports.test.ts:133`, contract `:896,1240`) | IMPLEMENTED+TESTED |
+| NFR-012 | scan before preparation and AI (`doc-processor/imports.test.ts:157-182`, `buckets-scan-gate.test.ts`) | IMPLEMENTED+TESTED |
+| NFR-013 | no AI credential, least privilege, `iam-reconciliation.md`: no JSON change, `apply-iam.sh` optional | IMPLEMENTED (verified) |
+| NFR-014 | `log-hygiene.test.ts`, `log-hygiene-pipeline.test.ts` | IMPLEMENTED+TESTED |
+| NFR-016 | fixed prompt, forced tool, caps, injection fixture | IMPLEMENTED+TESTED (real model T043) |
+| NFR-017 / SC-007-009 | `eu.` profiles only, deny non-EU and direct (`infra/test/imports.test.ts:353-409`; iam-reconciliation §3) | IMPLEMENTED+TESTED |
+| NFR-019 / NFR-020 | export, purge, TTLs, lifecycle | IMPLEMENTED+TESTED |
+| NFR-021 / SC-007-005 | `scenarios/privacy.test.ts`, WebP without metadata (`doc-processor/imports.test.ts:123`) | IMPLEMENTED+TESTED |
+| NFR-022 / NFR-024 | keyboard and axe (`ReviewScreen.test.tsx:172`, e2e `:570,643,665`), 320 px (mobile-320 project), T030 visual pass | IMPLEMENTED+TESTED |
+| NFR-023 | catalogues FR/EN complete (i18n check); **server-generated English titles** | DEVIATES (**SC-007-03**) |
+| NFR-026 | harness and gate (`tools/ai-benchmark/*.test.ts`, 13); the run is 011 | IMPLEMENTED+TESTED (harness) |
+| NFR-027 | pinning, config hash, allow-list (`infra/test/imports.test.ts:700-740`, `submit.test.ts:170`) | IMPLEMENTED+TESTED |
+| NFR-029 | correlation ids, `ImportFinished` / `ImportPageExtracted` events, Logs Insights widget (`infra/test/imports.test.ts:674`); alarms FU7-01/02 by cost rule | IMPLEMENTED; event names untested (**SC-007-06**) |
+| NFR-031 / SC-007-008 | no standing cost resource (`infra/test/imports.test.ts:572`), spend guard (`spend.test.ts`); live check T042 | IMPLEMENTED+TESTED (live T042) |
+| NFR-032 | contract test complete; acceptance written; matrix rows are T045 | PARTIAL (T042 run, T045 matrix: expected pending) |
+| NFR-034 / SC-007-006 | deterministic ids, conditional transitions, If-Match (`scenarios/confirm.test.ts`, `pipeline.test.ts:124-189`) | IMPLEMENTED+TESTED |
+| NFR-035 | staging deleted at preparation, `imports/` 30 d, originals to vault tiering | IMPLEMENTED+TESTED |
+| SC-007-001 | unit/depth/e2e green; dev acceptance written | PENDING (T042) |
+| SC-007-007 | `failures.test.ts` over every failure path, 128, 141 | IMPLEMENTED+TESTED |
+
+**Coverage**:
+- FRs: 27/27 have code and passing tests. 25 are clean IMPLEMENTED+TESTED. FR-142 has an edge case that DEVIATES (SC-007-02), FR-146 DEVIATES on the language of the titles (SC-007-03), and FR-134 has one untested refinement (SC-007-04). None is MISSING.
+- User stories and re-runs: 6/6 USs and 4/4 re-runs are covered at unit, depth and e2e level, and acceptance is written.
+- NFRs: 25 rows. 19 are IMPLEMENTED or IMPLEMENTED+TESTED and need no follow-up. NFR-001 and NFR-003 are PENDING on dev runs, NFR-032 is PARTIAL (expected), NFR-023 DEVIATES, and NFR-029 has a minor gap.
+
+## Contract conformance
+
+**Conformant.** `tests/contract/openapi-007.test.ts` passes. It checks:
+- Every component schema is mirrored both ways, and the comparator can detect drift.
+- The 14 operations match the router (`handler.ts`) and the CDK route table (`infra/lib/constructs/imports.ts:64-79`). Every route is authenticated, with no security override.
+- 404 is documented on every foreign-id route. If-Match and Idempotency-Key are required, and the success statuses are right (discard 204, confirm 200/202 with Retry-After).
+- The issue codes, reasons, limits and rate scopes match. Each of R-24 C01 to C07 has its own assertion.
+- The additive 005 changes (Origin, DashboardResponse) and the `disc2` acceptance body are covered.
+
+The web client parses every response with the shared schemas (`apps/web/src/features/imports/api.ts:11-36`). The 007 contract is the first one to list `idempotency_key_reused`. The 006 contract gap is FU7-08, a doc-only follow-up.
+
+## Data model conformance
+
+**Conformant.**
+- The keys match data-model.md: `IMPORT#<id>` with `FILE#`, `META`, `PAGE#<fileId>#<page3>`, `PROP#<group>#<type>#<id>` and `RPROP#<id>`; GSI1 `USER#<sub>` / `IMPORT#<createdAt>#<id>`; `QUOTA#<month>` and `AISPEND#<month>` (`packages/shared/src/model/keys.ts:652-704,763,850-868,982`).
+- The registry, export and purge entries are in place (`keys.ts:1322-1340`).
+- No source file in `services/api/src` uses a DynamoDB `Scan`. CDK tests assert that neither role has `Scan` (`infra/test/imports.test.ts:178,307`).
+- The R-14 `interval { unit, every }` shape and the R-16 META group shape are accepted rulings.
+
+## Tasks
+
+- T001 to T036 are `[X]`. Their artifacts exist (fixtures, recordings for 3 models, smoke test, check-bundles markers, `/app/imports` in `lighthouserc.json`, `tools/imports/*.sh`, benchmark harness, `ImportComingSoon` deleted) with one exception: **T036's gated suite `bedrock.acceptance.test.ts` is missing** (SC-007-01).
+- T037 to T047 are open, as expected: T037 and T039 are parallel reviews, and T040 to T047 come after the merge.
+
+## Standards
+
+- Every 007 route uses the JWT authorizer (`infra/test/imports.test.ts:118`, contract `:1154`). Ownership is checked in the handlers: META is read strongly consistent, and another owner, a missing import or an expired import all answer 404 (`repository.test.ts:163`, every route test).
+- No secrets: the only `AKIA…` strings are the fake test keys in `check-bundles.mjs:178` and `scenarios/world.ts:296`.
+- IAM: the T006 operator policy change and the README changelog are in place. The reconciliation says no app-role JSON change is needed and `apply-iam.sh` is optional (R-06).
+- CI: still OIDC only (no access-key input in the workflows). The `test:tools` step was added (R-19).
+
+## Findings
+
+### SC-007-01 [SEV: major] [US-045] [NFR-016] [T036]: the gated real-Bedrock suite is missing
+
+- **What**: T036 is `[X]`, but its deliverable `tests/acceptance/imports/bedrock.acceptance.test.ts` does not exist. spec.md US-045 "Independent Test" names it, and T043 runs only this file. The guard `tests/guards/no-bedrock-in-tests.test.ts:26-27` allow-lists it, and `us-045.acceptance.test.ts:31` and `helpers.ts:195` refer to it. Without it, the owner-gated step cannot run even once the window is open.
+- **Expected**: the file exists and skips unless `RUN_BEDROCK=1` **and** the dev window is open (read-only SSM check, the same helper as `helpers.ts:155`). It allows ≤ 3 imports and ≤ 12 pages per model, re-runs the US-045 scenarios on the committed fixtures, and asserts 0 owner strings (`tests/fixtures/imports/owner-strings.ts`) and the injection outcome. It records responses into `services/api/src/imports/ai/contract/recordings/<model>/` with placeholders, and records tokens and cost from `PAGE#.usage`. It never opens the window itself. It must stay excluded from CI (no workflow sets `RUN_BEDROCK`, R-23).
+- **Fix**: write the file now. It is inert in CI and on default dev runs. Then the guard's allow-list matches a real file.
+- **Owner**: test-writer.
+
+### SC-007-02 [SEV: major] [FR-142] [CL-15] [CL-33] [spec Edge Cases]: an archived or deleted target pet traps the import in `confirming`
+
+- **What**: the spec says "a target pet archived after submit: the group must be reassigned before confirm (confirm answers 409 with the same reason)". CL-33 adds "a deleted target pet makes confirm answer 409 and the user reassigns". In the code:
+  - `preflight` (`services/api/src/imports/confirm/index.ts:104-163`) checks decisions, groups, validation, pet capacity and storage, but not that each assigned pet is still owned and `active`.
+  - `buildValidationEnv` (`services/api/src/imports/review-model.ts:130-136`) catches any `loadOwnedPet` error and carries on.
+  - `startConfirm` (`confirm/index.ts:380`) then writes `confirming`. The first record unit fails in `commitRecord` with 409 `pet_not_active` (`records/create.ts:142-146`), or with 404 when the pet is `deleting` or gone (`platform/ownership.ts:42-44`).
+  - From then on, every confirm re-post fails again, `PATCH` answers 409 `import_confirming` (`routes/patch.ts:47`), and `DELETE` is refused for `confirming` (`routes/discard.ts:45`). The user can neither reassign nor discard. Records of units processed before the failing one may already be saved.
+  - Found by code reading. No test covers it: `confirm/pets.test.ts:89` covers only the active-pets limit.
+- **Expected**: before `startConfirm`, for every group with accepted proposals and an existing-pet assignment (target, `assign_other` or `confirm_correction`), call `loadOwnedPet(sub, petId, { consistent: true, requireActive: true })`. An archived pet answers 409 `RESOURCE_READ_ONLY { reason: 'pet_not_active' }`, and a pet that is gone or `deleting` answers 404 on the group (or 409, per the spec wording), with nothing written and the status unchanged. Then `PATCH /v1/imports/{id}` can reassign the group. Optionally, a resume on `confirming` that hits `pet_not_active` could fall back to the stored pre-confirm status, but the preflight check alone closes the common path.
+- **Fix**: add the check in `preflight`. Add route tests in `routes/confirm.test.ts`: the target is archived after submit → 409, META still `ready_for_review`, no record; reassign then confirm → 200. Add the same for a deleted pet.
+- **Owner**: backend-developer (code), test-writer (tests).
+
+### SC-007-03 [SEV: major] [NFR-023] [FR-146] [CL-28]: reminder-proposal titles are generated in English
+
+- **What**: `services/api/src/imports/reminder-proposals.ts:259-262` writes the titles "Rabies booster", "Vaccine booster" and "<valences> booster", and `:329` writes "Antiparasitic treatment" and "<product> treatment", in English for every user. `apps/web/src/features/imports/ReminderProposals.tsx:112` renders `proposal.title` as it is. On accept, the title goes into the 004 series unless the owner edits it. A French user (the primary market) therefore sees English text on the reminders screen and in the calendar. NFR-023 says "all user-facing strings MUST be externalised". R-14 left this "open for review (check in T037)", so it is not a settled ruling. CL-28 quotes English literals only as examples.
+- **Expected**: titles in the owner's language, as for the 005 linked-series titles, which the client builds from the catalogue. The `fr/imports.json` catalogue already has the kind labels (`"booster": "Rappel de vaccin"`, `"doses": "Rappels de prises"`).
+- **Fix**: in `deriveReminderProposals`, read the owner's language (the same source as the email language, R-15) and build the titles from a small fr/en server table. Alternatively, store `titleKey` + params and let the client render them, defaulting the editable title field from the catalogue. Update `tests/acceptance/imports/us-049.acceptance.test.ts:111,138` (they match `/rabies booster/i`) and the e2e mocks if needed.
+- **Owner**: backend-developer (option 1) or frontend-developer (option 2), plus se-architect (amend CL-28 to cite catalogue keys).
+
+### SC-007-04 [SEV: major] [FR-134] [FR-120] [US-046 "Originals and the storage quota"] [CL-27]: the server refusal at confirm is untested
+
+- **What**: `confirm/index.ts:148-163` refuses `keepOriginals` when `used + Σ sizes > quota` with 409 `LIMIT_REACHED storage_quota`, before `startConfirm`, so nothing is saved. No server test exercises it: `routes/confirm.test.ts:17` mocks `getStorageUsage` with a 1e12 quota for the whole file, and the depth scenarios never fill the vault. Only the client reaction is tested (`ReviewScreen.test.tsx:341`, e2e `import-review.spec.ts:464`). The Gherkin clause "nothing is saved until I choose" has no assertion.
+- **Expected**: a route test where the quota is exceeded with keep → 409 with `usedBytes`, `quotaBytes` and `requestedBytes`, META status unchanged (not `confirming`), and no record. The same import confirmed with `keepOriginals: false` → 200. A vault-only import is not refused.
+- **Fix**: add 2 or 3 cases to `services/api/src/imports/routes/confirm.test.ts`.
+- **Owner**: test-writer (model: haiku is enough).
+
+### SC-007-05 [SEV: minor] [FR-039 edge case]: offline writes are disabled only in the wizard
+
+- **What**: the spec edge case says "Offline: every write control of the wizard and the review is disabled with the 001 explanation". Only `ImportWizard.tsx:299` uses `useOfflineAwareSubmit`. The review (`ReviewScreen.tsx`, `ProposalCard`, `ConfirmFooter`), the status screen (Retry, Discard) and `ReminderProposals.tsx` send the request and show the generic `saveFailed` alert (`ReviewScreen.tsx:615-616`). No data is lost, and no test covers offline in `features/imports`.
+- **Fix**: wrap these actions with `useOfflineAwareSubmit`, plus one component test per screen.
+- **Owner**: frontend-developer. Can be deferred as a follow-up task (FU7-09).
+
+### SC-007-06 [SEV: minor] [NFR-029]: the import log event names are not asserted
+
+- **What**: `ImportPageExtracted` (`worker/extract.ts:216`) and `ImportFinished` (`worker/handler.ts:139`) drive the Logs Insights widget and the deferred FU7-01 alarm. No test asserts their names or fields (`outcome`, `attempts`), so a rename would silently break the operator dashboard.
+- **Fix**: add assertions in `worker/extract.test.ts` and `worker/handler.test.ts` (log spy), and keep the widget query string in `infra/test/imports.test.ts:674` in step.
+- **Owner**: test-writer. Can be deferred.
+
+### SC-007-07 [SEV: minor] spec text alignment (no behaviour change)
+
+- CL-28: replace the English literal titles with catalogue keys once SC-007-03 is fixed.
+- The spec Edge Cases line on archived target pets: keep it as is. It is right, and the code must follow it (SC-007-02).
+- The traceability matrix has no 007 rows yet. That is T045 (technical-writer, after T044) and is expected pending. This review did not edit `docs/quality/traceability-matrix.md`, to avoid overlapping T045.
+- **Owner**: se-architect (CL-28), technical-writer (T045).
+
+## Return
+
+```
+VERDICT: CHANGES_REQUESTED
+ITERATION: 1
+COVERAGE: 25/27 FRs clean IMPLEMENTED+TESTED (27/27 implemented and tested; FR-142 edge case DEVIATES, FR-146 titles DEVIATE, FR-134 one refinement untested); 6/6 US + 4/4 re-runs at unit/depth/e2e; dev acceptance written, runs in T042
+CHECKS: typecheck pass (reported, not re-run), lint pass (reported, not re-run), tests pass (targeted: api 770 + 96, shared 144, web 146, contract 120, infra 91, tools 13, guard 3), synth pass (reported, not re-run)
+FINDINGS_BY_OWNER:
+  backend-developer: [SC-007-02 major, SC-007-03 major]
+  frontend-developer: [SC-007-05 minor; SC-007-03 if the client-side option is chosen]
+  aws-infrastructure-engineer: []
+  aws-iam-security-engineer: []
+  test-writer: [SC-007-01 major, SC-007-04 major, SC-007-02 tests, SC-007-06 minor]
+  se-architect: [SC-007-07 minor]
+REPORT: docs/quality/007-ai-import-review/spec-compliance.md
+```

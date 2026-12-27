@@ -251,6 +251,19 @@ describe('POST /v1/imports', () => {
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
+  it('[NFR-034] CR-007-12: a replay after submit re-issues no presigned form even for a file still uploading', async () => {
+    serve(ddb, [
+      profile({ consents: {} }),
+      petMeta(),
+      metaItem({ PK: `IMPORT#${importId}`, GSI1SK: `IMPORT#${CREATED_AT}#${importId}`, status: 'queued', requestHash: await hashOf(), fileCount: 2, filesPending: 1, version: 2 }),
+      fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(0)}`, status: 'uploading', declaredMime: 'image/jpeg', declaredSize: 123_456 }),
+      fileItem({ PK: `IMPORT#${importId}`, SK: `FILE#${fileIdOf(1)}`, index: 1, status: 'checking', declaredMime: 'application/pdf', declaredSize: 5000 }),
+    ]);
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect((bodyOf(res) as any).uploads).toEqual([]);
+  });
+
   it('[NFR-034] the same Idempotency-Key with another body is 409 idempotency_key_reused', async () => {
     serve(ddb, [
       profile(),

@@ -17,6 +17,23 @@ describe('[NFR-027] retry', () => {
     expect(r).toEqual({ value: 'ok', attempts: 4 });
     expect(sleep.mock.calls.map((c: unknown[]) => c[0] as number)).toEqual([500, 2_000, 5_000]);
   });
+  it('[CR-007-04] an aborted signal ends the retries: no backoff, the last error is thrown', async () => {
+    const sleep = vi.fn<(ms: number) => Promise<void>>().mockResolvedValue(undefined);
+    const controller = new AbortController();
+    let n = 0;
+    await expect(
+      retryExtraction(
+        () => {
+          n += 1;
+          controller.abort();
+          throw new ExtractorError('retryable', 'ThrottlingException');
+        },
+        { sleep, signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ kind: 'retryable', attempts: 1 });
+    expect(n).toBe(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
   it('gives up after 3 retries', async () => {
     const fn = vi
       .fn<() => Promise<string>>()

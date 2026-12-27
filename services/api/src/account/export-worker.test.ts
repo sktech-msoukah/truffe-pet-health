@@ -959,6 +959,7 @@ describe('export worker', () => {
       });
       const imports = data.entities.Import!;
       expect(imports).toHaveLength(2);
+      expect(imports.map((i) => i.importId).sort()).toEqual([IMP_CONFIRMED, IMP_READY]);
       const allowed = new Set([
         'importId',
         'status',
@@ -974,6 +975,7 @@ describe('export worker', () => {
       ]);
       for (const item of imports) {
         for (const k of Object.keys(item)) expect(allowed.has(k)).toBe(true);
+        expect(item.importId).toMatch(/^01JH8Z3K6Q2W9V7R5T4N3M2P1[AB]$/); // CR-007-08: PK is stripped, the id travels as importId
         expect(item).toMatchObject({
           processor: 'fake',
           modelId: 'eu.amazon.nova-lite-v1:0',

@@ -72,6 +72,7 @@ afterEach(() => {
   expectAllCommandsSafe(ddb);
   teardownRouterTest();
   delete process.env.ENV_NAME;
+  delete process.env.APP_ENV;
 });
 
 describe('POST /v1/imports/{importId}/submit', () => {
@@ -168,7 +169,7 @@ describe('POST /v1/imports/{importId}/submit', () => {
   });
 
   it('[CL-31] prod always pins amazon-bedrock; dev with a closed window pins fake', async () => {
-    process.env.ENV_NAME = 'prod';
+    process.env.APP_ENV = 'prod';
     resetModeCache();
     await submit();
     const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems as any[];

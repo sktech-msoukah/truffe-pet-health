@@ -145,6 +145,56 @@ describe('[FR-127] stored shapes', () => {
   });
 });
 
+describe('[CR-007-03] [US-046] a retry keeps the owner work', () => {
+  const rabiesPage = (batch: string, date: string): any => ({
+    docType: 'eu_passport_legacy',
+    section: 'rabies_vaccination',
+    items: [{ kind: 'rabies_vaccination', fields: { product: found('Vaxirab'), batch: found(batch), date: found(date), validUntil: found('2027-03-01') } }],
+  });
+
+  it('[CR-007-03] partial import, owner edits / acknowledges / assigns, retry reads the failed page: choices kept, new proposals added', async () => {
+    const f = file(0, RABIES, 2);
+    const first = claimed([f]);
+    checkpoint(f, 1, rabiesPage('B111', '2026-03-01'));
+    expect((await finaliseRun(first, { now: () => NOW })).outcome).toBe('partially_completed');
+    const [firstKey, firstItem] = [...store().proposals.entries()][0]!;
+    expect(store().proposals.size).toBe(1);
+
+    // The owner works on the partial result.
+    store().proposals.set(firstKey, { ...firstItem, edited: { product: 'Vaxirab Duo' }, acknowledged: ['batch'], decision: 'accepted', version: 4 });
+    const groups = (store().meta.groups as any[]).map((g) => ({ ...g, assignment: { kind: 'pet', petId: PET } }));
+    store().meta.groups = groups;
+
+    // Retry: the failed page now succeeds.
+    store().meta.status = 'processing';
+    store().meta.workerRequestId = 'rid-2';
+    checkpoint(f, 2, rabiesPage('B222', '2025-03-01'));
+    const second: ClaimedRun = { ...first, requestId: 'rid-2', meta: { ...store().meta } };
+    const out = await finaliseRun(second, { now: () => NOW });
+    expect(out.outcome).toBe('ready_for_review');
+
+    const kept = store().proposals.get(firstKey)!;
+    expect(kept).toMatchObject({ edited: { product: 'Vaxirab Duo' }, acknowledged: ['batch'], decision: 'accepted' });
+    expect(store().proposals.size).toBe(2); // the new page's proposal is present
+    const other = [...store().proposals.values()].find((p) => p.SK !== firstKey)!;
+    expect(other).toMatchObject({ decision: 'undecided' });
+    const after = store().meta.groups as any[];
+    expect(after.find((g) => g.groupId === groups[0].groupId)?.assignment).toEqual({ kind: 'pet', petId: PET });
+  });
+
+  it('[CR-007-03] a stored proposal with owner work that the re-run no longer produces is kept, not dropped', async () => {
+    const f = file(0, RABIES);
+    const run = claimed([f]);
+    checkpoint(f, 1, rabiesPage('B111', '2026-03-01'));
+    store().proposals.set('PROP#G#rabies_vaccination#OLD', {
+      PK: 'IMPORT#x', SK: 'PROP#G#rabies_vaccination#OLD', groupId: 'G', decision: 'undecided', edited: { product: 'Mine' }, acknowledged: [],
+    });
+    await finaliseRun(run, { now: () => NOW });
+    expect(store().proposals.get('PROP#G#rabies_vaccination#OLD')).toMatchObject({ edited: { product: 'Mine' } });
+    expect(store().proposals.size).toBe(2);
+  });
+});
+
 describe('[FR-126] finalise outcomes', () => {
   it('[FR-126] failing with a reason releases the quota; a repeat after the commit is a no-op', async () => {
     const run = claimed([file(0, RABIES)]);

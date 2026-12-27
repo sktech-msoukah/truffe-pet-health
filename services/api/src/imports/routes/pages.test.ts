@@ -74,6 +74,20 @@ describe('GET /v1/imports/{importId}/files/{fileId}/pages', () => {
     expect(out.pages[0].url).toContain(`vault/${SUB}/${DOC}/pages/1.webp`);
   });
 
+  it('[FR-136] CR-007-13: a confirmed import whose originals job is done answers 409 file_not_available for an uploaded file, not for a vault source', async () => {
+    serve(ddb, [
+      profile(),
+      petMeta(),
+      metaItem({ status: 'confirmed', originalsJob: { invokedAt: '2026-12-26T08:00:00.000Z', status: 'done' } }),
+      fileItem(),
+      fileItem({ SK: `FILE#${FILE2}`, index: 1, source: 'vault', docId: DOC, pages: 1, pageSizes: [[1600, 1200]] }),
+    ]);
+    const gone = await call('GET', pagesOf(FILE1));
+    expect(gone.statusCode).toBe(409);
+    expect(bodyOf(gone)).toMatchObject({ details: { reason: 'file_not_available' } });
+    expect((await call('GET', pagesOf(FILE2))).statusCode).toBe(200);
+  });
+
   it('[NFR-010] another user\'s import and a file of another import are 404', async () => {
     serve(ddb, [profile(), metaItem({ ownerId: OTHER_SUB }), fileItem()]);
     expect((await call('GET', pagesOf(FILE1))).statusCode).toBe(404);

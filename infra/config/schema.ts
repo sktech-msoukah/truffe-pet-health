@@ -119,8 +119,26 @@ export const aiModelSchema = z.strictObject({
   toolChoice: z.enum(['tool', 'any']),
 });
 
+/**
+ * EEA regions that may serve an `eu.` inference profile (SEC-007-01, NFR-017). A closed list: `eu-*` would also match
+ * eu-west-2 (London) and eu-central-2 (Zurich), which are outside the EEA.
+ */
+export const EEA_BEDROCK_REGIONS = [
+  'eu-central-1',
+  'eu-north-1',
+  'eu-south-1',
+  'eu-south-2',
+  'eu-west-1',
+  'eu-west-3',
+] as const;
+
 export const aiConfigSchema = z
   .strictObject({
+    eeaRegions: z
+      .array(z.enum(EEA_BEDROCK_REGIONS, { error: '[NFR-017] ai.eeaRegions must be EEA regions only' }))
+      .min(1)
+      .refine((r) => new Set(r).size === r.length, '[NFR-017] ai.eeaRegions must not repeat a region')
+      .readonly(),
     allowedModels: z.array(aiModelSchema).min(1).readonly(),
     defaultModelId: z.string().min(1),
     /** Engineering guard on the month's Bedrock spend, integer micro-USD (CD-3). */

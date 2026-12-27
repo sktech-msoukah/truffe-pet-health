@@ -10,6 +10,7 @@ import { IMPORT_TIMING } from '@truffe-pet-health/shared/imports/limits';
 import { documentS3Keys, s3Keys, ttl } from '@truffe-pet-health/shared/model/keys';
 import type { PlainItem } from '../../platform/ddb-errors.ts';
 import { logger } from '../../platform/logger.ts';
+import { looksPersonal } from '../aggregate/scrub.ts';
 import { documentsBucket, documentsS3 } from '../../documents/storage.ts';
 import {
   ExtractorError,
@@ -31,8 +32,13 @@ import {
 } from '../repository.ts';
 import type { ClaimedRun } from './claim.ts';
 
-/** A continuation starts when fewer than this many milliseconds remain (D4). */
-export const CONTINUATION_THRESHOLD_MS = 90_000;
+/**
+ * A lane starts a new page only when at least this many milliseconds remain (D4, CR-007-05). The worst case of ONE page
+ * is 4 attempts x the 60 s call abort (`IMPORT_TIMING.pageCallTimeoutMs`) + the 1 s, 4 s and 10 s backoffs (full jitter,
+ * at most 15 s) = 255 s, with the SDK's own retries disabled (`maxAttempts: 1`, `ai/bedrock.ts`). 270 s keeps a page
+ * that starts at the threshold inside the 900 s Lambda timeout, which leaves 630 s of extraction per run.
+ */
+export const CONTINUATION_THRESHOLD_MS = 270_000;
 export const DEFAULT_PAGE_CONCURRENCY = 3;
 
 const OUTCOME_DONE = 'done';
@@ -97,16 +103,8 @@ export function planPages(
 }
 
 // ---------------------------------------------------------------------------
-// Stored page content (scrubbed like the aggregation does, CL-10)
+// Stored page content (scrubbed with the aggregation's own `looksPersonal`, CL-10, SEC-007-04)
 // ---------------------------------------------------------------------------
-
-const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
-const PHONE_INTL = /(?:\+|\b00)\s?\d[\d\s.()-]{6,}\d/;
-const PHONE_NATIONAL = /(?:\(\d{2,4}\)|\b0\d{1,3})[\s.-]?\d{2,4}(?:[\s.-]?\d{2,4}){2,}/;
-const NUMERIC_FIELDS: ReadonlySet<string> = new Set(['identificationNumber', 'batch']);
-
-const looksPersonal = (name: string, value: string): boolean =>
-  EMAIL.test(value) || (!NUMERIC_FIELDS.has(name) && (PHONE_INTL.test(value) || PHONE_NATIONAL.test(value)));
 
 interface RawField {
   status?: unknown;
@@ -193,7 +191,9 @@ async function writeFailed(
     attributes: {
       outcome: OUTCOME_FAILED,
       failReason: reason,
-      attempts,
+      // At least 1: `attempts = 0` is reserved for a failed checkpoint reset by a retry (CR-007-09), so a page that failed
+      // before any model call (spend guard, unreadable image) is not planned again by every continuation.
+      attempts: Math.max(1, attempts),
       modelId: run.meta.modelId,
       promptVersion: run.meta.promptVersion ?? PROMPT_VERSION,
       extractedAt: at.toISOString(),
@@ -208,6 +208,7 @@ export async function extractOnePage(
   run: ClaimedRun,
   plan: PagePlan,
   deps: ExtractDeps,
+  signal?: AbortSignal,
 ): Promise<PageOutcome> {
   const started = Date.now();
   const modelId = String(run.meta.modelId);
@@ -253,6 +254,7 @@ export async function extractOnePage(
       {
         ...(deps.sleep !== undefined && { sleep: deps.sleep }),
         ...(deps.random !== undefined && { random: deps.random }),
+        ...(signal !== undefined && { signal }),
       },
     );
     let costMicroUsd = 0;
@@ -318,6 +320,21 @@ export interface ExtractSummary {
 }
 
 /**
+ * Thrown by `extractPages` when a lane fails for a reason that is not a page failure (a storage error). It carries what the
+ * run had already done, so the handler can still record the spend of the pages that were billed (CR-007-04).
+ */
+export class ExtractRunFailure extends Error {
+  override readonly cause: unknown;
+  readonly summary: ExtractSummary;
+  constructor(cause: unknown, summary: ExtractSummary) {
+    super('extract run failed');
+    this.name = 'ExtractRunFailure';
+    this.cause = cause;
+    this.summary = summary;
+  }
+}
+
+/**
  * Runs the plan with `deps.concurrency` lanes. Each lane re-reads `META` before its first page and after each page write
  * (`runIsCurrent`): a run that lost the import stops, and when the import was discarded the page just written is deleted.
  * One `lastProgressAt` update per batch of `concurrency` pages. Stops with `time` when fewer than 90 s remain.
@@ -335,10 +352,13 @@ export async function extractPages(
   const stop = (reason: StopReason): void => {
     if (rank[reason] > rank[stopped]) stopped = reason;
   };
+  // A lane that fails aborts the others: they finish their current call at most, never start a page or a retry (CR-007-04).
+  const abort = new AbortController();
+  let failure: { error: unknown } | undefined;
 
   async function lane(): Promise<void> {
     let checked = false;
-    while (stopped === 'done') {
+    while (stopped === 'done' && !abort.signal.aborted) {
       if (deps.remainingMs() < CONTINUATION_THRESHOLD_MS && next < plan.length) {
         stop('time');
         return;
@@ -355,7 +375,7 @@ export async function extractPages(
       next += 1;
       const entry = plan[index];
       if (entry === undefined) return;
-      const outcome = await extractOnePage(run, entry, deps);
+      const outcome = await extractOnePage(run, entry, deps, abort.signal);
       outcomes.push(outcome);
       const state = await readRunState(run.importId);
       if (!runIsCurrent(state, run.requestId)) {
@@ -374,15 +394,25 @@ export async function extractPages(
     }
   }
 
+  const guarded = async (): Promise<void> => {
+    try {
+      await lane();
+    } catch (error) {
+      failure ??= { error };
+      abort.abort();
+    }
+  };
   const lanes = Math.max(1, Math.min(deps.concurrency, plan.length));
-  await Promise.all(Array.from({ length: plan.length === 0 ? 0 : lanes }, () => lane()));
+  await Promise.all(Array.from({ length: plan.length === 0 ? 0 : lanes }, () => guarded()));
   const done = outcomes.filter((o) => o.outcome === 'done');
-  return {
+  const summary: ExtractSummary = {
     stopped,
     outcomes,
     billedPages: done.filter((o) => o.billed).length,
     costMicroUsd: done.reduce((n, o) => n + o.costMicroUsd, 0),
   };
+  if (failure !== undefined) throw new ExtractRunFailure(failure.error, summary);
+  return summary;
 }
 
 // ---------------------------------------------------------------------------

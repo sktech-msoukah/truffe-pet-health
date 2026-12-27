@@ -1,17 +1,16 @@
 // Worker claim (ADR-0019, D2 and D4, data-model 007 section 4.1 step 5) [US-044] [FR-126] [FR-133] [NFR-008].
 // The claim itself is `repository.claimRun` (lease, request id, continuation clause). This module validates the event,
 // takes the claim and loads the files of the import. A failed claim ends the run quietly: another run owns the import.
+import { Id26Schema } from '@truffe-pet-health/shared/api/pets';
 import { z } from 'zod';
 import type { PlainItem } from '../../platform/ddb-errors.ts';
 import { claimRun, getImportDetail } from '../repository.ts';
 
 export const MAX_CONTINUATIONS = 3;
 
-const ID26 = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-
 /** Payload of `import-worker` (`trigger.ts`): the import and the run number (0 = first run, then 1 to 3). */
 export const WorkerEventSchema = z.strictObject({
-  importId: z.string().regex(ID26),
+  importId: Id26Schema,
   continuation: z.number().int().min(0).max(MAX_CONTINUATIONS).default(0),
 });
 export type WorkerEvent = z.infer<typeof WorkerEventSchema>;

@@ -30,6 +30,7 @@ import {
   finaliseImport,
   proposalFitsCap,
   queryPageResults,
+  queryProposals,
   readRunState,
   replaceProposals,
   runIsCurrent,
@@ -212,6 +213,77 @@ export function storedGroup(
   };
 }
 
+/** Owner choices of a stored `PROP#` that a re-run must never overwrite (CR-007-03). */
+const OWNER_FIELDS = ['edited', 'acknowledged', 'decision', 'duplicateAction', 'useDocumentValue', 'vetMatch'] as const;
+
+const hasOwnerWork = (p: PlainItem): boolean =>
+  (p.decision !== undefined && p.decision !== 'undecided') ||
+  (typeof p.edited === 'object' && p.edited !== null && Object.keys(p.edited).length > 0) ||
+  (Array.isArray(p.acknowledged) ? p.acknowledged.length > 0 : typeof p.acknowledged === 'object' && p.acknowledged !== null && Object.keys(p.acknowledged).length > 0) ||
+  p.useDocumentValue !== undefined;
+
+/**
+ * Merges a re-run's proposals with the stored ones (retry of a `partially_completed` import, CR-007-03): same identity
+ * (the deterministic `PROP#` key) keeps the owner's choices and takes the new extracted fields; new identities are added;
+ * a stored proposal with owner work that the re-run no longer produces is kept rather than dropped.
+ */
+export function mergeProposals(stored: readonly PlainItem[], fresh: readonly PlainItem[]): PlainItem[] {
+  const old = new Map(stored.map((p) => [String(p.SK), p]));
+  const out = new Map<string, PlainItem>();
+  for (const item of fresh) {
+    const previous = old.get(String(item.SK));
+    if (previous === undefined) {
+      out.set(String(item.SK), item);
+      continue;
+    }
+    const merged: PlainItem = { ...item };
+    for (const name of OWNER_FIELDS) {
+      if (previous[name] !== undefined) merged[name] = previous[name];
+    }
+    merged.version = Number(previous.version ?? 1) + 1;
+    out.set(String(item.SK), merged);
+  }
+  for (const previous of stored) {
+    if (!out.has(String(previous.SK)) && hasOwnerWork(previous)) out.set(String(previous.SK), previous);
+  }
+  return [...out.values()];
+}
+
+/**
+ * Keeps the owner's group work across a re-run: a group with the same id keeps its `assignment` and the `mismatch`
+ * resolution; a stored group still referenced by a kept proposal is carried over.
+ */
+/** A group as stored in `META.groups` (only the parts the merge reads are typed). */
+export interface StoredGroup {
+  groupId: string;
+  assignment?: unknown;
+  mismatch?: unknown;
+  [key: string]: unknown;
+}
+
+export function mergeGroups(
+  stored: readonly StoredGroup[],
+  fresh: readonly StoredGroup[],
+  keptGroupIds: ReadonlySet<string>,
+): StoredGroup[] {
+  const old = new Map(stored.map((g) => [String(g.groupId), g]));
+  const out = fresh.map((g): StoredGroup => {
+    const previous = old.get(String(g.groupId));
+    if (previous === undefined) return g;
+    return {
+      ...g,
+      ...(previous.assignment !== undefined && { assignment: previous.assignment }),
+      ...(previous.mismatch !== undefined && g.mismatch !== undefined && { mismatch: previous.mismatch }),
+    };
+  });
+  const present = new Set(out.map((g) => String(g.groupId)));
+  for (const id of keptGroupIds) {
+    const previous = old.get(id);
+    if (previous !== undefined && !present.has(id)) out.push(previous);
+  }
+  return out;
+}
+
 /** A `PROP#` item (decision `undecided`, nothing acknowledged, nothing edited). `body` is never stored. */
 export function proposalItem(importId: string, p: Proposal, expiresAt: number): PlainItem {
   return {
@@ -342,6 +414,11 @@ export async function finaliseRun(run: ClaimedRun, deps: FinaliseDeps): Promise<
     }
   }
 
+  // Retry of an import the owner already worked on: keep the owner's edits, acknowledgements and decisions (CR-007-03).
+  const stored = await queryProposals(run.importId);
+  const merged = mergeProposals(stored, items);
+  items.splice(0, items.length, ...merged);
+
   const donePages = pages.filter((p) => !refused.has(pageKey(p.fileId, p.page)));
   const doneByFile = new Map<string, number>();
   for (const p of donePages) doneByFile.set(p.fileId, (doneByFile.get(p.fileId) ?? 0) + 1);
@@ -392,8 +469,10 @@ export async function finaliseRun(run: ClaimedRun, deps: FinaliseDeps): Promise<
       : donePages.length;
 
   const target = run.meta.target as { kind?: string } | undefined;
-  const groups = result.groups.map((g) =>
-    storedGroup(g, target?.kind === 'new_pet', context.targetPet?.normalisedNumber),
+  const groups = mergeGroups(
+    (run.meta.groups as StoredGroup[] | undefined) ?? [],
+    result.groups.map((g) => storedGroup(g, target?.kind === 'new_pet', context.targetPet?.normalisedNumber) as StoredGroup),
+    new Set(items.map((i) => String(i.groupId))),
   );
   const fin = await finaliseImport({
     sub: run.sub,

@@ -15,12 +15,20 @@
 import type { ConfirmRequest, ConfirmResult } from '@truffe-pet-health/shared/api/imports';
 import { getStorageUsage } from '../../documents/usage.ts';
 import type { PlainItem } from '../../platform/ddb-errors.ts';
-import { ConflictError, LimitReachedError, NotFoundError, ResourceReadOnlyError } from '../../platform/errors.ts';
+import { loadOwnedPet } from '../../platform/ownership.ts';
+import {
+  ConflictError,
+  LimitReachedError,
+  NotFoundError,
+  ResourceReadOnlyError,
+  ValidationError,
+} from '../../platform/errors.ts';
 import { logger } from '../../platform/logger.ts';
 import { validationFailed, type ValidationIssue } from '../../platform/middleware/validate.ts';
 import { kindOf } from '../proposal-body.ts';
 import { deriveReminderProposals } from '../reminder-proposals.ts';
 import {
+  abortConfirm,
   claimProposalForConfirm,
   completeProposalForConfirm,
   finishConfirm,
@@ -30,7 +38,6 @@ import {
   queryProposals,
   queryReminderProposals,
   setConfirmProgress,
-  setOriginalsJob,
   startConfirm,
 } from '../repository.ts';
 import {
@@ -39,6 +46,7 @@ import {
   decisionOf,
   groupGaps,
   groupOf,
+  groupPetId,
   groupsOf,
   issuesOf,
 } from '../review-model.ts';
@@ -101,6 +109,32 @@ export function planUnits(meta: PlainItem, proposals: readonly PlainItem[]): Uni
 // Preflight
 // ---------------------------------------------------------------------------
 
+/**
+ * SC-007-02 [CL-33]: every existing pet a group with accepted proposals writes to must still be owned and `active`.
+ * An archived pet answers 409 `pet_not_active`, a deleted or missing one too (the owner reassigns the group), before
+ * anything is written and while the import is still `ready_for_review`.
+ */
+async function assertPetsUsable(sub: string, meta: PlainItem, accepted: readonly PlainItem[]): Promise<void> {
+  const checked = new Set<string>();
+  for (const g of groupsOf(meta)) {
+    const groupId = String(g.groupId);
+    if (!accepted.some((p) => p.groupId === groupId)) continue;
+    const petId = groupPetId(meta, g);
+    if (petId === undefined || checked.has(petId)) continue;
+    checked.add(petId);
+    try {
+      await loadOwnedPet(sub, petId, { consistent: true, requireActive: true });
+    } catch (err) {
+      if (err instanceof NotFoundError) throw petUnavailable(groupId);
+      if (err instanceof ResourceReadOnlyError) throw petUnavailable(groupId);
+      throw err;
+    }
+  }
+}
+
+const petUnavailable = (groupId: string): ResourceReadOnlyError =>
+  new ResourceReadOnlyError({ details: { reason: 'pet_not_active', groupId } });
+
 async function preflight(input: {
   sub: string;
   meta: PlainItem;
@@ -143,6 +177,7 @@ async function preflight(input: {
     if (assignmentOf(g)?.kind === 'new_pet' && hasIdentification) newPets += 1;
   }
   if (issues.length > 0) throw validationFailed(issues);
+  await assertPetsUsable(sub, meta, accepted);
   await assertPetCapacity(sub, newPets);
 
   if (input.keepOriginals) {
@@ -349,7 +384,9 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
       queryReminderProposals(importId, { now }),
     ]);
     // PB-007-01: a first invoke that failed leaves originalsJob pending; a replay invokes again (import-originals is idempotent, R-13).
-    if (rec(meta.originalsJob)?.status === 'pending') {
+    // CR-007-02: also when the marker is absent (a confirmed import written before the marker became atomic).
+    const job = rec(meta.originalsJob);
+    if (job === undefined || job.status === 'pending') {
       await tryInvokeOriginals(sub, importId, input.correlationId);
     }
     return { status: 200, body: resultOf(meta, detail.files, proposals, reminders.length) };
@@ -408,7 +445,25 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
     }
     const claimed = await claim(importId, unit.proposal);
     if (claimed !== undefined) {
-      const results = await writeUnit(ctx, unit.kind, claimed);
+      let results: Record<string, unknown>;
+      try {
+        results = await writeUnit(ctx, unit.kind, claimed);
+      } catch (err) {
+        // CR-007-06: a permanent failure (pet archived or deleted after the preflight, invalid extracted data) would repeat on
+        // every resume and `confirming` has no discard: go back to `ready_for_review` so the owner can fix it and confirm again.
+        if (err instanceof NotFoundError || err instanceof ResourceReadOnlyError || err instanceof ValidationError) {
+          await abortConfirm({ sub, importId, now });
+          logger.warn('import confirm aborted', {
+            event: 'ImportConfirmAborted',
+            correlationId: input.correlationId,
+            importId,
+            unit: unit.kind,
+            errorName: err.name,
+          });
+          if (err instanceof NotFoundError) throw petUnavailable(String(claimed.groupId));
+        }
+        throw err;
+      }
       await completeProposalForConfirm({ importId, sk: String(claimed.SK), results });
     }
     processed += 1;
@@ -424,7 +479,6 @@ export async function confirmImport(input: ConfirmInput): Promise<ConfirmOutcome
     now,
   });
   if (finished.outcome === 'confirmed') {
-    await setOriginalsJob(importId, 'pending', now);
     await tryInvokeOriginals(sub, importId, input.correlationId);
   }
   const finalProposals = await queryProposals(importId, { now });

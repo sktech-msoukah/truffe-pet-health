@@ -8,6 +8,7 @@ import {
   parseImportStagingKey,
 } from '@truffe-pet-health/shared/model/keys';
 import { CropSchema, parseStagingKey } from '@truffe-pet-health/shared/pets/photo';
+import { Id26Schema } from '@truffe-pet-health/shared/api/pets';
 import { z } from 'zod';
 import { logger } from '../platform/logger.ts';
 import {
@@ -30,7 +31,7 @@ const CropInvokeSchema = z.strictObject({
 const OriginalsInvokeSchema = z.strictObject({
   kind: z.literal('import-originals'),
   sub: z.guid(),
-  importId: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/),
+  importId: Id26Schema,
 });
 
 export type DocProcessorResult =

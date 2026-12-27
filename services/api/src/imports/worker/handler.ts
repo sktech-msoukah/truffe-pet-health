@@ -5,18 +5,16 @@
 // from a test: the extractor is the registry's (`fake` in dev and tests, `amazon-bedrock` when pinned). Logs: ids,
 // statuses, counts, tokens, costs and durations only (CL-32).
 import type { Context } from 'aws-lambda';
-import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { IMPORT_LIMITS } from '@truffe-pet-health/shared/imports/limits';
-import { keys } from '@truffe-pet-health/shared/model/keys';
-import { getDocClient, mainTableName } from '../../platform/ddb.ts';
 import { logger } from '../../platform/logger.ts';
 import { PROCESSORS, type PageExtractor, type Processor } from '../ai/extractor.ts';
 import { registerBedrockExtractor } from '../ai/bedrock.ts';
 import { getExtractor, registerExtractors } from '../ai/registry.ts';
 import { monthOf } from '../ai/spend.ts';
-import { claimImport, MAX_CONTINUATIONS, type ClaimedRun } from './claim.ts';
+import { claimImport, MAX_CONTINUATIONS, WorkerEventSchema, type ClaimedRun } from './claim.ts';
 import {
   allowedModelsFromEnv,
+  ExtractRunFailure,
   extractPages,
   pageConcurrencyFromEnv,
   planPages,
@@ -24,6 +22,7 @@ import {
   spendGuardFromEnv,
   totalPages,
   type ExtractDeps,
+  type ExtractSummary,
 } from './extract.ts';
 import { finaliseFailed, finaliseRun, type FinishSummary } from './finalise.ts';
 import { notifyImportFinished, type NotifyDeps } from './notify.ts';
@@ -34,9 +33,6 @@ import { invokeImportWorker } from '../trigger.ts';
 // `imports.extractors-registered`, the value `registerExtractors()` returns).
 export const IMPORT_WORKER_MARKER: string = registerExtractors();
 registerBedrockExtractor();
-
-/** Files still `uploading` this long after submit are failed `upload_missing` (CL-04). */
-export const UPLOAD_GRACE_MS = 10 * 60_000;
 
 export interface WorkerDeps {
   now: () => Date;
@@ -65,34 +61,6 @@ type LambdaContext = Pick<Partial<Context>, 'awsRequestId' | 'getRemainingTimeIn
 
 const isProcessor = (value: unknown): value is Processor =>
   typeof value === 'string' && (PROCESSORS as readonly string[]).includes(value);
-
-/** Marks files still `uploading`/`checking` past the grace period as failed `upload_missing` (also in memory). */
-async function failStaleUploads(run: ClaimedRun, now: Date): Promise<void> {
-  const submitted = Date.parse(String(run.meta.submittedAt));
-  if (!Number.isFinite(submitted) || now.getTime() - submitted < UPLOAD_GRACE_MS) return;
-  for (const file of run.files) {
-    if (file.status !== 'uploading' && file.status !== 'checking') continue;
-    await getDocClient().send(
-      new UpdateCommand({
-        TableName: mainTableName(),
-        Key: keys.importFile(run.importId, String(file.SK).replace(/^FILE#/, '')),
-        UpdateExpression: 'SET #status = :failed, #reason = :reason',
-        ConditionExpression: 'attribute_exists(PK) AND #status IN (:uploading, :checking)',
-        ExpressionAttributeNames: { '#status': 'status', '#reason': 'reason' },
-        ExpressionAttributeValues: {
-          ':failed': 'failed',
-          ':reason': 'upload_missing',
-          ':uploading': 'uploading',
-          ':checking': 'checking',
-        },
-      }),
-    ).catch((error: unknown) => {
-      if ((error as { name?: string }).name !== 'ConditionalCheckFailedException') throw error;
-    });
-    file.status = 'failed';
-    file.reason = 'upload_missing';
-  }
-}
 
 async function invokeContinuation(importId: string, continuation: number): Promise<boolean> {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -157,16 +125,18 @@ export async function handler(event: unknown, context?: LambdaContext): Promise<
   const env = deps.env ?? process.env;
   const requestId = context?.awsRequestId ?? crypto.randomUUID();
   const remainingMs = deps.remainingMs ?? (() => context?.getRemainingTimeInMillis?.() ?? 900_000);
+  const parsedEvent = WorkerEventSchema.safeParse(event);
+  const eventIds = parsedEvent.success
+    ? { importId: parsedEvent.data.importId, continuation: parsedEvent.data.continuation }
+    : {};
   try {
     const claim = await claimImport(event, requestId, deps.now());
     if (claim.outcome !== 'claimed') {
-      logger.info('ImportWorkerSkipped', { reason: claim.reason });
+      logger.info('ImportWorkerSkipped', { ...eventIds, reason: claim.reason });
       return { outcome: 'not_claimed', reason: claim.reason };
     }
     const run = claim.run;
     logger.info('ImportWorkerStarted', { importId: run.importId, continuation: run.continuation });
-
-    await failStaleUploads(run, deps.now());
 
     // R-12: the real page total across the prepared files is checked before any AI call.
     if (totalPages(run.files) > IMPORT_LIMITS.maxPagesTotal) {
@@ -201,7 +171,17 @@ export async function handler(event: unknown, context?: LambdaContext): Promise<
       spendGuardMicroUsd: spendGuardFromEnv(env),
       concurrency: pageConcurrencyFromEnv(env),
     };
-    const summary = await extractPages(run, plan, extractDeps);
+    let summary: ExtractSummary;
+    try {
+      summary = await extractPages(run, plan, extractDeps);
+    } catch (error) {
+      if (!(error instanceof ExtractRunFailure)) throw error;
+      // The pages billed before the failure are checkpointed `done` and will not be extracted again: record their spend now.
+      await recordRunSpend(run, error.summary, deps.now()).catch(() => {
+        logger.error('ImportSpendNotRecorded', { importId: run.importId });
+      });
+      throw error.cause;
+    }
     await recordRunSpend(run, summary, deps.now());
 
     if (summary.stopped === 'lost' || summary.stopped === 'discarded') {
@@ -226,6 +206,7 @@ export async function handler(event: unknown, context?: LambdaContext): Promise<
   } catch (error) {
     const e = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } };
     logger.error('ImportWorkerFailed', {
+      ...eventIds,
       errorName: typeof e.name === 'string' ? e.name : 'Error',
       ...(typeof e.$metadata?.httpStatusCode === 'number' && { httpStatusCode: e.$metadata.httpStatusCode }),
     });

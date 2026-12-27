@@ -143,20 +143,23 @@ export function profileArn(stack: Stack, modelId: string): string {
 
 /**
  * The two `bedrock:InvokeModel` statements of `import-worker`, exactly as T006 (`iam-precheck.md` section 2):
- * 1. the exact `eu.` inference profiles; 2. the matching foundation models in the EU destination regions only,
+ * 1. the exact `eu.` inference profiles; 2. the matching foundation models in the listed EEA regions only (`ai.eeaRegions`),
  * reachable only through those profiles (`bedrock:InferenceProfileArn`). `Converse` is authorised by
  * `bedrock:InvokeModel`. No streaming action, no management action, no `aws-marketplace:*`.
  */
 export function bedrockStatements(stack: Stack, ai: AiConfig): PolicyStatement[] {
   const profiles = ai.allowedModels.map((m) => profileArn(stack, m.modelId));
-  const models = ai.allowedModels.map((m) =>
-    stack.formatArn({
-      service: 'bedrock',
-      region: 'eu-*',
-      account: '',
-      resource: 'foundation-model',
-      resourceName: m.foundationModelId,
-    }),
+  // One ARN per model and EEA region, never `eu-*` (it matches eu-west-2 and eu-central-2, outside the EEA: SEC-007-01).
+  const models = ai.allowedModels.flatMap((m) =>
+    ai.eeaRegions.map((region) =>
+      stack.formatArn({
+        service: 'bedrock',
+        region,
+        account: '',
+        resource: 'foundation-model',
+        resourceName: m.foundationModelId,
+      }),
+    ),
   );
   return [
     new PolicyStatement({

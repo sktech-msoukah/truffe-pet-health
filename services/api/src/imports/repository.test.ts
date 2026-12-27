@@ -33,6 +33,8 @@ import {
   deleteImportChildren,
   dynamoItemSize,
   finaliseImport,
+  abortConfirm,
+  failStaleFile,
   finishConfirm,
   findMissingUploads,
   getImportDetail,
@@ -1161,6 +1163,13 @@ describe('[FR-133] confirm (step 11, 007-U)', () => {
     const items = txItems();
     expect(items).toHaveLength(11);
     expect(items[0]!.Update.UpdateExpression).toContain('REMOVE #exp, #progress');
+    // CR-007-02: the originals job is marked pending in the same transaction as `confirmed`
+    expect(items[0]!.Update.UpdateExpression).toContain('#job = :job');
+    expect(items[0]!.Update.ExpressionAttributeNames['#job']).toBe('originalsJob');
+    expect(items[0]!.Update.ExpressionAttributeValues[':job']).toEqual({
+      invokedAt: NOW.toISOString(),
+      status: 'pending',
+    });
     expect(items[1]!.Update.ExpressionAttributeValues[':exp']).toBe(NOW_S + 30 * DAY);
     await expect(
       finishConfirm({ sub: SUB, importId: IMPORT, fileIds: [...fileIds, F1], now: NOW }),
@@ -1171,5 +1180,32 @@ describe('[FR-133] confirm (step 11, 007-U)', () => {
     expect(await finishConfirm({ sub: SUB, importId: IMPORT, fileIds: [F1], now: NOW })).toEqual({
       outcome: 'not_confirming',
     });
+  });
+});
+
+describe('[FR-133] CR-007-01 failStaleFile and CR-007-06 abortConfirm', () => {
+  it('[FR-133] ends a stuck file upload_missing and decrements filesPending in one transaction, only while queued', async () => {
+    ddb.on(TransactWriteCommand).resolves({});
+    expect(await failStaleFile(IMPORT, F1)).toBe(true);
+    const items = txItems();
+    expect(items).toHaveLength(2);
+    expect(items[0]!.Update.ExpressionAttributeValues).toMatchObject({ ':failed': 'failed', ':reason': 'upload_missing' });
+    expect(items[0]!.Update.ConditionExpression).toContain('IN (:uploading, :checking)');
+    expect(items[1]!.Update.UpdateExpression).toBe('ADD #filesPending :minusOne');
+    expect(items[1]!.Update.ConditionExpression).toContain('#filesPending > :zero');
+    expect(items[1]!.Update.ExpressionAttributeValues[':queued']).toBe('queued');
+    ddb.on(TransactWriteCommand).rejects(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    expect(await failStaleFile(IMPORT, F1)).toBe(false);
+  });
+
+  it('[FR-142] abortConfirm moves confirming back to ready_for_review, and is a no-op otherwise', async () => {
+    ddb.on(UpdateCommand).resolves({});
+    expect(await abortConfirm({ sub: SUB, importId: IMPORT, now: NOW })).toBe(true);
+    const input = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(input.UpdateExpression).toContain('REMOVE #progress');
+    expect(input.ConditionExpression).toContain('#status = :confirming');
+    expect(input.ExpressionAttributeValues).toMatchObject({ ':ready': 'ready_for_review' });
+    ddb.on(UpdateCommand).rejects(conditionFailedError());
+    expect(await abortConfirm({ sub: SUB, importId: IMPORT, now: NOW })).toBe(false);
   });
 });

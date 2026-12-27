@@ -2,6 +2,12 @@
 
 Date: 2026-12-27 · Branch `007-ai-import-review` · Executor: aws-iam-security-engineer · Requirements: NFR-013, NFR-017 (also NFR-009, NFR-012)
 
+## Addendum 2026-12-27: SEC-007-01 boundary change (after T029)
+
+The verdict below was true at T029. After the security review (SEC-007-01) **both boundary JSON files changed** (section 9). Summary:
+- **007 dev deploy: still nothing to apply.** The CDK `import-worker` role now lists one foundation-model ARN per model and EEA region (`AI_EEA_REGIONS`), which is narrower than the live dev boundary (v5, still `eu-*`). The effective permission is the intersection, so the deploy works with the live boundary as it is.
+- **Before the first prod deploy: the owner must run `apply-iam.sh`** so that the live boundaries carry the EEA-only statement `BedrockEea`. Until then the live boundaries still allow `eu-*` foundation models (London, Zurich), and EEA residency rests on the role only.
+
 ## Verdict
 
 **NO JSON CHANGE. NOTHING TO APPLY BEFORE THE 007 DEV DEPLOY.**
@@ -220,3 +226,55 @@ No High or Medium finding.
    - Effect: it applies the T006 operator change. It also re-upserts the unchanged env policies, which is harmless.
    - When: only needed before an operator role uses the dev Bedrock window or triages `imports-failed`.
 3. **Before any prod deploy:** nothing new for IAM. The repo prod files are unchanged since 006, and their live versions were not read, by rule.
+
+## 9. SEC-007-01: EEA-only Bedrock in the boundaries (2026-12-27)
+
+**Change (dev and prod boundaries).** `BedrockEuProfiles` and `BedrockEuModels` are merged into one Allow, `BedrockEea`:
+- Action `bedrock:InvokeModel`.
+- Resource: `arn:aws:bedrock:eu-west-1:<acct>:inference-profile/eu.*`, plus `arn:aws:bedrock:<r>::*` for each of the 6 EEA regions (`eu-west-1`, `eu-west-3`, `eu-central-1`, `eu-north-1`, `eu-south-1`, `eu-south-2`). This is the same list as `AI_EEA_REGIONS` in `infra/config/shared.ts`. An account-less Bedrock ARN is a foundation model.
+- No `eu-*` wildcard. Models in `eu-west-2` (London) and `eu-central-2` (Zurich) are now an implicit deny.
+- The Allow-side `ArnLike bedrock:InferenceProfileArn` condition is dropped. It duplicated `DenyBedrockDirect` (`ArnNotLike` on the same key, which also denies when the key is absent), so the decision is the same. Dropping it pays for the region list.
+- `DenyBedrockNonEu`, `DenyBedrockDirect` and `DenyRegions` are unchanged.
+
+**Why not an explicit Deny on eu-west-2 and eu-central-2.** An allowlist also refuses any future `eu-*` region outside the EEA. A separate Deny statement (about 125 characters) together with the region list did not fit the size budget.
+
+**Sizes (rendered, 12-digit account, whitespace excluded):**
+
+| Boundary | Before | After | Left |
+|---|---:|---:|---:|
+| dev | 6,084 | 6,023 | 121 |
+| prod | 6,049 | 5,988 | 156 |
+
+The variants that were measured and rejected:
+- Keep the condition, full `foundation-model/*` form: dev 6,337 (over the limit).
+- Keep the condition, short form: dev 6,235 (over the limit).
+- Merge, full form: dev 6,125 (19 left, too tight).
+
+**Validation.** `aws accessanalyzer validate-policy` (IDENTITY_POLICY) on both rendered boundaries returned no findings. The JSON is valid, `Version` is `2012-10-17` and the Sids are unique.
+
+**Simulation.** `iam simulate-custom-policy` was run with the Bedrock, region and escalation statements of the rendered boundary as the permissions boundary, and an identity policy that allows `bedrock:InvokeModel` on `*`. That isolates the boundary. The full boundary is over the 2,000-character simulator input limit. Results were the same for dev and prod (14 cases each):
+
+| Case | Decision |
+|---|---|
+| Profile `eu.amazon.nova-lite-v1:0` (eu-west-1) | allowed |
+| Profiles `global.anthropic.claude-haiku-4-5…`, `us.amazon.nova-lite-v1:0` | explicitDeny (`DenyBedrockNonEu`) |
+| Nova Lite foundation model via the `eu.` profile in eu-west-1, eu-west-3, eu-central-1, eu-north-1, eu-south-1, eu-south-2 | allowed (6) |
+| The same via the `eu.` profile in **eu-west-2**, **eu-central-2** | **implicitDeny** (before: allowed) |
+| The same in us-east-1 via the `eu.` profile | explicitDeny |
+| eu-west-3 model with no profile, or via a `global.` profile | explicitDeny (`DenyBedrockDirect`) |
+
+**Live destinations (read-only, `aws bedrock get-inference-profile`, eu-west-1, 2026-12-27).** Every destination is in `AI_EEA_REGIONS`:
+- `eu.amazon.nova-lite-v1:0`: eu-central-1, eu-north-1, eu-west-1, eu-west-3.
+- `eu.amazon.nova-2-lite-v1:0` and `eu.anthropic.claude-haiku-4-5-20251001-v1:0`: eu-central-1, eu-north-1, eu-south-1, eu-south-2, eu-west-1, eu-west-3.
+
+**Role against boundary.** The synthesized `import-worker` statements are:
+- the 3 exact `eu.` profiles in eu-west-1;
+- `arn:aws:bedrock:<r>::foundation-model/<id>` for each model and EEA region, with `ArnLike bedrock:InferenceProfileArn`.
+
+They are a subset of `BedrockEea`, and also of the live boundary v5 (`eu-*`). No other role has a `bedrock:` action.
+
+**Owner action (new).**
+1. When: before the **first prod deploy**. It is not needed for the 007 dev deploy.
+2. Run: `AWS_PROFILE=<admin> bash iam/apply-iam.sh --profile <admin> --dry-run`, then the same command without `--dry-run`. Add `--with-maintainer-roles` to apply the pending T006 operator change in the same run (R-1).
+3. Effect: a new default version of `truffe-pet-health-{dev,prod}-app-permissions-boundary`. No re-bootstrap and no redeploy are needed, because the boundary applies to the roles at once.
+4. Check: `aws iam get-policy-version` on the new default version shows `BedrockEea`, and `eu-*::foundation-model` is gone.

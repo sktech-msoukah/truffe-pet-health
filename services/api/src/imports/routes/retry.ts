@@ -17,10 +17,12 @@ import { logger } from '../../platform/logger.ts';
 import { quotaMonthOf } from '../quota.ts';
 import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
 import {
+  failStaleFile,
   fileIdOf,
   queryPageResults,
   queryProposals,
   resetFailedPages,
+  type PlainItem,
   retryImport,
 } from '../repository.ts';
 import { canRetry, deriveImportState } from '../status.ts';
@@ -36,6 +38,9 @@ import {
 import { viewOfDetail } from './view.ts';
 
 const MAX_ATTEMPTS = 2;
+
+/** Same grace as the worker's `UPLOAD_GRACE_MS` (CL-04): a file still `uploading`/`checking` this long after submit is lost. */
+const UPLOAD_GRACE_MS = 10 * 60_000;
 
 const notRetryable = (): ResourceReadOnlyError =>
   new ResourceReadOnlyError({ details: { reason: 'import_not_retryable' } });
@@ -64,6 +69,27 @@ async function requeueFailedFiles(importId: string, fileIds: readonly string[]):
   }
 }
 
+/**
+ * CR-007-01: files whose preparation never completed (no scan event, doc-processor out of retries) keep `filesPending > 0`,
+ * so the trigger could never fire and the worker's own `upload_missing` pass was unreachable. Retry ends them here, one
+ * transaction per file (file `upload_missing` + `filesPending - 1`), so the trigger below can start the worker.
+ */
+async function failStaleFiles(
+  importId: string,
+  meta: PlainItem,
+  files: readonly PlainItem[],
+  now: Date,
+): Promise<number> {
+  const submitted = Date.parse(String(meta.submittedAt));
+  if (!Number.isFinite(submitted) || now.getTime() - submitted < UPLOAD_GRACE_MS) return 0;
+  let ended = 0;
+  for (const file of files) {
+    if (file.status !== 'uploading' && file.status !== 'checking') continue;
+    if (await failStaleFile(importId, fileIdOf(file))) ended += 1;
+  }
+  return ended;
+}
+
 export interface RetryImportInput {
   sub: string;
   importId: string;
@@ -84,6 +110,10 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
       (await queryProposals(importId)).some(
         (p) => p.decision !== undefined && p.decision !== 'undecided',
       );
+    // CR-007-14: a resend of a retry that already worked finds the import running again: answer the current view.
+    if (!state.derived && (state.status === 'queued' || state.status === 'processing')) {
+      return viewOfDetail(sub, detail, now);
+    }
     if (!canRetry(state, { hasDecision })) throw notRetryable();
 
     const result = await retryImport({
@@ -102,6 +132,7 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
     if (result.outcome === 'conflict') continue;
 
     let pagesReset = 0;
+    let staleEnded = 0;
     try {
       const failedPages = (await queryPageResults(importId)).filter((p) => p.outcome === 'failed');
       await resetFailedPages(
@@ -115,6 +146,7 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
           .filter((f) => f.status === 'failed' && f.reason === 'all_pages_failed')
           .map(fileIdOf),
       );
+      staleEnded = await failStaleFiles(importId, detail.meta, detail.files, now);
     } catch (err) {
       throw asUnavailable(err);
     }
@@ -125,6 +157,7 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
       importId,
       reserved: result.reserved,
       pagesReset,
+      staleEnded,
       trigger,
     });
     return viewOfDetail(sub, await loadImportDetail(sub, importId, now), now);

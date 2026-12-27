@@ -135,7 +135,9 @@ async function responseOf(
 ): Promise<ImportCreateResponse> {
   const importId = String(meta.PK).replace(/^IMPORT#/, '');
   const view: ImportView = buildImportView({ meta, files, now, timeZone });
-  return { import: view, uploads: await uploadForms(sub, importId, files, now) };
+  // CR-007-12: presigned POSTs are issued only while the import is a draft (never again after submit)
+  const uploads = meta.status === 'draft' ? await uploadForms(sub, importId, files, now) : [];
+  return { import: view, uploads };
 }
 
 export async function requestImportCreate(input: CreateImportInput): Promise<CreateImportResult> {

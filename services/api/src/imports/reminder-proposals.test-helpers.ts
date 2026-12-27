@@ -42,6 +42,7 @@ export const importMeta = (over: Record<string, unknown> = {}): PlainItem => ({
 export const profile = (over: Record<string, unknown> = {}): PlainItem => ({
   ...keys.userProfile(SUB),
   timeZone: 'Europe/Paris',
+  language: 'en',
   notify: { defaultLeadDays: [7, 0] },
   ...over,
 });

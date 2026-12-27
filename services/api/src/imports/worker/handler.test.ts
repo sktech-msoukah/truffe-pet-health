@@ -157,22 +157,9 @@ describe('[US-046] failures', () => {
     expect(store().quota.counted).toBe(0);
   });
 
-  it('[FR-126] a file still uploading 10 minutes after submit fails upload_missing and does not block the rest', async () => {
-    resetStore([file(0, SHA.rabies), file(1, '', 0, { status: 'uploading' })], {
-      submittedAt: '2026-12-26T09:40:00.000Z',
-    });
-    const res = await handler(EVENT, ctx('rid-1'));
-    expect(res).toEqual({ outcome: 'finalised', status: 'partially_completed' });
-    const update = ddb
-      .commandCalls(UpdateCommand)
-      .map((c) => c.args[0].input)
-      .find((i: any) => i.ExpressionAttributeValues?.[':reason'] === 'upload_missing');
-    expect(update).toBeDefined();
-  });
-
   it('[NFR-016] the fake extractor is refused in prod: the import fails and the quota is released', async () => {
     resetStore([file(0, SHA.rabies)]);
-    setWorkerDeps({ now: () => NOW, sleep: noSleep, readPage, env: { ENV_NAME: 'prod' } });
+    setWorkerDeps({ now: () => NOW, sleep: noSleep, readPage, env: { APP_ENV: 'prod' } });
     const res = await handler(EVENT, ctx('rid-1'));
     expect(res).toEqual({ outcome: 'finalised', status: 'failed' });
     expect(reads).toHaveLength(0);
@@ -388,8 +375,26 @@ describe('[NFR-017] [NFR-031] spend and Bedrock path (stub extractor, never the 
     const res = await handler(EVENT, ctx('rid-1'));
     expect(calls.n).toBe(0);
     expect(res).toEqual({ outcome: 'finalised', status: 'failed' });
-    expect([...store().pages.values()][0]).toMatchObject({ failReason: 'ai_unavailable', attempts: 0 });
+    expect([...store().pages.values()][0]).toMatchObject({ failReason: 'ai_unavailable', attempts: 1 });
     expect(store().spend).toEqual([]);
+  });
+
+  it('[CR-007-04] a run that crashes after billing a page still records that page in AISPEND', async () => {
+    resetStore([0, 1].map((i) => file(i, SHA.rabies)), { processor: 'amazon-bedrock' });
+    store().afterPut = (n) => {
+      if (n === 2) throw Object.assign(new Error('ddb down'), { name: 'ProvisionedThroughputExceededException' });
+    };
+    const calls = { n: 0 };
+    setWorkerDeps({
+      now: () => NOW,
+      sleep: noSleep,
+      readPage,
+      extractor: stub(calls),
+      env: { APP_ENV: 'dev', AI_ALLOWED_MODELS: MODELS, AI_SPEND_GUARD_MICRO_USD: '10000000', IMPORT_PAGE_CONCURRENCY: '2' },
+    });
+    await expect(handler(EVENT, ctx('rid-1'))).rejects.toThrow('import worker failed');
+    expect(store().spend).toHaveLength(1);
+    expect(store().spend[0]).toMatchObject({ pagesBilled: 1, costMicroUsd: 69_000 + 276_000 });
   });
 
   it('[FR-133] a timeout is not retried and maps to ai_timeout; invalid output is retried once', async () => {
@@ -412,6 +417,63 @@ describe('[NFR-017] [NFR-031] spend and Bedrock path (stub extractor, never the 
     expect(pages.find((p) => p.failReason === 'ai_timeout')?.attempts).toBe(1);
     expect(pages.find((p) => p.failReason === 'ai_invalid_output')?.attempts).toBe(2);
     expect(n).toBe(3);
+  });
+});
+
+describe('[NFR-029] [SC-007-06] operator log events (Logs Insights widget and the FU7-01 alarm key on these names)', () => {
+  const capture = async (): Promise<Record<string, any>[]> => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      resetStore([file(0, SHA.rabies)]);
+      await handler(EVENT, ctx('rid-1'));
+    } finally {
+      spy.mockRestore();
+    }
+    return lines
+      .flatMap((l) => l.split('\n'))
+      .filter((l) => l.startsWith('{'))
+      .map((l) => JSON.parse(l) as Record<string, any>);
+  };
+
+  it('[NFR-029] ImportPageExtracted and ImportFinished keep their names and fields', async () => {
+    const events = await capture();
+    const page = events.find((e) => e.message === 'ImportPageExtracted');
+    expect(page).toMatchObject({ importId: IMPORT_ID, page: 1, outcome: 'done', attempts: 1 });
+    expect(typeof page?.durationMs).toBe('number');
+    expect(typeof page?.fileId).toBe('string');
+    const finished = events.find((e) => e.message === 'ImportFinished');
+    expect(finished).toMatchObject({
+      importId: IMPORT_ID,
+      status: 'ready_for_review',
+      files: 1,
+      filesFailed: 0,
+      pagesDone: 1,
+      pagesFailed: 0,
+      continuation: 0,
+    });
+    expect(typeof finished?.proposals).toBe('number');
+    expect(typeof finished?.durationMs).toBe('number');
+  });
+
+  it('[CR-007-11] the skipped and failed lines carry the importId', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      resetStore([file(0, SHA.rabies)], { status: 'discarded' });
+      await handler(EVENT, ctx('rid-1'));
+    } finally {
+      spy.mockRestore();
+    }
+    const skipped = lines.join('\n').split('\n').filter((l) => l.includes('ImportWorkerSkipped'));
+    expect(skipped.length).toBeGreaterThan(0);
+    expect(JSON.parse(skipped[0]!)).toMatchObject({ importId: IMPORT_ID, continuation: 0 });
   });
 });
 

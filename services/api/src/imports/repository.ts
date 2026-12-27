@@ -1470,6 +1470,48 @@ export async function resetFailedPages(
   }
 }
 
+/**
+ * CR-007-01: a file whose preparation never completed (scan event never delivered, doc-processor out of retries) is ended
+ * `upload_missing` and leaves the pending count in ONE transaction [FILE# `uploading|checking` -> `failed`, META
+ * `filesPending - 1`, only while the import is `queued` and `filesPending > 0`]. Returns `false` when the file moved on
+ * meanwhile (a preparation won the race) or the import is no longer queued: nothing is written then.
+ */
+export async function failStaleFile(importId: string, fileId: string): Promise<boolean> {
+  try {
+    await transact([
+      {
+        Update: {
+          TableName: mainTableName(),
+          Key: keys.importFile(importId, fileId),
+          UpdateExpression: 'SET #status = :failed, #reason = :reason',
+          ConditionExpression: 'attribute_exists(PK) AND #status IN (:uploading, :checking)',
+          ExpressionAttributeNames: { '#status': 'status', '#reason': 'reason' },
+          ExpressionAttributeValues: {
+            ':failed': 'failed',
+            ':reason': 'upload_missing',
+            ':uploading': 'uploading',
+            ':checking': 'checking',
+          },
+        },
+      },
+      {
+        Update: {
+          TableName: mainTableName(),
+          Key: keys.import(importId),
+          UpdateExpression: 'ADD #filesPending :minusOne',
+          ConditionExpression: 'attribute_exists(PK) AND #status = :queued AND #filesPending > :zero',
+          ExpressionAttributeNames: { '#filesPending': 'filesPending', '#status': 'status' },
+          ExpressionAttributeValues: { ':minusOne': -1, ':queued': 'queued', ':zero': 0 },
+        },
+      },
+    ]);
+    return true;
+  } catch (err) {
+    if (!isTransactionCanceled(err)) throw err;
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // PROP# and RPROP# updates (007-F, 007-V)
 // ---------------------------------------------------------------------------
@@ -1922,7 +1964,7 @@ export async function finishConfirm(input: {
           TableName: mainTableName(),
           Key: keys.import(input.importId),
           UpdateExpression:
-            'SET #status = :confirmed, #confirmedAt = :now, #confirmedBy = :sub, #lastProgressAt = :now ADD #version :one REMOVE #exp, #progress',
+            'SET #status = :confirmed, #confirmedAt = :now, #confirmedBy = :sub, #lastProgressAt = :now, #job = :job ADD #version :one REMOVE #exp, #progress',
           ConditionExpression: '#status = :confirming AND #ownerId = :sub',
           ExpressionAttributeNames: {
             '#status': 'status',
@@ -1933,10 +1975,13 @@ export async function finishConfirm(input: {
             '#exp': 'expiresAt',
             '#progress': 'confirmProgress',
             '#ownerId': 'ownerId',
+            '#job': 'originalsJob',
           },
           ExpressionAttributeValues: {
             ':confirmed': 'confirmed',
             ':confirming': 'confirming',
+            // CR-007-02: the originals job is marked pending atomically with `confirmed` (a replay re-invokes it)
+            ':job': { invokedAt: nowIso, status: 'pending' },
             ':now': nowIso,
             ':sub': input.sub,
             ':one': 1,
@@ -1959,6 +2004,43 @@ export async function finishConfirm(input: {
     if (isTransactionCanceled(err) && failedCondition(cancellationReasons(err), 0)) {
       return { outcome: 'not_confirming' };
     }
+    throw err;
+  }
+}
+
+/**
+ * CR-007-06: a unit failed for good (target pet archived or deleted, invalid data): the import leaves `confirming` for
+ * `ready_for_review` so the owner can reassign the group or fix the proposal, then confirm again. Written proposals keep
+ * `confirmState = done` (skipped on the next confirm); the claimed one keeps `writing` and is retried.
+ */
+export async function abortConfirm(input: { sub: string; importId: string; now: Date }): Promise<boolean> {
+  try {
+    await getDocClient().send(
+      new UpdateCommand({
+        TableName: mainTableName(),
+        Key: keys.import(input.importId),
+        UpdateExpression:
+          'SET #status = :ready, #lastProgressAt = :now ADD #version :one REMOVE #progress',
+        ConditionExpression: 'attribute_exists(PK) AND #ownerId = :sub AND #status = :confirming',
+        ExpressionAttributeNames: {
+          '#status': 'status',
+          '#lastProgressAt': 'lastProgressAt',
+          '#version': 'version',
+          '#progress': 'confirmProgress',
+          '#ownerId': 'ownerId',
+        },
+        ExpressionAttributeValues: {
+          ':ready': 'ready_for_review',
+          ':confirming': 'confirming',
+          ':now': input.now.toISOString(),
+          ':one': 1,
+          ':sub': input.sub,
+        },
+      }),
+    );
+    return true;
+  } catch (err) {
+    if (isConditionFailed(err)) return false;
     throw err;
   }
 }

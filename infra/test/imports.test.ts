@@ -359,8 +359,8 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
         `arn:aws:bedrock:eu-west-1:${ACCOUNT}:inference-profile/eu.amazon.nova-2-lite-v1:0`,
         `arn:aws:bedrock:eu-west-1:${ACCOUNT}:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0`,
       ]);
-      const models = config.ai.allowedModels.map(
-        (m) => `arn:aws:bedrock:eu-*::foundation-model/${m.foundationModelId}`,
+      const models = config.ai.allowedModels.flatMap((m) =>
+        config.ai.eeaRegions.map((r) => `arn:aws:bedrock:${r}::foundation-model/${m.foundationModelId}`),
       );
       const bedrock = workerStatements.filter((st) => actionsOf(st).some((a) => a.startsWith('bedrock:')));
       expect(bedrock).toHaveLength(2);
@@ -386,6 +386,27 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       );
       // The default model is one of the allowed ones.
       expect(config.ai.allowedModels.map((x) => x.modelId)).toContain(config.ai.defaultModelId);
+    });
+
+    it('[NFR-017] [SEC-007-01] foundation-model ARNs: exact EEA list, no eu-* wildcard, no London or Zurich', () => {
+      const m = workerStatements.find((st) => st.Sid === BEDROCK_SIDS.models)!;
+      const arns = resourcesOf(m);
+      const regions = ['eu-west-1', 'eu-west-3', 'eu-central-1', 'eu-north-1', 'eu-south-1', 'eu-south-2'];
+      expect([...config.ai.eeaRegions]).toEqual(regions);
+      expect(arns).toHaveLength(config.ai.allowedModels.length * regions.length);
+      for (const a of arns) {
+        expect(a).not.toContain('*');
+        expect(a).not.toContain('eu-west-2');
+        expect(a).not.toContain('eu-central-2');
+        expect(regions).toContain(a.split(':')[3]);
+      }
+      expect(JSON.stringify(m)).not.toMatch(/eu-\*/);
+      for (const mod of config.ai.allowedModels) {
+        const own = arns.filter((a) => a.endsWith(`foundation-model/${mod.foundationModelId}`));
+        expect(own.map((a) => a.split(':')[3])).toEqual(regions);
+      }
+      // Policy size stays far below the 10,240-character inline limit of a role.
+      expect(JSON.stringify(m).length).toBeLessThan(3000);
     });
 
     it('[NFR-017] no bedrock: action in any role of any stack except import-worker (and none on api-imports)', () => {
@@ -735,6 +756,20 @@ describe('007 deploy config (ai, imports)', () => {
     ).toBe(false);
     expect(envConfigSchema.safeParse(devConfig).success).toBe(true);
     expect(envConfigSchema.safeParse(prodConfig).success).toBe(true);
+  });
+
+  it('[NFR-017] [SEC-007-01] the schema refuses non-EEA, wildcard, duplicate and empty ai.eeaRegions', () => {
+    for (const eeaRegions of [
+      ['eu-west-1', 'eu-west-2'],
+      ['eu-central-2'],
+      ['eu-*'],
+      ['us-east-1'],
+      ['eu-west-1', 'eu-west-1'],
+      [],
+    ]) {
+      expect(envConfigSchema.safeParse({ ...base, ai: { ...base.ai, eeaRegions } }).success).toBe(false);
+    }
+    expect(devConfig.ai.eeaRegions).toEqual(prodConfig.ai.eeaRegions);
   });
 
   it('[NFR-027] the config hash changes when the ai block changes', () => {

@@ -55,10 +55,17 @@ export const EU_PASSPORT_DOC_TYPES: readonly PageDocType[] = [
 const ALLOWED_VALUE = /^[\p{L}\p{M}\p{N} .,:;/\-'()+°%#&]*$/u;
 const ALLOWED_DOSAGE = /^[\p{L}\p{M}\p{N} .,:;/\-'()+°%#&\n]*$/u;
 
-/** True when `value` passes the CL-09 allow-list and length cap (`dosage` allows newlines and 500 characters). */
+/** A URL: contains `://` or starts with `www.` (no CL-09 field holds one; SEC-007-03, NFR-016). */
+const URL_LIKE = /:\/\/|^\s*www\./i;
+
+/**
+ * True when `value` passes the CL-09 allow-list and length cap (`dosage` allows newlines and 500 characters) and is not
+ * a URL. A rejected value is stored as empty `not_readable` by `sanitiseExtraction`.
+ */
 export function isAllowedValue(value: string, dosage = false): boolean {
   const max = dosage ? EXTRACTION_LIMITS.maxDosageTextChars : EXTRACTION_LIMITS.maxValueChars;
   if (Array.from(value).length > max) return false;
+  if (URL_LIKE.test(value)) return false;
   return (dosage ? ALLOWED_DOSAGE : ALLOWED_VALUE).test(value);
 }
 

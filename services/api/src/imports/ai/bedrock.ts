@@ -73,6 +73,14 @@ export function mapProviderError(err: unknown): ExtractorError {
   return new ExtractorError('retryable', name);
 }
 
+/**
+ * The Bedrock runtime client of the extractor. `maxAttempts: 1`: the D8 budget (`ai/retry.ts`, 4 attempts per page) is the
+ * only retry policy, so the SDK's standard retries (3 attempts inside each of ours) never multiply it (CR-007-05).
+ * Creating a client makes no call. `region` is pinned by the owner-run benchmark (SEC-007-06).
+ */
+export const createBedrockClient = (region?: string): BedrockRuntimeClient =>
+  new BedrockRuntimeClient({ maxAttempts: 1, ...(region !== undefined && { region }) });
+
 export interface BedrockExtractorOptions {
   /** `ai.allowedModels` (the IAM source). Default: JSON in the `AI_ALLOWED_MODELS` env var (set by CDK). */
   allowedModels?: readonly AllowedModel[];
@@ -144,7 +152,7 @@ export class BedrockExtractor implements PageExtractor {
     if (model === undefined) throw new ExtractorError('fatal', 'ModelNotAllowed');
 
     const command = new ConverseCommand(this.buildRequest(model, input, context.modelId));
-    const client = (this.client ??= new BedrockRuntimeClient({}));
+    const client = (this.client ??= createBedrockClient());
     const timeoutMs = context.timeoutMs > 0 ? context.timeoutMs : DEFAULT_TIMEOUT_MS;
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;

@@ -26,7 +26,8 @@ import { openPdf } from '../../services/api/src/doc-processor/pdf.ts';
 import { sniffDocument } from '../../services/api/src/doc-processor/sniff.ts';
 import { sanitiseImage } from '../../services/api/src/doc-processor/vault-image.ts';
 import { aggregate, type PageInput } from '../../services/api/src/imports/aggregate/index.ts';
-import { BedrockExtractor } from '../../services/api/src/imports/ai/bedrock.ts';
+import type { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
+import { BedrockExtractor, createBedrockClient } from '../../services/api/src/imports/ai/bedrock.ts';
 import {
   ExtractorError,
   type PageExtractor,
@@ -274,12 +275,16 @@ const readWindowWithAwsCli = (): Promise<string | undefined> =>
     );
   });
 
+/** The harness runs with the owner's credentials: its Bedrock client is pinned to eu-west-1, whatever the profile says. */
+export const createBenchmarkBedrockClient = (): BedrockRuntimeClient => createBedrockClient(BENCHMARK_REGION);
+
 export const defaultDeps = (): Deps => ({
   log: (line) => process.stdout.write(line + String.fromCharCode(10)),
   now: () => new Date(),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   readWindowValue: readWindowWithAwsCli,
-  createBedrockExtractor: (models) => new BedrockExtractor({ allowedModels: models }),
+  createBedrockExtractor: (models) =>
+    new BedrockExtractor({ allowedModels: models, client: createBenchmarkBedrockClient() }),
   createFakeExtractor: () => new FakePageExtractor(),
   readFile: (path) => readFile(path),
   writeFile: (path, data) => writeFile(path, data, 'utf8'),

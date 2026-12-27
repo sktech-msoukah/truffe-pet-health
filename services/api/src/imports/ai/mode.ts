@@ -33,7 +33,7 @@ const defaultRead = async (name: string): Promise<string | undefined> =>
 
 /** The processor to pin on a new import. */
 export async function resolveProcessor(deps: ModeDeps = {}): Promise<Processor> {
-  const env = deps.env ?? process.env.ENV_NAME ?? process.env.APP_ENV;
+  const env = deps.env ?? process.env.APP_ENV;
   if (env === 'prod') return 'amazon-bedrock';
   const now = (deps.now ?? Date.now)();
   if (cache !== undefined && now - cache.at < MODE_CACHE_MS) return cache.processor;

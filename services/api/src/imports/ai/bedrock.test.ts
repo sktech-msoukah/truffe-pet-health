@@ -2,7 +2,7 @@ import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-r
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXTRACTION_TOOL_NAME } from '@truffe-pet-health/shared/imports/extraction';
-import { BedrockExtractor, registerBedrockExtractor } from './bedrock.ts';
+import { BedrockExtractor, createBedrockClient, registerBedrockExtractor } from './bedrock.ts';
 import { ExtractorError, type ExtractContext, type ExtractPageInput } from './extractor.ts';
 import type { AllowedModel } from './pricing.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
@@ -70,6 +70,14 @@ const make = (): BedrockExtractor =>
 afterEach(() => {
   mock.reset();
   resetExtractorRegistry();
+});
+
+describe('[CR-007-05] [SEC-007-06] Bedrock client', () => {
+  it('has one SDK attempt (the D8 budget owns the retries) and an optional pinned region', async () => {
+    const client = createBedrockClient();
+    expect(await client.config.maxAttempts()).toBe(1);
+    expect(await createBedrockClient('eu-west-1').config.region()).toBe('eu-west-1');
+  });
 });
 
 describe('[NFR-016] BedrockExtractor', () => {

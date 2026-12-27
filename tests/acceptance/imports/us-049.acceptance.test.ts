@@ -101,14 +101,14 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
       }
       first = await confirmedImport('booster proposals');
       const { s } = suite;
-      const rabies = byTitle(first.items, /rabies booster/i);
+      const rabies = byTitle(first.items, /rabies booster|rappel antirabique/i);
       expect(rabies, JSON.stringify(first.items)).toBeDefined();
       expect(rabies).toMatchObject({ kind: 'booster', action: 'create', dueDate: RABIES_VALID_UNTIL, decision: 'undecided' });
       expect(rabies?.leadDays).toEqual([60, 30, 7]);
       // Nothing is in the calendar until the proposal is accepted.
       const window = (): Promise<string[]> =>
         getCalendar(s, plus(RABIES_VALID_UNTIL, -1), RABIES_VALID_UNTIL, { petIds: [rexId] }).then((r) =>
-          r.body.items.filter((i) => /rabies booster/i.test(i.title)).map((i) => i.dueDate),
+          r.body.items.filter((i) => /rabies booster|rappel antirabique/i.test(i.title)).map((i) => i.dueDate),
         );
       expect(await window()).toEqual([]);
       const accepted = await decideReminderProposal(s, first.done.importId, rabies!.reminderProposalId, { decision: 'accepted' });
@@ -135,7 +135,7 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
     whenFake(mode, async () => {
       if (first === undefined || !otherFuture) return void console.warn('[T036] US-049: edit step skipped (no proposal or past validity).');
       const { s } = suite;
-      const other = first.items.find((i) => i.kind === 'booster' && !/rabies booster/i.test(i.title));
+      const other = first.items.find((i) => i.kind === 'booster' && !/rabies booster|rappel antirabique/i.test(i.title));
       expect(other, JSON.stringify(first.items)).toBeDefined();
       expect(other?.dueDate).toBe(OTHER_VALID_UNTIL);
       const newDue = plus(OTHER_VALID_UNTIL, 1);
@@ -169,7 +169,7 @@ describe.skipIf(!enabled)('US-049 acceptance (dev, fake extractor)', { timeout: 
         leadDays: [],
       });
       const run = await confirmedImport('update proposal', 'add');
-      const proposal = byTitle(run.items, /rabies booster/i);
+      const proposal = byTitle(run.items, /rabies booster|rappel antirabique/i);
       expect(proposal, JSON.stringify(run.items)).toBeDefined();
       expect(proposal).toMatchObject({ action: 'update', dueDate: RABIES_VALID_UNTIL });
       expect(proposal?.existing).toMatchObject({ seriesId: manual.series.seriesId, title: 'Rage' });

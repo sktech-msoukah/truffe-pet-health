@@ -1,5 +1,7 @@
 // Tests of the page queue and the page extraction [US-044] [US-045] [FR-127] [FR-128] [FR-133] [NFR-003] [NFR-008].
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return, @typescript-eslint/consistent-type-imports -- untyped mock inputs and vi.mock factories */
+import { OWNER_EMAIL, OWNER_PHONE } from '../../../../../tests/fixtures/imports/owner-strings.ts';
+import { looksPersonal, scrubField } from '../aggregate/scrub.ts';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { mockClient } from 'aws-sdk-client-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +10,8 @@ import { resetSpendCache } from '../ai/spend.ts';
 import type { ClaimedRun } from './claim.ts';
 import {
   allowedModelsFromEnv,
+  CONTINUATION_THRESHOLD_MS,
+  ExtractRunFailure,
   extractPages,
   isEligibleFile,
   pageConcurrencyFromEnv,
@@ -115,6 +119,21 @@ describe('[FR-129] stored page content', () => {
   });
 });
 
+describe('[NFR-021] [SEC-007-04] one scrub for the worker and the aggregation', () => {
+  it('the stored items and the aggregation clear exactly what looksPersonal flags (owner-strings fixtures)', () => {
+    const item = (value: string): unknown => ({ kind: 'vaccination', fields: { product: { status: 'found', value } } });
+    const samples = ['zephyrine.quillfeather@example.invalid', '+00 555 010 0199', '+33 6 12 34 56 78', 'Vaxirab'];
+    for (const v of samples) {
+      const stored = (storedItems('vaccination', [item(v)]).items as any[])[0].fields.product;
+      const scrubbed = scrubField('product', { status: 'found', value: v });
+      expect(stored.status === 'not_found').toBe(looksPersonal('product', v));
+      expect(scrubbed.status === 'not_found').toBe(looksPersonal('product', v));
+    }
+    expect(looksPersonal('product', OWNER_EMAIL)).toBe(true);
+    expect(looksPersonal('product', OWNER_PHONE)).toBe(true);
+  });
+});
+
 describe('[NFR-003] queue', () => {
   it('[NFR-003] runs the whole plan and sends one progress update per batch of three pages', async () => {
     const files = [0, 1, 2, 3, 4, 5].map((i) => file(i, RABIES));
@@ -136,11 +155,36 @@ describe('[NFR-003] queue', () => {
     expect(store().pages.size).toBe(0);
   });
 
-  it('[NFR-003] the plan is left for a continuation when under 90 s remain', async () => {
+  it('[NFR-003] [CR-007-05] the plan is left for a continuation when under 270 s remain (one page worst case is 255 s)', async () => {
+    expect(CONTINUATION_THRESHOLD_MS).toBe(270_000);
     const run = runOf([0, 1, 2].map((i) => file(i, RABIES)));
-    const out = await extractPages(run, planPages(run, []), deps({ remainingMs: () => 89_999 }));
+    const out = await extractPages(run, planPages(run, []), deps({ remainingMs: () => 269_999 }));
     expect(out.stopped).toBe('time');
     expect(out.outcomes).toHaveLength(0);
+    const again = await extractPages(run, planPages(run, []), deps({ remainingMs: () => 270_000 }));
+    expect(again.stopped).toBe('done');
+    expect(again.outcomes).toHaveLength(3);
+  });
+
+  it('[CR-007-04] a failing lane stops the other lanes and the error carries what was already done', async () => {
+    const files = [0, 1, 2, 3, 4, 5].map((i) => file(i, RABIES));
+    const run = runOf(files);
+    store().afterPut = (n) => {
+      if (n === 1) throw Object.assign(new Error('ddb down'), { name: 'ProvisionedThroughputExceededException' });
+    };
+    const calls = { n: 0 };
+    const extractor = {
+      processor: 'fake' as const,
+      extractPage: (...args: Parameters<FakePageExtractor['extractPage']>) => {
+        calls.n += 1;
+        return new FakePageExtractor().extractPage(...args);
+      },
+    };
+    const err = await extractPages(run, planPages(run, []), deps({ extractor, concurrency: 2 })).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ExtractRunFailure);
+    expect((err as ExtractRunFailure).cause).toMatchObject({ name: 'ProvisionedThroughputExceededException' });
+    expect(calls.n).toBeLessThanOrEqual(2); // the second lane finishes its page in flight and starts no other
+    expect((err as ExtractRunFailure).summary.outcomes.length).toBeLessThanOrEqual(1);
   });
 
   it('[FR-133] a page image that cannot be read fails the page ai_unavailable (attempts 0), the run goes on', async () => {

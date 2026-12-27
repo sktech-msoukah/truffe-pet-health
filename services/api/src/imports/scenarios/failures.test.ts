@@ -283,6 +283,76 @@ describe('[FR-133] stale import, derived timeout, retry (CL-26, D20)', () => {
   });
 });
 
+describe('[FR-133] a file whose preparation never completes (CR-007-01, CL-04, CL-26)', () => {
+  const fileState = (created: W.CreatedImport, index: number): unknown[] => {
+    const f = W.importItems(world, created.importId, 'FILE#').find((x) => x.SK === `FILE#${created.fileIds[index]!}`)!;
+    return [f.status, f.reason];
+  };
+
+  it('[FR-133] [US-046] scan event never delivered: after 20 minutes retry ends the file upload_missing, the worker runs, the import is partially_completed and the reservation is committed once', async () => {
+    const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png'));
+    const v0 = W.uploadFile(world, W.SUB, created, 0);
+    await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[0]!, v0));
+    W.uploadFile(world, W.SUB, created, 1); // uploaded, but its scan event never arrives
+    expect((await W.submit(created.importId)).statusCode).toBe(200);
+    expect(W.meta(world, created.importId)).toMatchObject({ status: 'queued', filesPending: 1 });
+    expect(world.workerInvocations).toEqual([]); // the trigger waits for filesPending = 0
+    expect(W.quotaOf(world).importsCounted).toBe(1);
+
+    world.clock.advance(21 * 60_000);
+    expect(await W.getView(created.importId)).toMatchObject({ status: 'failed', reason: 'processing_timeout' });
+    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    expect(retry.statusCode).toBe(200);
+    expect(W.meta(world, created.importId)).toMatchObject({ filesPending: 0 });
+    expect(fileState(created, 0)).toEqual(['queued', undefined]);
+    expect(fileState(created, 1)).toEqual(['failed', 'upload_missing']);
+    expect(world.workerInvocations).toEqual([{ importId: created.importId, continuation: 0 }]);
+    expect(W.quotaOf(world).importsCounted).toBe(1); // a derived timeout keeps its reservation: not reserved twice
+
+    const res = await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });
+    expect(res).toEqual({ outcome: 'finalised', status: 'partially_completed' });
+    expect(W.quotaOf(world)).toMatchObject({ importsCounted: 1, importsCommitted: 1 });
+    expect(W.proposals(world, created.importId).length).toBeGreaterThan(0);
+    expect(types()).toEqual(['import_partially_completed']);
+  });
+
+  it('[FR-133] [US-046] the only file stuck checking (doc-processor out of retries): retry, worker, the import fails upload_missing-style and the reservation is released', async () => {
+    const created = await W.createImport(names('passport-legacy-rabies.png'));
+    W.uploadFile(world, W.SUB, created, 0);
+    const [file] = W.importItems(world, created.importId, 'FILE#');
+    world.table.put({ ...file!, status: 'checking' });
+    expect((await W.submit(created.importId)).statusCode).toBe(200);
+    expect(W.meta(world, created.importId)).toMatchObject({ status: 'queued', filesPending: 1 });
+    expect(W.quotaOf(world).importsCounted).toBe(1);
+
+    world.clock.advance(21 * 60_000);
+    const retry = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    expect(retry.statusCode).toBe(200);
+    expect(world.workerInvocations).toHaveLength(1);
+    const res = await W.runWorker(world, undefined, { extractor: W.fakeExtractor() });
+    expect(res).toMatchObject({ outcome: 'finalised', status: 'failed' });
+    expect(W.meta(world, created.importId)).toMatchObject({ status: 'failed', filesPending: 0 });
+    expect(W.quotaOf(world)).toEqual({ importsCounted: 0, importsCommitted: 0, pages: 0 });
+    expect(types()).toEqual(['import_failed']);
+  });
+
+  it('[FR-133] a late scan event of the file retry gave up on changes nothing (fenced), and a second retry is a replay', async () => {
+    const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png'));
+    const v0 = W.uploadFile(world, W.SUB, created, 0);
+    await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[0]!, v0));
+    const v1 = W.uploadFile(world, W.SUB, created, 1);
+    await W.submit(created.importId);
+    world.clock.advance(21 * 60_000);
+    await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    await W.deliverScan(W.scanEvent(W.SUB, created.importId, created.fileIds[1]!, v1));
+    expect(W.meta(world, created.importId)).toMatchObject({ filesPending: 0 });
+    expect(fileState(created, 1)).toEqual(['failed', 'upload_missing']);
+    const again = await W.apiRetrying('POST', `/v1/imports/${created.importId}/retry`, { headers: W.idem() });
+    expect(again.statusCode).toBe(200); // CR-007-14: still queued, answers the view
+    expect(world.workerInvocations).toHaveLength(1);
+  });
+});
+
 describe('[FR-134] discard while processing (CL-25)', () => {
   it('[FR-134] the run stops, the checkpoints and proposals are deleted, the reservation is released, nothing is notified', async () => {
     const created = await W.createImport(names('passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'));

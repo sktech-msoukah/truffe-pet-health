@@ -7,6 +7,8 @@ export const MAX_RETRIES = 3;
 export const MAX_INVALID_RETRIES = 1;
 
 export interface RetryOptions {
+  /** When aborted (another lane failed), a failed attempt is not retried and no backoff is slept (CR-007-04). */
+  signal?: AbortSignal;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
 }
@@ -40,7 +42,7 @@ export async function retryExtraction<T>(
         retries < MAX_RETRIES &&
         (err.kind === 'retryable' ||
           (err.kind === 'invalid' && invalidRetries < MAX_INVALID_RETRIES));
-      if (!canRetry) throw err;
+      if (!canRetry || options.signal?.aborted === true) throw err;
       if (err.kind === 'invalid') invalidRetries += 1;
       const base = BACKOFF_MS[Math.min(retries, BACKOFF_MS.length - 1)] ?? 10_000;
       await sleep(Math.floor(random() * base));

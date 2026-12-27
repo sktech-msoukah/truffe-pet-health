@@ -39,6 +39,11 @@ export async function getImportFilePageUrls(
     throw new ResourceReadOnlyError({ details: { reason: 'file_not_available' } });
   }
   const sizes = Array.isArray(file.pageSizes) ? (file.pageSizes as unknown[]) : [];
+  // CR-007-13: once the originals job is done the `imports/` objects of uploaded files are deleted (kept ones live in the vault)
+  const originalsDone = (detail.meta.originalsJob as { status?: unknown } | undefined)?.status === 'done';
+  if (detail.meta.status === 'confirmed' && originalsDone && file.source !== 'vault') {
+    throw new ResourceReadOnlyError({ details: { reason: 'file_not_available' } });
+  }
   const vaultDocId = file.source === 'vault' && typeof file.docId === 'string' ? file.docId : undefined;
   const expiresAt = new Date(now.getTime() + IMPORT_TIMING.viewUrlSeconds * 1000).toISOString();
   const out = await Promise.all(

@@ -392,6 +392,9 @@
       "recurrence": "Récurrence antiparasitaire"
     },
     "titleRabies": "Rappel antirabique",
+    "titleVaccine": "Rappel de vaccin",
+    "titleAntiparasitic": "Traitement antiparasitaire",
+    "titleTreatment": "Traitement {product}",
     "titleBooster": "Rappel {valences}",
     "titleDoses": "Rappels de prises : {medication}",
     "titleRecurrence": "{product} : tous les {every, number} {unit}",

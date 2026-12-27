@@ -392,6 +392,9 @@
       "recurrence": "Antiparasitic recurrence"
     },
     "titleRabies": "Rabies booster",
+    "titleVaccine": "Vaccine booster",
+    "titleAntiparasitic": "Antiparasitic treatment",
+    "titleTreatment": "{product} treatment",
     "titleBooster": "{valences} booster",
     "titleDoses": "Dose reminders: {medication}",
     "titleRecurrence": "{product}: every {every, number} {unit}",

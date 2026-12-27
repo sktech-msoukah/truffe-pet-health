@@ -79,6 +79,14 @@ describe('[FR-128] extraction schema (CL-09)', () => {
     expect(isAllowedValue('Zoë')).toBe(true);
     expect(isAllowedValue('Zoe\u0308')).toBe(true);
   });
+  it('[NFR-016] [SEC-007-03] a URL is refused: "://" anywhere or a leading "www."', () => {
+    expect(isAllowedValue('https://evil.example/x')).toBe(false);
+    expect(isAllowedValue('see ftp://x')).toBe(false);
+    expect(isAllowedValue('www.evil.example')).toBe(false);
+    expect(isAllowedValue('  WWW.evil.example')).toBe(false);
+    expect(isAllowedValue('Nobivac 1/2 (www ok)')).toBe(true);
+    expect(codesOf(page({ product: found('https://evil.example') }))).toContain('invalid_characters');
+  });
   it('[FR-131] found needs a value, an empty status carries none', () => {
     expect(codesOf(page({ product: { status: 'found' } }))).toContain('required');
     expect(codesOf(page({ product: { status: 'not_found', value: 'x' } }))).toContain(
@@ -201,6 +209,16 @@ describe('[NFR-016] sanitising raw model output', () => {
       items: [{ kind: 'rabies_vaccination', fields: { product: found('Rabisin') } }],
     });
     expect(JSON.stringify(r)).not.toContain('Jane');
+  });
+  it('[NFR-016] [SEC-007-03] a URL value is cleared to not_readable', () => {
+    const r = sanitiseExtraction(
+      page({ product: found('https://evil.example/x'), batch: found('www.evil.example'), clinicName: found('Clinique Nord') }),
+    );
+    expect(r?.items[0]?.fields).toEqual({
+      product: { status: 'not_readable' },
+      batch: { status: 'not_readable' },
+      clinicName: found('Clinique Nord'),
+    });
   });
   it('[FR-128] an over-long value is cleared to not_readable', () => {
     const r = sanitiseExtraction(page({ product: found('a'.repeat(121)), batch: found('A123') }));

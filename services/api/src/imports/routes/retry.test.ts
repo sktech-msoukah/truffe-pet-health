@@ -1,5 +1,5 @@
 // `POST /v1/imports/{importId}/retry` [US-046] [FR-133] [FR-126] [NFR-010] [NFR-011] (CL-26).
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unnecessary-type-assertion -- untyped mock inputs */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unnecessary-type-assertion -- untyped mock inputs */
 import { DynamoDBDocumentClient, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, type vi } from 'vitest';
@@ -66,6 +66,55 @@ afterEach(() => {
   teardownRouterTest();
 });
 
+describe('POST /v1/imports/{importId}/retry: stuck files and replays (CR-007-01, CR-007-14)', () => {
+  const stuck = (over: Record<string, unknown> = {}) =>
+    world(
+      metaItem({ status: 'processing', filesPending: 1, lastProgressAt: '2026-12-26T08:00:00.000Z', quotaCommitted: undefined, version: 6, ...over }),
+      [fileItem({ SK: `FILE#${FILE1}`, status: 'checking', reason: undefined })],
+    );
+
+  it('[FR-133] [US-046] a file stuck checking past the grace is ended upload_missing and leaves filesPending, then the worker is triggered', async () => {
+    stuck();
+    store.set(`IMPORT#${IMPORT}|FILE#${FILE1}`, fileItem({ status: 'checking' }));
+    const res = await retry();
+    expect(res.statusCode).toBe(200);
+    const txs = ddb.commandCalls(TransactWriteCommand).map((c) => c.args[0].input.TransactItems as any[]);
+    expect(txs).toHaveLength(2);
+    expect(txs[1]).toHaveLength(2);
+    expect(txs[1]![0].Update.ExpressionAttributeValues).toMatchObject({ ':reason': 'upload_missing' });
+    expect(txs[1]![1].Update.ExpressionAttributeValues[':minusOne']).toBe(-1);
+  });
+
+  it('[FR-133] a file still within the 10-minute grace is left alone', async () => {
+    stuck({ submittedAt: '2026-12-26T08:55:00.000Z', lastProgressAt: '2026-12-26T08:00:00.000Z' });
+    store.set(`IMPORT#${IMPORT}|FILE#${FILE1}`, fileItem({ status: 'uploading' }));
+    expect((await retry()).statusCode).toBe(200);
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(1);
+  });
+
+  it('[FR-133] a file that completed in the meantime (the transaction is cancelled) is not an error', async () => {
+    stuck();
+    store.set(`IMPORT#${IMPORT}|FILE#${FILE1}`, fileItem({ status: 'checking' }));
+    let n = 0;
+    ddb.on(TransactWriteCommand).callsFake(() => {
+      n += 1;
+      if (n === 2) throw canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]);
+      store.set(`IMPORT#${IMPORT}|META`, { ...store.get(`IMPORT#${IMPORT}|META`), status: 'queued', version: 7, lastProgressAt: FRESH });
+      return {};
+    });
+    expect((await retry()).statusCode).toBe(200);
+  });
+
+  it('[NFR-010] a resend of a retry that already worked answers the current view, not 409', async () => {
+    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined }));
+    const res = await retry();
+    expect(res.statusCode).toBe(200);
+    expect(bodyOf(res)).toMatchObject({ status: 'queued' });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(invoker).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /v1/imports/{importId}/retry', () => {
   it('[FR-133] [US-046] a failed import is queued again: META + quota reserve in one transaction, only failed pages reset, failed files requeued, one trigger', async () => {
     const res = await retry();
@@ -112,7 +161,6 @@ describe('POST /v1/imports/{importId}/retry', () => {
   it('[FR-133] ready, in-flight, confirmed and upload_missing imports are not retryable', async () => {
     for (const over of [
       { status: 'ready_for_review' },
-      { status: 'queued', lastProgressAt: FRESH },
       { status: 'confirmed' },
       { status: 'failed', reason: 'upload_missing' },
     ]) {

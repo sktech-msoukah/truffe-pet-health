@@ -1,7 +1,7 @@
 // `POST /v1/imports/{importId}/confirm` [US-047] [US-048] [FR-137] [FR-142] [FR-143] [FR-214] [NFR-001] [NFR-034] (CL-15,
 // CL-23, CL-27; R-07, R-14). The orchestration runs for real over the keyed table; the writers of 003/005/006 and the
 // per-proposal repository writes are replaced (they have their own tests), and record the order they are called in.
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unnecessary-type-assertion -- untyped mock inputs */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unnecessary-type-assertion -- untyped mock inputs */
 import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,6 +76,9 @@ import { setConfirmBudgetMs } from '../confirm/index.ts';
 import { resolveVetContact } from '../confirm/contacts.ts';
 import { mergeProposalInto } from '../confirm/merge.ts';
 import { setOriginalsInvoker } from '../confirm/origin.ts';
+import { getStorageUsage } from '../../documents/usage.ts';
+import { ResourceReadOnlyError } from '../../platform/errors.ts';
+import { saveProposalRecord } from '../confirm/records.ts';
 import { startConfirm } from '../repository.ts';
 import { handler } from '../handler.ts';
 import {
@@ -90,6 +93,7 @@ import {
   idemKey,
   makeCall,
   metaItem,
+  nonRateUpdates,
   petMeta,
   profile,
   proposalItem,
@@ -142,6 +146,8 @@ beforeEach(() => {
   vi.mocked(resolveVetContact).mockClear();
   vi.mocked(mergeProposalInto).mockClear();
   vi.mocked(startConfirm).mockClear();
+  vi.mocked(getStorageUsage).mockReset().mockResolvedValue({ usedBytes: 0, quotaBytes: 1e12 });
+  vi.mocked(saveProposalRecord).mockClear();
 });
 afterEach(() => {
   expectAllCommandsSafe(ddb);
@@ -265,7 +271,10 @@ describe('POST confirm: the 7 s budget and resumes (CL-23)', () => {
   });
 
   it('[NFR-034] a confirmed import answers 200 with the same counts and writes nothing', async () => {
-    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], { status: 'confirmed' });
+    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], {
+      status: 'confirmed',
+      originalsJob: { invokedAt: '2026-12-26T09:00:00.000Z', status: 'done' },
+    });
     const res = await post();
     expect(res.statusCode).toBe(200);
     expect(bodyOf(res)).toMatchObject({ status: 'confirmed', createdRecords: 1 });
@@ -361,5 +370,101 @@ describe('POST confirm: access (NFR-010)', () => {
   it('[NFR-010] a missing Idempotency-Key is a 400', async () => {
     seed([rabies(PROP1)]);
     expect((await call('POST', URL, { body: { disc3: true } })).statusCode).toBe(400);
+  });
+});
+
+describe('POST confirm: archived or deleted target pet (SC-007-02, CL-33)', () => {
+  const serveWith = (pet: Record<string, any> | undefined, proposals = [rabies(PROP1)]) => {
+    h.proposals = proposals;
+    serve(ddb, [profile(), ...(pet === undefined ? [] : [pet]), metaItem({ groups: [groupItem()] }), fileItem(), ...proposals] as never);
+    ddb.on(UpdateCommand).callsFake(() => ({ Attributes: { count: 1, version: 5 } }));
+  };
+
+  it('[FR-142] a target pet archived after submit: 409 pet_not_active, nothing written, the import is not moved to confirming', async () => {
+    serveWith(petMeta({ status: 'archived' }));
+    const res = await post();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({ code: 'RESOURCE_READ_ONLY', details: { reason: 'pet_not_active', groupId: 'g1' } });
+    expect(startConfirm).not.toHaveBeenCalled();
+    expect(h.order).toEqual([]);
+  });
+
+  it('[FR-142] a deleted or missing target pet answers 409 too, and once the group is reassigned the confirm goes through', async () => {
+    serveWith(undefined);
+    expect((await post()).statusCode).toBe(409);
+    serveWith(petMeta({ status: 'deleting' }));
+    expect((await post()).statusCode).toBe(409);
+    expect(startConfirm).not.toHaveBeenCalled();
+    serveWith(petMeta());
+    expect((await post()).statusCode).toBe(200);
+    expect(h.order).toEqual(['record', 'derive', 'finish', 'originals']);
+  });
+
+  it('[FR-142] a group whose proposals are all rejected does not need its pet to be active', async () => {
+    serveWith(petMeta({ status: 'archived' }), [rabies(PROP1, { decision: 'rejected' })]);
+    expect((await post()).statusCode).toBe(200);
+  });
+});
+
+describe('POST confirm: the storage quota refusal (SC-007-04, CL-27, US-046)', () => {
+  const over = { usedBytes: 9_999_500, quotaBytes: 10_000_000 };
+
+  it('[FR-134] [FR-120] keepOriginals over the quota: 409 storage_quota with the three sizes, nothing saved, status unchanged', async () => {
+    seed([rabies(PROP1)]);
+    vi.mocked(getStorageUsage).mockResolvedValueOnce(over);
+    const res = await post({ disc3: true, keepOriginals: true });
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({
+      code: 'LIMIT_REACHED',
+      details: { limit: 'storage_quota', usedBytes: 9_999_500, quotaBytes: 10_000_000, requestedBytes: 1000 },
+    });
+    expect(startConfirm).not.toHaveBeenCalled();
+    expect(h.order).toEqual([]);
+    expect(nonRateUpdates(ddb)).toHaveLength(0); // META untouched: still ready_for_review
+  });
+
+  it('[FR-134] the same import confirmed with keepOriginals false is saved; a vault-only import is never refused', async () => {
+    seed([rabies(PROP1)], { keepOriginals: false });
+    vi.mocked(getStorageUsage).mockResolvedValue(over);
+    expect((await post({ disc3: true, keepOriginals: false })).statusCode).toBe(200);
+    seed([rabies(PROP1)]);
+    serve(ddb, [profile(), petMeta(), metaItem({ groups: [groupItem()] }), fileItem({ source: 'vault', docId: 'D1' }), rabies(PROP1)] as never);
+    ddb.on(UpdateCommand).callsFake(() => ({ Attributes: { count: 1, version: 5 } }));
+    expect((await post({ disc3: true, keepOriginals: true })).statusCode).toBe(200);
+  });
+});
+
+describe('POST confirm: originals job and a unit that fails for good (CR-007-02, CR-007-06)', () => {
+  it('[FR-214] a replay of a confirmed import with no originalsJob marker invokes the job again', async () => {
+    seed([rabies(PROP1, { createdRecordId: 'RECONE', confirmState: 'done' })], { status: 'confirmed' });
+    const res = await post();
+    expect(res.statusCode).toBe(200);
+    expect(events).toEqual([{ kind: 'import-originals', sub: SUB, importId: IMPORT }]);
+  });
+
+  it('[FR-142] a unit that fails for good (pet archived mid-confirm) sends the import back to ready_for_review with the 409', async () => {
+    seed([rabies(PROP1)], { status: 'confirming' });
+    vi.mocked(saveProposalRecord).mockRejectedValueOnce(
+      new ResourceReadOnlyError({ details: { reason: 'pet_not_active' } }),
+    );
+    const res = await post();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({ details: { reason: 'pet_not_active' } });
+    const aborts = ddb
+      .commandCalls(UpdateCommand)
+      .filter((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] === 'ready_for_review');
+    expect(aborts).toHaveLength(1);
+    expect(h.order).not.toContain('finish');
+  });
+
+  it('[NFR-034] an infrastructure error from a unit keeps the import confirming (a resume continues)', async () => {
+    seed([rabies(PROP1)], { status: 'confirming' });
+    vi.mocked(saveProposalRecord).mockRejectedValueOnce(new Error('throttled'));
+    const res = await post();
+    expect(res.statusCode).toBeGreaterThanOrEqual(500);
+    const aborts = ddb
+      .commandCalls(UpdateCommand)
+      .filter((c) => (c.args[0].input.ExpressionAttributeValues as any)?.[':ready'] === 'ready_for_review');
+    expect(aborts).toHaveLength(0);
   });
 });
