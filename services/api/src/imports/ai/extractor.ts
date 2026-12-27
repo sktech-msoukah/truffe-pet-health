@@ -61,6 +61,8 @@ export interface ExtractContext {
   modelId: string;
   timeoutMs: number;
   correlationId: string;
+  /** The import the page belongs to (keys the fake extractor's scripted attempt counters). */
+  importId?: string;
 }
 
 export interface TokenUsage {

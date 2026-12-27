@@ -1,0 +1,50 @@
+{
+  "synthetic": false,
+  "modelId": "eu.amazon.nova-lite-v1:0",
+  "source": "T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)",
+  "kind": "page-result",
+  "fixture": "handwritten-date.png",
+  "page": 1,
+  "recordedAt": "2026-12-27T22:36:28.045Z",
+  "result": {
+    "docType": "vaccination_record",
+    "items": [
+      {
+        "fields": {
+          "batch": {
+            "status": "not_found"
+          },
+          "clinicName": {
+            "status": "not_found"
+          },
+          "date": {
+            "confidence": "high",
+            "status": "found",
+            "value": "03/04/25"
+          },
+          "product": {
+            "status": "not_found"
+          },
+          "valencesText": {
+            "status": "not_found"
+          },
+          "validUntil": {
+            "status": "not_found"
+          },
+          "vetName": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Dr. Demo Veterinarian"
+          }
+        },
+        "kind": "vaccination"
+      }
+    ],
+    "usage": {
+      "cacheReadTokens": 0,
+      "costMicroUsd": 620,
+      "inputTokens": 8198,
+      "outputTokens": 196
+    }
+  }
+}

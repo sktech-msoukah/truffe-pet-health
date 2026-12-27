@@ -1,0 +1,60 @@
+{
+  "synthetic": false,
+  "modelId": "eu.amazon.nova-lite-v1:0",
+  "source": "T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)",
+  "kind": "page-result",
+  "fixture": "prescription-2p.pdf",
+  "page": 2,
+  "recordedAt": "2026-12-27T22:36:28.039Z",
+  "result": {
+    "docType": "prescription",
+    "items": [
+      {
+        "fields": {
+          "clinicName": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Demo Vet Clinic"
+          },
+          "date": {
+            "confidence": "high",
+            "status": "found",
+            "value": "12.06.2025"
+          },
+          "dosageText": {
+            "confidence": "high",
+            "status": "found",
+            "value": "1 drop in each eye"
+          },
+          "durationText": {
+            "confidence": "high",
+            "status": "found",
+            "value": "10 days"
+          },
+          "frequencyText": {
+            "confidence": "high",
+            "status": "found",
+            "value": "3 times a day"
+          },
+          "medication": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Demodrops 5 ml eye drops"
+          },
+          "prescriber": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Dr. Demo Veterinarian"
+          }
+        },
+        "kind": "prescription"
+      }
+    ],
+    "usage": {
+      "cacheReadTokens": 0,
+      "costMicroUsd": 674,
+      "inputTokens": 8231,
+      "outputTokens": 383
+    }
+  }
+}

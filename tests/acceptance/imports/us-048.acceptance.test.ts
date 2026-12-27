@@ -7,6 +7,7 @@ import {
   CHIP_MIMOSA,
   CHIP_OTHER,
   acceptProposal,
+  assignGroupsToNewPet,
   api,
   chipOf,
   clearChip,
@@ -239,6 +240,7 @@ describe.skipIf(!enabled)('US-048 acceptance (dev, fake extractor)', { timeout: 
         );
         return;
       }
+      await assignGroupsToNewPet(s, done.importId); // a new-pet import needs its group assigned before confirm
       const accepted = await acceptProposal(s, done.importId, ident, {
         edits: { name: 'Luna', species: 'cat', identificationNumber: CHIP_LUNA },
       });

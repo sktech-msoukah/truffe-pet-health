@@ -120,7 +120,7 @@ describe.skipIf(!enabled)('US-045 acceptance (dev, fake extractor)', { timeout: 
       expect(proposalsFrom('owner-page.png')).toEqual([]);
       for (const text of OWNER_STRINGS) expect(containsText(r, text), text).toBe(false);
       const items = await importItems(suite.s.rt, d.importId);
-      expect(itemsWith(items, 'PAGE#').length).toBeGreaterThanOrEqual(9);
+      expect(itemsWith(items, 'PAGE#').length).toBeGreaterThanOrEqual(d.view.files.length);
       expect(itemsWith(items, 'PROP#').length).toBeGreaterThan(0);
       for (const text of OWNER_STRINGS)
         expect(containsText(items, text), `stored item: ${text}`).toBe(false);

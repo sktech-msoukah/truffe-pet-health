@@ -43,6 +43,16 @@ describe('[NFR-016] FakePageExtractor', () => {
     ).rejects.toMatchObject({ kind: 'retryable', attempts: 4 });
   });
 
+  it('[NFR-016] the scripted failures restart for each import on a warm extractor instance', async () => {
+    const fake = new FakePageExtractor();
+    const sleep = (): Promise<void> => Promise.resolve();
+    const source = sha('always-unavailable.png');
+    const run = (importId: string) =>
+      retryExtraction(() => fake.extractPage(input(source), { ...ctx, importId }), { sleep });
+    await expect(run('import-a')).rejects.toMatchObject({ kind: 'retryable', attempts: 4 });
+    await expect(run('import-b')).rejects.toMatchObject({ kind: 'retryable', attempts: 4 });
+  });
+
   it('[NFR-016] "malformed once" fails the first call only, then returns the extraction', async () => {
     const fake = new FakePageExtractor();
     const sleep = (): Promise<void> => Promise.resolve();

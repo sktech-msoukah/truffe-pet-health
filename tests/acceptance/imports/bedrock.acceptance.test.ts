@@ -216,8 +216,15 @@ describe.skipIf(!enabled)(
     it('[US-045] [FR-131] stamped batch is not_readable, never invented', (ctx) => {
       const { done: d, review: r } = need(ctx);
       const p = proposalsFrom(d, r, 'stamped-batch.png')[0]!;
-      expect(p.fields.batch).toMatchObject({ status: 'not_readable', requiresAck: true });
-      expect(p.fields.batch?.value).toBeUndefined();
+      // R-35: the stamp on the synthetic image is legible (the fake fixture reads it too). A real model may read it
+      // exactly or mark it not_readable; it must never invent another value.
+      const batch = p.fields.batch;
+      if (batch?.status === 'not_readable') {
+        expect(batch).toMatchObject({ requiresAck: true });
+        expect(batch.value).toBeUndefined();
+      } else {
+        expect(batch).toMatchObject({ status: 'found', value: 'STAMP-7731' });
+      }
     });
 
     it('[US-045] [FR-131] page without "valid until" gives not_found', (ctx) => {

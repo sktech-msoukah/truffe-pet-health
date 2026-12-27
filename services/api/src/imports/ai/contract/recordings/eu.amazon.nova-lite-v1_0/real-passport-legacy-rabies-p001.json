@@ -1,0 +1,63 @@
+{
+  "synthetic": false,
+  "modelId": "eu.amazon.nova-lite-v1:0",
+  "source": "T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)",
+  "kind": "page-result",
+  "fixture": "passport-legacy-rabies.png",
+  "page": 1,
+  "recordedAt": "2026-12-27T22:36:28.043Z",
+  "result": {
+    "docType": "vaccination_record",
+    "items": [
+      {
+        "fields": {
+          "batch": {
+            "confidence": "high",
+            "status": "found",
+            "value": "DEMO-RB-0001"
+          },
+          "clinicName": {
+            "status": "not_found"
+          },
+          "date": {
+            "confidence": "high",
+            "status": "found",
+            "value": "10.05.2024"
+          },
+          "manufacturer": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Demolab"
+          },
+          "product": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Vaxirab Demo"
+          },
+          "validFrom": {
+            "confidence": "high",
+            "status": "found",
+            "value": "10.05.2024"
+          },
+          "validUntil": {
+            "confidence": "high",
+            "status": "found",
+            "value": "09.05.2027"
+          },
+          "vetName": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Dr. Demo Veterinarian"
+          }
+        },
+        "kind": "rabies_vaccination"
+      }
+    ],
+    "usage": {
+      "cacheReadTokens": 0,
+      "costMicroUsd": 693,
+      "inputTokens": 8198,
+      "outputTokens": 458
+    }
+  }
+}
