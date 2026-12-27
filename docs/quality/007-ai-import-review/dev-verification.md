@@ -157,3 +157,14 @@ All 007 acceptance tests are now verified on dev except these:
 - SC-007-003 read timings are not recorded by the 007 suites. SC-007-008, throttles, Bedrock and queue checks: met in every run.
 
 Test fixes made in this task (tests/acceptance only, uncommitted at the time of writing): DISC-2 body and `readDisc2` (helpers.ts), us-030 FR-082 unknown key, us-045 page-count assertion. The us-048 group assignment (`assignGroupsToNewPet`) was added by the test-writer.
+
+## FR-133 re-verification (post PR #58)
+
+Date: 2026-12-27, 23:35 to 23:38 UTC. Dev with the per-import attempt counter fix (deploy 52187163233). Extractor mode `fake` before (never changed, RUN_BEDROCK never set); email cap flag absent. Two back-to-back runs of `tests/acceptance/imports/us-046.acceptance.test.ts` (each in its own process, so 2 sign-ups, each main user deleted at teardown). The second run started 1 minute after the first, so the import-worker instance was warm (the situation that failed before the fix).
+
+| Run | Time (UTC) | Result | FR-133 attempts (worker log `ImportPageExtracted`, failed page of the always-unavailable import) |
+|---|---|---|---|
+| 1 | 23:35:32 to 23:36:57 | 5 passed, 0 failed | 4 (`ai_unavailable`, retryable, 7.1 s; test timing 12.8 s) |
+| 2 | 23:36:57 to 23:38:02 | 5 passed, 0 failed | 4 (`ai_unavailable`, retryable, 7.8 s; test timing 12.5 s) |
+
+FR-133 passes on a warm instance: **verified, the flakiness is closed.** The worker log also shows, 1 s after each FR-133 import, a second failed page with `attempts: 1`, `fatal`, 63 to 106 ms. It comes from the same test's retry action on the same import (the counter is per import, so the retry goes past the scripted 4 failures and fails at once); both runs passed with it, so it is not a defect of the test. Not checked further.
