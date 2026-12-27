@@ -326,6 +326,19 @@ const DIFFS_ADDED_BY_006: ReadonlySet<string> = new Set([
   'RecordView.documents[]: strictness contract=false zod=true',
 ]);
 
+/**
+ * Additive optional fields that 007 (AI import and review) adds to the 005 schemas: `Origin` and `RecordView.origin`
+ * gain `confirmedBy`, `editedFields`, `sourcePage` (CL-23), and `DashboardResponse` gains `pendingImports` and
+ * `pendingImportsTotal` (FR-047, CL-29). The source of truth is the 007 contract
+ * (specs/007-ai-import-review/contracts/openapi.yaml: `RecordOriginAdditions`, `DashboardImportsFields`), checked by
+ * tests/contract/openapi-007.test.ts. Exact diff strings: anything else still fails the 005 comparison.
+ */
+const DIFFS_ADDED_BY_007: ReadonlySet<string> = new Set([
+  'Origin: properties differ; only in contract=[] only in zod=[confirmedBy,editedFields,sourcePage]',
+  'RecordView.origin: properties differ; only in contract=[] only in zod=[confirmedBy,editedFields,sourcePage]',
+  'DashboardResponse: properties differ; only in contract=[] only in zod=[pendingImports,pendingImportsTotal]',
+]);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Inventory of the component schemas
 // ---------------------------------------------------------------------------------------------------------------
@@ -455,7 +468,7 @@ describe('openapi 005 component schemas vs Zod [NFR-032]', () => {
     (name) => {
       expect(
         diffsOf(name, MIRRORS[name]!, name !== 'RecordCreate' && name !== 'RecordPatch').filter(
-          (d) => !DIFFS_ADDED_BY_006.has(d),
+          (d) => !DIFFS_ADDED_BY_006.has(d) && !DIFFS_ADDED_BY_007.has(d),
         ),
       ).toEqual([]);
     },
@@ -1235,7 +1248,10 @@ describe('openapi 005 ValidationIssue codes [FR-090]', () => {
   });
 
   it('[NFR-032] ErrorCode enum equals the shared error codes; no new code in 005', () => {
-    expect([...(asObj(schemas.ErrorCode, 'ec').enum as string[])]).toEqual([...ERROR_CODES]);
+    // 007 adds ACKNOWLEDGEMENT_REQUIRED (tests/contract/openapi-007.test.ts): the 005 list is the shared list without it
+    expect([...(asObj(schemas.ErrorCode, 'ec').enum as string[])]).toEqual(
+      ERROR_CODES.filter((c) => c !== 'ACKNOWLEDGEMENT_REQUIRED'),
+    );
   });
 
   it('[NFR-032] RESOURCE_READ_ONLY reasons: each contract reason is emitted by the services and the 004 ones stay', () => {

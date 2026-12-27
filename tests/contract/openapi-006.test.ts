@@ -852,7 +852,10 @@ describe('openapi 006 ValidationIssue codes [FR-090]', () => {
   it('[NFR-032] ErrorCode enum equals the shared ERROR_CODES', () => {
     const contract = asObj(schemas.ErrorCode, 'ec').enum as string[];
     expect(contract.filter((c) => !(ERROR_CODES as readonly string[]).includes(c))).toEqual([]);
-    expect([...contract].sort()).toEqual([...ERROR_CODES].sort());
+    // 007 adds ACKNOWLEDGEMENT_REQUIRED (tests/contract/openapi-007.test.ts)
+    expect([...contract].sort()).toEqual(
+      ERROR_CODES.filter((c) => c !== 'ACKNOWLEDGEMENT_REQUIRED').sort(),
+    );
     // every code that a 006 response documents is listed
     for (const c of [
       'VALIDATION_FAILED',
@@ -1035,7 +1038,10 @@ describe('openapi 006 additions to the 003, 004 and 005 schemas [NFR-032] [FR-17
         resolver: resolver005,
       }),
       ...diffsOf('RecordView', RecordViewSchema, { contract: schemas005, resolver: resolver005 }),
-    ].sort();
+    ]
+      // 007 adds the `RecordView.origin` fields (allow-list DIFFS_ADDED_BY_007 of the 005 test, checked by openapi-007)
+      .filter((d) => !d.startsWith('RecordView.origin:'))
+      .sort();
     expect(observed).toEqual(EXPECTED_005_DIFFS);
     // the 005 test file carries the same strings (the two lists cannot drift apart)
     const source005 = readFileSync(join(here, 'openapi-005.test.ts'), 'utf8');
@@ -1513,12 +1519,14 @@ describe('cross-account registry of slice 006 [NFR-010] [NFR-032] [US-042] [US-0
   });
 
   it('[NFR-010] user B lists never show user A items: the 3 list routes are checked for isolation', () => {
-    expect(listIsolationRegistry.map((e) => e.routeKey).sort()).toEqual([
+    // 007 adds its own list entries (`importId`), checked by openapi-007.test.ts
+    const lists006 = listIsolationRegistry.filter((e) => e.idKey !== 'importId');
+    expect(lists006.map((e) => e.routeKey).sort()).toEqual([
       'GET /v1/contacts',
       'GET /v1/documents',
       'GET /v1/documents?ids={docId}',
     ]);
-    for (const e of listIsolationRegistry) {
+    for (const e of lists006) {
       expect(e.expectedStatus).toBe(200);
       const req = e.buildRequest(owner);
       expect(req.method).toBe('GET');
@@ -1527,7 +1535,7 @@ describe('cross-account registry of slice 006 [NFR-010] [NFR-032] [US-042] [US-0
       ]);
       expect(contractOps).toContain(`GET ${strip(req.path)}`);
     }
-    const ids = listIsolationRegistry[1]!.buildRequest(owner);
+    const ids = lists006[1]!.buildRequest(owner);
     const q = Object.fromEntries(new URLSearchParams(ids.path.split('?')[1] ?? ''));
     expect(ListDocumentsQuerySchema.safeParse(q).success).toBe(true);
     // the list items carry the id key the isolation check reads

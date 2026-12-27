@@ -5,6 +5,7 @@ import { type DashboardResponse } from '@truffe-pet-health/shared/api/dashboard'
 import { type PetSummary } from '@truffe-pet-health/shared/api/pets';
 import { type ReactElement, Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useDashboard } from '../api/dashboard.ts';
 import { useActivePets } from '../api/pets.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
@@ -25,6 +26,7 @@ const PendingImportsCard = lazy(async () => ({
 function DashboardSkeleton({ label }: { label: string }): ReactElement {
   return (
     <div className="dashboard-skeleton">
+      <div className="dashboard__actions" aria-hidden="true" />
       <Skeleton size="list" count={2} label={label} />
       <div className="dashboard-cards" aria-hidden="true">
         <div className="ui-skeleton ui-skeleton--card">
@@ -54,6 +56,7 @@ function Content({
   isFetching: boolean;
 }): ReactElement {
   const { t } = useTranslation('dashboard');
+  const { t: tImports } = useTranslation('imports');
   const attentionHeading = useRef<HTMLHeadingElement>(null);
   const [announcement, setAnnouncement] = useState('');
   const petsById = useMemo(() => new Map(pets.map((p) => [p.petId, p])), [pets]);
@@ -74,6 +77,11 @@ function Content({
   return (
     <>
       {live}
+      <div className="dashboard__actions">
+        <Link to="/app/imports/new" className="ui-button ui-button--secondary">
+          {tImports('entry.pet')}
+        </Link>
+      </div>
       <DashboardSection
         id="needs-attention"
         title={t('sections.needsAttention')}

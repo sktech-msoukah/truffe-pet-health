@@ -516,6 +516,99 @@ function contactEntries(): CrossAccountEntry[] {
 }
 
 /**
+ * 007 [NFR-010] [NFR-032] [US-044..US-049] [FR-123..FR-147] (CL-34): user B on user A's `importId`, `fileId`,
+ * `proposalId` and `reminderProposalId`. The 14 routes of 007 are covered once each:
+ * - 13 routes are foreign-id entries below. `POST /v1/imports` has two entries: B names A's pet as the target
+ *   (`target=foreignPet`) or A's vault document in `vaultDocIds` (`vaultDocIds=foreign`): both answer 404 (the
+ *   ownership check, after the DISC-2 gate, so user B must have acknowledged DISC-2 first: the acceptance suite posts
+ *   it before the run), and
+ * - `GET /v1/imports` takes no foreign id and reads the caller's partition only: it is in `selfOnlyRoutes`;
+ *   `listIsolationRegistry` checks that user B's import list and dashboard `pendingImports` never show A's imports.
+ * Bodies, queries and headers are valid, so the 404 can only come from the ownership check.
+ * `ACCEPTANCE_RESOURCE_IDS` must carry `importId`, `fileId`, `proposalId`, `reminderProposalId`, `petId` and `docId`
+ * of user A.
+ */
+function importEntries(): CrossAccountEntry[] {
+  const imp = (o: OwnerIds): string => `/v1/imports/${o.resourceIds.importId}`;
+  const ifMatch = { 'if-match': '"v1"' };
+  const e = (routeKey: string, build: (o: OwnerIds) => CrossAccountRequest): CrossAccountEntry => ({
+    routeKey,
+    buildRequest: build,
+    expectedStatus: 404,
+  });
+  return [
+    e('POST /v1/imports?target=foreignPet', (o) => ({
+      method: 'POST',
+      path: '/v1/imports',
+      body: {
+        target: { kind: 'pet', petId: o.resourceIds.petId },
+        files: [{ mime: 'image/jpeg', sizeBytes: 1000, estimatedPages: 1 }],
+      },
+      headers: { 'idempotency-key': 'cross-account-key-0012' },
+    })),
+    e('POST /v1/imports?vaultDocIds=foreign', (o) => ({
+      method: 'POST',
+      path: '/v1/imports',
+      body: { target: { kind: 'new_pet' }, vaultDocIds: [o.resourceIds.docId] },
+      headers: { 'idempotency-key': 'cross-account-key-0013' },
+    })),
+    e('GET /v1/imports/{importId}', (o) => ({ method: 'GET', path: imp(o) })),
+    e('PATCH /v1/imports/{importId}', (o) => ({
+      method: 'PATCH',
+      path: imp(o),
+      body: { keepOriginals: false },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/imports/{importId}', (o) => ({
+      method: 'DELETE',
+      path: imp(o),
+      headers: ifMatch,
+    })),
+    e('POST /v1/imports/{importId}/submit', (o) => ({
+      method: 'POST',
+      path: `${imp(o)}/submit`,
+      headers: { 'idempotency-key': 'cross-account-key-0014' },
+    })),
+    e('POST /v1/imports/{importId}/retry', (o) => ({
+      method: 'POST',
+      path: `${imp(o)}/retry`,
+      headers: { 'idempotency-key': 'cross-account-key-0015' },
+    })),
+    e('GET /v1/imports/{importId}/review', (o) => ({ method: 'GET', path: `${imp(o)}/review` })),
+    e('GET /v1/imports/{importId}/files/{fileId}/pages', (o) => ({
+      method: 'GET',
+      path: `${imp(o)}/files/${o.resourceIds.fileId}/pages`,
+    })),
+    e('PATCH /v1/imports/{importId}/proposals/{proposalId}', (o) => ({
+      method: 'PATCH',
+      path: `${imp(o)}/proposals/${o.resourceIds.proposalId}`,
+      body: { decision: 'rejected' },
+      headers: ifMatch,
+    })),
+    e('POST /v1/imports/{importId}/accept-remaining', (o) => ({
+      method: 'POST',
+      path: `${imp(o)}/accept-remaining`,
+      headers: ifMatch,
+    })),
+    e('POST /v1/imports/{importId}/confirm', (o) => ({
+      method: 'POST',
+      path: `${imp(o)}/confirm`,
+      body: { disc3: true },
+      headers: { 'idempotency-key': 'cross-account-key-0016' },
+    })),
+    e('GET /v1/imports/{importId}/reminder-proposals', (o) => ({
+      method: 'GET',
+      path: `${imp(o)}/reminder-proposals`,
+    })),
+    e('POST /v1/imports/{importId}/reminder-proposals/{reminderProposalId}', (o) => ({
+      method: 'POST',
+      path: `${imp(o)}/reminder-proposals/${o.resourceIds.reminderProposalId}`,
+      body: { decision: 'declined' },
+    })),
+  ];
+}
+
+/**
  * 006 [NFR-010] [CL-17] [CL-23]: user B on B's OWN pet and record, naming a resource of user A. The ownership of the
  * pet and the record passes, so the answer comes from the reference check, and it must not reveal anything:
  * - `vetContactId` of user A's contact on a record create or patch: 400 with the issue `contact_not_found` on
@@ -596,9 +689,9 @@ export interface ListIsolationEntry {
   readonly buildRequest: (owner: OwnerIds) => CrossAccountRequest;
   readonly expectedStatus: 200;
   /** Key of the array in the response body. */
-  readonly itemsKey: 'items';
+  readonly itemsKey: 'items' | 'pendingImports';
   /** Key of the item holding its id. */
-  readonly idKey: 'docId' | 'contactId';
+  readonly idKey: 'docId' | 'contactId' | 'importId';
   /** Ids of user A that must not appear. */
   readonly foreignIds: (owner: OwnerIds) => string[];
 }
@@ -627,6 +720,23 @@ export const listIsolationRegistry: ListIsolationEntry[] = [
     itemsKey: 'items',
     idKey: 'contactId',
     foreignIds: (o) => [o.resourceIds.contactId!],
+  },
+  // 007 [NFR-010] (CL-34): user B's import list and dashboard `pendingImports` never show user A's imports.
+  {
+    routeKey: 'GET /v1/imports',
+    buildRequest: () => ({ method: 'GET', path: '/v1/imports' }),
+    expectedStatus: 200,
+    itemsKey: 'items',
+    idKey: 'importId',
+    foreignIds: (o) => [o.resourceIds.importId!],
+  },
+  {
+    routeKey: 'GET /v1/dashboard',
+    buildRequest: () => ({ method: 'GET', path: '/v1/dashboard' }),
+    expectedStatus: 200,
+    itemsKey: 'pendingImports',
+    idKey: 'importId',
+    foreignIds: (o) => [o.resourceIds.importId!],
   },
 ];
 
@@ -678,6 +788,7 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
   ...recordEntries(),
   ...documentEntries(),
   ...contactEntries(),
+  ...importEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -771,6 +882,10 @@ export const selfOnlyRoutes: readonly string[] = [
   'GET /v1/documents',
   'GET /v1/documents/usage',
   'GET /v1/contacts',
+  // 007: the import list reads the caller's partition only (no foreign id). The 13 other routes are entries above
+  // (`POST /v1/imports` has two: foreign pet and foreign vault document); `listIsolationRegistry` checks that user B's
+  // import list and dashboard `pendingImports` never show user A's imports.
+  'GET /v1/imports',
 ];
 
 /**

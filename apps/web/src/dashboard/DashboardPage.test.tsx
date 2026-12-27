@@ -72,6 +72,29 @@ describe('DashboardPage', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('[US-044] [FR-123] shows a persistent "Import documents" link when there are active pets', async () => {
+    serve(dashboard());
+    await show(<DashboardPage />);
+    await screen.findByRole('heading', { level: 2, name: 'My pets' });
+    expect(screen.getByRole('link', { name: 'Import documents' })).toHaveAttribute(
+      'href',
+      '/app/imports/new',
+    );
+  });
+
+  it('[US-044] [FR-123] no "Import documents" link in the no-pet empty state (its own import action stays)', async () => {
+    serve(dashboard({ pets: [], needsAttention: [] }), {
+      items: [],
+      limits: { activePets: 0, maxActivePets: 5 },
+    });
+    await show(<DashboardPage />);
+    await screen.findByRole('link', { name: 'Add a pet' });
+    expect(screen.queryByRole('link', { name: 'Import documents' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Import from a passport or document' }),
+    ).toBeInTheDocument();
+  });
+
   it('[US-019] [FR-045] only archived pets: empty state with the archived link', async () => {
     serve(dashboard({ pets: [], needsAttention: [], hasArchivedPets: true }), {
       items: [],

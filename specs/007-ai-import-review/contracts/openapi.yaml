@@ -10,7 +10,11 @@ info:
       a missing or an expired import answers 404 (NFR-010). Sub-resources are addressed only under their import.
     - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]` with `path`
       and `code` (refine `params.code` or the Zod issue code).
-    - Updates and deletes need `If-Match: "v<version>"`. Creates, submit, retry and confirm need `Idempotency-Key`.
+    - Updates and deletes need `If-Match: "v<version>"`. A missing or malformed `If-Match` answers 400
+      `VALIDATION_FAILED` with the issue `{ path: ['header', 'If-Match'], code: 'required' | 'invalid_format' }`
+      (platform rule since 003; no 428). A stale one answers 409 `VERSION_CONFLICT`.
+      Creates, submit, retry and confirm need `Idempotency-Key`; the same key with another body answers 409
+      `VERSION_CONFLICT { reason: 'idempotency_key_reused' }`.
     - Ids are `Id26`. Local dates are `YYYY-MM-DD` in the owner's time zone.
     - New error code: `ACKNOWLEDGEMENT_REQUIRED` (DISC-2 not acknowledged, or flagged fields not acknowledged).
     - Presigned URLs are S3 capability URLs (POST forms 600 s, page GETs 300 s), never logged, kept in memory only.
@@ -19,7 +23,9 @@ info:
     `packages/shared/src/api/{dashboard,records,notifications}.ts` and `packages/shared/src/legal/manifest.ts`.
     Changes to earlier operations (no new path):
     - `GET /v1/dashboard` (004/005) gains the optional `pendingImports` and `pendingImportsTotal` (FR-047, CL-29).
-    - `POST /v1/me/acceptances` (002) accepts `{ docType: 'disc2', seq }` (FR-124, CL-03). `disc2` is not a terms gate.
+    - `POST /v1/me/acceptances` (002) keeps its body `AcceptancesRequest { items: [{ docType, seq }] }`; 007 adds
+      `disc2` to `AcceptableDocType`, so DISC-2 is acknowledged with `{ items: [{ docType: 'disc2', seq }] }`
+      (FR-124, CL-03). `disc2` is not a terms gate.
     - 005 `RecordView.origin` gains optional `confirmedBy`, `editedFields`, `sourcePage` (CL-23).
     - 004 notification types `import_ready`, `import_partially_completed`, `import_failed` (open enum, CL-07).
 servers:
@@ -71,12 +77,16 @@ paths:
       operationId: createImport
       summary: Create an import and its upload forms (FR-123, FR-124, FR-125; CL-02 to CL-06)
       description: |
-        Checks DISC-2 (409 `ACKNOWLEDGEMENT_REQUIRED`), the limits (1-10 sources, sizes, types), the target pet
+        Checks DISC-2 (409 `ACKNOWLEDGEMENT_REQUIRED`), the limits (1-10 sources, sizes, types; see below), the target pet
         (active and owned; 404 or 409 `RESOURCE_READ_ONLY pet_not_active`), the vault documents (owned and
         `available`), the rate limits (`imports-create-sub`, `imports-create-ip`) and the monthly counter
         (fast refusal, 409 `LIMIT_REACHED monthly_imports`). Writes the import as `draft` (deleted after 1 day if
         never submitted) and returns one presigned POST per uploaded file (exact key, pinned `Content-Type` and
         exact size, 600 s, no tagging or ACL field). Route throttle: rate 2, burst 5.
+        Count limits (CL-02, CL-06): counts the client declares in the body (more than 10 sources in `files` +
+        `vaultDocIds`, more than 30 estimated pages of the uploaded files) answer 400 `VALIDATION_FAILED` with the
+        issue `too_many_files` or `too_many_pages`. Counts known only on the server, because they include the stored
+        page count of the vault documents, answer 409 `LIMIT_REACHED { limit: 'import_files' | 'import_pages', max }`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -150,7 +160,6 @@ paths:
         '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '428': { $ref: '#/components/responses/PreconditionRequired' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
     delete:
@@ -166,7 +175,6 @@ paths:
         '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '428': { $ref: '#/components/responses/PreconditionRequired' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /imports/{importId}/submit:
@@ -292,7 +300,6 @@ paths:
         '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '428': { $ref: '#/components/responses/PreconditionRequired' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /imports/{importId}/accept-remaining:
@@ -316,7 +323,6 @@ paths:
         '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '428': { $ref: '#/components/responses/PreconditionRequired' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
   /imports/{importId}/confirm:
@@ -472,16 +478,12 @@ components:
           schema: { $ref: '#/components/schemas/ApiError' }
     Conflict:
       description: |
-        `VERSION_CONFLICT` (`details.current` holds the current ImportView or ProposalView, FR-213),
+        `VERSION_CONFLICT` (`details.current` holds the current ImportView or ProposalView, FR-213; or
+        `details.reason` proposal_busy, reminder_changed, idempotency_key_reused),
         `RESOURCE_READ_ONLY` (`details.reason`), `LIMIT_REACHED` (`details.limit`: monthly_imports with `max`,
-        storage_quota with `usedBytes`, `quotaBytes`, `requestedBytes`; active_pets with `max`) or
+        import_files and import_pages with `max` (counts that include vault documents), storage_quota with `usedBytes`, `quotaBytes`, `requestedBytes`; active_pets with `max`) or
         `ACKNOWLEDGEMENT_REQUIRED` (`details.docType` + `details.seq` for DISC-2; `details.fields` or
         `details.proposals` for flagged fields).
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ApiError' }
-    PreconditionRequired:
-      description: '`VALIDATION_FAILED` with issue `if_match_required` (missing `If-Match`).'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
@@ -660,7 +662,7 @@ components:
     ImportView:
       type: object
       additionalProperties: false
-      required: [importId, status, target, files, fileCount, createdAt, deletesOn, keepOriginals, version]
+      required: [importId, status, target, files, fileCount, createdAt, keepOriginals, version]
       properties:
         importId: { $ref: '#/components/schemas/Id26' }
         status: { $ref: '#/components/schemas/ImportStatus' }
@@ -1021,14 +1023,25 @@ components:
           maxItems: 5
           items: { $ref: '#/components/schemas/DashboardPendingImport' }
         pendingImportsTotal: { type: integer, minimum: 0 }
-    AcceptanceRequestDisc2:
-      description: '`POST /v1/me/acceptances` body for DISC-2 (FR-124, CL-03).'
+    AcceptancesRequest:
+      description: |
+        `POST /v1/me/acceptances` body (002 `AcceptancesRequest`, unchanged shape). 007 adds `disc2` to the accepted
+        doc types: DISC-2 is acknowledged with `{ items: [{ docType: 'disc2', seq }] }` (FR-124, CL-03).
       type: object
       additionalProperties: false
-      required: [docType, seq]
+      required: [items]
       properties:
-        docType: { const: disc2 }
-        seq: { type: integer, minimum: 1 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [docType, seq]
+            properties:
+              docType: { type: string, enum: [terms, privacy, disc1, disc2] }
+              seq: { type: integer, minimum: 1 }
     RecordOriginAdditions:
       description: Additive fields of the 005 `Origin` for `type = ai-import` (FR-143).
       type: object
@@ -1092,8 +1105,11 @@ components:
           description: |
             Zod issue codes, the 005/006 refine codes reused by the manual-entry validation, plus the 007 codes:
             no_files, too_many_files, too_many_pages, duplicate_document, file_too_large, empty_file,
-            unsupported_type, disc3_required, if_match_required, unknown_field, unknown_group,
-            invalid_assignment, invalid_resolution, no_changes.
+            unsupported_type, disc3_required, unknown_field, unknown_group, no_changes,
+            no_mismatch (a `resolution` on a group without a mismatch), no_other_pet (assigning a group to the
+            matched pet when there is none), unknown_contact (`vetContact.chosenContactId` not one of the caller's contacts).
+            A missing or malformed `If-Match` is the issue `required` or `invalid_format` on the path
+            `header.If-Match`.
         params:
           type: object
           additionalProperties: true
@@ -1112,10 +1128,17 @@ components:
               items: { $ref: '#/components/schemas/ValidationIssue' }
             reason:
               type: string
-              enum: [pet_not_active, document_not_available, import_not_ready, import_confirming, import_confirmed, import_not_retryable, review_incomplete, already_decided]
+              description: |
+                RESOURCE_READ_ONLY: pet_not_active, document_not_available, file_not_available (page URLs of a
+                file that has no pages), import_not_ready, import_confirming, import_confirmed,
+                import_not_retryable, review_incomplete, already_decided.
+                VERSION_CONFLICT: proposal_busy (a proposal changed during confirm), reminder_changed (the
+                series of an `update` reminder proposal changed meanwhile), idempotency_key_reused (the same
+                `Idempotency-Key` with another body).
+              enum: [pet_not_active, document_not_available, file_not_available, import_not_ready, import_confirming, import_confirmed, import_not_retryable, review_incomplete, already_decided, proposal_busy, reminder_changed, idempotency_key_reused]
             limit:
               type: string
-              enum: [monthly_imports, storage_quota, active_pets]
+              enum: [monthly_imports, import_files, import_pages, storage_quota, active_pets]
             max: { type: integer, minimum: 1 }
             usedBytes: { type: integer, minimum: 0 }
             quotaBytes: { type: integer, minimum: 1 }

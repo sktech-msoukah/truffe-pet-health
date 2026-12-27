@@ -594,12 +594,6 @@ export const DashboardPendingImportSchema = z.strictObject({
 });
 export type DashboardPendingImport = z.infer<typeof DashboardPendingImportSchema>;
 
-/** Body of `POST /v1/me/acceptances` for DISC-2 (FR-124). */
-export const AcceptanceRequestDisc2Schema = z.strictObject({
-  docType: z.literal('disc2'),
-  seq: z.number().int().min(1),
-});
-
 /** Params of the notification types `import_ready`, `import_partially_completed`, `import_failed`. */
 export const ImportNotificationParamsSchema = z.strictObject({
   importId: Id26Schema,

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { currentVersion } from '@truffe-pet-health/shared';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { loadAcceptanceEnv } from '../../support/env.ts';
 import {
@@ -55,6 +56,22 @@ describe.skipIf(!hasRoutes || !hasTokens)(
       >,
     };
 
+    // [NFR-010] [FR-124] 007 (CL-03, CL-34): `POST /v1/imports` checks DISC-2 before the ownership of the pet or of the vault
+    // document, so user B acknowledges DISC-2 first (idempotent; the current seq of the manifest). Without it the two
+    // create entries would answer 409 ACKNOWLEDGEMENT_REQUIRED, never the 404 under test.
+    beforeAll(async () => {
+      const seq = currentVersion('disc2', new Date())?.seq ?? 1;
+      const res = await fetch(`${apiUrl}/v1/me/acceptances`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${userBToken ?? ''}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ items: [{ docType: 'disc2', seq }] }),
+      });
+      expect(res.status, 'user B acknowledges DISC-2').toBe(200);
+    });
+
     for (const entry of crossAccountRegistry) {
       it(`[NFR-010] ${entry.routeKey} as user B returns ${entry.expectedStatus}`, async () => {
         const req = entry.buildRequest(owner);
@@ -103,7 +120,7 @@ const callAsB = async (
     ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),
   });
 
-describe.skipIf(!hasTokens)('[NFR-010] 006 lists of user B never show user A items', () => {
+describe.skipIf(!hasTokens)('[NFR-010] 006 and 007 lists of user B never show user A items', () => {
   const { apiUrl } = loadAcceptanceEnv();
   const owner: OwnerIds = {
     ownerId: userAId ?? '',

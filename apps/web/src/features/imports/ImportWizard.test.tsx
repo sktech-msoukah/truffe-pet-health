@@ -174,6 +174,22 @@ describe('ImportWizard', () => {
     expect(importCalls()).toHaveLength(0);
   });
 
+  it('[US-044] [NFR-022] [PB-007-E2E-01] the busy "Starting…" button has no axe violation', async () => {
+    route();
+    const base = api.apiRequest.getMockImplementation();
+    api.apiRequest.mockImplementation((path: string, init?: { method?: string }) =>
+      path === '/v1/imports' && init?.method === 'POST'
+        ? new Promise(() => undefined)
+        : (base?.(path, init) as Promise<unknown>),
+    );
+    const { user, container } = await show();
+    await user.upload(input(), [pdfWithPages('passport.pdf', 3)]);
+    await user.click(screen.getByRole('button', { name: 'Start the import' }));
+    const busy = await screen.findByRole('button', { name: /Starting/ });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('[US-044] [FR-126] creates, uploads each file with its progress, submits and opens the status', async () => {
     route();
     const { user } = await show();

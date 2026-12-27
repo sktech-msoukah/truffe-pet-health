@@ -60,6 +60,11 @@ const CONTRACT_006 = new URL(
   import.meta.url,
 );
 
+const CONTRACT_007 = new URL(
+  '../../specs/007-ai-import-review/contracts/openapi.yaml',
+  import.meta.url,
+);
+
 /** 004 contract paths have no `/v1` prefix (the server URL carries it); `/me/*` there only extends 001/002 routes. */
 function contractRoutes004(spec: URL = CONTRACT_004): Set<string> {
   const yaml = readFileSync(spec, 'utf8');
@@ -133,12 +138,13 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
           r.includes(' /v1/notifications') ||
           r.includes(' /v1/dashboard') ||
           r.includes(' /v1/documents') ||
-          r.includes(' /v1/contacts'),
+          r.includes(' /v1/contacts') ||
+          r.includes(' /v1/imports'),
       ),
     ).toBe(true);
   });
 
-  it('[NFR-010] every self-only route exists in the 001 to 006 contract (same method)', () => {
+  it('[NFR-010] every self-only route exists in the 001 to 007 contract (same method)', () => {
     const known = new Set([
       ...contractRoutes(CONTRACT_001),
       ...contractRoutes(CONTRACT_002),
@@ -146,6 +152,7 @@ describe('self-only routes of slice 001 [NFR-010]', () => {
       ...contractRoutes004(),
       ...contractRoutes004(CONTRACT_005),
       ...contractRoutes004(CONTRACT_006),
+      ...contractRoutes004(CONTRACT_007),
     ]);
     for (const route of selfOnlyRoutes) {
       expect(known.has(route), route).toBe(true);

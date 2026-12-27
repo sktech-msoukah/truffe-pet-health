@@ -16,6 +16,13 @@
   color: var(--color-text-muted);
 }
 
+.dashboard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+}
+
 .dashboard-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

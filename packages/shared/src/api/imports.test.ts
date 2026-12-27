@@ -17,7 +17,6 @@ import {
   ProposalViewSchema,
   ReminderProposalDecisionSchema,
   ReminderProposalViewSchema,
-  AcceptanceRequestDisc2Schema,
   DashboardPendingImportSchema,
 } from './imports.ts';
 
@@ -133,10 +132,6 @@ describe('[FR-123] [FR-124] import create', () => {
     };
     expect(ImportCreateResponseSchema.safeParse({ import: view, uploads: [form] }).success).toBe(
       true,
-    );
-    expect(AcceptanceRequestDisc2Schema.safeParse({ docType: 'disc2', seq: 1 }).success).toBe(true);
-    expect(AcceptanceRequestDisc2Schema.safeParse({ docType: 'terms', seq: 1 }).success).toBe(
-      false,
     );
   });
 });
