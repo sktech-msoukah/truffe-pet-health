@@ -23,6 +23,23 @@ beforeEach(() => {
 });
 
 describe('registry export plan', () => {
+  it('[FR-020] [FR-024] [NFR-019] exports Import as a metadata projection only and nothing of its children (CL-33)', () => {
+    const plan = exportPlan();
+    const entry = plan.find((e) => e.entityType === 'Import');
+    expect(entry?.location).toBe('import-partition');
+    expect(entry?.projection).toEqual(DATA_REGISTRY.Import.projection);
+    expect(entry?.projection).not.toContain('groups');
+    expect(entry?.projection).not.toContain('ownerId');
+    const types = plan.map((e) => e.entityType);
+    for (const child of [
+      'ImportFile',
+      'ImportPageResult',
+      'ExtractionProposal',
+      'ReminderProposal',
+    ])
+      expect(types).not.toContain(child);
+  });
+
   it('[FR-020] lists exactly the registry entries flagged exported', () => {
     const planned = exportPlan()
       .map((e) => e.entityType)

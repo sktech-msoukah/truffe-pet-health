@@ -230,3 +230,35 @@
     align-items: center;
   }
 }
+
+/* Pending imports card [US-018] [FR-047]: lazy widget, its slot keeps a reserved height so nothing shifts (CLS). */
+.dashboard-imports-slot {
+  min-height: 11rem;
+}
+
+.dashboard-imports {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-imports__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-imports__item p {
+  margin: 0;
+}
+
+.dashboard-imports__meta {
+  color: var(--color-text-muted);
+}

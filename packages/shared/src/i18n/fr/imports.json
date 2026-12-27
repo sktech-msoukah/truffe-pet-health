@@ -8,11 +8,33 @@
   "saving": "Enregistrement…",
   "saved": "Enregistré",
   "saveFailed": "La modification n’a pas pu être enregistrée. Réessayez.",
+  "reviewScreen": {
+    "editedByUser": "Modifié par vous",
+    "keyHint": "Les flèches déplacent entre les propositions. Entrée modifie le champ actif et Espace coche « Vérifié ».",
+    "noPages": "Aucune page à afficher pour cet import.",
+    "proposalList": "Propositions à vérifier",
+    "groupHeading": "Propositions pour {group}",
+    "resolve": "Résoudre la différence",
+    "progress": "{done, number} sur {total, number} enregistrées",
+    "saveWithoutOriginals": "Désactiver et enregistrer sans les originaux",
+    "statusLink": "Voir l’état de l’import",
+    "decided": "Décidée",
+    "issueFor": "À corriger : {field}",
+    "assignedTo": "Attribué à {name}",
+    "newPetOption": "Nouvel animal depuis le passeport",
+    "unassignedOption": "Choisir un animal",
+    "vetCandidates": "Contacts correspondants"
+  },
   "offline": "Vous êtes hors ligne. Reconnectez-vous pour continuer.",
   "entry": {
     "dashboard": "Importer depuis un passeport ou un document",
     "pet": "Importer des documents",
-    "vault": "Importer avec l’IA"
+    "vault": "Importer avec l’IA",
+    "vaultLegend": "Documents à importer",
+    "vaultHint": "Choisissez jusqu’à 10 documents, puis lancez l’import.",
+    "vaultStart": "Importer {count, plural, one {# document} other {# documents}} avec l’IA",
+    "vaultCancel": "Annuler",
+    "doseRemindersNotSet": "Rappels de prises non définis"
   },
   "list": {
     "title": "Mes imports",
@@ -27,7 +49,11 @@
     "target": "Pour {name}",
     "targetNewPet": "Nouvel animal depuis un passeport",
     "open": "Ouvrir",
-    "review": "Vérifier maintenant"
+    "review": "Vérifier maintenant",
+    "discardedDone": "L’import a été supprimé.",
+    "statusLabel": "État",
+    "listLabel": "Imports",
+    "loadMore": "Afficher plus"
   },
   "wizard": {
     "title": "Nouvel import",
@@ -55,7 +81,32 @@
     "uploadDone": "Fichiers envoyés. L’import démarre.",
     "uploadFailed": "{name} n’a pas pu être envoyé. Réessayez.",
     "cancel": "Annuler",
-    "keepAnalysis": "L’analyse se fait en arrière-plan : vous pouvez quitter cette page."
+    "keepAnalysis": "L’analyse se fait en arrière-plan : vous pouvez quitter cette page.",
+    "steps": {
+      "target": "Choisir l’animal",
+      "files": "Ajouter les fichiers",
+      "submit": "Lancer l’import"
+    },
+    "stepsLabel": "Étapes de l’import",
+    "stepDone": "Terminée",
+    "stepCurrent": "Étape en cours",
+    "stepUpcoming": "À venir",
+    "stepSummary": "Étape {current, number} sur {total, number}",
+    "sources": "Sources",
+    "vaultTitle": "Choisir dans mes documents",
+    "vaultList": "Documents de votre coffre",
+    "vaultEmpty": "Aucun document n’est encore disponible dans votre coffre.",
+    "vaultError": "Vos documents n’ont pas pu être chargés.",
+    "vaultMore": "Afficher plus",
+    "vaultDone": "Utiliser la sélection",
+    "vaultSelected": "{count, plural, =0 {Aucun document sélectionné} one {# document sélectionné} other {# documents sélectionnés}}",
+    "refused": "Certains fichiers n’ont pas été ajoutés :",
+    "refusedItem": "{name} : {reason}",
+    "uploadSummary": "{done, number} fichiers envoyés sur {total, number}",
+    "retryUpload": "Réessayer",
+    "failed": "L’import n’a pas pu démarrer. Réessayez.",
+    "rateLimited": "Trop de demandes. Patientez un instant puis réessayez.",
+    "noTarget": "Choisissez l’animal concerné."
   },
   "limits": {
     "maxFiles": "Maximum {max, number} fichiers",
@@ -119,7 +170,12 @@
     "enterManually": "Saisir à la main",
     "reminders": "Voir les propositions de rappels",
     "confirmedNote": "Cet import est confirmé. Les entrées sont enregistrées.",
-    "retryFailed": "Le nouvel essai n’a pas pu démarrer. Réessayez."
+    "retryFailed": "Le nouvel essai n’a pas pu démarrer. Réessayez.",
+    "notFound": "Cet import est introuvable ou n’est plus disponible.",
+    "filesLabel": "État de chaque fichier",
+    "statusLabel": "État",
+    "stillRunning": "L’import prend plus de temps que d’habitude. Vous pouvez quitter cette page et revenir plus tard.",
+    "actionsLabel": "Actions"
   },
   "docType": {
     "eu_passport_legacy": "Passeport européen pour animaux, ancien modèle",
@@ -221,6 +277,10 @@
     "nextPage": "Page suivante",
     "pageLoadFailed": "La page n’a pas pu être chargée. Réessayez.",
     "highlight": "Emplacement mis en évidence du champ sélectionné",
+    "empty": {
+      "title": "Rien n’a pu être lu",
+      "body": "Aucune information exploitable n’a été trouvée dans ces documents. Vous pouvez saisir les entrées manuellement ou supprimer cet import."
+    },
     "noProposals": "Aucune proposition n’a été trouvée dans ces fichiers. Vous pouvez saisir les entrées à la main.",
     "proposalLabel": "{type}, {date}",
     "expiredNote": "Cet import n’est plus disponible.",
@@ -359,6 +419,10 @@
     "fieldTitle": "Titre",
     "fieldDueDate": "Date d’échéance",
     "fieldLeadDays": "Délais d’avance (jours avant)",
-    "expiredRecord": "Expiré"
+    "expiredRecord": "Expiré",
+    "cancelEdit": "Annuler",
+    "errorTitle": "Saisissez un titre (120 caractères au plus).",
+    "errorDate": "Saisissez une date valide.",
+    "errorLead": "Saisissez jusqu’à {max, number} nombres entiers de jours, séparés par des virgules."
   }
 }

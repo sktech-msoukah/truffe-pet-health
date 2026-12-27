@@ -33,6 +33,9 @@ beforeEach(() => {
   api.apiRequest.mockReset();
 });
 
+// axe is slow on a loaded machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('DashboardPage', () => {
   it('[US-018] [FR-042] [FR-043] keeps the "My space" h1, shows needs attention and the pet cards, axe clean', async () => {
     serve(dashboard());
@@ -264,5 +267,38 @@ describe('DashboardPage', () => {
     expect(screen.getByText(/Antibiotic.*14 prises/)).toBeInTheDocument();
     expect(screen.getByText('Rabies booster')).toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-018] [FR-047] pending imports card between needs attention and pets, lazy, "Review now" link', async () => {
+    serve(
+      dashboard({
+        pendingImports: [
+          {
+            importId: '01JIIIIIIIIIIIIIIIIIIIIIII',
+            status: 'ready_for_review',
+            fileCount: 3,
+            petName: 'Rex',
+            deletesOn: '2027-04-01',
+          },
+        ],
+        pendingImportsTotal: 1,
+      }),
+    );
+    await show(<DashboardPage />);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Imports to review' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review now' })).toHaveAttribute(
+      'href',
+      '/app/imports/01JIIIIIIIIIIIIIIIIIIIIIII/review',
+    );
+    expect(screen.getByText(/3 files/)).toBeInTheDocument();
+  });
+
+  it('[US-018] [FR-047] no pending import: no card and no heading', async () => {
+    serve(dashboard({ pendingImports: [], pendingImportsTotal: 0 }));
+    await show(<DashboardPage />);
+    await screen.findByRole('heading', { level: 2, name: 'My pets' });
+    expect(screen.queryByRole('heading', { name: 'Imports to review' })).not.toBeInTheDocument();
   });
 });

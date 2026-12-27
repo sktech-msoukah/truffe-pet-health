@@ -146,6 +146,41 @@ describe('create (005-A + 005-K)', () => {
       { createCourse },
     );
 
+  it('[FR-146] [CL-28] deferDoseSeries saves the course with its import origin and WITHOUT a dose series', async () => {
+    const { record } = await createRecord(
+      {
+        sub: SUB,
+        petId: PET,
+        idempotencyKey: KEY,
+        body: RecordCreateSchema.parse(MEDICATION),
+        now: NOW,
+        origin: {
+          importId: 'I'.repeat(26),
+          proposalId: 'P'.repeat(26),
+          confirmedAt: NOW.toISOString(),
+          confirmedBy: SUB,
+          editedFields: ['dosageText'],
+          sourcePage: 2,
+        },
+      },
+      { createCourse, deferDoseSeries: true },
+    );
+    expect(txs()).toHaveLength(1);
+    const stored = plain(txs()[0]![1]!.Put!.Item);
+    expect(stored).toMatchObject({
+      category: 'medication',
+      origin: 'ai-import',
+      importId: 'I'.repeat(26),
+      confirmedBy: SUB,
+      editedFields: ['dosageText'],
+      sourcePage: 2,
+      doseSeries: 'deferred',
+    });
+    expect(stored).not.toHaveProperty('doseSeriesId');
+    expect(record.linkedReminders).toEqual([]);
+    expect(record).toMatchObject({ doseSeries: 'deferred', origin: { type: 'ai-import', sourcePage: 2 } });
+  });
+
   it('[FR-070] writes the record (date = start, last day) then the dose series with its current dose', async () => {
     const { record, replay } = await create(MEDICATION);
     const seriesId = courseSeriesId(SUB, RECORD_ID);

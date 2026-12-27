@@ -100,3 +100,18 @@ export function renderEmail(
 
   return { subject, text, html };
 }
+
+/** Notification types of 007 that also go by email (FR-126): the catalogue template of each. */
+const IMPORT_EMAIL_TEMPLATES = {
+  import_ready: 'importReady',
+  import_failed: 'importFailed',
+} as const satisfies Record<string, EmailTemplateName>;
+export type ImportEmailType = keyof typeof IMPORT_EMAIL_TEMPLATES;
+
+/**
+ * Renders the `import_ready` / `import_failed` email (FR-126): a link to the import and a fixed sentence. It never
+ * carries an extracted value, a file name or a pet name, so `url` is the only parameter.
+ */
+export function renderImportEmail(type: ImportEmailType, lang: string, url: string): RenderedEmail {
+  return renderEmail(IMPORT_EMAIL_TEMPLATES[type], lang, { url });
+}

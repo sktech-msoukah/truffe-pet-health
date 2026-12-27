@@ -16,6 +16,7 @@ import {
   type ExtractPageInput,
   type PageExtractor,
 } from './extractor.ts';
+import { staticFixtureSet } from './fixtures-static.ts';
 
 export interface FixtureScript {
   failures?: { kind: 'ServiceUnavailable'; times: number; thenFail: boolean };
@@ -36,8 +37,12 @@ export type FixtureSet = Readonly<Record<string, FixtureFile>>;
 const UNREADABLE: ExtractionPage = { docType: 'other_or_unreadable', items: [] };
 const ZERO_USAGE = { inputTokens: 0, outputTokens: 0 } as const;
 
-/** Reads index.json and the fixture files of `dir` (tests and the dev worker bundle). Empty when `dir` is missing. */
-export function loadFixtureSet(dir: string = defaultFixtureDir()): FixtureSet {
+/**
+ * The fixtures of the fake extractor. Without `dir`: the statically imported committed set (R-08: works in the bundled
+ * worker). With `dir`: reads `index.json` and its fixture files from disk (tests of other fixture folders).
+ */
+export function loadFixtureSet(dir?: string): FixtureSet {
+  if (dir === undefined) return staticFixtureSet();
   const indexPath = join(dir, 'index.json');
   if (!existsSync(indexPath)) return {};
   const index = JSON.parse(readFileSync(indexPath, 'utf8')) as {

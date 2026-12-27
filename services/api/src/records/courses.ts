@@ -286,6 +286,15 @@ export async function createCourse(
     }),
   );
 
+  // 007 (CL-28): an import saves the course without its dose series; the owner accepts it as a reminder proposal.
+  if (ctx.deferDoseSeries === true) {
+    return {
+      item: written.item,
+      replay: written.replay,
+      course: buildCourseStatus(written.item, undefined, ctx.today, written.replay ? undefined : false),
+    };
+  }
+
   // Step 2 (idempotent: the stored record's values feed the series, also on a replay).
   const created = await ensureSeries({
     sub: ctx.sub,

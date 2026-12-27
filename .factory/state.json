@@ -229,12 +229,12 @@
     {
       "id": "007-ai-import-review",
       "release": "MVP",
-      "status": "spec",
+      "status": "implementing",
       "reviewIteration": 0,
       "pr": null,
       "reports": [],
       "branch": "007-ai-import-review",
-      "progress": "2026-12-26: branch created from main 9a37613; se-architect FEATURE_SPEC running."
+      "progress": "2026-12-26: spec d00a946; owner cost decisions CD-1 Nova Lite (config), CD-2 gated dev Bedrock runs, CD-3 dev guard USD 0.25/month; wave 1 671af46; wave 2 008f78b (all unit tests green); wave 3 running (T017, T018, T020-T025)."
     },
     {
       "id": "008-ai-governance-feedback",
@@ -317,7 +317,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-26T20:30:23.189Z",
+  "updatedAt": "2026-12-26T22:14:35.302Z",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",

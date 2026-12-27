@@ -15,6 +15,7 @@ import {
   registerDocProcessorBranches,
   type ImportFileOutcome,
 } from './imports.ts';
+import { processImportOriginals, type OriginalsOutcome } from './import-originals.ts';
 import { cropPhoto, processScanned, type CropResult, type PhotoOutcome } from './photo.ts';
 import { processDocumentScanned, type VaultOutcome } from './vault.ts';
 
@@ -26,8 +27,16 @@ const CropInvokeSchema = z.strictObject({
   crop: CropSchema,
 });
 
+const OriginalsInvokeSchema = z.strictObject({
+  kind: z.literal('import-originals'),
+  sub: z.guid(),
+  importId: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/),
+});
+
 export type DocProcessorResult =
-  { ignored: string } | { outcome: PhotoOutcome | VaultOutcome | ImportFileOutcome } | CropResult;
+  | { ignored: string }
+  | { outcome: PhotoOutcome | VaultOutcome | ImportFileOutcome | OriginalsOutcome }
+  | CropResult;
 
 registerDocProcessorBranches();
 
@@ -74,6 +83,21 @@ export const handler = async (event: unknown): Promise<DocProcessorResult> => {
       return { ignored: 'invalid_crop_request' };
     }
     return cropPhoto(parsed.data);
+  }
+
+  if (
+    typeof event === 'object' &&
+    event !== null &&
+    (event as { kind?: unknown }).kind === 'import-originals'
+  ) {
+    const originals = OriginalsInvokeSchema.safeParse(event);
+    if (!originals.success) {
+      logger.warn('PhotoEventIgnored', { reason: 'invalid_originals_request' });
+      return { ignored: 'invalid_originals_request' };
+    }
+    return sanitisedFailures(async () => ({
+      outcome: await processImportOriginals(originals.data),
+    }));
   }
 
   const parsed = ScanCompletedEventSchema.safeParse(event);

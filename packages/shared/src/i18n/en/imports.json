@@ -8,11 +8,33 @@
   "saving": "Saving…",
   "saved": "Saved",
   "saveFailed": "The change could not be saved. Try again.",
+  "reviewScreen": {
+    "editedByUser": "Edited by you",
+    "keyHint": "Arrow keys move between proposals. Enter edits the focused field and Space toggles Checked.",
+    "noPages": "No page to display for this import.",
+    "proposalList": "Proposals to review",
+    "groupHeading": "Proposals for {group}",
+    "resolve": "Resolve the mismatch",
+    "progress": "{done, number} of {total, number} saved",
+    "saveWithoutOriginals": "Turn off and save without the originals",
+    "statusLink": "See the import status",
+    "decided": "Decided",
+    "issueFor": "To correct: {field}",
+    "assignedTo": "Assigned to {name}",
+    "newPetOption": "New pet from the passport",
+    "unassignedOption": "Choose a pet",
+    "vetCandidates": "Matching contacts"
+  },
   "offline": "You are offline. Reconnect to continue.",
   "entry": {
     "dashboard": "Import from a passport or document",
     "pet": "Import documents",
-    "vault": "Import with AI"
+    "vault": "Import with AI",
+    "vaultLegend": "Documents to import",
+    "vaultHint": "Choose up to 10 documents, then start the import.",
+    "vaultStart": "Import {count, plural, one {# document} other {# documents}} with AI",
+    "vaultCancel": "Cancel",
+    "doseRemindersNotSet": "Dose reminders not set"
   },
   "list": {
     "title": "My imports",
@@ -27,7 +49,11 @@
     "target": "For {name}",
     "targetNewPet": "New pet from a passport",
     "open": "Open",
-    "review": "Review now"
+    "review": "Review now",
+    "discardedDone": "The import was deleted.",
+    "statusLabel": "Status",
+    "listLabel": "Imports",
+    "loadMore": "Show more"
   },
   "wizard": {
     "title": "New import",
@@ -55,7 +81,32 @@
     "uploadDone": "Files sent. The import is starting.",
     "uploadFailed": "{name} could not be sent. Try again.",
     "cancel": "Cancel",
-    "keepAnalysis": "The analysis runs in the background: you can leave this page."
+    "keepAnalysis": "The analysis runs in the background: you can leave this page.",
+    "steps": {
+      "target": "Choose the pet",
+      "files": "Add the files",
+      "submit": "Start the import"
+    },
+    "stepsLabel": "Import steps",
+    "stepDone": "Done",
+    "stepCurrent": "Current step",
+    "stepUpcoming": "Next",
+    "stepSummary": "Step {current, number} of {total, number}",
+    "sources": "Sources",
+    "vaultTitle": "Choose from my documents",
+    "vaultList": "Documents of your vault",
+    "vaultEmpty": "No document is available in your vault yet.",
+    "vaultError": "Your documents could not be loaded.",
+    "vaultMore": "Show more",
+    "vaultDone": "Use the selection",
+    "vaultSelected": "{count, plural, =0 {No document selected} one {# document selected} other {# documents selected}}",
+    "refused": "Some files were not added:",
+    "refusedItem": "{name}: {reason}",
+    "uploadSummary": "{done, number} of {total, number} files sent",
+    "retryUpload": "Try again",
+    "failed": "The import could not be started. Try again.",
+    "rateLimited": "Too many requests. Wait a moment and try again.",
+    "noTarget": "Choose the pet to import into."
   },
   "limits": {
     "maxFiles": "Maximum {max, number} files",
@@ -119,7 +170,12 @@
     "enterManually": "Enter manually",
     "reminders": "See the reminder proposals",
     "confirmedNote": "This import is confirmed. The records are saved.",
-    "retryFailed": "The retry could not start. Try again."
+    "retryFailed": "The retry could not start. Try again.",
+    "notFound": "This import was not found or is no longer available.",
+    "filesLabel": "Status of each file",
+    "statusLabel": "Status",
+    "stillRunning": "The import is taking longer than usual. You can leave this page and come back later.",
+    "actionsLabel": "Actions"
   },
   "docType": {
     "eu_passport_legacy": "EU pet passport, legacy model",
@@ -221,6 +277,10 @@
     "nextPage": "Next page",
     "pageLoadFailed": "The page could not be loaded. Try again.",
     "highlight": "Highlighted location of the selected field",
+    "empty": {
+      "title": "Nothing could be read",
+      "body": "Nothing usable was found in these documents. You can enter the records manually, or discard this import."
+    },
     "noProposals": "No proposal was found in these files. You can enter the records manually.",
     "proposalLabel": "{type}, {date}",
     "expiredNote": "This import is no longer available.",
@@ -359,6 +419,10 @@
     "fieldTitle": "Title",
     "fieldDueDate": "Due date",
     "fieldLeadDays": "Lead times (days before)",
-    "expiredRecord": "Expired"
+    "expiredRecord": "Expired",
+    "cancelEdit": "Cancel",
+    "errorTitle": "Enter a title (120 characters at most).",
+    "errorDate": "Enter a valid date.",
+    "errorLead": "Enter up to {max, number} whole numbers of days, separated by commas."
   }
 }

@@ -3,7 +3,7 @@
 // "My space" (R-11). Every async block reserves its final size.
 import { type DashboardResponse } from '@truffe-pet-health/shared/api/dashboard';
 import { type PetSummary } from '@truffe-pet-health/shared/api/pets';
-import { type ReactElement, useMemo, useRef, useState } from 'react';
+import { type ReactElement, Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDashboard } from '../api/dashboard.ts';
 import { useActivePets } from '../api/pets.ts';
@@ -15,6 +15,11 @@ import { EmptyState } from './components/EmptyState.tsx';
 import { NeedsAttentionList } from './components/NeedsAttentionList.tsx';
 import { PetCard } from './components/PetCard.tsx';
 import { UpcomingWeeks } from './components/UpcomingWeeks.tsx';
+
+// Lazy widget (FR-047): its own chunk; the slot keeps its height while it loads (CLS).
+const PendingImportsCard = lazy(async () => ({
+  default: (await import('./components/PendingImportsCard.tsx')).PendingImportsCard,
+}));
 
 /** Final-size placeholders for needs attention, the cards and the weeks: the page does not move when data arrives. */
 function DashboardSkeleton({ label }: { label: string }): ReactElement {
@@ -85,6 +90,11 @@ function Content({
           onAnnounce={setAnnouncement}
         />
       </DashboardSection>
+      {data.pendingImports && data.pendingImports.length > 0 ? (
+        <Suspense fallback={<div className="dashboard-imports-slot" aria-hidden="true" />}>
+          <PendingImportsCard items={data.pendingImports} total={data.pendingImportsTotal} />
+        </Suspense>
+      ) : null}
       <DashboardSection id="pets" title={t('sections.pets')}>
         <div className="dashboard-cards">
           {data.pets.map((summary) => {

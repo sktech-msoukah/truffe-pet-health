@@ -803,6 +803,266 @@ describe('export worker', () => {
     });
   });
 
+  describe('007: AI import metadata projection [FR-020] [FR-024] [NFR-019] [NFR-020]', () => {
+    const IMP_CONFIRMED = '01JH8Z3K6Q2W9V7R5T4N3M2P1A';
+    const IMP_READY = '01JH8Z3K6Q2W9V7R5T4N3M2P1B';
+    const FILE = '01JH8Z3K6Q2W9V7R5T4N3M2F01';
+    const SECRET_NUMBER = '250269800000678';
+    const SECRET_NAME = 'Rexy-private-name';
+    const SECRET_KEY = `imports/${SUB}/${IMP_CONFIRMED}/${FILE}/original`;
+    const meta = (id: string, extra: Record<string, unknown>) => ({
+      PK: `IMPORT#${id}`,
+      SK: 'META',
+      entityType: 'Import',
+      ownerId: SUB,
+      GSI1PK: `USER#${SUB}`,
+      GSI1SK: `IMPORT#2026-12-26T09:12:03.120Z#${id}`,
+      target: { kind: 'pet', petId: PET },
+      fileCount: 5,
+      filesPending: 0,
+      pageCount: 6,
+      groups: [
+        {
+          groupId: 'g1',
+          identity: { number: SECRET_NUMBER, name: SECRET_NAME },
+          assignment: { kind: 'pet', petId: PET },
+          matchedPetId: PET,
+        },
+      ],
+      keepOriginals: true,
+      processor: 'fake',
+      modelId: 'eu.amazon.nova-lite-v1:0',
+      configVersion: 'c9a1e2',
+      promptVersion: 'p1',
+      quotaMonth: '2026-12',
+      requestHash: 'f'.repeat(64),
+      reason: 'upload_missing',
+      workerRequestId: 'req-1',
+      leaseUntil: '2026-12-26T09:20:00.000Z',
+      continuation: 2,
+      confirmProgress: { step: 'records', done: 3, total: 9 },
+      originalsJob: { invokedAt: '2026-12-26T09:14:00.000Z', status: 'pending' },
+      createdAt: '2026-12-26T09:12:03.120Z',
+      submittedAt: '2026-12-26T09:12:40.004Z',
+      readyAt: '2026-12-26T09:13:31.880Z',
+      lastProgressAt: '2026-12-26T09:13:31.880Z',
+      version: 4,
+      ...extra,
+    });
+    const confirmedMeta = meta(IMP_CONFIRMED, {
+      status: 'confirmed',
+      confirmedAt: '2026-12-26T10:00:00.000Z',
+      confirmedBy: SUB,
+      quotaCommitted: true,
+      version: 9,
+    });
+    const readyMeta = meta(IMP_READY, { status: 'ready_for_review', expiresAt: 1800868323 });
+    const childItems = (id: string): Record<string, unknown>[] => [
+      {
+        PK: `IMPORT#${id}`,
+        SK: `FILE#${FILE}`,
+        entityType: 'ImportFile',
+        s3Key: SECRET_KEY,
+        label: 'Vaccination card of Rexy',
+        mime: 'image/jpeg',
+        sizeBytes: 1000,
+      },
+      {
+        PK: `IMPORT#${id}`,
+        SK: `PAGE#${FILE}#001`,
+        entityType: 'ImportPageResult',
+        extracted: { holder: 'Claire Private', address: '1 rue du Test' },
+      },
+      {
+        PK: `IMPORT#${id}`,
+        SK: 'PROP#g1#rabies_vaccination#01JH90K6Q2W9V7R5T4N3M2P1C',
+        entityType: 'ExtractionProposal',
+        fields: { product: { value: 'Rabisin', status: 'found' } },
+        decision: 'accepted',
+      },
+      {
+        PK: `IMPORT#${id}`,
+        SK: 'RPROP#01JH95K6Q2W9V7R5T4N3M2P1D',
+        entityType: 'ReminderProposal',
+        title: 'Rabies booster',
+        decision: 'undecided',
+      },
+    ];
+    const quota = {
+      PK: `USER#${SUB}`,
+      SK: 'QUOTA#2026-12',
+      entityType: 'AiQuotaUsage',
+      importsCounted: 3,
+      importsCommitted: 2,
+      pages: 14,
+      expiresAt: 1833321600,
+    };
+
+    const wire007 = (partitions: Record<string, Record<string, unknown>[]>) => {
+      wire();
+      ddb
+        .on(QueryCommand)
+        .callsFake(
+          (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+            if (input.IndexName === 'GSI1')
+              return { Items: Object.keys(partitions).map((PK) => ({ PK })) };
+            const pkValue = input.ExpressionAttributeValues[':pk']!;
+            if (pkValue.startsWith('IMPORT#')) return { Items: partitions[pkValue] ?? [] };
+            return { Items: [profile, quota] };
+          },
+        );
+    };
+    const run007 = async (partitions: Record<string, Record<string, unknown>[]>) => {
+      wire007(partitions);
+      const openFile = vi.fn().mockResolvedValue(Readable.from([Buffer.from('x')]));
+      const c: Collected = { entries: new Map() };
+      expect(await runExport(event, { ...baseDeps(collectingWriter(c)), openFile })).toBe('ready');
+      return { c, openFile, data: archiveOf(c) };
+    };
+    const archiveOf = (c: Collected) =>
+      ExportArchiveSchema.parse(JSON.parse(c.entries.get('data.json')!.toString()));
+
+    it('[FR-020] [NFR-019] the registry plan carries the Import projection and no other 007 type', async () => {
+      const { exportPlan } = await import('./registry.ts');
+      const plan = exportPlan();
+      const entry = plan.find((p) => p.entityType === 'Import');
+      expect(entry).toMatchObject({ location: 'import-partition' });
+      expect(entry?.projection).toEqual([
+        'importId',
+        'status',
+        'createdAt',
+        'submittedAt',
+        'confirmedAt',
+        'target',
+        'processor',
+        'modelId',
+        'pageCount',
+        'fileCount',
+        'keepOriginals',
+      ]);
+      const types = plan.map((p) => p.entityType as string);
+      for (const t of [
+        'ImportFile',
+        'ImportPageResult',
+        'ExtractionProposal',
+        'ReminderProposal',
+        'AiQuotaUsage',
+        'AiSpend',
+      ])
+        expect(types).not.toContain(t);
+    });
+
+    it('[FR-020] [NFR-019] exports only the metadata projection of each Import (confirmed and ready), nothing of the groups, keys or workers', async () => {
+      const { data } = await run007({
+        [`IMPORT#${IMP_CONFIRMED}`]: [confirmedMeta, ...childItems(IMP_CONFIRMED)],
+        [`IMPORT#${IMP_READY}`]: [readyMeta, ...childItems(IMP_READY)],
+      });
+      const imports = data.entities.Import!;
+      expect(imports).toHaveLength(2);
+      const allowed = new Set([
+        'importId',
+        'status',
+        'createdAt',
+        'submittedAt',
+        'confirmedAt',
+        'target',
+        'processor',
+        'modelId',
+        'pageCount',
+        'fileCount',
+        'keepOriginals',
+      ]);
+      for (const item of imports) {
+        for (const k of Object.keys(item)) expect(allowed.has(k)).toBe(true);
+        expect(item).toMatchObject({
+          processor: 'fake',
+          modelId: 'eu.amazon.nova-lite-v1:0',
+          fileCount: 5,
+          pageCount: 6,
+          keepOriginals: true,
+          target: { kind: 'pet', petId: PET },
+          createdAt: '2026-12-26T09:12:03.120Z',
+        });
+      }
+      const confirmed = imports.find((i) => i.status === 'confirmed')!;
+      expect(confirmed.confirmedAt).toBe('2026-12-26T10:00:00.000Z');
+      for (const k of [
+        'confirmedBy',
+        'groups',
+        'requestHash',
+        'reason',
+        'quotaMonth',
+        'configVersion',
+        'promptVersion',
+        'quotaCommitted',
+        'workerRequestId',
+        'leaseUntil',
+        'continuation',
+        'confirmProgress',
+        'originalsJob',
+        'ownerId',
+        'filesPending',
+        'lastProgressAt',
+        'readyAt',
+        'GSI1PK',
+        'GSI1SK',
+        'PK',
+        'SK',
+        'version',
+        'expiresAt',
+        'entityType',
+      ])
+        expect(confirmed).not.toHaveProperty(k);
+      const ready = imports.find((i) => i.status === 'ready_for_review')!;
+      expect(ready).not.toHaveProperty('expiresAt');
+    });
+
+    it('[FR-020] [NFR-019] no FILE#, PAGE#, PROP#, RPROP# item, S3 key or extracted value reaches the archive; no file is copied', async () => {
+      const { data, c, openFile } = await run007({
+        [`IMPORT#${IMP_CONFIRMED}`]: [confirmedMeta, ...childItems(IMP_CONFIRMED)],
+      });
+      for (const t of ['ImportFile', 'ImportPageResult', 'ExtractionProposal', 'ReminderProposal'])
+        expect(data.entities).not.toHaveProperty(t);
+      const text = JSON.stringify(data);
+      for (const secret of [
+        SECRET_KEY,
+        SECRET_NUMBER,
+        SECRET_NAME,
+        'Claire Private',
+        'Rabisin',
+        'Rabies booster',
+        'Vaccination card',
+        `FILE#${FILE}`,
+        'PROP#',
+        'RPROP#',
+        'PAGE#',
+      ])
+        expect(text).not.toContain(secret);
+      expect(openFile).not.toHaveBeenCalled();
+      expect(data.files).toEqual([]);
+      expect([...c.entries.keys()].filter((n) => n.startsWith('files/'))).toEqual([]);
+    });
+
+    it('[FR-024] [NFR-020] AiQuotaUsage (a counter in the user partition) is not exported', async () => {
+      const { data } = await run007({
+        [`IMPORT#${IMP_CONFIRMED}`]: [confirmedMeta],
+      });
+      expect(data.entities).not.toHaveProperty('AiQuotaUsage');
+      expect(JSON.stringify(data)).not.toContain('QUOTA#');
+      expect(JSON.stringify(data)).not.toContain('importsCounted');
+    });
+
+    it('[FR-020] an account without any import yields an empty Import list', async () => {
+      const { data } = await run007({});
+      expect(data.entities.Import ?? []).toEqual([]);
+    });
+
+    it('[NFR-019] [NFR-029] every DynamoDB command of the 007 export is reserved-word safe', async () => {
+      await run007({ [`IMPORT#${IMP_CONFIRMED}`]: [confirmedMeta, ...childItems(IMP_CONFIRMED)] });
+      expectAllCommandsSafe(ddb);
+    });
+  });
+
   it('[FR-024] aborts and cancels when the account is deleting', async () => {
     wire({ profile: { ...profile, status: 'deleting' } });
     const zip = vi.fn();

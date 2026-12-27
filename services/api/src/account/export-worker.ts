@@ -396,7 +396,12 @@ export async function runExport(
       // The storage key of a registered file is internal: the file travels under `files/` (CL-21).
       const fileKey = entry.files?.keyAttribute;
       entities[entry.entityType] = (byType.get(entry.entityType) ?? []).map((item) => {
-        const out = stripInternal(item);
+        let out = stripInternal(item);
+        // Metadata-only entities (007 `Import`, CL-33): keep the registered attributes, nothing else.
+        const projection = entry.projection;
+        if (projection !== undefined) {
+          out = Object.fromEntries(Object.entries(out).filter(([k]) => projection.includes(k)));
+        }
         if (fileKey !== undefined) delete out[fileKey];
         return out;
       });

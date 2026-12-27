@@ -166,10 +166,10 @@ beforeEach(() => {
 });
 
 describe('getDashboard (AP-18)', () => {
-  it('[NFR-001] runs four parallel GSI1 queries with the refined key ranges and never a Scan', async () => {
+  it('[NFR-001] runs four parallel GSI1 queries with the refined key ranges (plus the pending-imports query) and never a Scan', async () => {
     await getDashboard({ sub: SUB, now: NOW });
     const queries = ddb.commandCalls(QueryCommand).map((c) => c.args[0].input);
-    expect(queries).toHaveLength(4);
+    expect(queries).toHaveLength(5);
     expect(queries.every((q) => q.IndexName === 'GSI1')).toBe(true);
     const between = queries.filter((q) => q.KeyConditionExpression?.includes('BETWEEN'));
     expect(
@@ -419,6 +419,92 @@ describe('getDashboard (AP-18)', () => {
     pageLimit = 1;
     const paged = await getDashboard({ sub: SUB, now: NOW });
     expect(paged.truncated).toBe(true);
+  });
+});
+
+const IMPORT_A = '01JDX5K8Q2N3V4W5X6Y7Z8A9J1';
+const importRow = (n: number, over: Record<string, unknown> = {}): PlainItem => {
+  const importId = `01JDX5K8Q2N3V4W5X6Y7Z8A9J${n}`;
+  const createdAt = `2026-12-${String(10 + n).padStart(2, '0')}T08:00:00.000Z`;
+  return {
+    PK: `IMPORT#${importId}`,
+    SK: 'META',
+    GSI1PK: `USER#${SUB}`,
+    GSI1SK: `IMPORT#${createdAt}#${importId}`,
+    entityType: 'Import',
+    ownerId: SUB,
+    status: 'ready_for_review',
+    target: { kind: 'new_pet' },
+    fileCount: 2,
+    createdAt,
+    expiresAt: Math.floor(NOW.getTime() / 1000) + 86_400 * 20,
+    version: 1,
+    ...over,
+  };
+};
+
+describe('pending imports (CL-29)', () => {
+  it('[FR-047] [US-044] omits the fields when there is no pending import', async () => {
+    rows.push(importRow(1, { status: 'confirmed' }), importRow(2, { status: 'processing' }));
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out).not.toHaveProperty('pendingImports');
+    expect(out).not.toHaveProperty('pendingImportsTotal');
+  });
+
+  it('[FR-047] [US-044] lists one pending import with its deletion date and the target pet name', async () => {
+    rows.push(importRow(1, { target: { kind: 'pet', petId: PET } }));
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out.pendingImports).toEqual([
+      {
+        importId: IMPORT_A,
+        status: 'ready_for_review',
+        deletesOn: '2027-01-10',
+        fileCount: 2,
+        petId: PET,
+        petName: 'Luna',
+      },
+    ]);
+    expect(out.pendingImportsTotal).toBe(1);
+    expect(DashboardResponseSchema.safeParse(out).success).toBe(true);
+  });
+
+  it('[FR-047] caps the card at 5 and counts 7 pending imports, keeping only the three statuses', async () => {
+    rows.push(
+      ...Array.from({ length: 7 }, (_, i) =>
+        importRow(i + 1, {
+          status: (['ready_for_review', 'partially_completed', 'confirming'] as const)[i % 3],
+        }),
+      ),
+      importRow(8, { status: 'failed' }),
+      importRow(9, { status: 'draft' }),
+    );
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out.pendingImports).toHaveLength(5);
+    expect(out.pendingImportsTotal).toBe(7);
+    expect(out.pendingImports!.every((i) => i.petName === undefined)).toBe(true);
+  });
+
+  it('[NFR-019] [FR-134] filters expired imports and other owners', async () => {
+    rows.push(
+      importRow(1, { expiresAt: Math.floor(NOW.getTime() / 1000) - 60 }),
+      importRow(2, { ownerId: 'someone-else' }),
+      importRow(3),
+    );
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out.pendingImports?.map((i) => i.importId)).toEqual(['01JDX5K8Q2N3V4W5X6Y7Z8A9J3']);
+    expect(out.pendingImportsTotal).toBe(1);
+  });
+
+  it('[FR-047] a failing pending-imports read never blocks the dashboard', async () => {
+    ddb
+      .on(QueryCommand)
+      .callsFake((input: { ExpressionAttributeValues: Record<string, string> }) => {
+        if (input.ExpressionAttributeValues[':prefix'] === 'IMPORT#') throw new Error('boom');
+        return runQuery(input as never);
+      });
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out.today).toBe('2026-12-24');
+    expect(out).not.toHaveProperty('pendingImports');
   });
 });
 

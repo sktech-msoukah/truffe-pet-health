@@ -188,4 +188,23 @@ describe('DocumentsPage', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Add documents' });
     expect(dialog).toBeInTheDocument();
   });
+
+  it('[US-044] [FR-123] "Import with AI": select documents, link carries docIds', async () => {
+    route([{ items: [doc(1), doc(2), doc(3, { status: 'rejected', reason: 'infected' })] }]);
+    const user = userEvent.setup();
+    const { container } = await renderWithApp(<DocumentsPage />);
+    await user.click(await screen.findByRole('button', { name: 'Import with AI' }));
+    const group = screen.getByRole('group', { name: 'Documents to import' });
+    expect(within(group).getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.queryByRole('link', { name: /with AI$/ })).not.toBeInTheDocument();
+    await user.click(within(group).getByRole('checkbox', { name: 'Document 1' }));
+    await user.click(within(group).getByRole('checkbox', { name: 'Document 2' }));
+    expect(screen.getByRole('link', { name: 'Import 2 documents with AI' })).toHaveAttribute(
+      'href',
+      `/app/imports/new?docIds=${docId(1)},${docId(2)}`,
+    );
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Documents to import' })).not.toBeInTheDocument();
+  });
 });
