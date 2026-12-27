@@ -397,6 +397,18 @@ export const patchImport = (
 ): Promise<Res<ImportView>> =>
   api(s.rt, 'PATCH', importPath(importId), { token: token(s), body, headers: ifMatch(version) });
 
+/** Assigns every group of an import to a new pet (PATCH groups[].assignment, If-Match = current version). */
+export async function assignGroupsToNewPet(s: PetsSuite, importId: string): Promise<void> {
+  const view = await getImport(s, importId);
+  const groups = (view.body.groups ?? []).map((g) => ({
+    groupId: g.groupId,
+    assignment: { kind: 'new_pet' },
+  }));
+  if (groups.length === 0) throw new Error('The import has no group to assign.');
+  const res = await patchImport(s, importId, view.body.version, { groups });
+  if (res.status !== 200) throw new Error(`Assign to new pet answered ${res.status}`);
+}
+
 export const discardImport = (
   s: PetsSuite,
   importId: string,

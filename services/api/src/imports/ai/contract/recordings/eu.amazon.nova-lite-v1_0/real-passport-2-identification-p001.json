@@ -1,0 +1,75 @@
+{
+  "synthetic": false,
+  "modelId": "eu.amazon.nova-lite-v1:0",
+  "source": "T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)",
+  "kind": "page-result",
+  "fixture": "passport-2-identification.png",
+  "page": 1,
+  "recordedAt": "2026-12-27T22:36:28.044Z",
+  "result": {
+    "docType": "eu_passport_legacy",
+    "items": [
+      {
+        "fields": {
+          "breed": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Beagle (demo)"
+          },
+          "colour": {
+            "confidence": "high",
+            "status": "found",
+            "value": "tricolour"
+          },
+          "dateOfBirth": {
+            "confidence": "high",
+            "status": "found",
+            "value": "14.02.2021"
+          },
+          "identificationNumber": {
+            "confidence": "high",
+            "status": "found",
+            "value": "250269800000901"
+          },
+          "identificationType": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Transponder"
+          },
+          "implantationDate": {
+            "confidence": "high",
+            "status": "found",
+            "value": "03.03.2021"
+          },
+          "implantationLocation": {
+            "confidence": "high",
+            "status": "found",
+            "value": "left side of neck"
+          },
+          "name": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Bruno"
+          },
+          "sex": {
+            "confidence": "high",
+            "status": "found",
+            "value": "F"
+          },
+          "species": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Dog"
+          }
+        },
+        "kind": "identification"
+      }
+    ],
+    "usage": {
+      "cacheReadTokens": 0,
+      "costMicroUsd": 714,
+      "inputTokens": 8198,
+      "outputTokens": 536
+    }
+  }
+}

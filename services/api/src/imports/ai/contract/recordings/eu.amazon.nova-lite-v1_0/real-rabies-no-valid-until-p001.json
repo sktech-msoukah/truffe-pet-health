@@ -1,0 +1,59 @@
+{
+  "synthetic": false,
+  "modelId": "eu.amazon.nova-lite-v1:0",
+  "source": "T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)",
+  "kind": "page-result",
+  "fixture": "rabies-no-valid-until.png",
+  "page": 1,
+  "recordedAt": "2026-12-27T22:36:28.038Z",
+  "result": {
+    "docType": "vaccination_record",
+    "items": [
+      {
+        "fields": {
+          "batch": {
+            "confidence": "high",
+            "status": "found",
+            "value": "DEMO-RB-0001"
+          },
+          "clinicName": {
+            "status": "not_found"
+          },
+          "date": {
+            "confidence": "high",
+            "status": "found",
+            "value": "10.05.2024"
+          },
+          "manufacturer": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Demolab"
+          },
+          "product": {
+            "status": "not_found"
+          },
+          "validFrom": {
+            "confidence": "high",
+            "status": "found",
+            "value": "10.05.2024"
+          },
+          "validUntil": {
+            "status": "not_found"
+          },
+          "vetName": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Dr. Demo Veterinarian"
+          }
+        },
+        "kind": "rabies_vaccination"
+      }
+    ],
+    "usage": {
+      "cacheReadTokens": 0,
+      "costMicroUsd": 671,
+      "inputTokens": 8198,
+      "outputTokens": 379
+    }
+  }
+}

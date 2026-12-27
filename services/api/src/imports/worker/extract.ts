@@ -257,6 +257,7 @@ export async function extractOnePage(
           modelId,
           timeoutMs: IMPORT_TIMING.pageCallTimeoutMs,
           correlationId: run.requestId,
+          importId: run.importId,
         }),
       {
         ...(deps.sleep !== undefined && { sleep: deps.sleep }),

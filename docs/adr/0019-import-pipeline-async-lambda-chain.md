@@ -47,3 +47,12 @@ Option D:
 
 - **Failure destination of `doc-processor`**: `doc-processor` keeps its single asynchronous on-failure destination `pets-failed`, because a function has one asynchronous configuration. Consequence: an import invocation of `doc-processor` that fails after its retries lands in `pets-failed`, not in `imports-failed`. Only the `scan-completed-imports` rule dead-letter queue is `imports-failed`. The operator triage for `pets-failed` is in `docs/runbooks/documents.md`; the import runbook is `docs/runbooks/imports.md` (section 3).
 - **Pending owner confirmation before the first prod deploy**: the prod spend guard (10,000,000 micro-USD, USD 10 per month) and the prod import quota (20 imports per month) are config defaults in `infra/config/prod.ts`. They are not yet confirmed by the owner.
+
+## As-built check (2026-12-27, T046)
+
+- **Functions**: `api-imports` 1,024 MB / 15 s; `import-worker` 512 MB / 900 s (`config.imports.workerMemoryMb`), asynchronous invoke only, `retryAttempts` 2, `maxEventAge` 6 h, on-failure `imports-failed`.
+- **`doc-processor`** keeps the on-failure destination `pets-failed` for both its rule invocation and its originals invoke (R-22). Decision step 6 applies to `import-worker` only.
+- **Rule and queue**: `scan-completed-imports` (target `doc-processor`, `retryAttempts` 2, `maxEventAge` 1 h, DLQ `imports-failed`); queue `imports-failed` (SSE-SQS, 14 days, no consumer).
+- **Continuation and SDK**: threshold 270 s (`CONTINUATION_THRESHOLD_MS`, worst page 255 s); Bedrock SDK `maxAttempts: 1` (R-30).
+- **EEA regions** (`ai.eeaRegions`, R-29): eu-west-1, eu-west-3, eu-central-1, eu-north-1, eu-south-1, eu-south-2.
+- **Measured in 007** (dev verification PASSED WITH FOLLOW-UPS, see `docs/quality/007-ai-import-review/dev-verification.md`): dev with the fake extractor, 3.2 to 9.5 s end to end; real Nova Lite run, 11 pages in 18.6 s, 90,244 input and 3,964 output tokens, USD 0.0073 (`docs/quality/007-ai-import-review/bedrock-run.md`); 0 Lambda throttles and 0 Step Functions executions from 007.

@@ -1,0 +1,54 @@
+{
+  "synthetic": false,
+  "modelId": "eu.amazon.nova-lite-v1:0",
+  "source": "T043 gated real-Bedrock run on the committed synthetic fixture (values not in the fixture are <REDACTED>)",
+  "kind": "page-result",
+  "fixture": "stamped-batch.png",
+  "page": 1,
+  "recordedAt": "2026-12-27T22:36:28.042Z",
+  "result": {
+    "docType": "other_or_unreadable",
+    "section": "other_vaccinations",
+    "items": [
+      {
+        "fields": {
+          "batch": {
+            "confidence": "high",
+            "status": "found",
+            "value": "STAMP-7731"
+          },
+          "clinicName": {
+            "status": "not_found"
+          },
+          "date": {
+            "confidence": "high",
+            "status": "found",
+            "value": "21/03/2026"
+          },
+          "product": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Felivax Demo"
+          },
+          "validUntil": {
+            "confidence": "high",
+            "status": "found",
+            "value": "20/03/2027"
+          },
+          "vetName": {
+            "confidence": "high",
+            "status": "found",
+            "value": "Dr. Demo Veterinarian"
+          }
+        },
+        "kind": "vaccination"
+      }
+    ],
+    "usage": {
+      "cacheReadTokens": 0,
+      "costMicroUsd": 849,
+      "inputTokens": 8198,
+      "outputTokens": 1025
+    }
+  }
+}

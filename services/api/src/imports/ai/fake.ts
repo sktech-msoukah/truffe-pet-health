@@ -61,6 +61,7 @@ export function defaultFixtureDir(): string {
 
 export class FakePageExtractor implements PageExtractor {
   readonly processor = 'fake' as const;
+  /** Attempt counters of the scripted failures, keyed by import, source and page (one import never sees another's). */
   private readonly attempts = new Map<string, number>();
   private readonly fixtures: FixtureSet;
 
@@ -73,12 +74,12 @@ export class FakePageExtractor implements PageExtractor {
     this.attempts.clear();
   }
 
-  extractPage(input: ExtractPageInput, _context: ExtractContext): Promise<ExtractionResult> {
+  extractPage(input: ExtractPageInput, context: ExtractContext): Promise<ExtractionResult> {
     const { sourceSha256, page } = input.pageRef;
     const entry = this.fixtures[sourceSha256]?.pages.find((p) => p.page === page);
     if (entry === undefined) return Promise.resolve({ extraction: UNREADABLE, usage: ZERO_USAGE });
 
-    const key = `${sourceSha256}#${page}`;
+    const key = `${context.importId ?? ''}#${sourceSha256}#${page}`;
     const attempt = (this.attempts.get(key) ?? 0) + 1;
     this.attempts.set(key, attempt);
 
