@@ -153,3 +153,53 @@ Format: `[SEV] [REQ] what is wrong → expected → file:line → owner`.
 ## Iteration 2 entry criteria
 
 SC-M1 to SC-M3 fixed and committed with tests. Typecheck, lint, the 008 test scope and the dev synth green again. SC-m1 to SC-m5 either fixed or logged as follow-ups in `orchestrator-notes.md`.
+
+---
+
+# Iteration 2 (commit `b663ef0`)
+
+Date: 2026-12-28. Scope: `git diff 43dc48f..b663ef0` (64 files). No file under `infra/` changed, so synth was not re-run, as the coordinator agreed. The worktree was clean when this check ran.
+
+## Verdict
+
+**APPROVED.** 0 blockers, 0 majors, 0 open minors. The remaining items are pending evidence from later tasks (T038 dev run, T041 matrix), not defects.
+
+## Resolution of iteration 1 findings
+
+| Finding | Resolution in `b663ef0` | Verified |
+|---|---|---|
+| SC-M1 (FR-199, CL-16 (3)) | `packages/shared/src/legal/manifest.ts:104-106`: the seq 1 entry now holds literals (`params { processor: 'Amazon Bedrock (Amazon Web Services)', region: 'eu' }`, `processorFingerprint '64a836f4…bb2d'`), and the `AI_PROCESSOR` import was removed. `manifest.test.ts:94-106` compares the latest entry with `processorFingerprint(AI_PROCESSOR)` and with the literal hash. The tautological "modified copy" test was removed | **Fixed.** The literal equals `sha256("amazon-bedrock|eu")` (recomputed). Any change of `AI_PROCESSOR` id, region or name without a new `disc2` seq now fails the test |
+| SC-M2 (FR-197, RR 007 US-044, CL-12) | `ImportWizard.tsx`: `maxFiles` and `maxPages` come from `gate.allowance.limits`, with the 007 constants used only until the allowance loads. They drive the client checks, the vault selector and the summary. 400 `too_many_files`/`too_many_pages` are mapped with `params.max`, and 409 `import_files`/`import_pages` with `details.max`. The catalogue texts no longer hard-code 30 (`errors.issue.too_many_pages` takes `{max, number}`; `imports` failure text is neutral, in FR and EN). Tests: `ImportWizard.test.tsx:327-362` (limits 3 and 5, 400 `too_many_pages` with max 5) | **Fixed** |
+| SC-M3 (FR-148, FR-133, CL-02, CL-04) | `ImportStatus.tsx:143-146`: `retryBlocked = ai_spend_cap \|\| (monthly_imports && status === 'failed')`, and the reason text follows the same rule. Tests: `ImportStatus.test.tsx:219` (20/20 + `partially_completed` → enabled), `:240` (pause blocks `partially_completed`), and the `failed` case | **Fixed** |
+| SC-m1 (CL-12) | spec CL-12 now says the vault-inclusive page total keeps the 007 409 `import_pages` with the configured `max`. The web maps it with `details.max` | **Resolved** (spec matches the build) |
+| SC-m2 (CL-07) | spec CL-07 now names `totalMicroUsd` and `ReturnValues: ALL_NEW` (as built, data-model T002) | **Resolved** |
+| SC-m3 (CL-22) | `FeedbackDetail.tsx`: `SourcePage` renders only when `showPage && item.status === 'open' && canViewPage`. Test with a detail resolved (`FeedbackDetail.test.tsx:113`) | **Fixed** |
+| SC-m4 (CL-14, NFR-029) | `ai-config/read.ts`: the `AiConfigActiveModelInvalid` log has a per-container memo on `(version, activeModelId)`, with a test in `read.test.ts` | **Fixed** |
+| SC-m5 (housekeeping) | the 15 slice 004 screenshots were restored. `git diff origin/main b663ef0 -- docs/quality/004-reminders-calendar-email` is empty | **Fixed** |
+
+The other code-review items in the same commit (CR-04 transaction token, CR-07 typed `useAdminMe`, CR-08 idempotency key renewal, CR-09 503 log, CR-11 timeout) do not change any spec statement. They are noted, not re-reviewed here.
+
+## Evidence updated from "pending"
+
+- **T031 Playwright** (`tests/e2e/{import-allowance,feedback,backoffice-ai,backoffice-feedback}.spec.ts`, `governance-visual.a11y.spec.ts`): 57 behaviour tests (13 + 8 + 14 + 22) pass on chromium, firefox, webkit and mobile-320. They cover the allowance (2 left, exhausted with the date and manual entry, paused with and without a date, 409 mapping), DISC-2 at seq 2 naming the region, feedback from the shell and the back office (2,500 characters refused), the report with the permission box off by default, the AI page (switch, unapproved disabled, out of bounds, conflict, history), the inbox for each role (page view, resolve), the label, keyboard-only paths, and axe at 320 px and desktop in FR and EN.
+- **SC-008-008** (`e2e-full-run.md`): 485 tests per project. Final state: chromium 480/0 failed, webkit 467/0, mobile-320 479/0, firefox 471 with 1 failure. That failure was `auth.spec.ts:128`, an older race in the sign-up spec that 008 did not cause. It was fixed by the orchestrator and passed 3/3 with `--repeat-each=3`. The load flakes on webkit and firefox passed on rerun. No older spec broke because of 008's shell or dashboard changes. **Met.**
+- **NFR-022, NFR-024, SC-008-007**: the e2e keyboard and axe runs on the 4 projects are now present. **IMPLEMENTED+TESTED.**
+- FR-148 to FR-150, FR-196, FR-197, FR-199, FR-211, FR-212 and US-050, US-067, US-072 now have the UI acceptance evidence of T031 in addition to the unit, depth and contract tests.
+
+## Checks for iteration 2
+
+| Check | Result |
+|---|---|
+| Orchestrator full local run on `b663ef0` (reported) | api 3,795 passed / 2 skipped; shared 933; web 1,130; contract 754; infra 869 / 14 skipped (green) |
+| Reviewer confirmation (foreground) | `packages/shared` `src/legal src/i18n`: 5 files, 59 passed. `apps/web` `ImportStatus`, `ImportWizard`, `FeedbackDetail` tests (`--testTimeout=40000 --maxWorkers=2`): 3 files, 43 passed |
+| synth | not re-run: no `infra/` change since iteration 1 (iteration 1 dev synth passed) |
+
+## Coverage (iteration 2)
+
+- Requirements: **30/31 IMPLEMENTED+TESTED** (9 FR, 3 US, 3 re-runs, 15 of 16 NFRs). The remaining item, **NFR-032**, is PARTIAL only because the 008 rows of `docs/quality/traceability-matrix.md` are written by T041 after T040. The traceability table of this report is its input.
+- Success criteria: 7/8 met. SC-008-006 is met offline (synth assertion, no-Bedrock guard); its dev part (idle cost, `AWS/Bedrock Invocations` = 0, `AISPEND#` unchanged) is recorded in T038.
+- Still pending by plan, not missing: T032 dev acceptance run and the R-3 live `LeadingKeys` proof (T038), QA (T040), matrix (T041), checklist marking (T043).
+
+## Findings (iteration 2)
+
+None open. `FINDINGS_BY_OWNER`: all agents none.

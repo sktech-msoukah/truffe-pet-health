@@ -74,3 +74,12 @@ API: `readAiRuntimeConfig({ consistent, cacheMs? }, deps?)` → `AiRuntimeConfig
 - SC-m1: spec CL-12 now states the as-built 409 `import_pages` for vault totals (kept: 007 contract); web maps 400 and 409.
 - SC-m2: spec CL-07 now names `totalMicroUsd` and `ReturnValues: ALL_NEW`.
 - SC-m5: the 15 slice-004 screenshots rewritten by 43dc48f are restored from origin/main (not deliberate).
+
+## Review loop 2: code review APPROVED, spec compliance APPROVED (b663ef0)
+
+Follow-ups (non-blocking):
+- FU8-01 (I-6): `AuditWriteFailed` is logged for every 503 on feedback/admin-ai-config routes, not only audit failures; log only for `AuditWriteError` or add a cause field.
+- FU8-02 (I-7): pin the seeded permission end date in tests/e2e/backoffice-feedback.spec.ts:121.
+- FU8-03 (security I-2): rate limiter fails open on DynamoDB errors (feedback-create, admin-ai-config included) → 011 review.
+- FU8-04 (security O-1): api-admin `AISPEND#*` allows writes it never makes; optional read-only split.
+- FU8-05: web feedback counter counts characters the server strips (bidi, zero-width) and does not trim; errs on the safe side.

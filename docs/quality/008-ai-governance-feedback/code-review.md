@@ -87,3 +87,56 @@ Typecheck and `cdk synth` were not re-run (the orchestrator runs them once per w
 | aws-infrastructure-engineer, technical-writer | none (runbook wording follows CR-10 if the log rule changes) |
 
 Merge rule: CR-01 to CR-03 must be fixed before T037; the low findings may be fixed in the same pass or carried with an explicit note in the PR body.
+
+---
+
+# Iteration 2 (2026-12-28)
+
+Scope: `git diff 43dc48f..b663ef0` (1 commit, "review loop 1 fixes and Playwright specs") plus the T031 Playwright specs now in `tests/e2e` (`import-allowance`, `feedback`, `backoffice-ai`, `backoffice-feedback`, fixtures `governance-setup.ts`, `account-api.ts`). Same rules: read-only, no AWS, no commit.
+
+## Verdict
+
+**APPROVED.** All 11 iteration-1 findings are fixed, each with a test that exercises the behaviour. I found no regression. Two info notes remain; neither blocks T037.
+
+## Gates re-run by the reviewer (foreground)
+
+| Gate | Result |
+|---|---|
+| `services/api`: `npx vitest run src/ai-config src/admin/ai-config.test.ts src/feedback src/imports/scenarios/pipeline.test.ts` | 13 files, 159 tests passed |
+| `packages/shared`: `npx vitest run src/legal src/ai` | 4 files, 29 tests passed |
+| web: `FeedbackDetail`, `AdminLayout`, `ImportStatus`, `ImportWizard`, `ReportProblemDialog`, `FeedbackDialog` tests | 6 files, 58 tests passed |
+| Full suites | not re-run; the orchestrator's run on b663ef0 is recorded in the coordinator message and in [e2e-full-run.md](e2e-full-run.md) |
+
+## Fix verification
+
+| Id | Status | Evidence |
+|---|---|---|
+| CR-01 | Fixed | `ImportStatus.tsx:143-146`: `retryBlocked` = pause, or `monthly_imports` only when `view.status === 'failed'`; the reason and `aria-describedby` follow the same rule. Tests: 20/20 + `partially_completed` enabled, 20/20 + `failed` disabled, pause blocks `partially_completed` |
+| CR-02 | Fixed | `ImportWizard.tsx:105-107` uses `allowance.limits` (absolute limits only before load) for pre-checks, the vault picker and the summary; `errorMessage` maps 400 `too_many_files`/`too_many_pages` (`params.max`) and 409 `import_files`/`import_pages` (`details.max`); `errors.issue.too_many_pages` and `imports` reason texts no longer say 30 (FR/EN). The 409 `import_pages` for vault totals stays and is now written into spec CL-12 (SC-m1). Tests: configured 3 files / 5 pages |
+| CR-03 | Fixed | `manifest.ts:104-106` holds literals (`params`, fingerprint `64a836f4…bb2d`) and no longer imports `AI_PROCESSOR`. `manifest.test.ts` and `validate.test.ts:191-199` compare the literal with `processorFingerprint(AI_PROCESSOR)` and with the hex, so a code change without a new seq now fails. The tautological test is removed |
+| CR-04 | Fixed | `write.ts:142-143`: the token is `sha256(auditId | fromVersion)`; the command is built once, so retries inside one request resend the same token and a new request gets a new one. `IdempotentParameterMismatchException` maps to 503 (`:186-188`). Tests cover both |
+| CR-05 | Fixed | `read.ts` exposes `deployModelSettings`; `validate.ts:122-134` prunes and compares against `deployModelSettings[id] ?? global defaults`, the same source `resolveAiConfig` merges. Test with a deploy per-model default: sending it is `no_changes`, and setting the global defaults is kept as a change |
+| CR-06 | Fixed | `FeedbackDetail.tsx:303`: `showPage && item.status === 'open' && canViewPage`. The test resolves through a 409 whose current item is `resolved` and asserts that the image and the URL are gone from the DOM |
+| CR-07 | Fixed | `api/admin.ts`: `useAdminMe(): UseQueryResult<AdminMe>` (`z.infer<typeof AdminMeSchema>`); the cast in `AdminGuard.tsx` is removed |
+| CR-08 | Fixed | `ReportProblemDialog.tsx` and `FeedbackDialog.tsx`: the key is renewed when the body signature differs from the last attempt and kept for a plain resend; reset on success. Tested |
+| CR-09 | Fixed | `feedback/common.ts:40-52` `logAuditWriteFailed` (event, action, correlationId, errorName); used by `guarded(…, action)` on the 5 feedback routes and by the PUT config 503. `log-hygiene.test.ts` and `admin/ai-config.test.ts` assert the line and that no reason text leaks. See I-6 |
+| CR-10 | Fixed | `read.ts:205-216`: logged once per container and `(version, activeModelId)`; the memo is cleared by `resetAiConfigCache`. Tested (1 line for 2 reads, a second line for a new version) |
+| CR-11 | Fixed | `pipeline.test.ts:30`: `describe(…, { timeout: 60_000 })` |
+
+No regression found in the touched code: the feedback route bodies changed only by the extra `action` argument (whitespace-insensitive diff); `settingsFor` and the pins are unchanged; the 15 slice-004 screenshots rewritten by 43dc48f are restored from `origin/main` (SC-m5).
+
+## Playwright specs (T031)
+
+- They cover the slice's user-facing rules: allowance remaining / exhausted / paused with and without a date, 409 mapping on create, dashboard and entry points, DISC-2 seq 2 "updated notice" with the region, the "Imported with AI" label, the feedback entry (2,500 characters refused, idempotency key sent, 429 keeps the text, offline), the report dialog (box off by default, `importRef` and `allowPage`, review untouched), the AI config page (admin only, unapproved model disabled, `If-Match` `"v3"`, out-of-bounds focus, `noChanges`, conflict dialog loads the colleague's values), the inbox and detail by role (support, admin without support, rules editor), the page refusals in words, the page view with zoom, plain-text rendering, resolve with confirmation, and keyboard-only paths.
+- The assertions check behaviour: request bodies and headers captured by the mock, "nothing sent" checks (`writes`/`puts` empty), focus targets, `aria-disabled` with accessible descriptions. No `waitForTimeout`, `test.only` or storage access in the 4 specs.
+- The page view asserts that the presigned address is neither in the page URL nor in the DOM text (`backoffice-feedback.spec.ts:128-129`).
+- `e2e-full-run.md` records 4 projects with the new 57 tests green after spec fixes; the remaining failures are documented load flakes unrelated to 008, and `auth.spec.ts:128` is fixed in this commit.
+
+## Remaining notes (info, no action required for T037)
+
+| Id | File:line | Owner | Note |
+|---|---|---|---|
+| I-6 | `services/api/src/feedback/common.ts:40-52` (used at `:66-69` and `admin/ai-config.ts:267`) | backend-developer (optional) | The `AuditWriteFailed` event is written for every 503 of these routes, also when the cause is not the audit table (a persistent `TransactionConflict`, an S3 `HeadObject` 5xx). `errorName` tells them apart, but a Logs Insights query on the event name over-counts audit outages. Optional: name it `StaffRouteUnavailable` with `cause: 'audit' | 'other'`, or log `AuditWriteFailed` only when `err instanceof AuditWriteError` |
+| I-7 | `tests/e2e/backoffice-feedback.spec.ts:121` | test-writer (optional) | `getByText(/2026/).first()` is a weak check of the permission end date; asserting the formatted `permission.active` text with the seeded date would pin it. The e2e specs do not repeat the CR-01 (retry of `partially_completed` with the quota exhausted) and CR-02 (configured limits in the wizard) cases; the unit tests cover them, so this is optional |
+
+Iteration-1 I-1 to I-5 stand as written.
