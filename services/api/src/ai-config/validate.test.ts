@@ -162,6 +162,32 @@ describe('validateAiConfigUpdate', () => {
     ).toBe('unrecognized_keys');
   });
 
+  it('[FR-196] R-01: sending the default settings of every model equals sending none (no_changes)', () => {
+    const d = { maxOutputTokens: 2000, temperature: 0, timeoutSeconds: 60 };
+    const issues = issuesOf(() =>
+      validateAiConfigUpdate(
+        body({ modelSettings: { [NOVA_LITE]: d, [NOVA_2]: d, [HAIKU]: d } }),
+        defaults(),
+      ),
+    );
+    expect(issues).toEqual([{ path: ['body'], code: 'no_changes' }]);
+  });
+
+  it('[FR-196] R-01: a real settings change lists modelSettings and stores only non-default entries', () => {
+    const d = { maxOutputTokens: 2000, temperature: 0, timeoutSeconds: 60 };
+    const out = validateAiConfigUpdate(
+      body({
+        modelSettings: {
+          [NOVA_LITE]: d,
+          [NOVA_2]: { ...d, maxOutputTokens: 3000 },
+        },
+      }),
+      defaults(),
+    );
+    expect(out.changed).toEqual(['modelSettings']);
+    expect(Object.keys(out.document.modelSettings)).toEqual([NOVA_2]);
+  });
+
   it('[FR-199] a model switch never changes the disc2 seq', () => {
     const now = new Date('2026-12-28T10:00:00Z');
     const before = currentVersion('disc2', now)?.seq;

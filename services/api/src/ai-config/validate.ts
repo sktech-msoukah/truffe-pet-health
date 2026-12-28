@@ -2,6 +2,7 @@
 // Bounds come from the shared schema (with the deploy cap maximum); this module adds the approval rule, the allowed
 // model ids and `no_changes`. Issues are `{ path, code, params? }` (contract `ValidationIssue`); values never appear.
 import {
+  AI_CONFIG_DEFAULT_MODEL_SETTINGS,
   AI_CONFIG_EDITABLE_KEYS,
   AI_CONFIG_WIRE_KEYS,
   microToUsd,
@@ -116,7 +117,23 @@ export function validateAiConfigUpdate(
 
   const document = aiConfigUpdateToDocument(update);
   document.modelSettings = normaliseSettings(document.modelSettings);
-  const changed = changedKeys(current.document, document);
+  // R-01: model settings are compared by effective value, so sending the defaults equals sending nothing. The stored
+  // map stays minimal (entries equal to the defaults are dropped).
+  const isDefault = (s: ModelSettings): boolean =>
+    stableStringify(s) === stableStringify(AI_CONFIG_DEFAULT_MODEL_SETTINGS);
+  document.modelSettings = Object.fromEntries(
+    Object.entries(document.modelSettings).filter(([, s]) => !isDefault(s)),
+  );
+  const effective = (doc: AiConfigDocument): AiConfigDocument => ({
+    ...doc,
+    modelSettings: Object.fromEntries(
+      [...allowed].map((id) => [
+        id,
+        doc.modelSettings[id] ?? { ...AI_CONFIG_DEFAULT_MODEL_SETTINGS },
+      ]),
+    ),
+  });
+  const changed = changedKeys(effective(current.document), effective(document));
   if (changed.length === 0) throw issuesError([{ path: ['body'], code: 'no_changes' }]);
   return { document, reason: update.reason, changed };
 }

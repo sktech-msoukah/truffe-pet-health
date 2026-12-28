@@ -23,7 +23,14 @@
 .admin-ai__radio {
   inline-size: 1.5rem;
   block-size: 1.5rem;
-  margin: 0.5rem;
+  margin: calc((var(--target-min) - 1.5rem) / 2);
+}
+
+/* Back link of the detail: a 44 px target (NFR-022). */
+.admin-fb__back {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--target-min);
 }
 
 .admin-ai__note,

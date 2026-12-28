@@ -151,7 +151,9 @@ export function FeedbackDetail({ roles }: { roles: readonly StaffRole[] }): Reac
 
   const back = (
     <p>
-      <Link to="/admin/feedback">{t('feedback:detail.back')}</Link>
+      <Link to="/admin/feedback" className="admin-fb__back">
+        {t('feedback:detail.back')}
+      </Link>
     </p>
   );
   if (detail.isPending) {

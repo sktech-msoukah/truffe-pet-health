@@ -71,13 +71,17 @@ export function countCodePoints(value: string): number {
 }
 
 /**
- * Normalises feedback text: CRLF and CR become LF, control characters other than LF and TAB are removed (NUL
- * included), then the text is trimmed. Length rules apply to the result (code points, not UTF-16 units).
+ * Normalises user free text: CRLF and CR become LF, control characters other than LF and TAB are removed (NUL
+ * included), lone surrogates become U+FFFD (well-formed string), every format character (`\p{Cf}`: bidi overrides and
+ * isolates, zero-width space, BOM...) is removed except ZWJ (U+200D, needed by emoji sequences), then the text is
+ * trimmed. Length rules apply to the result (code points, not UTF-16 units).
  */
 export function sanitiseFeedbackText(value: string): string {
   return value
     .replace(/\r\n?/g, '\n')
     .replace(/[\p{Cc}]/gu, (c) => (c === '\n' || c === '\t' ? c : ''))
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+    .replace(/\p{Cf}/gu, (c) => (c === '\u200D' ? c : ''))
     .trim();
 }
 

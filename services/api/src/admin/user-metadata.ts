@@ -3,7 +3,7 @@
 // `GetItem`s on `PROFILE`, `COUNTERS`, `ACTIVITY`, `CONFIG#ai` and, once the profile gave the owner's time zone,
 // `QUOTA#<month>` (the month in the owner's zone, like the 007 counter, CL-28). The limit comes from the 008 runtime
 // configuration resolver (strongly consistent, never cached). The Lambda role is limited to the
-// partitions USER#*, DELETION#*, RATE#*, CONFIG#*, SYS#* with no index access (IAM LeadingKeys), so nothing here
+// partitions USER#*, DELETION#*, RATE#*, CONFIG#*, AISPEND#* with no index access (IAM LeadingKeys), so nothing here
 // queries an index or reads another sort key (`user-metadata.test.ts` asserts the exact keys). The output goes through
 // the strict `UserMetadataSchema`: no display name, pet, document or email address is ever part of it.
 import {

@@ -1279,6 +1279,7 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('openapi 007 routes vs router, CDK route table and PUBLIC_ROUTES [NFR-032] [NFR-010]', () => {
+  const ALLOWANCE_008 = 'GET /v1/me/import-allowance';
   const key = (r: { method: unknown; path: string }): string => `${String(r.method)} ${r.path}`;
   const mutating = [
     'PATCH /v1/imports/{importId}',
@@ -1299,12 +1300,18 @@ describe('openapi 007 routes vs router, CDK route table and PUBLIC_ROUTES [NFR-0
   });
 
   it('[NFR-032] the api-imports router serves exactly the 14 routes of the contract', () => {
-    expect(importRoutes.map(key).sort()).toEqual(contractOps);
-    expect(new Set(importRoutes.map(key)).size).toBe(14);
+    // `GET /v1/me/import-allowance` is the 008 read of the same Lambda (checked by openapi-008.test.ts).
+    const own = importRoutes.map(key).filter((k) => k !== ALLOWANCE_008);
+    expect(own.sort()).toEqual(contractOps);
+    expect(new Set(own).size).toBe(14);
   });
 
   it('[NFR-032] the CDK route table of api-imports equals the contract', () => {
-    expect(IMPORTS_ROUTES.map(key).sort()).toEqual(contractOps);
+    expect(
+      IMPORTS_ROUTES.map(key)
+        .filter((k) => k !== ALLOWANCE_008)
+        .sort(),
+    ).toEqual(contractOps);
   });
 
   it('[NFR-032] no 003 to 006 router serves a route of 007', async () => {

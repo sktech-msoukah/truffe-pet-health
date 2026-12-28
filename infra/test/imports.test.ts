@@ -122,8 +122,8 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       expect(apiFn.ReservedConcurrentExecutions).toBeUndefined();
     });
 
-    it('[NFR-009] [FR-123] all 14 import routes exist, each on the JWT authorizer, with the api-imports integration', () => {
-      expect(IMPORTS_ROUTES).toHaveLength(14);
+    it('[NFR-009] [FR-123] all 15 import routes exist (14 of 007 + GET /v1/me/import-allowance of 008), each on the JWT authorizer, with the api-imports integration', () => {
+      expect(IMPORTS_ROUTES).toHaveLength(15);
       const routes = entries(api, 'AWS::ApiGatewayV2::Route').map(([, r]) => props(r));
       for (const { method, path } of IMPORTS_ROUTES) {
         const found = routes.filter((r) => r.RouteKey === `${method} ${path}`);
@@ -163,6 +163,8 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
         'IMPORTS_MONTHLY_QUOTA',
         'AI_DEFAULT_MODEL_ID',
         'AI_CONFIG_VERSION',
+        'AI_DEFAULTS', // 008 T010: deploy defaults of CONFIG#ai
+        'AI_ALLOWED_MODELS', // 008: approval flags for the allowance and the admin view
         ...(envName === 'dev' ? ['EXTRACTOR_MODE_PARAMETER'] : []),
         'APP_ENV',
         'APP_VERSION',
@@ -296,6 +298,7 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
         'DOCUMENTS_BUCKET',
         'IMPORT_WORKER_FUNCTION_NAME',
         'AI_ALLOWED_MODELS',
+        'AI_DEFAULTS',
         'AI_SPEND_GUARD_MICRO_USD',
         'IMPORT_PAGE_CONCURRENCY',
         'WEB_BASE_URL',

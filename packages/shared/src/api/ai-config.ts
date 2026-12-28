@@ -14,6 +14,7 @@ import {
   type FileLimits,
   type ModelSettings,
 } from '../ai/config.ts';
+import { countCodePoints, sanitiseFeedbackText } from '../feedback/limits.ts';
 import { InstantSchema, LocalDateSchema } from './pets.ts';
 
 const B = AI_CONFIG_BOUNDS;
@@ -30,6 +31,29 @@ function spendCapUsdSchema(maxUsd?: number): z.ZodType<number> {
     }
   });
 }
+
+/** Staff reason: same normaliser as feedback text, 3 to 500 code points (`too_small` / `too_big`). */
+const ReasonSchema = z
+  .string()
+  .transform(sanitiseFeedbackText)
+  .pipe(
+    z.string().superRefine((v, ctx) => {
+      const n = countCodePoints(v);
+      if (n < B.reasonMin) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'too_small',
+          params: { code: 'too_small', minimum: B.reasonMin },
+        });
+      } else if (n > B.reasonMax) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'too_big',
+          params: { code: 'too_big', maximum: B.reasonMax },
+        });
+      }
+    }),
+  );
 
 export interface AiConfigUpdateOptions {
   /** Deploy `ai.spendCapMaxMicroUsd` in USD; above it the issue is `out_of_bounds { min, max }`. */
@@ -54,7 +78,7 @@ export function createAiConfigUpdateSchema(
     monthlyImportQuota: boundedInt(B.monthlyImportQuota.min, B.monthlyImportQuota.max),
     spendCapUsd: spendCapUsdSchema(options.spendCapMaxUsd),
     fileLimits: FileLimitsSchema,
-    reason: z.string().trim().min(B.reasonMin).max(B.reasonMax),
+    reason: ReasonSchema,
   });
 }
 

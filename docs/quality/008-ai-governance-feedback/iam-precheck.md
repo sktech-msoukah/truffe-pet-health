@@ -195,3 +195,7 @@ Sizes stay unchanged: dev 6,023 / 6,144 (121 left), prod 5,988 / 6,144 (156 left
 - `aws iam get-policy` / `get-policy-version` on the dev boundary: default version v5, which differs from the repo only in the Bedrock statements (section 8).
 - Size check: the boundaries are not modified (dev 6,023, prod 5,988 rendered characters).
 - No AWS write, no Bedrock call, no prod resource read.
+
+## 11. Post-synth reconciliation (T027)
+
+Done 2026-12-28: see [iam-reconciliation.md](iam-reconciliation.md). F-8 (a) to (f) all pass on the synthesized dev and prod assemblies; no `iam/*.json` change; `apply-iam.sh` not needed for 008.

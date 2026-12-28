@@ -57,6 +57,13 @@ API: `readAiRuntimeConfig({ consistent, cacheMs? }, deps?)` → `AiRuntimeConfig
 
 ## Open items for the review loop
 
-- **R-01 no_changes vs defaults**: the web PUT (T021) sends `modelSettings` for every listed model with the effective values. `changedKeys` compares stored documents; if `current.document.modelSettings` lacks a model (defaults), an unedited save may report `modelSettings` changed instead of `no_changes`. Reviewer: confirm; fix in validate.ts by comparing effective settings (`settingsFor`) or in the web by sending only edited/stored entries.
+- **R-01 (FIXED, validate.ts effective comparison)** no_changes vs defaults: the web PUT (T021) sends `modelSettings` for every listed model with the effective values. `changedKeys` compares stored documents; if `current.document.modelSettings` lacks a model (defaults), an unedited save may report `modelSettings` changed instead of `no_changes`. Reviewer: confirm; fix in validate.ts by comparing effective settings (`settingsFor`) or in the web by sending only edited/stored entries.
 - **R-02**: `useAdminMe` (apps/web/src/admin/api/admin.ts) is typed `{ roles }`; AdminGuard casts to `AdminMeSchema`. Type the hook properly.
 - **R-03**: page-URL response has no image dimensions; PageImage reserves a 1200x1600 frame (CLS acceptable?).
+
+## T035 security review (APPROVED) follow-ups
+
+- L-1 (infra, api-feedback writes on IMPORT#*) → T025 agent, in progress.
+- L-2 / L-3 (bidi and zero-width chars, lone surrogates in feedback text and config reason) → shared agent, in progress.
+- I-5 (503 from audit failure not logged) → optional, take with the code-review fixes.
+- I-2 (rate limiter fails open) → note for 011.

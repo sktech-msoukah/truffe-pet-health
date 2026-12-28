@@ -35,6 +35,19 @@ describe('[FR-211] feedback text rules (CL-17)', () => {
     const r = create('x\u0000y\nz');
     expect(r.success && r.data.text).toBe('xy\nz');
   });
+  it('[NFR-020] bidi overrides and isolates, ZWSP and BOM are removed; ZWJ emoji sequences are kept', () => {
+    expect(sanitiseFeedbackText('a\u202Eb\u2066c\u2069d\u200Be\uFEFFf')).toBe('abcdef');
+    const family = '👨\u200D👩\u200D👧';
+    expect(sanitiseFeedbackText(family)).toBe(family);
+    expect(countCodePoints(sanitiseFeedbackText(family))).toBe(5);
+  });
+  it('[NFR-020] lone surrogates become U+FFFD before counting; pairs are kept', () => {
+    expect(sanitiseFeedbackText('a\uD83Db')).toBe('a\uFFFDb');
+    expect(sanitiseFeedbackText('a\uDE00b')).toBe('a\uFFFDb');
+    expect(sanitiseFeedbackText('😀')).toBe('😀');
+    expect(create('\uD83D'.repeat(2000)).success).toBe(true);
+    expect(create('\uD83D'.repeat(2001)).success).toBe(false);
+  });
   it('[FR-211] counts code points, not UTF-16 units', () => {
     expect(countCodePoints('😀a')).toBe(2);
     expect(feedbackTextPreview('😀'.repeat(200))).toBe('😀'.repeat(120));

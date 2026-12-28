@@ -1,6 +1,6 @@
 # Runbook: AI document import (feature 007)
 
-Requirements: US-045, US-047, FR-123, FR-126, FR-133, NFR-003, NFR-008, NFR-012, NFR-016, NFR-017, NFR-026, NFR-027, NFR-031, NFR-034, CL-31, CL-32 (ADR-0019, ADR-0004). Executor: technical-writer (T040).
+Requirements: US-045, US-047, US-050, US-067, FR-123, FR-126, FR-133, FR-148, FR-149, FR-196 to FR-199, NFR-003, NFR-008, NFR-012, NFR-016, NFR-017, NFR-026, NFR-027, NFR-029, NFR-031, NFR-034, CL-31, CL-32 (ADR-0019, ADR-0004). Sections 6 and 10 were extended for feature 008 (task T036). Executor: technical-writer (T040, T036).
 
 This runbook covers the operator tasks for the import pipeline:
 
@@ -308,6 +308,8 @@ Prod quota writes need the owner's written approval. Record the import id (place
 
 - The active model is `ai.defaultModelId` in `infra/config/dev.ts` (dev) and `infra/config/prod.ts` (prod). The value must also be listed in `AI_ALLOWED_MODELS` in `infra/config/shared.ts`. A model that is not in the list has no IAM permission and is refused.
 - A model change is a deploy-config change (NFR-027). It needs no code change.
+- **Approval is a repository change, not a button (008, CL-10).** A model is offered in the back office only when `ai.allowedModels` lists it **and** it carries a `benchmark: { reportRef, passedOn }` record in the deploy config. The back office has no "approve" control. Adding the record is a reviewed pull request plus a deploy. `reportRef` is the repository path of the NFR-026 report. A `synthetic: true` record is accepted in dev only; the prod config validator refuses it.
+- **Activating** an approved model is a runtime admin action (section 6.5). The deploy default `ai.defaultModelId` stays active until someone saves the AI configuration once.
 - **Run the benchmark first** and keep the report with the change. A model must pass every gate in `tools/ai-benchmark/README.md` (NFR-026) before it is added to or activated in `ai.allowedModels`.
 - Each import pins its model at submit (`META.modelId`). A change affects new submits only. Imports in progress keep their model.
 - Haiku needs the one-time Anthropic first-use form first (section 8).
@@ -352,6 +354,74 @@ The harness refuses the real run unless `--confirm-cost` is set, the worst-case 
 ### 6.4 Roll back
 
 Put the previous `ai.defaultModelId` back in the same file, deploy the same way, and verify `META.modelId` on a new dev submit. Imports already pinned to the new model keep it.
+
+### 6.5 Change the active model, limits and spend cap in the back office (008)
+
+Only an admin (role `admin`, with MFA) can do this. Other staff get 404. Open **Admin > AI configuration**.
+
+1. Read the current state: the approved models table (price per 1M tokens, benchmark reference or "Not approved"), the month's spend gauge and the pause state.
+2. To switch the model, choose a model marked approved and select **Active**. A non-approved model cannot be selected (the API answers 400 `model_not_approved`, nothing is written).
+3. To change the quota, the spend cap (USD), the file limits or a model's settings, edit the fields. Bounds come from the deploy config (dev: cap maximum USD 0.20; prod: cap maximum USD 20, quota 20).
+4. Enter a **reason** (3 to 500 characters). Save. If the page shows a conflict, someone else saved first: reload and check the values before saving again.
+5. Verify: the change is in the history (last 20 entries) and the audit log has an `ai_config.updated` entry. The next import uses the new values (`META.modelId`, `META.modelSettings`, `META.limits`, `META.configVersion`). Imports already in progress keep their pinned values.
+
+Rules:
+
+- Saving with no change answers `no_changes`. Nothing is written.
+- Prod changes to the cap or quota need the owner's written approval (section 5.5 style: record the time, old and new values, and the reason).
+- Prod model switches still follow section 6.2 (benchmark report attached).
+- Roll back by saving the previous values with a reason. Do not edit DynamoDB by hand.
+
+### 6.6 Cap versus engineering guard
+
+These are two different limits and must not be confused:
+
+| Limit | Where | Effect |
+|---|---|---|
+| **Spend cap** (FR-149) | Back office, bounded by deploy keys `ai.spendCapDefaultMicroUsd` and `ai.spendCapMaxMicroUsd` | New imports are paused for all users when the month's spend reaches the cap. Imports already in progress complete. |
+| **Engineering guard** | Deploy config `ai.spendGuardMicroUsd` (worker) | Hard stop for pages above the limit (`ai_unavailable`, `guard = true`). Not shown to users as a cap. |
+
+The config validator requires `spendGuardMicroUsd ≥ 1.25 × spendCapMaxMicroUsd`, so an import that passed submit at the cap completes. Current values: dev cap default and maximum USD 0.20, guard USD 0.25; prod cap default USD 10, maximum USD 20, guard USD 25 (CD-3, pending owner confirmation). Raising the guard is a deploy change with owner approval (section 10.3). Raising the cap is a back-office action (section 6.5).
+
+### 6.7 Read the 008 events in Logs Insights (read-only)
+
+Both events are written as log messages. Use the function's log group (`api-imports` for submit, `import-worker` for the spend threshold).
+
+```bash
+# Spend threshold crossed (80 % or 100 % of the cap, once per month, written by import-worker)
+QID=$(aws logs start-query --profile <profile> --region eu-west-1 \
+  --log-group-name /aws/lambda/truffe-pet-health-dev-import-worker \
+  --start-time "$(date -u -d '-7 days' +%s)" --end-time "$(date -u +%s)" \
+  --query-string 'fields @timestamp, month, threshold, totalMicroUsd, capMicroUsd | filter message = "AiSpendThresholdCrossed" | sort @timestamp desc | limit 20' \
+  --query queryId --output text)
+aws logs get-query-results --profile <profile> --region eu-west-1 --query-id "$QID"
+
+# Active model removed from the approved list (submit fell back to the default model, written by api-imports)
+QID=$(aws logs start-query --profile <profile> --region eu-west-1 \
+  --log-group-name /aws/lambda/truffe-pet-health-dev-api-imports \
+  --start-time "$(date -u -d '-7 days' +%s)" --end-time "$(date -u +%s)" \
+  --query-string 'fields @timestamp, activeModelId, fallbackModelId, version | filter message = "AiConfigActiveModelInvalid" | sort @timestamp desc | limit 20' \
+  --query queryId --output text)
+aws logs get-query-results --profile <profile> --region eu-west-1 --query-id "$QID"
+```
+
+What to do:
+
+- `AiSpendThresholdCrossed` with `threshold: 80`: check the spend (section 10.1) and decide whether to raise the cap (section 6.5). With `threshold: 100`: imports are paused until the next UTC month or until the cap is raised.
+- `AiConfigActiveModelInvalid`: the saved active model is no longer in the deployed approved list. Imports fall back to `ai.defaultModelId`, and the admin page shows a warning. Fix it by choosing an approved model in the back office (section 6.5), or by restoring the model in the deploy config (section 6.3).
+
+Logs Insights queries are asynchronous (see section 2.2). Never paste the log content with user data into a ticket.
+
+### 6.8 Imports are paused
+
+Users see "AI import is paused until {date}" (or "AI import is paused" with no date). Manual entry keeps working for everyone.
+
+- **Cap reached** (spend ≥ cap): the pause ends by itself at the start of the next UTC month, or as soon as the cap is raised in the back office. No job or schedule is needed.
+- **Cap set to 0**: the admin paused AI on purpose. The banner has no date. It ends only when the admin sets a cap above 0.
+- **Imports already processing** complete normally. Failed imports stay failed while paused and users see the same banner on retry.
+- Do not raise the cap to clear a backlog without the cost check in section 10. In dev, the cap cannot go above the dev maximum (USD 0.20).
+
+Verify a pause with the allowance read in the back office (month spend against cap). Do not change `AISPEND#` items by hand.
 
 ## 7. Check that Bedrock model invocation logging is off
 
@@ -434,9 +504,20 @@ The guard stops Bedrock calls for the month once the spend reaches the limit. Pa
 | Environment | Limit | Source |
 |---|---|---|
 | dev | 250,000 micro-USD (USD 0.25) | `infra/config/dev.ts`, `spendGuardMicroUsd` |
-| prod | 10,000,000 micro-USD (USD 10) | `infra/config/prod.ts`, `spendGuardMicroUsd`. Pending owner confirmation before the first prod deploy (ruling R-22). |
+| prod | 25,000,000 micro-USD (USD 25) | `infra/config/prod.ts`, `spendGuardMicroUsd`. Raised from USD 10 by 008 CD-3 so it stays above 1.25 × the cap maximum (USD 20). Pending owner confirmation before the first prod deploy of 008. |
 
 Raising the limit is a config change and a deploy, with owner approval. Do not raise it to clear a backlog without a cost check.
+
+### 10.4 AI spend alarm and import failure alarm (CD-1, CD-2: off)
+
+Both alarms are **off** by default (no new custom metric or alarm without owner approval). The free substitutes are the threshold event (section 6.7) and the `ImportFinished` widget in Logs Insights.
+
+If the owner approves:
+
+- **CD-1** (spend at 80 % of the cap, NFR-029, about USD 0.40 per month per environment): add one metric filter on the message `AiSpendThresholdCrossed` in the observability stack, one alarm, and the existing alarm topic. Open a pull request, merge, and let the dev deploy run. Prod follows the owner-triggered prod deploy.
+- **CD-2** (import failure rate above 10 % over 1 hour, NFR-029, about USD 0.80 to 0.90 per month per environment): add two metric filters on `ImportFinished` by `outcome`, and one metric-math alarm over them. Same deploy path.
+
+Both changes are CDK code changes. This runbook does not switch them on. The owner records the decision and the date in the release notes.
 
 ## 11. Owner rules and prod deploys
 

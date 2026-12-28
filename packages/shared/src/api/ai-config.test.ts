@@ -70,6 +70,19 @@ describe('[FR-196] [FR-197] AiConfigUpdateSchema', () => {
     expect(AiConfigUpdateSchema.safeParse({ ...body(), reason: 'abc' }).success).toBe(true);
     expect(AiConfigUpdateSchema.safeParse({ ...body(), reason: undefined }).success).toBe(false);
   });
+  it('[NFR-020] reason is normalised and counted in code points', () => {
+    const r = AiConfigUpdateSchema.safeParse({ ...body(), reason: 'ab\u202Ec\u200B ' });
+    expect(r.success && r.data.reason).toBe('abc');
+    expect(AiConfigUpdateSchema.safeParse({ ...body(), reason: '😀'.repeat(500) }).success).toBe(
+      true,
+    );
+    expect(AiConfigUpdateSchema.safeParse({ ...body(), reason: '😀'.repeat(501) }).success).toBe(
+      false,
+    );
+    expect(AiConfigUpdateSchema.safeParse({ ...body(), reason: 'a\u202E\u200Bb' }).success).toBe(
+      false,
+    );
+  });
   it('[FR-199] processor and region keys are refused', () => {
     expect(AiConfigUpdateSchema.safeParse({ ...body(), processor: { region: 'us' } }).success).toBe(
       false,

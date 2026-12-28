@@ -609,6 +609,36 @@ function importEntries(): CrossAccountEntry[] {
 }
 
 /**
+ * 008 [NFR-010] [FR-211] [US-072]: user B reports an extraction problem naming user A's import and proposal. The
+ * body is valid for `FeedbackCreateSchema` and the key is valid, so the 404 can only come from the ownership check of
+ * the import (CL-18: "another user's import or proposal named in a report"), never from validation. `importId` and
+ * `proposalId` of user A come from `ACCEPTANCE_RESOURCE_IDS`.
+ */
+function feedbackEntries(): CrossAccountEntry[] {
+  return [
+    {
+      routeKey: 'POST /v1/feedback?importRef=foreign',
+      buildRequest: (o) => ({
+        method: 'POST',
+        path: '/v1/feedback',
+        body: {
+          category: 'extraction_problem',
+          text: 'Le numero de lot est A123B',
+          importRef: {
+            importId: o.resourceIds.importId,
+            proposalId: o.resourceIds.proposalId,
+            field: 'batch',
+            allowPage: true,
+          },
+        },
+        headers: { 'idempotency-key': 'cross-account-key-0017' },
+      }),
+      expectedStatus: 404,
+    },
+  ];
+}
+
+/**
  * 006 [NFR-010] [CL-17] [CL-23]: user B on B's OWN pet and record, naming a resource of user A. The ownership of the
  * pet and the record passes, so the answer comes from the reference check, and it must not reveal anything:
  * - `vetContactId` of user A's contact on a record create or patch: 400 with the issue `contact_not_found` on
@@ -789,6 +819,7 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
   ...documentEntries(),
   ...contactEntries(),
   ...importEntries(),
+  ...feedbackEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -886,6 +917,10 @@ export const selfOnlyRoutes: readonly string[] = [
   // (`POST /v1/imports` has two: foreign pet and foreign vault document); `listIsolationRegistry` checks that user B's
   // import list and dashboard `pendingImports` never show user A's imports.
   'GET /v1/imports',
+  // 008: the allowance reads the caller's own quota, pause and limits from the token `sub` (no path or query input).
+  // `POST /v1/feedback` creates under the token `sub`; its one foreign reference (an import of user A named in a
+  // report) is the entry `POST /v1/feedback?importRef=foreign` above.
+  'GET /v1/me/import-allowance',
 ];
 
 /**
@@ -906,4 +941,68 @@ export const nonStaffRoutes: readonly string[] = [
   'POST /v1/admin/users/{userId}/deletion',
   'PUT /v1/admin/users/{userId}/roles',
   'GET /v1/admin/audit',
+];
+
+/**
+ * Staff routes of slice 008 [FR-196] [FR-212] [NFR-013] (CL-11, CL-16, CL-20, CL-21): the 6 back-office operations.
+ * A caller without one of `roles` (a non-staff user, or a staff member with another role) gets 404, never 403. The
+ * roles are those of `x-staff-roles` in the 008 contract and of the route options (checked by openapi-008.test.ts).
+ * Path values are well-formed, so the 404 comes from the staff guard and not from validation.
+ */
+export interface StaffRouteEntry {
+  readonly routeKey: string;
+  readonly roles: readonly ('support' | 'rules-editor' | 'admin')[];
+  readonly buildRequest: (owner: OwnerIds) => CrossAccountRequest;
+}
+
+const feedbackItem = (o: OwnerIds): string =>
+  `/v1/admin/feedback/${o.ownerId}/${o.resourceIds.feedbackId ?? '0'.repeat(26)}`;
+
+export const staffRoutes008: readonly StaffRouteEntry[] = [
+  {
+    routeKey: 'GET /v1/admin/ai-config',
+    roles: ['admin'],
+    buildRequest: () => ({ method: 'GET', path: '/v1/admin/ai-config' }),
+  },
+  {
+    routeKey: 'PUT /v1/admin/ai-config',
+    roles: ['admin'],
+    buildRequest: () => ({
+      method: 'PUT',
+      path: '/v1/admin/ai-config',
+      headers: { 'if-match': '"v0"' },
+      body: {
+        activeModelId: 'eu.amazon.nova-2-lite-v1:0',
+        modelSettings: {},
+        monthlyImportQuota: 20,
+        spendCapUsd: 5,
+        fileLimits: { maxFiles: 10, maxPages: 30 },
+        reason: 'Cross-account staff check',
+      },
+    }),
+  },
+  {
+    routeKey: 'GET /v1/admin/feedback',
+    roles: ['support', 'admin', 'rules-editor'],
+    buildRequest: () => ({ method: 'GET', path: '/v1/admin/feedback' }),
+  },
+  {
+    routeKey: 'GET /v1/admin/feedback/{userId}/{feedbackId}',
+    roles: ['support', 'admin', 'rules-editor'],
+    buildRequest: (o) => ({ method: 'GET', path: feedbackItem(o) }),
+  },
+  {
+    routeKey: 'GET /v1/admin/feedback/{userId}/{feedbackId}/page',
+    roles: ['support'],
+    buildRequest: (o) => ({ method: 'GET', path: `${feedbackItem(o)}/page` }),
+  },
+  {
+    routeKey: 'POST /v1/admin/feedback/{userId}/{feedbackId}/resolve',
+    roles: ['support', 'admin'],
+    buildRequest: (o) => ({
+      method: 'POST',
+      path: `${feedbackItem(o)}/resolve`,
+      headers: { 'if-match': '"v1"' },
+    }),
+  },
 ];
