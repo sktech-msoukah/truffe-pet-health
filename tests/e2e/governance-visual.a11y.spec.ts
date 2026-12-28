@@ -25,7 +25,9 @@ const langsOf = (info: TestInfo): Lang[] => (isPhone(info) ? ['en', 'fr'] : ['en
 
 /** Interactive controls of `scope` that are smaller than 44 x 44 CSS px (a checkbox or radio counts with its label). */
 async function smallTargets(scope: Locator): Promise<string[]> {
-  return scope.evaluate((root) => {
+  return scope.evaluate(async (root) => {
+    // A dialog opens with a short scale-in (0.97 → 1): measure once it has finished, not mid-animation.
+    await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
     const out: string[] = [];
     const nodes = root.querySelectorAll<HTMLElement>(
       'button, a[href], select, textarea, input:not([type=hidden]), [role=button], [role=tab], summary',
