@@ -85,3 +85,9 @@ export { CheckToggle, type CheckToggleProps } from './CheckToggle.tsx';
 export { SplitView, type SplitViewPane, type SplitViewProps } from './SplitView.tsx';
 export { StepIndicator, type StepIndicatorProps, type StepItem } from './StepIndicator.tsx';
 export { CameraOrFileButtons, type CameraOrFileButtonsProps } from './CameraOrFileButtons.tsx';
+export {
+  TextAreaWithCounter,
+  codePointLength,
+  type TextAreaWithCounterProps,
+} from './TextAreaWithCounter.tsx';
+export { UsageGauge, type UsageGaugeProps } from './UsageGauge.tsx';

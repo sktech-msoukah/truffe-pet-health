@@ -432,5 +432,25 @@
     "errorTitle": "Saisissez un titre (120 caractères au plus).",
     "errorDate": "Saisissez une date valide.",
     "errorLead": "Saisissez jusqu’à {max, number} nombres entiers de jours, séparés par des virgules."
+  },
+  "allowance": {
+    "label": "Imports restants",
+    "loading": "Vérification de vos imports…",
+    "loadFailed": "Impossible de vérifier vos imports restants. Vous pouvez tout de même essayer de lancer un import.",
+    "remaining": "{count, plural, one {# import restant ce mois-ci} other {# imports restants ce mois-ci}}",
+    "exhausted": "Vous avez utilisé vos {max, number} imports de ce mois-ci. Les imports sont réinitialisés le {date}. Vous pouvez toujours saisir les entrées manuellement.",
+    "pausedUntil": "L’import par IA est en pause jusqu’au {date}. Vous pouvez toujours saisir les entrées manuellement.",
+    "paused": "L’import par IA est en pause. Vous pouvez toujours saisir les entrées manuellement.",
+    "manualEntry": "Saisir une entrée manuellement",
+    "icon": "Information"
+  },
+  "disabledReason": {
+    "exhausted": "Plus d’import disponible ce mois-ci. Les imports sont réinitialisés le {date}.",
+    "pausedUntil": "L’import par IA est en pause jusqu’au {date}.",
+    "paused": "L’import par IA est en pause."
+  },
+  "report": {
+    "action": "Signaler un problème",
+    "actionFor": "Signaler un problème sur {field}"
   }
 }

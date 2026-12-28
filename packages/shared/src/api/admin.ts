@@ -15,7 +15,16 @@ export const StaffReasonSchema = z
   .min(ACCOUNT_CONSTANTS.reasonMin)
   .max(ACCOUNT_CONSTANTS.reasonMax);
 
-export const AdminMeSchema = z.strictObject({ roles: z.array(StaffRoleSchema).min(1) });
+/** `capabilities` (008): what the caller's roles open in the back office; absent on older responses. */
+export const AdminCapabilitiesSchema = z.strictObject({
+  aiConfig: z.boolean().optional(),
+  feedbackInbox: z.boolean().optional(),
+});
+
+export const AdminMeSchema = z.strictObject({
+  roles: z.array(StaffRoleSchema).min(1),
+  capabilities: AdminCapabilitiesSchema.optional(),
+});
 
 export const UserSearchRequestSchema = z.strictObject({
   email: z.string().trim().toLowerCase().pipe(z.email().max(254)),

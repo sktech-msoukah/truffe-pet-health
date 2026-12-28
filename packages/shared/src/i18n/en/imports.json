@@ -432,5 +432,25 @@
     "errorTitle": "Enter a title (120 characters at most).",
     "errorDate": "Enter a valid date.",
     "errorLead": "Enter up to {max, number} whole numbers of days, separated by commas."
+  },
+  "allowance": {
+    "label": "Import allowance",
+    "loading": "Checking your imports…",
+    "loadFailed": "Your remaining imports could not be checked. You can still try to start an import.",
+    "remaining": "{count, plural, one {# import left this month} other {# imports left this month}}",
+    "exhausted": "You have used your {max, number} imports this month. Imports reset on {date}. You can still enter records manually.",
+    "pausedUntil": "AI import is paused until {date}. You can still enter records manually.",
+    "paused": "AI import is paused. You can still enter records manually.",
+    "manualEntry": "Enter a record manually",
+    "icon": "Information"
+  },
+  "disabledReason": {
+    "exhausted": "No imports left this month. Imports reset on {date}.",
+    "pausedUntil": "AI import is paused until {date}.",
+    "paused": "AI import is paused."
+  },
+  "report": {
+    "action": "Report a problem",
+    "actionFor": "Report a problem with {field}"
   }
 }

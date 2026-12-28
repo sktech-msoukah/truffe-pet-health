@@ -54,6 +54,7 @@ describe('i18n catalogues', () => {
       'documents',
       'contacts',
       'imports',
+      'feedback',
     ]);
     expect(resources.fr.common.skipLink).toBe('Aller au contenu principal');
     expect(resources.en.common.skipLink).toBe('Skip to main content');

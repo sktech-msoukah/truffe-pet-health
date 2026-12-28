@@ -316,7 +316,7 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       ];
       expect(Object.keys(e).sort()).toEqual([...expected].sort());
       expect(e.IMPORT_WORKER_FUNCTION_NAME).toBe(`${prefix}-import-worker`);
-      expect(e.AI_SPEND_GUARD_MICRO_USD).toBe(envName === 'prod' ? '10000000' : '250000');
+      expect(e.AI_SPEND_GUARD_MICRO_USD).toBe(envName === 'prod' ? '25000000' : '250000');
       expect(e.IMPORT_PAGE_CONCURRENCY).toBe(envName === 'prod' ? '3' : '2');
       expect(e.AI_ALLOWED_MODELS).toBe(allowedModelsEnv(config.ai));
       expect(JSON.parse(e.AI_ALLOWED_MODELS ?? '[]')).toEqual(config.ai.allowedModels);
@@ -764,12 +764,15 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
 describe('007 deploy config (ai, imports)', () => {
   const base = devConfig;
 
-  it('[CD-1] [CD-3] dev: Nova Lite default, spend guard 250,000 micro-USD; prod 10,000,000', () => {
+  it('[CD-1] [CD-3] dev: Nova Lite default, spend guard 250,000 micro-USD; prod 25,000,000 (CD-3)', () => {
     expect(devConfig.ai.defaultModelId).toBe('eu.amazon.nova-lite-v1:0');
     expect(devConfig.ai.spendGuardMicroUsd).toBe(250_000);
     expect(prodConfig.ai.defaultModelId).toBe('eu.amazon.nova-lite-v1:0');
-    expect(prodConfig.ai.spendGuardMicroUsd).toBe(10_000_000);
-    expect(devConfig.ai.allowedModels).toEqual(prodConfig.ai.allowedModels);
+    expect(prodConfig.ai.spendGuardMicroUsd).toBe(25_000_000);
+    // same models and prices; only the dev synthetic benchmark records differ (008 CL-10)
+    const strip = (l: typeof devConfig.ai.allowedModels) =>
+      l.map(({ benchmark: _b, ...rest }) => rest);
+    expect(strip(devConfig.ai.allowedModels)).toEqual(strip(prodConfig.ai.allowedModels));
     expect(devConfig.ai.allowedModels).toHaveLength(3);
   });
 

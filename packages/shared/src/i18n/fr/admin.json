@@ -5,7 +5,9 @@
     "users": "Utilisateurs",
     "auditLog": "Journal d’audit",
     "roles": "Rôles",
-    "rules": "Règles"
+    "rules": "Règles",
+    "aiConfig": "Configuration de l’IA",
+    "feedback": "Retours"
   },
   "mfa": {
     "required": "L’authentification à deux facteurs est obligatoire pour l’espace d’administration.",
@@ -138,7 +140,11 @@
       "support_account_deletion": "Suppression du compte",
       "admin_role_granted": "Rôle attribué",
       "admin_role_removed": "Rôle retiré",
-      "admin_audit_viewed": "Journal d’audit consulté"
+      "admin_audit_viewed": "Journal d’audit consulté",
+      "ai_config_updated": "Configuration de l’IA modifiée",
+      "feedback_viewed": "Retour consulté",
+      "feedback_page_viewed": "Page d’un retour consultée",
+      "feedback_resolved": "Retour résolu"
     }
   },
   "states": {
@@ -149,5 +155,92 @@
   "rules": {
     "title": "Règles",
     "empty": "Aucune gestion de règles disponible pour le moment."
+  },
+  "aiConfig": {
+    "title": "Configuration de l’IA",
+    "intro": "Choisissez le modèle d’IA actif et réglez les limites d’import. Les changements s’appliquent au prochain import ; les imports déjà lancés gardent leurs réglages.",
+    "loading": "Chargement…",
+    "error": "Impossible de charger la configuration de l’IA. Réessayez.",
+    "retry": "Réessayer",
+    "models": {
+      "title": "Modèles",
+      "caption": "Modèles autorisés et leur approbation par benchmark",
+      "columns": {
+        "active": "Actif",
+        "label": "Modèle",
+        "id": "Identifiant",
+        "priceInput": "Prix d’entrée par million de jetons",
+        "priceOutput": "Prix de sortie par million de jetons",
+        "benchmark": "Benchmark"
+      },
+      "activeLabel": "Activer {model}",
+      "notApproved": "Non approuvé",
+      "notBenchmarked": "Pas encore évalué",
+      "benchmark": "{reportRef}, réussi le {date}",
+      "synthetic": "Enregistrement synthétique (développement uniquement)",
+      "approvalNote": "Un modèle est approuvé par une modification relue du dépôt et un déploiement, pas depuis cette page."
+    },
+    "settings": {
+      "title": "Réglages de {model}",
+      "maxOutputTokens": "Jetons de sortie maximum",
+      "temperature": "Température",
+      "timeoutSeconds": "Délai par appel (secondes)",
+      "bounds": "Entre {min, number} et {max, number}"
+    },
+    "limits": {
+      "title": "Limites",
+      "monthlyImportQuota": "Imports par utilisateur et par mois",
+      "spendCapUsd": "Plafond de dépense mensuel (USD)",
+      "spendCapHint": "0 met l’import par IA en pause pour tous. Maximum {max}.",
+      "maxFiles": "Fichiers par import",
+      "maxPages": "Pages par import",
+      "bounds": "Entre {min, number} et {max, number}"
+    },
+    "spend": {
+      "title": "Dépense du mois",
+      "gauge": "Dépense du mois",
+      "summary": "{spent} sur {cap} ({percent, number, percent})",
+      "warning": "La dépense mensuelle a atteint 80 % du plafond.",
+      "paused": "L’import par IA est en pause pour tous : le plafond est atteint.",
+      "pausedNoDate": "L’import par IA est en pause pour tous : le plafond est à 0.",
+      "running": "L’import par IA est en service."
+    },
+    "reason": {
+      "label": "Motif (obligatoire)",
+      "hint": "De 3 à 500 caractères. Ce texte est enregistré dans le journal d’audit.",
+      "required": "Un motif est obligatoire"
+    },
+    "save": "Enregistrer les modifications",
+    "saving": "Enregistrement…",
+    "saved": "Configuration de l’IA enregistrée.",
+    "saveFailed": "Impossible d’enregistrer la configuration de l’IA. Réessayez.",
+    "noChanges": "Aucune modification à enregistrer.",
+    "conflict": {
+      "title": "La configuration a changé",
+      "body": "Un autre administrateur a enregistré une version plus récente. Relisez les valeurs actuelles avant d’enregistrer à nouveau.",
+      "reload": "Charger la configuration actuelle"
+    },
+    "history": {
+      "title": "Dernières modifications",
+      "caption": "Les 20 dernières modifications, les plus récentes en premier",
+      "empty": "Aucune modification enregistrée pour le moment.",
+      "columns": {
+        "date": "Date",
+        "admin": "Administrateur",
+        "changed": "Réglages modifiés",
+        "reason": "Motif"
+      },
+      "keys": {
+        "activeModelId": "Modèle actif",
+        "modelSettings": "Réglages du modèle",
+        "monthlyImportQuota": "Quota d’imports",
+        "spendCap": "Plafond de dépense",
+        "fileLimits": "Limites de fichiers"
+      }
+    },
+    "warnings": {
+      "activeModelInvalid": "Le modèle actif ne figure plus dans la liste des modèles autorisés. Les nouveaux imports utilisent le modèle par défaut.",
+      "defaultModel": "Le modèle par défaut est actif et n’a pas encore d’enregistrement de benchmark."
+    }
   }
 }

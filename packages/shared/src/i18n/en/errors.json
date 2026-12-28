@@ -72,7 +72,12 @@
     "unknown_field": "This field does not exist.",
     "unknown_group": "This group does not exist.",
     "invalid_assignment": "This pet cannot be chosen for this group.",
-    "invalid_resolution": "This choice is not possible here."
+    "invalid_resolution": "This choice is not possible here.",
+    "out_of_bounds": "This value is outside the allowed bounds.",
+    "model_not_approved": "This model is not approved and cannot be activated.",
+    "unknown_model": "This model is not in the list of allowed models.",
+    "too_big": "The limit is {maximum, number} characters.",
+    "reason_required": "A reason is required"
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
@@ -132,7 +137,12 @@
     "importConfirmed": "This import is already confirmed.",
     "importNotRetryable": "This import cannot be retried.",
     "reviewIncomplete": "Decide every proposal before confirming.",
-    "alreadyDecided": "This proposal was already decided."
+    "alreadyDecided": "This proposal was already decided.",
+    "noPagePermission": "No page permission was given for this report.",
+    "pagePermissionEnded": "Page permission ended.",
+    "pageUnavailable": "The page is no longer available.",
+    "aiSpendCap": "AI import is paused.",
+    "importNotReadyForReport": "This import can no longer be reported on."
   },
   "limit": {
     "storageQuota": "Not enough storage: {used} used of {quota}, {requested} to add.",
@@ -140,7 +150,8 @@
     "linksPerDocument": "This document is already linked to {max, number} entries.",
     "contacts": "You have reached the maximum number of contacts ({max, number}).",
     "monthlyImports": "You have reached your monthly import limit ({max, number}).",
-    "activePets": "You have reached the maximum number of active pets ({max, number})."
+    "activePets": "You have reached the maximum number of active pets ({max, number}).",
+    "aiSpendCap": "AI import is paused. You can still enter records manually."
   },
   "acknowledgementRequired": "Read and acknowledge the AI notice before importing."
 }

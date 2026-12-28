@@ -45,7 +45,10 @@ export const prodConfig: EnvConfig = {
     eeaRegions: AI_EEA_REGIONS,
     allowedModels: AI_ALLOWED_MODELS,
     defaultModelId: 'eu.amazon.nova-lite-v1:0',
-    spendGuardMicroUsd: 10_000_000,
+    // CD-3: raised from 10,000,000 so the guard stays >= 1.25 x the cap maximum (owner confirms before the first prod deploy).
+    spendGuardMicroUsd: 25_000_000,
+    spendCapDefaultMicroUsd: 10_000_000,
+    spendCapMaxMicroUsd: 20_000_000,
   },
   imports: {
     // No extractor-mode parameter in prod: the extractor is forced to amazon-bedrock (D17).

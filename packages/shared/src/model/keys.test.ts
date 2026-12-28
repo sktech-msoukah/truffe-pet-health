@@ -537,9 +537,9 @@ describe('[PFR-021] builders produce the formats of data-model section 4', () =>
       'RUN#2026.0002#2027-03-01T10:00:00Z',
     );
     expect(keys.aiConfig()).toEqual({ PK: 'CONFIG#ai', SK: 'CURRENT' });
-    expect(keys.aiConfigHistory('2026-11-28T08:00:00Z')).toEqual({
+    expect(keys.aiConfigHistory('2026-11-28T08:00:00Z', 5)).toEqual({
       PK: 'CONFIG#ai',
-      SK: 'HIST#2026-11-28T08:00:00Z',
+      SK: 'HIST#2026-11-28T08:00:00Z#000005',
     });
     expect(keys.appConfig()).toEqual({ PK: 'CONFIG#app', SK: 'CURRENT' });
     expect(keys.aiSpend('2026-11')).toEqual({ PK: 'AISPEND#2026-11', SK: 'TOTAL' });
@@ -614,9 +614,9 @@ describe('[PFR-021] secondary index key builders', () => {
       GSI2PK: 'TRIPMONTH#2027-07',
       GSI2SK: `2027-07-05T08:00:00Z#${SUB}#t1`,
     });
-    expect(gsi2.feedback('open', '2026-11-28T08:00:00Z', SUB, 'f1')).toEqual({
+    expect(gsi2.feedback('open', '2026-11-28T08:00:00Z', 'rule_error', SUB, 'f1')).toEqual({
       GSI2PK: 'FEEDBACK#open',
-      GSI2SK: `2026-11-28T08:00:00Z#${SUB}#f1`,
+      GSI2SK: `2026-11-28T08:00:00Z#rule_error#${SUB}#f1`,
     });
     expect(gsi2.importExpiry('2026-12-21', 'imp1')).toEqual({
       GSI2PK: 'IMPEXP#2026-12-21',
@@ -941,5 +941,29 @@ describe('[FR-123] [FR-134] 007 import keys, TTL and registry', () => {
     for (const t of ['ImportFile', 'ImportPageResult', 'ExtractionProposal'] as const) {
       expect(DATA_REGISTRY[t].exported).toBe(false);
     }
+  });
+});
+
+describe('[FR-196] [FR-198] [FR-212] 008 keys', () => {
+  it('[FR-198] aiConfigHistory sorts by time then version and cannot collide in a millisecond', () => {
+    const a = keys.aiConfigHistory('2026-12-28T10:00:00.000Z', 5);
+    const b = keys.aiConfigHistory('2026-12-28T10:00:00.000Z', 6);
+    expect(a).toEqual({ PK: 'CONFIG#ai', SK: 'HIST#2026-12-28T10:00:00.000Z#000005' });
+    expect(a.SK < b.SK).toBe(true);
+    expect(
+      keys.aiConfigHistory('2026-12-28T10:00:00.000Z', 1000000 - 1).SK.endsWith('#999999'),
+    ).toBe(true);
+    expect(() => keys.aiConfigHistory('2026-12-28T10:00:00.000Z', -1)).toThrow();
+    expect(a.SK > 'CURRENT').toBe(true);
+  });
+  it('[FR-198] ttl.aiConfigHistory is 1 year; feedbackAfterResolution is reused (365 d)', () => {
+    expect(ttl.aiConfigHistory).toBe(365 * 86_400);
+    expect(ttl.feedbackAfterResolution).toBe(365 * 86_400);
+  });
+});
+
+describe('[FR-211] feedback id scope', () => {
+  it('[FR-211] ID_SCOPES carries the feedback scope', () => {
+    expect(ID_SCOPES.feedback).toBe('feedback');
   });
 });

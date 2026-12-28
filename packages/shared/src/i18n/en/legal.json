@@ -64,5 +64,8 @@
     "cancel": "Cancel",
     "failed": "Your acknowledgement could not be recorded. Try again."
   },
-  "disc3": "I confirm I have checked this information against my original documents."
+  "disc3": "I confirm I have checked this information against my original documents.",
+  "regions": {
+    "eu": "the European Union"
+  }
 }

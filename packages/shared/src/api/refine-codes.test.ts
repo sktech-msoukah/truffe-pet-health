@@ -490,3 +490,45 @@ describe('[FR-123] [FR-138] [FR-143] 007 import issue codes reach the wire (D19)
       expect(allowed.has(x[1]!), x[1]).toBe(true);
   });
 });
+
+// 008: every custom refine of ai/config.ts, api/ai-config.ts and api/feedback.ts carries `params.code`, and each code is a
+// contract ValidationIssue code.
+import { AiConfigDocumentSchema } from '../ai/config.ts';
+import { AiConfigUpdateSchema } from './ai-config.ts';
+import { FeedbackCreateSchema } from './feedback.ts';
+import { GOVERNANCE_ISSUE_CODES } from './errors.ts';
+
+describe('[FR-197] [FR-211] 008 refine codes', () => {
+  const doc = {
+    activeModelId: 'eu.amazon.nova-2-lite-v1:0',
+    modelSettings: {},
+    monthlyImportQuota: 0,
+    spendCapMicroUsd: 5,
+    fileLimits: { maxFiles: 11, maxPages: 31 },
+  };
+  it('[FR-197] out_of_bounds is a contract code on every bounded field', () => {
+    const r = AiConfigDocumentSchema.safeParse(doc);
+    const wired = r.error!.issues.map(wire);
+    expect(wired).toEqual(['out_of_bounds', 'out_of_bounds', 'out_of_bounds', 'out_of_bounds']);
+    expect(GOVERNANCE_ISSUE_CODES).toContain('out_of_bounds');
+  });
+  it('[FR-197] update body: no `custom` code reaches the wire', () => {
+    const r = AiConfigUpdateSchema.safeParse({ ...doc, spendCapUsd: 0.015, reason: 'abc' });
+    expect(r.error!.issues.map(wire)).not.toContain('custom');
+  });
+  it('[FR-211] feedback text too_big and too_small keep their Zod code names', () => {
+    const big = FeedbackCreateSchema.safeParse({ category: 'bug', text: 'a'.repeat(2001) });
+    expect(big.error!.issues.map(wire)).toEqual(['too_big']);
+    const small = FeedbackCreateSchema.safeParse({ category: 'bug', text: ' ' });
+    expect(small.error!.issues.map(wire)).toEqual(['too_small']);
+  });
+  it('[FR-197] source check: every refine of the 008 schemas names its code', () => {
+    for (const f of ['../ai/config.ts', './ai-config.ts', './feedback.ts']) {
+      const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+      const addIssues = src.match(/ctx\.addIssue\(/g)?.length ?? 0;
+      const withCode = src.match(/params: \{ code: '[a-z_]+'/g)?.length ?? 0;
+      expect(withCode, f).toBeGreaterThanOrEqual(addIssues);
+      expect(src.match(/\.refine\(/g), f).toBeNull();
+    }
+  });
+});

@@ -1,0 +1,138 @@
+{
+  "entry": {
+    "label": "Envoyer un retour",
+    "offline": "Vous êtes hors ligne. Reconnectez-vous pour envoyer un retour."
+  },
+  "dialog": {
+    "title": "Envoyer un retour",
+    "intro": "Signalez un bogue, une idée ou une règle qui vous semble erronée. N’indiquez pas de mot de passe.",
+    "categoryLegend": "Catégorie",
+    "textLabel": "Votre retour",
+    "textHint": "Décrivez ce que vous avez vu ou ce que vous souhaitez.",
+    "counter": "{count, number} / {max, number}",
+    "limit": "La limite est de {max, number} caractères",
+    "textRequired": "Saisissez votre retour.",
+    "categoryRequired": "Choisissez une catégorie.",
+    "submit": "Envoyer",
+    "sending": "Envoi…",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "sendFailed": "Votre retour n’a pas pu être envoyé. Réessayez.",
+    "rateLimited": "Vous avez envoyé beaucoup de retours. Réessayez plus tard."
+  },
+  "categories": {
+    "bug": "Bogue",
+    "idea": "Idée",
+    "rule_error": "Erreur de règle",
+    "other": "Autre",
+    "extraction_problem": "Problème d’extraction"
+  },
+  "thanks": {
+    "title": "Merci, votre retour a bien été envoyé.",
+    "report": "Merci, votre signalement a bien été envoyé.",
+    "close": "Fermer"
+  },
+  "offline": "Vous êtes hors ligne. Reconnectez-vous pour envoyer un retour.",
+  "report": {
+    "action": "Signaler un problème",
+    "actionFor": "Signaler un problème sur {field}",
+    "title": "Signaler un problème",
+    "field": "Champ",
+    "descriptionLabel": "Quel est le problème ?",
+    "descriptionHint": "Par exemple : le numéro de lot a été mal lu.",
+    "allowPage": "Autoriser le support à voir cette page pour ce signalement (jusqu’à sa résolution, 30 jours au maximum)",
+    "allowPageHint": "Désactivé par défaut. Le support ne voit que la page de ce champ, et seulement tant que le signalement est ouvert.",
+    "submit": "Envoyer le signalement",
+    "sending": "Envoi…",
+    "cancel": "Annuler",
+    "sendFailed": "Votre signalement n’a pas pu être envoyé. Réessayez.",
+    "importNotReady": "Cet import ne peut plus faire l’objet d’un signalement.",
+    "notFound": "Cet import ou ce champ est introuvable."
+  },
+  "inbox": {
+    "title": "Retours",
+    "caption": "Retours et signalements, les plus récents en premier",
+    "loading": "Chargement…",
+    "error": "Impossible de charger les retours. Réessayez.",
+    "retry": "Réessayer",
+    "empty": "Aucun retour pour ces filtres.",
+    "loadMore": "Charger plus",
+    "loadingMore": "Chargement…",
+    "rulesEditorNotice": "Vous ne voyez et ne lisez que les erreurs de règle.",
+    "columns": {
+      "date": "Date",
+      "category": "Catégorie",
+      "status": "Statut",
+      "reporter": "Auteur",
+      "text": "Retour"
+    },
+    "filters": {
+      "legend": "Filtres",
+      "status": "Statut",
+      "category": "Catégorie",
+      "allCategories": "Toutes les catégories",
+      "apply": "Filtrer"
+    },
+    "status": {
+      "open": "Ouvert",
+      "resolved": "Résolu"
+    },
+    "open": "Ouvrir {id}"
+  },
+  "detail": {
+    "title": "Détail du retour",
+    "back": "Retour à la liste des retours",
+    "loading": "Chargement…",
+    "error": "Impossible de charger ce retour. Réessayez.",
+    "notFound": "Ce retour est introuvable.",
+    "retry": "Réessayer",
+    "category": "Catégorie",
+    "status": "Statut",
+    "createdAt": "Envoyé le",
+    "text": "Texte",
+    "reporter": "Auteur",
+    "reporterLink": "Ouvrir la fiche utilisateur",
+    "screen": "Écran",
+    "importRef": "Référence d’import",
+    "import": "Import",
+    "proposal": "Proposition",
+    "field": "Champ",
+    "file": "Fichier",
+    "page": "Page",
+    "source": "Source",
+    "sourceUpload": "Fichier envoyé pour l’import",
+    "sourceVault": "Document du coffre",
+    "resolvedOn": "Résolu le {date}",
+    "noRef": "Aucune référence d’import"
+  },
+  "permission": {
+    "label": "Autorisation de voir la page",
+    "none": "Aucune autorisation de voir la page",
+    "active": "Autorisation de voir la page jusqu’au {date}",
+    "ended": "Autorisation de voir la page terminée"
+  },
+  "page": {
+    "view": "Voir la page",
+    "loading": "Chargement de la page…",
+    "failed": "La page n’a pas pu être chargée. Réessayez.",
+    "alt": "Page source du champ signalé",
+    "zoomIn": "Agrandir",
+    "zoomOut": "Réduire",
+    "zoomReset": "Réinitialiser le zoom",
+    "close": "Fermer la page",
+    "noPermission": "Aucune autorisation de voir la page n’a été donnée pour ce signalement.",
+    "permissionEnded": "Autorisation de voir la page terminée",
+    "unavailable": "La page n’est plus disponible",
+    "notice": "Cette page est affichée pour ce signalement uniquement et n’est pas enregistrée."
+  },
+  "resolve": {
+    "action": "Marquer comme résolu",
+    "confirmTitle": "Marquer ce signalement comme résolu ?",
+    "confirmBody": "Le support ne pourra plus ouvrir la page. Le signalement est supprimé 12 mois après aujourd’hui.",
+    "confirm": "Marquer comme résolu",
+    "cancel": "Annuler",
+    "working": "Traitement…",
+    "done": "Signalement marqué comme résolu.",
+    "failed": "Le signalement n’a pas pu être résolu. Réessayez."
+  }
+}

@@ -50,3 +50,10 @@ Model vendors deprecate and replace models often, so changing the model must be 
 - Manual step in the AWS account: enable Bedrock model access for the models in `allowedModels` (Anthropic models need the use-case form). Check the service quotas (RPM/TPM) of the `eu.` profiles and request increases before launch. Since dev and prod share one account (ADR-0016), they share these quotas: dev keeps `extract-page` reserved concurrency at 2.
 - The AWS GDPR DPA covers Bedrock. The Privacy Policy names "Amazon Web Services EMEA SARL (Amazon Bedrock, EU regions)" as the only AI processor.
 - Contract tests for `BedrockExtractor` use recorded fixtures. The benchmark harness lives in `tools/ai-benchmark/` (built in slice 007, run in 011) and scores each candidate model ID.
+
+## Amendment (2026-12-28, spec 008): approval rule and where the model list lives
+
+- **Scope of the amendment**: decision item 3 is refined. The allowed-model list, its prices and the benchmark records (`benchmark: { reportRef, passedOn, synthetic? }`) are deploy config (`ai.allowedModels`, `infra/config/<env>.ts`), not part of `CONFIG#ai`. `CONFIG#ai` holds only the active model, the per-model settings, the monthly quota, the spend cap and the file limits.
+- **Approval rule**: a model is approved only by a reviewed repository change that adds its benchmark record (the NFR-026 report path), deployed with the change that regenerates the IAM statements. `synthetic: true` records are accepted in dev only. The back office has no approve control.
+- **Activation rule**: activating an approved model is a runtime admin action on `CONFIG#ai`. A switch to a model that is not approved is refused (`model_not_approved`), and nothing is written. The deploy default `ai.defaultModelId` is active, labelled "Not benchmarked yet", until `CONFIG#ai` is first saved.
+- Requirement and design references: `specs/008-ai-governance-feedback/spec.md` (CL-05, CL-10, CL-14) and `docs/architecture/architecture.md` §10.2 (amendment of 2026-12-28).

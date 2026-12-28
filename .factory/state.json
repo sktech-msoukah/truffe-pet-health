@@ -244,15 +244,17 @@
         "docs/quality/007-ai-import-review/qa-report.md"
       ],
       "branch": "007-close-out",
-      "progress": "2026-12-27: spec d00a946; owner decisions CD-1 Nova Lite (config), CD-2 gated dev Bedrock runs, CD-3 dev guard USD 0.25/month; wave 1 671af46; wave 2 008f78b; wave 3 a2afc1f (T017-T026, unit tests green); wave 4 running (T027, T030-T033), then T028, T029. Wave 4 6e73d16; wave 5 3da1d39 (T034-T036); T040 runbook; reviews T037-T039: loop 1 fixes 4324301, loop 2 fixes 728022b, loop 3 APPROVED (code, spec; security APPROVED iter 1) + follow-ups CR-007-22..27 fixed; pre-PR full e2e green (flakes only). Next T041 PR. PR #56 merged 49c7e05 (dev deploy green); dev run found RC-1..RC-3, fixed in PR #57 ee6661b; T042 passed with follow-ups (FR-133 fake flake fixed in close-out); T043 owner-approved Nova Lite run USD 0.0073, 9/10 + R-35; T044 ACCEPTED WITH FOLLOW-UPS; T045-T047 done. Close-out PR next."
+      "progress": "2026-12-27: spec d00a946; owner decisions CD-1 Nova Lite (config), CD-2 gated dev Bedrock runs, CD-3 dev guard USD 0.25/month; wave 1 671af46; wave 2 008f78b; wave 3 a2afc1f (T017-T026, unit tests green); wave 4 running (T027, T030-T033), then T028, T029. Wave 4 6e73d16; wave 5 3da1d39 (T034-T036); T040 runbook; reviews T037-T039: loop 1 fixes 4324301, loop 2 fixes 728022b, loop 3 APPROVED (code, spec; security APPROVED iter 1) + follow-ups CR-007-22..27 fixed; pre-PR full e2e green (flakes only). Next T041 PR. PR #56 merged 49c7e05 (dev deploy green); dev run found RC-1..RC-3, fixed in PR #57 ee6661b; T042 passed with follow-ups (FR-133 fake flake fixed in close-out); T043 owner-approved Nova Lite run USD 0.0073, 9/10 + R-35; T044 ACCEPTED WITH FOLLOW-UPS; T045-T047 done. Close-out PR next. PR #59 FR-133 re-verified on dev."
     },
     {
       "id": "008-ai-governance-feedback",
       "release": "MVP",
-      "status": "pending",
+      "status": "specifying",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [],
+      "branch": "008-ai-governance-feedback",
+      "progress": "2026-12-28: branch from main 5989d5d; se-architect FEATURE_SPEC running."
     },
     {
       "id": "009-rabies-rules-engine",

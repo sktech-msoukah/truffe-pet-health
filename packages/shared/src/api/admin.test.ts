@@ -131,3 +131,28 @@ describe('[US-066] [FR-194] audit query and page', () => {
     expect(AuditPageSchema.parse(page)).toEqual(page);
   });
 });
+
+import { AdminMeSchema } from './admin.ts';
+
+describe('[FR-196] [FR-212] 008 AdminMe capabilities', () => {
+  it('[FR-190] the 002 payload `{ roles }` still parses', () => {
+    expect(AdminMeSchema.safeParse({ roles: ['admin'] }).success).toBe(true);
+  });
+  it('[FR-196] capabilities are optional booleans', () => {
+    const r = AdminMeSchema.safeParse({
+      roles: ['admin'],
+      capabilities: { aiConfig: true, feedbackInbox: true },
+    });
+    expect(r.success).toBe(true);
+    expect(
+      AdminMeSchema.safeParse({ roles: ['support'], capabilities: { feedbackInbox: true } })
+        .success,
+    ).toBe(true);
+    expect(
+      AdminMeSchema.safeParse({ roles: ['support'], capabilities: { aiConfig: 'x' } }).success,
+    ).toBe(false);
+    expect(
+      AdminMeSchema.safeParse({ roles: ['support'], capabilities: { other: true } }).success,
+    ).toBe(false);
+  });
+});

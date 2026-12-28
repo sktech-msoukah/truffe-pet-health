@@ -20,6 +20,7 @@ import enDashboard from './en/dashboard.json';
 import enDocuments from './en/documents.json';
 import enContacts from './en/contacts.json';
 import enImports from './en/imports.json';
+import enFeedback from './en/feedback.json';
 import enCommon from './en/common.json';
 import enEmail from './en/email.json';
 import enLegal from './en/legal.json';
@@ -39,6 +40,7 @@ import frDashboard from './fr/dashboard.json';
 import frDocuments from './fr/documents.json';
 import frContacts from './fr/contacts.json';
 import frImports from './fr/imports.json';
+import frFeedback from './fr/feedback.json';
 import frCommon from './fr/common.json';
 import frEmail from './fr/email.json';
 import frLegal from './fr/legal.json';
@@ -76,6 +78,7 @@ export const NAMESPACES = [
   'documents',
   'contacts',
   'imports',
+  'feedback',
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
@@ -104,6 +107,7 @@ export interface NamespaceMessages {
   documents: typeof frDocuments;
   contacts: typeof frContacts;
   imports: typeof frImports;
+  feedback: typeof frFeedback;
 }
 
 /** Messages of every namespace for one language. */
@@ -136,6 +140,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     documents: frDocuments,
     contacts: frContacts,
     imports: frImports,
+    feedback: frFeedback,
   },
   en: {
     common: enCommon,
@@ -156,6 +161,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     documents: enDocuments,
     contacts: enContacts,
     imports: enImports,
+    feedback: enFeedback,
   },
 };
 

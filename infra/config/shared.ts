@@ -59,3 +59,18 @@ export const AI_ALLOWED_MODELS: readonly AiModelConfig[] = [
     toolChoice: 'tool',
   },
 ];
+
+/**
+ * Dev-only synthetic approval records (CL-10): lets the governance flow be exercised in dev. Nova Lite and Nova 2 Lite
+ * only; Haiku has none. Prod uses `AI_ALLOWED_MODELS` unchanged and refuses `synthetic` (schema). Slice 011 records
+ * the real NFR-026 pass. See `docs/quality/008-ai-governance-feedback/dev-synthetic-approval.md`.
+ */
+const DEV_SYNTHETIC_BENCHMARK = {
+  reportRef: 'docs/quality/008-ai-governance-feedback/dev-synthetic-approval.md',
+  passedOn: '2026-12-28',
+  synthetic: true,
+} as const;
+
+export const DEV_AI_ALLOWED_MODELS: readonly AiModelConfig[] = AI_ALLOWED_MODELS.map((m) =>
+  m.modelId.startsWith('eu.amazon.nova-') ? { ...m, benchmark: DEV_SYNTHETIC_BENCHMARK } : m,
+);

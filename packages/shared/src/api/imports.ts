@@ -4,7 +4,7 @@
 // ValidationIssue code). Values are the contract values; T003 constants (imports/limits.ts) are reconciled in Wave 2.
 import { z } from 'zod';
 import { IdempotencyKeyHeaderSchema } from './idempotency.ts';
-import { Id26Schema, InstantSchema } from './pets.ts';
+import { Id26Schema, InstantSchema, LocalDateSchema } from './pets.ts';
 import { ReminderLocalDateSchema } from './reminders.ts';
 
 const code = (c: string): { error: string; params: { code: string } } => ({
@@ -601,3 +601,24 @@ export const ImportNotificationParamsSchema = z.strictObject({
   reason: ImportFailReasonSchema.optional(),
 });
 export type ImportNotificationParams = z.infer<typeof ImportNotificationParamsSchema>;
+
+// ---------------------------------------------------------------------------
+// 008 additions
+// ---------------------------------------------------------------------------
+
+/** `GET /v1/me/import-allowance` (008 CL-01) [FR-148] [FR-149]. */
+export const ImportAllowanceSchema = z.strictObject({
+  monthlyQuota: z.number().int().min(1).max(1000),
+  used: z.number().int().min(0),
+  remaining: z.number().int().min(0),
+  resetsOn: LocalDateSchema,
+  aiPaused: z.boolean(),
+  pause: z
+    .strictObject({ reason: z.enum(['spend_cap']), resumesOn: LocalDateSchema.optional() })
+    .nullable(),
+  limits: z.strictObject({
+    maxFiles: z.number().int().min(1).max(10),
+    maxPages: z.number().int().min(1).max(30),
+  }),
+});
+export type ImportAllowance = z.infer<typeof ImportAllowanceSchema>;

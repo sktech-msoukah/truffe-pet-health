@@ -283,7 +283,7 @@ Security actions are server-authoritative (spec 001, ADR-0010 amendment 2, super
 | Rules editor | group `rules-editor` | same middleware, `/v1/admin/rules/*` |
 | Admin | group `admin` | same middleware. Role management: `AdminAddUserToGroup` and `AdminRemoveUserFromGroup`, refused when the target is the caller (FR-193). Every change is audited |
 
-Staff never get access to pet data. The admin routes are written against metadata projections only (FR-191), and the documents KMS key is not granted to the `api-admin` role. The only exception is FR-212 (a page the user explicitly allowed): `api-feedback` issues one presigned GET for a single page rendition while the permission is valid, and audits it.
+Staff never get access to pet data. The admin routes are written against metadata projections only (FR-191), and the documents KMS key is not granted to the `api-admin` role. The only exception is FR-212 (a page the user explicitly allowed for a feedback report). Implemented by spec 008 in `api-feedback` (`GET /v1/admin/feedback/{userId}/{feedbackId}/page`) for the **support role only**: an admin without the support role, and a rules-editor, get 404. It issues one presigned GET (60 s, `Cache-Control: no-store`) for one page rendition, only while the report is open and the page permission has not ended (30 days after the report, or resolution, whichever comes first). Every issue is audited before the response.
 
 ---
 
@@ -300,6 +300,14 @@ Staff never get access to pet data. The admin routes are written against metadat
 - Every feature writes its contract in `specs/<NNN>/contracts/openapi.yaml`. The Zod schemas in `packages/shared` mirror it.
 
 Indicative route families (detailed per feature): `/v1/me`, `/v1/me/preferences`, `/v1/me/consents`, `/v1/me/export(s)`, `/v1/me/deletion`, `/v1/pets`, `/v1/pets/{petId}/{identification|passport|weights|records|vaccinations|treatments|courses|visits|conditions|timeline|rabies-status|documents}`, `/v1/reminders`, `/v1/occurrences/{id}/{done|snooze|skip}`, `/v1/calendar?from&to&pets&categories`, `/v1/dashboard`, `/v1/notifications`, `/v1/documents`, `/v1/uploads`, `/v1/imports`, `/v1/imports/{id}/{files|submit|review|confirm|discard}`, `/v1/travel-plans`, `/v1/travel-checks` (quick check), `/v1/contacts`, `/v1/pets/{id}/summaries`, `/v1/feedback`, `/v1/public/{rules|legal|countries}`, `/v1/admin/{users|roles|audit|ai-config|rules|metrics|feedback}`.
+
+**Amendment (2026-12-28, spec 008, routes).** New routes, all JWT plus session guard (`/v1/admin/*` also the staff guard, 404 to non-staff, to staff without the route's role and to staff without MFA):
+- `GET /v1/me/import-allowance` (`api-imports`, user, `Cache-Control: no-store`).
+- `POST /v1/feedback` (`api-feedback`, any signed-in user, `Idempotency-Key`).
+- `GET /v1/admin/ai-config` and `PUT /v1/admin/ai-config` (`api-admin`, admin only, `ETag` and `If-Match`).
+- `GET /v1/admin/feedback` and `GET /v1/admin/feedback/{userId}/{feedbackId}` (`api-feedback`, support and admin; rules-editor sees `rule_error` only).
+- `GET /v1/admin/feedback/{userId}/{feedbackId}/page` (support only) and `POST /v1/admin/feedback/{userId}/{feedbackId}/resolve` (support and admin, `If-Match`).
+- Changed without a new path: `POST /v1/imports`, `POST /v1/imports/{importId}/submit` and `POST /v1/imports/{importId}/retry` (configured quota and limits, pause check, pins; additive 409 and 400 details).
 
 ---
 
@@ -494,6 +502,12 @@ sequenceDiagram
 
 **As-built check (2026-12-27, spec 007, T046).** Names and sizes as in `infra/lib/constructs/imports.ts` and `infra/config/{shared,dev,prod}.ts`: `api-imports` 1,024 MB / 15 s; `import-worker` 512 MB (`config.imports.workerMemoryMb`, dev and prod) / 900 s, asynchronous invoke only. Continuation threshold 270 s (`CONTINUATION_THRESHOLD_MS`; worst page 255 s), Bedrock SDK `maxAttempts: 1` (R-30). Bedrock foundation-model ARNs are generated from `ai.eeaRegions` (R-29): eu-west-1, eu-west-3, eu-central-1, eu-north-1, eu-south-1, eu-south-2. Measured in 007: dev with the fake extractor, 3.2 to 9.5 s end to end per import (`docs/quality/007-ai-import-review/dev-verification.md`, final verdict PASSED WITH FOLLOW-UPS); real Nova Lite run, 11 pages in 18.6 s, 90,244 input and 3,964 output tokens, USD 0.0073 (`bedrock-run.md`); 0 Lambda throttles and 0 Step Functions executions from 007 in the dev window.
 
+**Amendment (2026-12-28, spec 008, CL-05, CL-10, CL-14).** Four rules of §10.2 are made precise:
+- **Approval is deploy config, not a runtime control.** A model is approved when its entry in `ai.allowedModels` (deploy config, `eu.` profile, IAM-allowed) carries a `benchmark` record `{ reportRef, passedOn, synthetic? }`. Adding it is a reviewed repository change plus a deploy; the same change regenerates the IAM statements. `synthetic: true` is accepted in dev only and refused by the prod validator. The back office has no approve control. The allowed-model list, prices and benchmark records are therefore **not** stored in `CONFIG#ai`.
+- **Activation is a runtime admin action.** `CONFIG#ai/CURRENT` holds `activeModelId`, `modelSettings` (per model: `maxOutputTokens`, `temperature`, `timeoutSeconds`), `monthlyImportQuota`, `spendCapMicroUsd`, `fileLimits`, `version`, `updatedAt`, `updatedBy`. A PUT may keep the current active model even when it is not approved, but may not switch to a non-approved model (`VALIDATION_FAILED`, issue `model_not_approved`). Until `CONFIG#ai` is first saved, `ai.defaultModelId` is active without a record (labelled "Not benchmarked yet").
+- **Cap versus guard.** `spendCapMicroUsd` (deploy default `ai.spendCapDefaultMicroUsd`: prod USD 10; maximum `ai.spendCapMaxMicroUsd`: prod USD 20) pauses new imports (FR-149). It is checked with strongly consistent reads at create, submit and retry. `ai.spendGuardMicroUsd` (007) stays an engineering hard stop above which a page fails `ai_unavailable`; prod raised from USD 10 to USD 25 (CD-3). The synth-time validator requires `spendCapDefault ≤ spendCapMax` and `spendGuard ≥ 1.25 × spendCapMax`, so imports in progress at the cap complete.
+- **Pins.** Create pins `META.limits` (`maxFiles`, `maxPages`). Submit, and retry from `failed`, pin `processor`, `modelId`, `modelSettings` and `configVersion` (`cfg-v<n>`) from one strongly consistent read of `CONFIG#ai`, so a save racing a submit is never mixed. The worker uses only the pins. If the active model is removed from `ai.allowedModels` by a later deploy, new imports fall back to `ai.defaultModelId` and an `AiConfigActiveModelInvalid` log event is written.
+
 ## 11. Reminders, scheduling and email (F-019 to F-021, NFR-006)
 
 ### 11.1 Model
@@ -613,6 +627,12 @@ Removed compared with version 1.0: GuardDuty Malware Protection (≈ $3-5 at mon
 
 **Amendment (2026-12-26, spec 007, plan "Cost impact").** Bedrock EU prices (eu-west-1, `eu.` profiles, USD per 1M input/output tokens, aggregator data to verify by 007 T006): Nova Lite 0.069/0.276, Nova 2 Lite 0.374/3.157 (cached read 0.093), Claude Haiku 4.5 1.10/5.50. Per page (≈ 2,200-2,700 image tokens + 300 prompt + 2,000 cached system/tool + 500 output): Nova Lite ≈ USD 0.0005, Nova 2 Lite ≈ 0.0027, Haiku 4.5 ≈ 0.0059. Prod month 12 (8,000 pages): ≈ USD 4 / 22 / 47. Default model `eu.amazon.nova-lite-v1:0` (owner decision 2026-12-26, CD-1: the cheapest model that works; it is the deploy-config parameter `ai.defaultModelId`, changeable without a code change; `eu.amazon.nova-2-lite-v1:0` is the alternative at ≈ 7 times the price, above the USD 10 cap at month 12). The dev engineering spend guard is USD 0.25/month (owner decision 2026-12-26, CD-3; prod USD 10/month). The Step Functions Standard line above is removed for imports (ADR-0019: ≈ USD 3-5 at month 12 avoided). Added by 007 besides AI (plan "Cost impact", Nova Lite): dev idle USD 0.00; prod ≈ USD 0.55-0.65 at month 1 and ≈ USD 6-8 at month 12, of which Bedrock ≈ USD 0.40 and ≈ USD 4 (Lambda GB-s beyond the shared free tier, DynamoDB on-demand, S3, logs). No new alarm or custom metric (NFR-029 import alarms deferred, FU7-01/FU7-02).
 
+**Amendment (2026-12-28, spec 008, plan "Cost impact").** Spec 008 adds no standing cost to the table above. It adds the Lambda `api-feedback` (no reserved concurrency, 30-day log group), a few DynamoDB items (`CONFIG#ai`, `AISPEND#` markers, feedback items) and no alarm, custom metric or metric filter. Owner cost decisions, all default OFF:
+- **CD-1**: AI spend alarm at 80 % of the cap (custom metric, alarm, SNS). About USD 0.40 per env per month. Free substitute: the once-per-month threshold marker and `AiSpendThresholdCrossed`, the back office gauge, a Logs Insights widget.
+- **CD-2**: AI import failure-rate alarm above 10 % over 1 h (two metric filters, metric-math alarm). About USD 0.80-0.90 per env per month. Free substitute: the Logs Insights widget of `ImportFinished` outcomes.
+- **CD-3**: prod AI limits (quota 20, cap default USD 10, cap maximum USD 20, engineering guard USD 25). No standing cost. Worst-case prod Bedrock spend: the admin-set cap (at most USD 20) plus the in-flight overshoot (at most USD 5).
+- **CD-4**: one owner-gated real-Bedrock dev run after a model switch. About USD 0.015 per run. Not run.
+
 ## 15. CDK stacks, environments and configuration
 
 ### 15.1 Stacks
@@ -688,7 +708,7 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 | NFR-011 rate limits | API GW route throttles + app-level per-account and per-IP counters (sign-up, resend, uploads, imports, exports, feedback), Cognito lockout via triggers, sign-up HMAC gate. No AWS WAF in the MVP (owner decision, ADR-0012) | 001, 002, 006, 007, 008 |
 | NFR-012 malware | ClamAV container-image Lambda on every upload (S3 event → SQS), signatures refreshed every 6 h, `scan-status` tag-gated bucket policy, pipeline wait, alarms on errors and definitions older than 48 h (ADR-0009) | 000 (scanner + gate, EICAR test), 003 (photos), 006, 007 |
 | NFR-013 secrets and least privilege | no secrets in the client (only public ids), no AI credentials at all (Bedrock via IAM), SSM SecureString for the few app secrets (sign-up HMAC key, unsubscribe signing key), per-env permissions boundary in the shared account (ADR-0016), one role per Lambda with the permissions boundary, CDK `grant*`, cdk-nag, staff MFA, prod data never copied to dev | 000, 002, 007 |
-| NFR-014 security logging | audit table (sign-in success/failure via triggers, MFA, password and email changes, exports, deletions, staff actions, config changes), 1-year TTL, no content or tokens (Powertools log redaction + a lint rule) | 001, 002 |
+| NFR-014 security logging | audit table (sign-in success/failure via triggers, MFA, password and email changes, exports, deletions, staff actions, config changes), 1-year TTL, no content or tokens (Powertools log redaction + a lint rule) | 001, 002, 008 |
 | NFR-015 sessions | 60-min access tokens, 30-day refresh, revocation, session epoch | 001 |
 | NFR-016 AI safety | schema-constrained output (one forced tool, the CL-09 schema, `toolChoice` per model; not "no tools"), fixed system prompt, Zod re-validation, length caps, prompt-injection test documents in the benchmark set | 007, 011; ADR-0019 (worker) |
 | NFR-017 EU-only | eu-west-1 for all data, Amazon Bedrock as the single AI processor with `eu.` profiles only (IAM restricted to EU regions, non-EU and `global.` profiles denied), logs in eu-west-1, one DPA (AWS GDPR DPA). The us-east-1 stack holds only the CloudFront certificate, no data | 000, 007, 008 |
@@ -722,6 +742,13 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 ---
 
 **Amendment (2026-12-26, spec 007, plan).** NFR-003: in-process page concurrency 3 in one `import-worker` (no Map, no Step Functions metrics; timings from log events). NFR-008: one worker per import and Lambda asynchronous retries (up to 6 h) absorb throttling under the account limit of 10; the concurrency quota increase (FU6-05) is needed for the 50-concurrent-import peak. NFR-016: one **forced** tool (the schema), not "no tools". NFR-029: correlation by `importId` in log events; the import failure-rate and AI spend alarms are cost-gated follow-ups. NFR-027: the allowed models list drives the IAM statements (config only).
+
+**Amendment (2026-12-28, spec 008, plan "Cost impact" and "Security").** Per NFR row, as built by the 008 plan and tasks:
+- **NFR-011**: the feedback create route uses app-level rate scopes (CL-17, `initRateLimitDeps()`), and the admin AI-config save uses the scope `admin-ai-config-sub`.
+- **NFR-014**: configuration changes are audited with the CL-11 history and audit entry (reason in the audit table only). Staff feedback actions are audited as `feedback.viewed`, `feedback.page_viewed` and `feedback.resolved` (target type `feedback`, id `<userId>/<feedbackId>`, details without text, CL-23).
+- **NFR-027**: a model switch is a `CONFIG#ai` write, applied to the next import request. The approved list and benchmark records are deploy config (§10.2 amendment, ADR-0004 amendment).
+- **NFR-029**: free signals only (threshold marker, `AiSpendThresholdCrossed`, `AiConfigActiveModelInvalid`, a Logs Insights widget). The 80 % spend alarm and the failure-rate alarm are CD-1 and CD-2, default OFF.
+- **NFR-031**: the default global spend cap is USD 10 per month (configurable, FR-149). Costs are in §14.
 
 ## 17. Security and IAM overview (input for aws-iam-security-engineer)
 
@@ -782,6 +809,10 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 ---
 
 **Amendment (2026-12-26, spec 007, plan "IAM impact").** The `extract-page` row is replaced by **`import-worker`**: `bedrock:InvokeModel` on exactly the inference profiles of `ai.allowedModels` (`eu.amazon.nova-lite-v1:0`, `eu.amazon.nova-2-lite-v1:0`, `eu.anthropic.claude-haiku-4-5-20251001-v1:0`) and on the matching `arn:aws:bedrock:eu-*::foundation-model/<id>` with `ArnLike bedrock:InferenceProfileArn` = those profiles; no `InvokeModelWithResponseStream`; S3 `GetObject` on `imports/*` and `vault/*/pages/*`; DynamoDB item actions and `Query`; self-invoke. **`api-imports`**: presign `PutObject` on `uploads/*/imports/*`, `GetObject` on `imports/*` and `vault/*`, deletes on `imports/*` and `uploads/*/imports/*`, SSM `imports/extractor-mode` (dev), `lambda:InvokeFunction` on `import-worker` and `doc-processor`; no Bedrock, no `states:StartExecution`. **`doc-processor`**: imports staging reads and deletes, `PutObject`/`PutObjectTagging` (`scan-status`) on `imports/*`, invoke `import-worker`. The boundary is unchanged (its EU-only Bedrock statements already cover the narrowed role). Operator maintainer policy: `ssm:PutParameter`/`GetParameter` on the dev `extractor-mode` parameter, read on `imports-failed`.
+
+**Amendment (2026-12-28, spec 008, plan "IAM impact").** New role **`api-feedback`** (`AppFunction`, env permissions boundary; the boundary is expected unchanged, T006 verifies): DynamoDB `GetItem`, `PutItem`, `UpdateItem`, `Query` and `BatchGetItem` on `main`, and `Query` on `index/GSI2`. No `LeadingKeys` restriction is possible, because the function reads `IMPORT#*` and `USER#*`; no `DeleteItem`, no `Scan`. `PutItem` on the audit table, also inside the resolve transaction. S3 `GetObject` on `imports/*/pages/*` and `vault/*/pages/*` only (presign and `HeadObject`). KMS user-content key `Decrypt` through S3 (`kms:ViaService = s3.eu-west-1.amazonaws.com`). SSM `GetParameter` on the cursor HMAC key and the rate-limit key. Cognito `AdminGetUser` and `AdminListGroupsForUser` for the staff guard. No S3 write, no tagging, no Bedrock, no SES. It is the only staff path to a document page (FR-212, §6.2).
+
+**`api-admin`** gains the `AISPEND#*` key prefix in `ADMIN_LEADING_KEYS` (read for the spend gauge; `CONFIG#*` was already allowed), and one transaction across `main` (`CONFIG#ai`) and the audit table. The audit-table explicit deny of `UpdateItem`, `DeleteItem` and `BatchWriteItem` is unchanged. The CFN execution policy and the maintainer policies are expected unchanged.
 
 ## 18. Native mobile readiness (v2-mobile, ADR-0008)
 

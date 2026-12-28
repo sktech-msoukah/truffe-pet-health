@@ -178,6 +178,8 @@ export const ID_SCOPES = {
   /** 007: `importId` from the Idempotency-Key; `fileId` from `<importId>#<index>` (CL-01). */
   import: 'import',
   importFile: 'import-file',
+  /** 008: `feedbackId` from the Idempotency-Key (data-model 2.5). */
+  feedback: 'feedback',
 } as const;
 export type IdScope = (typeof ID_SCOPES)[keyof typeof ID_SCOPES];
 
@@ -422,6 +424,10 @@ const SHA256_K = new Uint32Array([
 ]);
 
 /** Pure SHA-256 of a UTF-8 string (keys.ts must stay free of Node-only APIs; the test compares with node:crypto). */
+export function sha256Hex(input: string): string {
+  return Array.from(sha256(input), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function sha256(input: string): Uint8Array {
   const data = new TextEncoder().encode(input);
   const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);
@@ -902,9 +908,10 @@ export const keys = {
     SK: `RUN#${rulesVersionSortKey(version)}#${seg(runAtIso, 'runAt')}`,
   }),
   aiConfig: (): PrimaryKey => ({ PK: pk.config('ai'), SK: 'CURRENT' }),
-  aiConfigHistory: (changedAtIso: string): PrimaryKey => ({
+  /** `HIST#<changedAt>#<version6>`: two saves in the same millisecond cannot collide (008 data-model 2.2). */
+  aiConfigHistory: (changedAtIso: string, version: number): PrimaryKey => ({
     PK: pk.config('ai'),
-    SK: `HIST#${seg(changedAtIso, 'changedAt')}`,
+    SK: `HIST#${seg(changedAtIso, 'changedAt')}#${padSeq(version, 6)}`,
   }),
   appConfig: (): PrimaryKey => ({ PK: pk.config('app'), SK: 'CURRENT' }),
   aiSpend: (month: string): PrimaryKey => ({ PK: pk.aiSpend(month), SK: 'TOTAL' }),
@@ -1053,11 +1060,12 @@ export const gsi2 = {
   feedback: (
     status: FeedbackStatus,
     createdAtIso: string,
+    category: string,
     ownerSub: string,
     feedbackId: string,
   ): Gsi2Key => ({
     GSI2PK: `FEEDBACK#${status}`,
-    GSI2SK: `${seg(createdAtIso, 'createdAt')}#${seg(ownerSub, 'sub')}#${seg(feedbackId, 'feedbackId')}`,
+    GSI2SK: `${seg(createdAtIso, 'createdAt')}#${seg(category, 'category')}#${seg(ownerSub, 'sub')}#${seg(feedbackId, 'feedbackId')}`,
   }),
   /**
    * Unconfirmed import expiry day (AP-30 safety net, next to TTL).

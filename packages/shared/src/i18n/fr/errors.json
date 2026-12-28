@@ -72,7 +72,12 @@
     "unknown_field": "Ce champ n’existe pas.",
     "unknown_group": "Ce groupe n’existe pas.",
     "invalid_assignment": "Cet animal ne peut pas être choisi pour ce groupe.",
-    "invalid_resolution": "Ce choix n’est pas possible ici."
+    "invalid_resolution": "Ce choix n’est pas possible ici.",
+    "out_of_bounds": "Cette valeur est en dehors des limites autorisées.",
+    "model_not_approved": "Ce modèle n’est pas approuvé et ne peut pas être activé.",
+    "unknown_model": "Ce modèle ne figure pas dans la liste des modèles autorisés.",
+    "too_big": "La limite est de {maximum, number} caractères.",
+    "reason_required": "Un motif est obligatoire"
   },
   "termsAcceptanceRequired": "Avant de continuer, vous devez accepter les conditions d’utilisation et la politique de confidentialité.",
   "rateLimited": "Trop de demandes. Réessayez dans quelques instants.",
@@ -132,7 +137,12 @@
     "importConfirmed": "Cet import est déjà confirmé.",
     "importNotRetryable": "Cet import ne peut pas être relancé.",
     "reviewIncomplete": "Décidez de chaque proposition avant de confirmer.",
-    "alreadyDecided": "Cette proposition a déjà fait l’objet d’une décision."
+    "alreadyDecided": "Cette proposition a déjà fait l’objet d’une décision.",
+    "noPagePermission": "Aucune autorisation de voir la page n’a été donnée pour ce signalement.",
+    "pagePermissionEnded": "L’autorisation de voir la page est terminée.",
+    "pageUnavailable": "La page n’est plus disponible.",
+    "aiSpendCap": "L’import par IA est en pause.",
+    "importNotReadyForReport": "Cet import ne peut plus faire l’objet d’un signalement."
   },
   "limit": {
     "storageQuota": "Espace de stockage insuffisant : {used} utilisés sur {quota}, {requested} à ajouter.",
@@ -140,7 +150,8 @@
     "linksPerDocument": "Ce document est déjà lié à {max, number} entrées.",
     "contacts": "Vous avez atteint le nombre maximal de contacts ({max, number}).",
     "monthlyImports": "Vous avez atteint votre limite mensuelle d’imports ({max, number}).",
-    "activePets": "Vous avez atteint le nombre maximal d’animaux actifs ({max, number})."
+    "activePets": "Vous avez atteint le nombre maximal d’animaux actifs ({max, number}).",
+    "aiSpendCap": "L’import par IA est en pause. Vous pouvez toujours saisir les entrées manuellement."
   },
   "acknowledgementRequired": "Lisez et confirmez l’information sur l’IA avant d’importer."
 }

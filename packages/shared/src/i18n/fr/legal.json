@@ -64,5 +64,8 @@
     "cancel": "Annuler",
     "failed": "Votre confirmation n’a pas pu être enregistrée. Réessayez."
   },
-  "disc3": "Je confirme avoir vérifié ces informations par rapport à mes documents originaux."
+  "disc3": "Je confirme avoir vérifié ces informations par rapport à mes documents originaux.",
+  "regions": {
+    "eu": "l’Union européenne"
+  }
 }
