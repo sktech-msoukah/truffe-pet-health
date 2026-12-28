@@ -1,0 +1,724 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 008 AI governance and feedback
+  version: 0.8.0
+  description: |
+    Slice 008 (F-029 FR-148 to FR-150, F-042 FR-196 to FR-199, F-046 FR-211 and FR-212).
+    Conventions of 000 to 007 apply:
+    - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance,
+      account status). `/v1/admin/*` routes also run the 002 staff guard: a caller without the route's role, or
+      without TOTP MFA, gets 404 `NOT_FOUND` (never 403). Roles per operation are listed in `x-staff-roles`.
+    - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]` with `path`
+      and `code` (refine `params.code` or the Zod issue code).
+    - Updates need `If-Match: "v<version>"`. A missing or malformed `If-Match` answers 400 `VALIDATION_FAILED`
+      with the issue `{ path: ['header', 'If-Match'], code: 'required' | 'invalid_format' }`. A stale one answers
+      409 `VERSION_CONFLICT` with `details.current`. Creates need `Idempotency-Key`; the same key with another
+      body answers 409 `VERSION_CONFLICT { reason: 'idempotency_key_reused' }`.
+    - Ids are `Id26`; `userId` is the Cognito `sub` (UUID). Local dates are `YYYY-MM-DD`.
+    - Money on the wire is USD with at most 2 decimals (`spendCapUsd`, `spentUsd`) or USD per 1M tokens
+      (prices); storage is integer micro-USD.
+    - No new error code. `LIMIT_REACHED` gains `details.limit = ai_spend_cap` and the details `used`,
+      `resetsOn`, `resumesOn`.
+    Zod mirror: `packages/shared/src/api/{ai-config,feedback}.ts`, additive changes in
+    `packages/shared/src/api/{imports,errors,admin}.ts`.
+    Changes to earlier operations (no new path):
+    - `POST /v1/imports` (007): 409 `LIMIT_REACHED` `monthly_imports` now with `max`, `used`, `resetsOn`;
+      409 `LIMIT_REACHED` `ai_spend_cap` with optional `resumesOn` (CL-04); 400 `too_many_files` /
+      `too_many_pages` with the configured `params.max` (CL-12).
+    - `POST /v1/imports/{importId}/submit` and `POST /v1/imports/{importId}/retry` (007): the same two 409s.
+    - `GET /v1/admin/me` (002): `AdminMe.capabilities` gains `aiConfig` and `feedbackInbox` (optional booleans).
+    - `GET /v1/admin/users/{userId}` (002): `quota` is computed for the owner's time-zone month with the
+      configured limit (CL-28); shape unchanged.
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: allowance
+  - name: feedback
+  - name: admin-ai
+  - name: admin-feedback
+paths:
+  /me/import-allowance:
+    get:
+      tags: [allowance]
+      operationId: getImportAllowance
+      summary: Remaining monthly imports, reset date, global pause and file limits (FR-148, FR-149; CL-01). Lambda api-imports.
+      responses:
+        '200':
+          description: 'The caller''s allowance. `Cache-Control: no-store`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportAllowance' }
+              examples:
+                twoLeft:
+                  value:
+                    monthlyQuota: 20
+                    used: 18
+                    remaining: 2
+                    resetsOn: '2026-12-01'
+                    aiPaused: false
+                    pause: null
+                    limits: { maxFiles: 10, maxPages: 30 }
+                paused:
+                  value:
+                    monthlyQuota: 20
+                    used: 3
+                    remaining: 17
+                    resetsOn: '2026-12-01'
+                    aiPaused: true
+                    pause: { reason: spend_cap, resumesOn: '2026-12-01' }
+                    limits: { maxFiles: 10, maxPages: 30 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /feedback:
+    post:
+      tags: [feedback]
+      operationId: createFeedback
+      summary: Send feedback or report an extraction problem (FR-211; CL-17, CL-18). Lambda api-feedback.
+      description: |
+        Any signed-in user, staff included. `category = extraction_problem` requires `importRef` and is the only
+        category that accepts it. The import must be the caller's (else 404) and have proposals (else 409
+        `RESOURCE_READ_ONLY { reason: import_not_ready }`); `field` must be a field of the proposal (else 400
+        `unknown_field`). The source page is chosen by the server. Rate scopes `feedback-create-sub` 10/hour and
+        `feedback-create-ip` 30/hour.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedbackCreate' }
+            examples:
+              idea:
+                value: { category: idea, text: 'Pouvoir exporter le calendrier', context: { screen: '/app/calendar' } }
+              report:
+                value:
+                  category: extraction_problem
+                  text: 'Le numéro de lot est A123B, pas A1238'
+                  importRef: { importId: 01JG2ABCDEFGHJKMNPQRSTVWXY, proposalId: 01JG2PBCDEFGHJKMNPQRSTVWXY, field: batch, allowPage: true }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackCreated' }
+        '200':
+          description: Replay with the same `Idempotency-Key` and body.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackCreated' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/ai-config:
+    get:
+      tags: [admin-ai]
+      operationId: getAiConfig
+      x-staff-roles: [admin]
+      summary: Runtime AI configuration, allowed and approved models, bounds, month spend and history (FR-196 to FR-198; CL-11). Lambda api-admin.
+      responses:
+        '200':
+          description: Current configuration. `ETag` is the version (`"v0"` while never saved).
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiConfigView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    put:
+      tags: [admin-ai]
+      operationId: putAiConfig
+      x-staff-roles: [admin]
+      summary: Replace the editable AI configuration (FR-196, FR-197, FR-198; CL-10 to CL-13). Lambda api-admin.
+      description: |
+        One transaction writes the configuration, its history item and the audit entry `ai_config.updated`.
+        Refusals (nothing written): 400 `model_not_approved` (switch to a model without an approval record),
+        `unknown_model` (an id outside the allowed models), `out_of_bounds` (with `params.min`, `params.max`),
+        `no_changes`; 409 `VERSION_CONFLICT` with `details.current` (an `AiConfigView`). Rate scope
+        `admin-ai-config-sub` 30/hour.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AiConfigUpdate' }
+            examples:
+              switch:
+                value:
+                  activeModelId: eu.amazon.nova-2-lite-v1:0
+                  modelSettings:
+                    eu.amazon.nova-2-lite-v1:0: { maxOutputTokens: 3000, temperature: 0, timeoutSeconds: 60 }
+                  monthlyImportQuota: 30
+                  spendCapUsd: 15
+                  fileLimits: { maxFiles: 10, maxPages: 30 }
+                  reason: 'Better handwriting results in the December benchmark'
+      responses:
+        '200':
+          description: Saved. `ETag` is the new version.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiConfigView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/feedback:
+    get:
+      tags: [admin-feedback]
+      operationId: listFeedback
+      x-staff-roles: [support, admin, rules-editor]
+      summary: Feedback inbox, newest first (FR-212; CL-20). Lambda api-feedback.
+      description: A caller whose only staff role is `rules-editor` always gets `category = rule_error` (any other `category` value answers an empty page).
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [open, resolved], default: open }
+        - name: category
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/FeedbackCategory' }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 1024 }
+      responses:
+        '200':
+          description: One page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackPage' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/feedback/{userId}/{feedbackId}:
+    get:
+      tags: [admin-feedback]
+      operationId: getFeedback
+      x-staff-roles: [support, admin, rules-editor]
+      summary: One feedback item (FR-212; CL-20). Audited `feedback.viewed`. Lambda api-feedback.
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/FeedbackId'
+      responses:
+        '200':
+          description: The item. `ETag` is its version.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/feedback/{userId}/{feedbackId}/page:
+    get:
+      tags: [admin-feedback]
+      operationId: getFeedbackPage
+      x-staff-roles: [support]
+      summary: Short-lived address of the source page the user allowed (FR-212; CL-21). Audited `feedback.page_viewed`. Lambda api-feedback.
+      description: |
+        Support role only. 404 with `details.reason`: `no_page_permission` (none given, or not a report),
+        `page_permission_ended` (resolved or 30 days passed), `page_unavailable` (the page object or its vault
+        document no longer exists). The URL is valid 60 s, `Cache-Control: no-store`, never logged.
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/FeedbackId'
+      responses:
+        '200':
+          description: Presigned GET of one WebP page rendition.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackPageUrl' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/feedback/{userId}/{feedbackId}/resolve:
+    post:
+      tags: [admin-feedback]
+      operationId: resolveFeedback
+      x-staff-roles: [support, admin]
+      summary: Mark as resolved; ends the page permission; deletion 12 months later (FR-212; CL-22). Audited `feedback.resolved`. Lambda api-feedback.
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/FeedbackId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Resolved (also the replay on an already resolved item).
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackDetail' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '`"v<version>"`'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FeedbackId:
+      name: feedbackId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token (gateway or handler).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` or `INVALID_CURSOR`, with `details.issues[]` (codes in `ValidationIssue`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: |
+        `NOT_FOUND`: unknown route for the caller's role (staff guard), another user's import or proposal named
+        in a report, an unknown feedback item, a rules editor reading another category, or a page refusal with
+        `details.reason` (`no_page_permission`, `page_permission_ended`, `page_unavailable`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: |
+        `VERSION_CONFLICT` (`details.current` holds the current AiConfigView or FeedbackDetail; or
+        `details.reason = idempotency_key_reused`), `RESOURCE_READ_ONLY` (`details.reason = import_not_ready`),
+        `LIMIT_REACHED` on the 007 import routes (`details.limit`: `monthly_imports` with `max`, `used`,
+        `resetsOn`; `ai_spend_cap` with optional `resumesOn`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED` (scopes `feedback-create-sub`, `feedback-create-ip`, `admin-ai-config-sub`).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsAcceptanceRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED` or `FORBIDDEN` (account not active).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE` after bounded retries (transaction conflict, throttle, audit write failure).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    Instant:
+      type: string
+      format: date-time
+    ModelId:
+      type: string
+      description: An `eu.` Bedrock inference-profile id from the deployed `ai.allowedModels`.
+      pattern: '^eu\.[a-z0-9.-]+(:[0-9]+)?$'
+      maxLength: 120
+    FileLimits:
+      type: object
+      additionalProperties: false
+      required: [maxFiles, maxPages]
+      properties:
+        maxFiles: { type: integer, minimum: 1, maximum: 10 }
+        maxPages: { type: integer, minimum: 1, maximum: 30 }
+    ImportAllowance:
+      type: object
+      additionalProperties: false
+      required: [monthlyQuota, used, remaining, resetsOn, aiPaused, pause, limits]
+      properties:
+        monthlyQuota: { type: integer, minimum: 1, maximum: 1000 }
+        used: { type: integer, minimum: 0, description: 'Imports counted this month (owner''s time-zone month), clamped at 0.' }
+        remaining: { type: integer, minimum: 0 }
+        resetsOn: { $ref: '#/components/schemas/LocalDate', description: 'First day of the next month in the owner''s time zone.' }
+        aiPaused: { type: boolean }
+        pause:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, enum: [spend_cap] }
+                resumesOn: { $ref: '#/components/schemas/LocalDate', description: 'First day of the next UTC month; absent when the cap is 0.' }
+        limits: { $ref: '#/components/schemas/FileLimits' }
+    FeedbackCategory:
+      type: string
+      enum: [bug, idea, rule_error, other, extraction_problem]
+    FeedbackText:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      description: 1 to 2,000 Unicode code points after trim; control characters other than LF and TAB are removed. Over the limit → 400 issue `too_big` with `params.maximum = 2000`.
+    FeedbackCreate:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [category, text]
+          properties:
+            category: { type: string, enum: [bug, idea, rule_error, other] }
+            text: { $ref: '#/components/schemas/FeedbackText' }
+            context: { $ref: '#/components/schemas/FeedbackContext' }
+        - type: object
+          additionalProperties: false
+          required: [category, text, importRef]
+          properties:
+            category: { type: string, enum: [extraction_problem] }
+            text: { $ref: '#/components/schemas/FeedbackText' }
+            context: { $ref: '#/components/schemas/FeedbackContext' }
+            importRef:
+              type: object
+              additionalProperties: false
+              required: [importId, proposalId, field, allowPage]
+              properties:
+                importId: { $ref: '#/components/schemas/Id26' }
+                proposalId: { $ref: '#/components/schemas/Id26' }
+                field: { type: string, pattern: '^[a-zA-Z][a-zA-Z0-9]{0,39}$' }
+                allowPage: { type: boolean }
+    FeedbackContext:
+      type: object
+      additionalProperties: false
+      properties:
+        screen: { type: string, pattern: '^/[a-z0-9/:_-]{1,120}$', description: Route pattern, never an id or query. }
+    FeedbackCreated:
+      type: object
+      additionalProperties: false
+      required: [feedbackId, category, status, createdAt]
+      properties:
+        feedbackId: { $ref: '#/components/schemas/Id26' }
+        category: { $ref: '#/components/schemas/FeedbackCategory' }
+        status: { type: string, enum: [open] }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        pagePermissionUntil: { $ref: '#/components/schemas/Instant' }
+    PagePermission:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: { type: string, enum: [none, active, ended] }
+        until: { $ref: '#/components/schemas/Instant' }
+    FeedbackSummary:
+      type: object
+      additionalProperties: false
+      required: [userId, feedbackId, category, status, createdAt, textPreview, pagePermission]
+      properties:
+        userId: { type: string, format: uuid }
+        feedbackId: { $ref: '#/components/schemas/Id26' }
+        category: { $ref: '#/components/schemas/FeedbackCategory' }
+        status: { type: string, enum: [open, resolved] }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        resolvedAt: { $ref: '#/components/schemas/Instant' }
+        textPreview: { type: string, maxLength: 120, description: First 120 code points of the text. }
+        hasImportRef: { type: boolean }
+        pagePermission: { $ref: '#/components/schemas/PagePermission' }
+    FeedbackDetail:
+      type: object
+      additionalProperties: false
+      required: [userId, feedbackId, category, status, createdAt, text, pagePermission, version]
+      properties:
+        userId: { type: string, format: uuid }
+        feedbackId: { $ref: '#/components/schemas/Id26' }
+        category: { $ref: '#/components/schemas/FeedbackCategory' }
+        status: { type: string, enum: [open, resolved] }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        resolvedAt: { $ref: '#/components/schemas/Instant' }
+        resolvedBy: { type: string, format: uuid }
+        text: { $ref: '#/components/schemas/FeedbackText' }
+        context: { $ref: '#/components/schemas/FeedbackContext' }
+        importRef:
+          type: object
+          additionalProperties: false
+          required: [importId, proposalId, field, page]
+          properties:
+            importId: { $ref: '#/components/schemas/Id26' }
+            proposalId: { $ref: '#/components/schemas/Id26' }
+            field: { type: string }
+            page: { type: integer, minimum: 1, maximum: 30 }
+        pagePermission: { $ref: '#/components/schemas/PagePermission' }
+        canResolve: { type: boolean }
+        canViewPage: { type: boolean, description: True only for the support role with an active permission. }
+        version: { type: integer, minimum: 1 }
+    FeedbackPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/FeedbackSummary' }
+        nextCursor: { type: string }
+    FeedbackPageUrl:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri, description: Presigned S3 GET (60 s). }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+    ModelSettings:
+      type: object
+      additionalProperties: false
+      required: [maxOutputTokens, temperature, timeoutSeconds]
+      properties:
+        maxOutputTokens: { type: integer, minimum: 500, maximum: 4000, default: 2000 }
+        temperature: { type: number, minimum: 0, maximum: 1, multipleOf: 0.1, default: 0 }
+        timeoutSeconds: { type: integer, minimum: 15, maximum: 60, default: 60 }
+    AiConfigUpdate:
+      type: object
+      additionalProperties: false
+      required: [activeModelId, modelSettings, monthlyImportQuota, spendCapUsd, fileLimits, reason]
+      properties:
+        activeModelId: { $ref: '#/components/schemas/ModelId' }
+        modelSettings:
+          type: object
+          description: Keyed by allowed model id; absent keys keep the defaults.
+          propertyNames: { $ref: '#/components/schemas/ModelId' }
+          additionalProperties: { $ref: '#/components/schemas/ModelSettings' }
+          maxProperties: 20
+        monthlyImportQuota: { type: integer, minimum: 1, maximum: 1000 }
+        spendCapUsd: { type: number, minimum: 0, multipleOf: 0.01, description: 'Maximum = the deploy `ai.spendCapMaxMicroUsd` (dev 0.20, prod 20); above → `out_of_bounds`.' }
+        fileLimits: { $ref: '#/components/schemas/FileLimits' }
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    ApprovalRecord:
+      type: object
+      additionalProperties: false
+      required: [reportRef, passedOn, synthetic]
+      properties:
+        reportRef: { type: string, maxLength: 200 }
+        passedOn: { $ref: '#/components/schemas/LocalDate' }
+        synthetic: { type: boolean, description: Dev-only synthetic record (never in prod). }
+    AllowedModelView:
+      type: object
+      additionalProperties: false
+      required: [modelId, label, pricesUsdPer1M, approval, active, settings]
+      properties:
+        modelId: { $ref: '#/components/schemas/ModelId' }
+        label: { type: string, maxLength: 80 }
+        pricesUsdPer1M:
+          type: object
+          additionalProperties: false
+          required: [input, output]
+          properties:
+            input: { type: number, minimum: 0 }
+            output: { type: number, minimum: 0 }
+            cacheRead: { type: number, minimum: 0 }
+            cacheWrite: { type: number, minimum: 0 }
+        approval:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/ApprovalRecord'
+        active: { type: boolean }
+        isDeployDefault: { type: boolean }
+        settings: { $ref: '#/components/schemas/ModelSettings' }
+    AiConfigHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [changedAt, by, fromVersion, toVersion, changed, reason]
+      properties:
+        changedAt: { $ref: '#/components/schemas/Instant' }
+        by: { type: string, format: uuid }
+        fromVersion: { type: integer, minimum: 0 }
+        toVersion: { type: integer, minimum: 1 }
+        changed:
+          type: array
+          items: { type: string, enum: [activeModelId, modelSettings, monthlyImportQuota, spendCapUsd, fileLimits] }
+        reason: { type: string, maxLength: 500 }
+    AiConfigView:
+      type: object
+      additionalProperties: false
+      required: [version, processor, activeModelId, effectiveModelId, monthlyImportQuota, spendCapUsd, fileLimits, models, bounds, spend, history]
+      properties:
+        version: { type: integer, minimum: 0, description: 0 while never saved (deploy defaults). }
+        processor:
+          type: object
+          additionalProperties: false
+          required: [displayName, region]
+          description: Read-only (FR-199); not editable through this API.
+          properties:
+            displayName: { type: string }
+            region: { type: string, enum: [eu] }
+        activeModelId: { $ref: '#/components/schemas/ModelId' }
+        effectiveModelId: { $ref: '#/components/schemas/ModelId', description: 'Model new imports use (differs from `activeModelId` only when it left the deployed list, CL-14).' }
+        monthlyImportQuota: { type: integer, minimum: 1, maximum: 1000 }
+        spendCapUsd: { type: number, minimum: 0 }
+        fileLimits: { $ref: '#/components/schemas/FileLimits' }
+        models:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AllowedModelView' }
+        bounds:
+          type: object
+          additionalProperties: false
+          required: [spendCapMaxUsd]
+          properties:
+            spendCapMaxUsd: { type: number, minimum: 0 }
+        spend:
+          type: object
+          additionalProperties: false
+          required: [month, spentUsd, percentOfCap, aiPaused]
+          properties:
+            month: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$' }
+            spentUsd: { type: number, minimum: 0 }
+            percentOfCap: { type: integer, minimum: 0, description: 'Rounded down; 100 when the cap is 0.' }
+            aiPaused: { type: boolean }
+            resumesOn: { $ref: '#/components/schemas/LocalDate' }
+            threshold80At: { $ref: '#/components/schemas/Instant' }
+            threshold100At: { $ref: '#/components/schemas/Instant' }
+        history:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/AiConfigHistoryEntry' }
+        warnings:
+          type: array
+          items: { type: string, enum: [active_model_not_deployed, active_model_not_benchmarked] }
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+        - ACKNOWLEDGEMENT_REQUIRED
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        code:
+          type: string
+          description: |
+            Zod issue codes plus the 008 codes: out_of_bounds (`params.min`, `params.max`), model_not_approved,
+            unknown_model, no_changes, unknown_field, too_many_files and too_many_pages (007, now with the
+            configured `params.max`). A missing or malformed `If-Match` is `required` or `invalid_format` on the
+            path `header.If-Match`.
+        params:
+          type: object
+          additionalProperties: true
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              description: |
+                NOT_FOUND (page route): no_page_permission, page_permission_ended, page_unavailable.
+                RESOURCE_READ_ONLY: import_not_ready (report on an import without proposals).
+                VERSION_CONFLICT: idempotency_key_reused.
+                The 007 reasons stay valid on the 007 routes.
+              enum: [no_page_permission, page_permission_ended, page_unavailable, import_not_ready, idempotency_key_reused]
+            limit:
+              type: string
+              description: 008 adds ai_spend_cap; the 007 values stay valid.
+              enum: [monthly_imports, import_files, import_pages, storage_quota, active_pets, ai_spend_cap]
+            max: { type: integer, minimum: 1 }
+            used: { type: integer, minimum: 0 }
+            resetsOn: { $ref: '#/components/schemas/LocalDate' }
+            resumesOn: { $ref: '#/components/schemas/LocalDate' }
+            current:
+              description: Current resource on VERSION_CONFLICT (AiConfigView or FeedbackDetail).
+              type: object
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
