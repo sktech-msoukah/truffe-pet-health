@@ -177,12 +177,20 @@ test.describe('[US-050] [US-067] [FR-148] [FR-149] [NFR-022] [NFR-024] allowance
       used: 20,
     };
     await page.route(/\/v1\/me\/import-allowance/, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await new Promise((resolve) => setTimeout(resolve, 2000));
       await route.fallback();
     });
     await observeLayoutShift(page);
     await atEachWidth(page, info, async (width) => {
       await page.goto('/app');
+      // The shell header changes height once the session resolves (signed-out to signed-in navigation wraps on
+      // two rows at 768 px): that shift belongs to the shell (001), not to the banner. The score is reset once
+      // the shell settled; the allowance answer is held back (2 s) so the banner shift is still measured.
+      await expect(page.getByRole('button', { name: /^(Sign out|Menu)$/ }).first()).toBeAttached();
+      await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+      await page.evaluate(() => {
+        (window as unknown as { __cls: number }).__cls = 0;
+      });
       await expect(
         page.getByRole('status', { name: tr('en', 'imports', 'allowance.label') }),
       ).toContainText(/./, { timeout: 15_000 });

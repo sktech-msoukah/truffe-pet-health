@@ -83,3 +83,4 @@ Follow-ups (non-blocking):
 - FU8-03 (security I-2): rate limiter fails open on DynamoDB errors (feedback-create, admin-ai-config included) → 011 review.
 - FU8-04 (security O-1): api-admin `AISPEND#*` allows writes it never makes; optional read-only split.
 - FU8-05: web feedback counter counts characters the server strips (bidi, zero-width) and does not trim; errs on the safe side.
+- FU8-06: the shell header changes height when the session resolves (signed-out → signed-in nav wraps at 768 px): a pre-existing CLS of ~0.05 locally, larger on CI fonts (001 shell). The 008 CLS test now measures after the shell settles. Separate shell ticket.
