@@ -28,7 +28,8 @@ export function OriginLine({
   const isAi = origin.type === 'ai-import';
   const text = isAi
     ? t('origin.aiImport', {
-        date: origin.confirmedAt ? format.formatDate(origin.confirmedAt) : '',
+        // CL-08: when confirmedAt is absent (import before it was stored), use createdAt, never an empty date.
+        date: format.formatDate(origin.confirmedAt ?? createdAt),
       })
     : t('origin.manual', {
         created: format.formatDate(createdAt),

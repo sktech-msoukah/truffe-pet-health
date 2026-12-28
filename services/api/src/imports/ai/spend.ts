@@ -5,6 +5,7 @@
 import { GetCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from '../../platform/ddb.ts';
+import { logger } from '../../platform/logger.ts';
 
 export const GUARD_CACHE_MS = 60_000;
 const DAY_S = 86_400;
@@ -62,11 +63,26 @@ export interface SpendRun {
   pagesBilled: number;
 }
 
-/** Adds the totals of one worker run. Returns false (no write) when no page was billed. */
-export async function recordSpend(run: SpendRun, deps: SpendDeps = {}): Promise<boolean> {
-  if (run.pagesBilled <= 0) return false;
+/** The attributes `recordSpend` reads back from `ReturnValues: ALL_NEW` (data-model 2.3). */
+export interface SpendItem {
+  spentMicroUsd?: number;
+  alert80At?: string;
+  alert100At?: string;
+}
+
+/**
+ * Adds the totals of one worker run and returns the new total (`undefined`: no page billed, no write). The
+ * `ReturnValues: ALL_NEW` item (total and existing markers) is handed to `onItem` so `markThresholds` never re-attempts
+ * a marker that is already set.
+ */
+export async function recordSpend(
+  run: SpendRun,
+  deps: SpendDeps = {},
+  onItem?: (item: SpendItem) => void,
+): Promise<number | undefined> {
+  if (run.pagesBilled <= 0) return undefined;
   const now = (deps.now ?? Date.now)();
-  await (deps.client ?? getDocClient()).send(
+  const out = await (deps.client ?? getDocClient()).send(
     new UpdateCommand({
       TableName: deps.tableName ?? mainTableName(),
       Key: keys.aiSpend(run.month),
@@ -88,11 +104,68 @@ export async function recordSpend(run: SpendRun, deps: SpendDeps = {}): Promise<
         ':exp': spendExpiresAt(run.month),
         ':et': 'AiSpend',
       },
+      ReturnValues: 'ALL_NEW',
     }),
   );
   // The next guard read must not use a value older than our own write.
   guardCache.delete(run.month);
-  return true;
+  const item = (out?.Attributes ?? {}) as SpendItem;
+  onItem?.(item);
+  return typeof item.spentMicroUsd === 'number' ? item.spentMicroUsd : run.costMicroUsd;
+}
+
+export const SPEND_THRESHOLDS = [80, 100] as const;
+
+/**
+ * Sets `alert80At` / `alert100At` once per month (data-model 2.3): for each threshold with `cap > 0` and
+ * `total >= cap * t / 100`, a conditional `SET` (`attribute_not_exists`). Success logs `AiSpendThresholdCrossed`;
+ * a failed condition is silent. A marker already present in `existing` is not attempted. Never throws.
+ */
+export async function markThresholds(
+  month: string,
+  totalMicroUsd: number,
+  capMicroUsd: number,
+  existing: SpendItem = {},
+  deps: SpendDeps = {},
+): Promise<void> {
+  if (!(capMicroUsd > 0)) return;
+  for (const t of SPEND_THRESHOLDS) {
+    const attr = t === 80 ? 'alert80At' : 'alert100At';
+    if (totalMicroUsd * 100 < capMicroUsd * t || existing[attr] !== undefined) continue;
+    try {
+      await (deps.client ?? getDocClient()).send(
+        new UpdateCommand({
+          TableName: deps.tableName ?? mainTableName(),
+          Key: keys.aiSpend(month),
+          UpdateExpression: 'SET #m = :now',
+          ConditionExpression: 'attribute_not_exists(#m)',
+          ExpressionAttributeNames: { '#m': attr },
+          ExpressionAttributeValues: { ':now': new Date((deps.now ?? Date.now)()).toISOString() },
+        }),
+      );
+      logger.warn('AiSpendThresholdCrossed', {
+        month,
+        threshold: t,
+        totalMicroUsd,
+        capMicroUsd,
+      });
+    } catch (err) {
+      if ((err as { name?: string } | null)?.name === 'ConditionalCheckFailedException') continue;
+      logger.error('AiSpendThresholdMarkFailed', { month, threshold: t });
+    }
+  }
+}
+
+/** `recordSpend` then `markThresholds` with the returned item. Marker failures are logged, never thrown. */
+export async function recordSpendAndMark(
+  run: SpendRun,
+  capMicroUsd: number,
+  deps: SpendDeps = {},
+): Promise<number | undefined> {
+  let item: SpendItem = {};
+  const total = await recordSpend(run, deps, (i) => (item = i));
+  if (total !== undefined) await markThresholds(run.month, total, capMicroUsd, item, deps);
+  return total;
 }
 
 /** Test helper. */

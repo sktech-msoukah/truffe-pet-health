@@ -1,11 +1,17 @@
 // `POST /v1/imports/{importId}/submit` [US-044] [FR-123] [FR-126] [NFR-010] [NFR-011] (CL-04, CL-30, CL-31).
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unnecessary-type-assertion -- untyped mock inputs */
 import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
-import { DynamoDBDocumentClient, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, type vi } from 'vitest';
 import { bodyOf } from '../../platform/middleware/fixtures.test-helpers.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
+import { resetAiConfigCache } from '../../ai-config/read.ts';
 import { resetModeCache } from '../ai/mode.ts';
 import { handler } from '../handler.ts';
 import {
@@ -14,6 +20,7 @@ import {
   IMPORT,
   OTHER_SUB,
   SUB,
+  aiConfigItem,
   canceled,
   conditionFailedError,
   fileItem,
@@ -25,6 +32,7 @@ import {
   profile,
   serve,
   setupRouterTest,
+  spendItem,
   teardownRouterTest,
 } from './test-helpers.ts';
 
@@ -88,6 +96,7 @@ beforeEach(() => {
   delete process.env.APP_ENV;
   delete process.env.EXTRACTOR_MODE_PARAMETER;
   resetModeCache();
+  resetAiConfigCache();
 });
 afterEach(() => {
   expectAllCommandsSafe(ddb);
@@ -272,5 +281,134 @@ describe('POST /v1/imports/{importId}/submit', () => {
       .commandCalls(UpdateCommand)
       .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.some((s) => s.includes('imports-write-sub'))).toBe(true);
+  });
+});
+
+describe('POST /submit with the 008 runtime configuration (CL-02, CL-04, CL-14)', () => {
+  const pinValues = () => {
+    const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems as any[];
+    return { tx, v: tx[0].Update.ExpressionAttributeValues as Record<string, unknown> };
+  };
+  const put = (item: Record<string, unknown>) =>
+    store.set(`${String(item.PK)}|${String(item.SK)}`, item);
+
+  it('[FR-198] [NFR-027] pins the effective model, its settings and cfg-v<version>; the limit is the configured quota', async () => {
+    process.env.AI_ALLOWED_MODELS = JSON.stringify([
+      { modelId: 'eu.amazon.nova-lite-v1:0' },
+      { modelId: 'eu.amazon.nova-2-lite-v1:0' },
+    ]);
+    put(
+      aiConfigItem({
+        version: 5,
+        activeModelId: 'eu.amazon.nova-2-lite-v1:0',
+        monthlyImportQuota: 30,
+        modelSettings: {
+          'eu.amazon.nova-2-lite-v1:0': {
+            maxOutputTokens: 3000,
+            temperature: 0.2,
+            timeoutSeconds: 45,
+          },
+        },
+      }),
+    );
+    try {
+      const res = await submit();
+      expect(res.statusCode).toBe(200);
+      const { tx, v } = pinValues();
+      expect(Object.values(v)).toEqual(
+        expect.arrayContaining(['eu.amazon.nova-2-lite-v1:0', 'cfg-v5', 'fake']),
+      );
+      expect(Object.values(v)).toContainEqual({
+        maxOutputTokens: 3000,
+        temperature: 0.2,
+        timeoutSeconds: 45,
+      });
+      expect(tx[1].Update.ExpressionAttributeValues[':limit']).toBe(30);
+    } finally {
+      delete process.env.AI_ALLOWED_MODELS;
+    }
+  });
+
+  it('[FR-196] an active model no longer deployed falls back to the deploy default (CL-14)', async () => {
+    process.env.AI_ALLOWED_MODELS = JSON.stringify([{ modelId: 'eu.amazon.nova-lite-v1:0' }]);
+    put(aiConfigItem({ version: 2, activeModelId: 'eu.removed-model-v1:0' }));
+    try {
+      expect((await submit()).statusCode).toBe(200);
+      expect(Object.values(pinValues().v)).toContain('eu.amazon.nova-lite-v1:0');
+    } finally {
+      delete process.env.AI_ALLOWED_MODELS;
+    }
+  });
+
+  it('[FR-198] no CONFIG#ai item: the 007 deploy hash and the default settings are pinned', async () => {
+    await submit();
+    const { v } = pinValues();
+    expect(Object.values(v)).toEqual(expect.arrayContaining(['c0', 'eu.amazon.nova-lite-v1:0']));
+    expect(Object.values(v)).toContainEqual({
+      maxOutputTokens: 2000,
+      temperature: 0,
+      timeoutSeconds: 60,
+    });
+  });
+
+  it('[FR-149] [US-067] [CL-04] spend at the cap: 409 ai_spend_cap with resumesOn, the draft is kept, nothing written, no trigger', async () => {
+    put(aiConfigItem({ spendCapMicroUsd: 50_000 }));
+    put(spendItem(50_000));
+    const res = await submit();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({
+      code: 'LIMIT_REACHED',
+      details: { limit: 'ai_spend_cap', resumesOn: '2027-01-01' },
+    });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(s3.commandCalls(ListObjectsV2Command)).toHaveLength(0);
+    expect(store.get(`IMPORT#${IMPORT}|META`).status).toBe('draft');
+    expect(invoker).not.toHaveBeenCalled();
+  });
+
+  it('[FR-149] [FR-197] a cap of 0 refuses without resumesOn', async () => {
+    put(aiConfigItem({ spendCapMicroUsd: 0 }));
+    const res = await submit();
+    expect(res.statusCode).toBe(409);
+    expect((bodyOf(res) as any).details).toEqual({ limit: 'ai_spend_cap' });
+  });
+
+  it('[FR-149] an already submitted import answers its view even while paused (idempotent replay)', async () => {
+    store.set(`IMPORT#${IMPORT}|META`, {
+      ...store.get(`IMPORT#${IMPORT}|META`),
+      status: 'queued',
+      version: 2,
+    });
+    put(aiConfigItem({ spendCapMicroUsd: 0 }));
+    expect((await submit()).statusCode).toBe(200);
+  });
+
+  it('[FR-148] [CL-02] the reservation refusal carries used and resetsOn', async () => {
+    put(aiConfigItem({ monthlyImportQuota: 20 }));
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        canceled([
+          { code: 'None' },
+          { code: 'ConditionalCheckFailed', item: { importsCounted: 20 } },
+          { code: 'None' },
+          { code: 'None' },
+        ]),
+      );
+    const res = await submit();
+    expect(bodyOf(res)).toMatchObject({
+      details: { limit: 'monthly_imports', max: 20, used: 20, resetsOn: '2027-01-01' },
+    });
+  });
+
+  it('[NFR-027] [SC-008-002] CONFIG#ai and AISPEND# are read strongly consistent on every request (no cache)', async () => {
+    await submit();
+    await submit();
+    const reads = ddb
+      .commandCalls(GetCommand)
+      .map((c) => c.args[0].input)
+      .filter((i) => i.Key?.PK === 'CONFIG#ai' || String(i.Key?.PK).startsWith('AISPEND#'));
+    expect(reads.length).toBeGreaterThanOrEqual(4);
+    expect(reads.every((i) => i.ConsistentRead === true)).toBe(true);
   });
 });

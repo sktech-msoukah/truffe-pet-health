@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -5,10 +6,12 @@ import { axe } from 'vitest-axe';
 import { initI18n } from '../i18n/index.ts';
 import { Footer } from './Footer.tsx';
 
-const renderFooter = () =>
+const renderFooter = (feedback?: ReactNode) =>
   render(
     <RouterProvider
-      router={createMemoryRouter([{ path: '*', element: <Footer /> }], { initialEntries: ['/'] })}
+      router={createMemoryRouter([{ path: '*', element: <Footer feedback={feedback} /> }], {
+        initialEntries: ['/'],
+      })}
     />,
   );
 
@@ -42,5 +45,16 @@ describe('Footer', () => {
     const { container } = renderFooter();
     await screen.findByRole('navigation');
     expect(await axe(container)).toHaveNoViolations();
+  });
+  it('[US-072] [FR-211] shows the feedback entry in the legal links list only when given', async () => {
+    renderFooter(<button type="button">Send feedback</button>);
+    const nav = await screen.findByRole('navigation', { name: 'Legal information' });
+    expect(within(nav).getByRole('button', { name: 'Send feedback' })).toBeInTheDocument();
+  });
+
+  it('[US-072] no feedback entry without it (signed-out pages)', async () => {
+    renderFooter();
+    await screen.findByRole('navigation', { name: 'Legal information' });
+    expect(screen.queryByRole('button', { name: 'Send feedback' })).not.toBeInTheDocument();
   });
 });

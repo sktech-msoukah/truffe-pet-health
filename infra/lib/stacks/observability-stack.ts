@@ -560,6 +560,27 @@ export class ObservabilityStack extends AppStack {
       }),
     );
 
+    // AI governance (008, NFR-029): one Logs Insights query widget over the structured log events (no alarm, no custom
+    // metric, no metric filter: CD-1 and CD-2 are off). Ids, months and outcomes only.
+    this.dashboard.addWidgets(
+      new LogQueryWidget({
+        title: 'AI governance (AiSpendThresholdCrossed, AiConfigActiveModelInvalid)',
+        logGroupNames: [
+          props.workflows.importFlows.worker.logGroup.logGroupName,
+          this.api.importsFunction.logGroup.logGroupName,
+          this.api.adminFunction.logGroup.logGroupName,
+        ],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "AiSpendThresholdCrossed" or message = "AiConfigActiveModelInvalid"',
+          'stats count(*) as events by message, bin(1d)',
+        ],
+        view: LogQueryVisualizationType.TABLE,
+        width: 12,
+        height: 6,
+      }),
+    );
+
     // --- Budgets (NFR-031) -------------------------------------------------------------------
     const subscribers: CfnBudget.SubscriberProperty[] = [
       { subscriptionType: 'SNS', address: topic.topicArn },

@@ -122,8 +122,8 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       expect(apiFn.ReservedConcurrentExecutions).toBeUndefined();
     });
 
-    it('[NFR-009] [FR-123] all 14 import routes exist, each on the JWT authorizer, with the api-imports integration', () => {
-      expect(IMPORTS_ROUTES).toHaveLength(14);
+    it('[NFR-009] [FR-123] all 15 import routes exist (14 of 007 + GET /v1/me/import-allowance of 008), each on the JWT authorizer, with the api-imports integration', () => {
+      expect(IMPORTS_ROUTES).toHaveLength(15);
       const routes = entries(api, 'AWS::ApiGatewayV2::Route').map(([, r]) => props(r));
       for (const { method, path } of IMPORTS_ROUTES) {
         const found = routes.filter((r) => r.RouteKey === `${method} ${path}`);
@@ -163,6 +163,8 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
         'IMPORTS_MONTHLY_QUOTA',
         'AI_DEFAULT_MODEL_ID',
         'AI_CONFIG_VERSION',
+        'AI_DEFAULTS', // 008 T010: deploy defaults of CONFIG#ai
+        'AI_ALLOWED_MODELS', // 008: approval flags for the allowance and the admin view
         ...(envName === 'dev' ? ['EXTRACTOR_MODE_PARAMETER'] : []),
         'APP_ENV',
         'APP_VERSION',
@@ -296,6 +298,7 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
         'DOCUMENTS_BUCKET',
         'IMPORT_WORKER_FUNCTION_NAME',
         'AI_ALLOWED_MODELS',
+        'AI_DEFAULTS',
         'AI_SPEND_GUARD_MICRO_USD',
         'IMPORT_PAGE_CONCURRENCY',
         'WEB_BASE_URL',
@@ -316,7 +319,7 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       ];
       expect(Object.keys(e).sort()).toEqual([...expected].sort());
       expect(e.IMPORT_WORKER_FUNCTION_NAME).toBe(`${prefix}-import-worker`);
-      expect(e.AI_SPEND_GUARD_MICRO_USD).toBe(envName === 'prod' ? '10000000' : '250000');
+      expect(e.AI_SPEND_GUARD_MICRO_USD).toBe(envName === 'prod' ? '25000000' : '250000');
       expect(e.IMPORT_PAGE_CONCURRENCY).toBe(envName === 'prod' ? '3' : '2');
       expect(e.AI_ALLOWED_MODELS).toBe(allowedModelsEnv(config.ai));
       expect(JSON.parse(e.AI_ALLOWED_MODELS ?? '[]')).toEqual(config.ai.allowedModels);
@@ -764,12 +767,15 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
 describe('007 deploy config (ai, imports)', () => {
   const base = devConfig;
 
-  it('[CD-1] [CD-3] dev: Nova Lite default, spend guard 250,000 micro-USD; prod 10,000,000', () => {
+  it('[CD-1] [CD-3] dev: Nova Lite default, spend guard 250,000 micro-USD; prod 25,000,000 (CD-3)', () => {
     expect(devConfig.ai.defaultModelId).toBe('eu.amazon.nova-lite-v1:0');
     expect(devConfig.ai.spendGuardMicroUsd).toBe(250_000);
     expect(prodConfig.ai.defaultModelId).toBe('eu.amazon.nova-lite-v1:0');
-    expect(prodConfig.ai.spendGuardMicroUsd).toBe(10_000_000);
-    expect(devConfig.ai.allowedModels).toEqual(prodConfig.ai.allowedModels);
+    expect(prodConfig.ai.spendGuardMicroUsd).toBe(25_000_000);
+    // same models and prices; only the dev synthetic benchmark records differ (008 CL-10)
+    const strip = (l: typeof devConfig.ai.allowedModels) =>
+      l.map(({ benchmark: _b, ...rest }) => rest);
+    expect(strip(devConfig.ai.allowedModels)).toEqual(strip(prodConfig.ai.allowedModels));
     expect(devConfig.ai.allowedModels).toHaveLength(3);
   });
 

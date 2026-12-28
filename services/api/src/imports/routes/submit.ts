@@ -5,12 +5,19 @@
 // with the current view (idempotent). Rate scope `imports-write-sub`. Logs: ids, statuses and counts only.
 import { ImportIdParamsSchema, type ImportView } from '@truffe-pet-health/shared/api/imports';
 import { etagHeaders } from '../../pets/common.ts';
-import { LimitReachedError, NotFoundError } from '../../platform/errors.ts';
+import { NotFoundError } from '../../platform/errors.ts';
 import { json } from '../../platform/http.ts';
 import { route } from '../../platform/middleware/index.ts';
 import { readOwnerContext } from '../../platform/owner-context.ts';
 import { logger } from '../../platform/logger.ts';
+import { configVersionPin, settingsFor } from '../../ai-config/read.ts';
 import { resolveProcessor } from '../ai/mode.ts';
+import {
+  assertAiNotPaused,
+  computeAllowance,
+  quotaExceededError,
+  readAllowanceInputs,
+} from '../allowance.ts';
 import { quotaMonthOf } from '../quota.ts';
 import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
 import { findMissingUploads, submitImport } from '../repository.ts';
@@ -18,11 +25,9 @@ import { triggerIfReady } from '../trigger.ts';
 import {
   aiConfigVersion,
   asUnavailable,
-  defaultModelId,
   idempotencyKeyOf,
   importsNow,
   loadImportDetail,
-  monthlyImportQuota,
   pinnedPromptVersion,
   unavailableResponse,
 } from './common.ts';
@@ -41,7 +46,11 @@ export async function submitImportRoute(input: SubmitImportInput): Promise<Impor
   const now = importsNow();
   const owner = await readOwnerContext(sub);
   const quotaMonth = quotaMonthOf(owner.timeZone, now);
-  const monthlyLimit = monthlyImportQuota();
+  // QUOTA#, CONFIG#ai and AISPEND# strongly consistent, once per request (CL-14: one version pinned, never a mix).
+  const inputs = await readAllowanceInputs(sub, now, { owner });
+  const allowance = computeAllowance(inputs);
+  const { config } = inputs;
+  const monthlyLimit = config.monthlyImportQuota;
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const detail = await loadImportDetail(sub, importId, now);
@@ -54,7 +63,9 @@ export async function submitImportRoute(input: SubmitImportInput): Promise<Impor
     } catch (err) {
       throw asUnavailable(err);
     }
-    // The pins: processor from the extractor mode (CL-31), model and configuration from the deploy config.
+    // CL-04: a paused AI refuses before any write, the draft is kept (its 1-day TTL runs on).
+    assertAiNotPaused(allowance);
+    // The pins: processor from the extractor mode (CL-31), model, its settings and the configuration version (CL-14).
     const processor = await resolveProcessor();
     const result = await submitImport({
       sub,
@@ -65,8 +76,9 @@ export async function submitImportRoute(input: SubmitImportInput): Promise<Impor
       missingFileIds: missing,
       pins: {
         processor,
-        modelId: defaultModelId(),
-        configVersion: aiConfigVersion(),
+        modelId: config.effectiveModelId,
+        modelSettings: settingsFor(config, config.effectiveModelId),
+        configVersion: configVersionPin(config) ?? aiConfigVersion(),
         promptVersion: pinnedPromptVersion(),
       },
       quotaMonth,
@@ -75,8 +87,10 @@ export async function submitImportRoute(input: SubmitImportInput): Promise<Impor
     });
     switch (result.outcome) {
       case 'quota_exceeded':
-        throw new LimitReachedError({
-          details: { limit: 'monthly_imports', max: monthlyLimit },
+        throw quotaExceededError({
+          max: monthlyLimit,
+          used: result.usage.importsCounted,
+          resetsOn: allowance.resetsOn,
         });
       case 'not_found':
         throw new NotFoundError();

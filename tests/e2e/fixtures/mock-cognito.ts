@@ -21,6 +21,22 @@ export const REGION = 'eu-west-1';
 export const COGNITO_ORIGIN = `https://cognito-idp.${REGION}.amazonaws.com`;
 /** Matches the `*.execute-api.eu-west-1.amazonaws.com` source of the CSP `connect-src`. */
 export const API_ORIGIN = `https://e2emock.execute-api.${REGION}.amazonaws.com`;
+
+/** 008 default `GET /v1/me/import-allowance`: 20 of 20 left, AI not paused (the 007 limits). */
+export const DEFAULT_ALLOWANCE = {
+  monthlyQuota: 20,
+  used: 0,
+  remaining: 20,
+  resetsOn: (() => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+      .toISOString()
+      .slice(0, 10);
+  })(),
+  aiPaused: false,
+  pause: null,
+  limits: { maxFiles: 10, maxPages: 30 },
+};
 export const USER_POOL_CLIENT_ID = 'e2etestclientid0000001';
 
 export const VALID_CODE = '123456';
@@ -460,6 +476,20 @@ export class MockBackend {
         hasArchivedPets: false,
         needsAttention: [],
         upcoming: [],
+      });
+    }
+
+    // 008: default allowance (20 of 20 left, AI not paused) and feedback creation, so every older spec keeps working
+    // (governance-api.ts overrides both with real state). The admin AI and feedback routes stay 404 (account-api.ts).
+    if (method === 'GET' && path === '/v1/me/import-allowance') {
+      return json(200, DEFAULT_ALLOWANCE);
+    }
+    if (method === 'POST' && path === '/v1/feedback') {
+      return json(201, {
+        feedbackId: '01JFFFFFFFFFFFFFFFFFFFFF00',
+        category: (body as { category?: string } | undefined)?.category ?? 'other',
+        status: 'open',
+        createdAt: new Date().toISOString(),
       });
     }
 

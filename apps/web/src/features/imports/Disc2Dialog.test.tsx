@@ -39,6 +39,23 @@ describe('Disc2Dialog', () => {
     expect(call?.[1].body).toEqual({ items: [{ docType: 'disc2', seq: 1 }] });
   });
 
+  it('[FR-199] (CL-16) names the processor and the region, and a seq above 1 is an updated notice', async () => {
+    const { container } = await renderWithApp(
+      <Disc2Dialog open seq={2} onAcknowledged={vi.fn()} onCancel={vi.fn()} />,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Updated AI notice' });
+    expect(dialog).toHaveTextContent('Amazon Bedrock (Amazon Web Services) in the European Union');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[FR-199] (CL-16) the region is named in French', async () => {
+    await renderWithApp(<Disc2Dialog open onAcknowledged={vi.fn()} onCancel={vi.fn()} />, {
+      lng: 'fr',
+    });
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('dans l’Union européenne');
+  });
+
   it('[US-044] [FR-124] records the seq asked by the server and cancels without recording', async () => {
     const onCancel = vi.fn();
     await renderWithApp(<Disc2Dialog open seq={2} onAcknowledged={vi.fn()} onCancel={onCancel} />);

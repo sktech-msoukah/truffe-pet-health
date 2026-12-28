@@ -3,13 +3,20 @@ import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { UserMetadataSchema } from '@truffe-pet-health/shared/api/admin';
 import { mockClient } from 'aws-sdk-client-mock';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TARGET, freshWorld, installWorld, type World } from './fixtures.test-helpers.ts';
-import { currentMonth, getUserMetadata, loadUser } from './user-metadata.ts';
+import { quotaMonthOf } from '../imports/quota.ts';
+import { getUserMetadata, loadUser } from './user-metadata.ts';
+
+const thisMonth = (): string => quotaMonthOf('Europe/Paris', new Date());
 
 const ddb = mockClient(DynamoDBDocumentClient);
 const cognito = mockClient(CognitoIdentityProviderClient);
 let world: World;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   ddb.reset();
@@ -29,7 +36,7 @@ describe('loadUser', () => {
       lastSignInAt: null,
       status: 'active',
       counts: { pets: 0, documents: 0, imports: 0 },
-      quota: { used: 0, limit: 20, month: currentMonth(new Date()) },
+      quota: { used: 0, limit: 20, month: thisMonth() },
       emailDeliveryStatus: 'delivering',
       mfaEnabled: true,
       roles: [],
@@ -84,19 +91,46 @@ describe('loadUser', () => {
         `USER#${TARGET}|PROFILE`,
         `USER#${TARGET}|COUNTERS`,
         `USER#${TARGET}|ACTIVITY`,
-        `USER#${TARGET}|QUOTA#${currentMonth(new Date())}`,
+        `USER#${TARGET}|QUOTA#${thisMonth()}`,
         'CONFIG#ai|CURRENT',
       ].sort(),
     );
     expect(ddb.calls().every((c) => c.args[0].constructor.name === 'GetCommand')).toBe(true);
   });
 
-  it('[NFR-010] caches the CONFIG#ai limit for 60 s', async () => {
-    await loadUser(TARGET);
-    await loadUser(TARGET);
+  it('[FR-148] [CL-28] the limit comes from the runtime configuration, read strongly consistent and never cached', async () => {
+    world.items.CURRENT = { monthlyImportQuota: 30 };
+    expect((await loadUser(TARGET)).metadata.quota.limit).toBe(30);
+    world.items.CURRENT = { monthlyImportQuota: 40 };
+    expect((await loadUser(TARGET)).metadata.quota.limit).toBe(40);
     const config = ddb
       .commandCalls(GetCommand)
       .filter((c) => (c.args[0].input.Key as { PK: string }).PK === 'CONFIG#ai');
-    expect(config).toHaveLength(1);
+    expect(config).toHaveLength(2);
+    expect(config.every((c) => c.args[0].input.ConsistentRead === true)).toBe(true);
+  });
+
+  it('[FR-148] [CL-28] a Europe/Paris user on 2026-11-30T23:30Z reads QUOTA#2026-12 (not the UTC month)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-30T23:30:00.000Z'));
+    world.items.PROFILE = { ...world.items.PROFILE, timeZone: 'Europe/Paris' };
+    world.items.QUOTA = { importsCounted: 7 };
+    const { metadata, timeZone } = await loadUser(TARGET);
+    expect(metadata.quota).toMatchObject({ month: '2026-12', used: 7 });
+    expect(timeZone).toBe('Europe/Paris');
+    const quotaKeys = ddb
+      .commandCalls(GetCommand)
+      .map((c) => c.args[0].input.Key as { PK: string; SK: string })
+      .filter((k) => k.SK.startsWith('QUOTA#'));
+    expect(quotaKeys).toEqual([{ PK: `USER#${TARGET}`, SK: 'QUOTA#2026-12' }]);
+  });
+
+  it('[FR-148] [CL-28] a Pacific/Auckland user is already in the next month, an invalid zone falls back to Europe/Paris', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-31T20:00:00.000Z'));
+    world.items.PROFILE = { ...world.items.PROFILE, timeZone: 'Pacific/Auckland' };
+    expect((await loadUser(TARGET)).metadata.quota.month).toBe('2027-01');
+    world.items.PROFILE = { ...world.items.PROFILE, timeZone: 'Not/AZone' };
+    expect((await loadUser(TARGET)).metadata.quota.month).toBe('2026-12');
   });
 });

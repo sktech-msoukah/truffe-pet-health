@@ -33,7 +33,9 @@ import type { Construct } from 'constructs';
 import { ApiRoutes } from '../constructs/api-routes.ts';
 import { AppFunction } from '../constructs/app-function.ts';
 import { DOCUMENT_PREFIXES } from '../constructs/buckets.ts';
+import { ApiFeedback } from '../constructs/feedback.ts';
 import {
+  aiGovernanceEnv,
   ApiImports,
   IMPORT_CREATE_ROUTE_KEY,
   IMPORT_CREATE_THROTTLE,
@@ -108,7 +110,7 @@ export const ACCOUNT_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.POST, path: '/v1/me/acceptances' },
 ];
 
-/** The 12 routes of `api-admin` (back office, staff only; all on the JWT authorizer). */
+/** The 14 routes of `api-admin` (12 from 002 + the 2 AI configuration routes of 008; staff only; all on the JWT authorizer). */
 export const ADMIN_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.GET, path: '/v1/admin/me' },
   { method: HttpMethod.POST, path: '/v1/admin/users/search' },
@@ -122,6 +124,8 @@ export const ADMIN_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.POST, path: '/v1/admin/users/{userId}/deletion' },
   { method: HttpMethod.PUT, path: '/v1/admin/users/{userId}/roles' },
   { method: HttpMethod.GET, path: '/v1/admin/audit' },
+  { method: HttpMethod.GET, path: '/v1/admin/ai-config' },
+  { method: HttpMethod.PUT, path: '/v1/admin/ai-config' },
 ];
 
 /** The 19 routes of `api-pets` (contracts/openapi.yaml of 003). */
@@ -302,8 +306,17 @@ export const ADMIN_COGNITO_ACTIONS = [
   'cognito-idp:AdminUserGlobalSignOut',
 ] as const;
 
-/** Partitions of the main table `api-admin` may touch (FR-191, `dynamodb:LeadingKeys`, F-02). */
-export const ADMIN_LEADING_KEYS = ['USER#*', 'DELETION#*', 'RATE#*', 'CONFIG#*'] as const;
+/**
+ * Partitions of the main table `api-admin` may touch (FR-191, `dynamodb:LeadingKeys`, F-02). 008 adds `AISPEND#*`
+ * (the spend gauge). `SYS#*` (global data-model section 11) is deliberately absent: no `api-admin` code reads it (DM-8).
+ */
+export const ADMIN_LEADING_KEYS = [
+  'USER#*',
+  'DELETION#*',
+  'RATE#*',
+  'CONFIG#*',
+  'AISPEND#*',
+] as const;
 
 /** Email change and deletion routes: rate 2 / burst 5 (NFR-011). */
 export const ACCOUNT_SENSITIVE_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
@@ -365,6 +378,7 @@ export class ApiStack extends AppStack {
   public readonly contactsFunction: AppFunction;
   /** AI import and review: upload, submit, review, confirm, reminder proposals (007). */
   public readonly importsFunction: AppFunction;
+  public readonly feedbackFunction: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -795,6 +809,7 @@ export class ApiStack extends AppStack {
         WEB_CLIENT_ID: props.auth.webClient.userPoolClientId,
         SERVER_CLIENT_ID: props.auth.serverClient.userPoolClientId,
         ACCOUNT_PURGE_STATE_MACHINE_ARN: purgeMachineArn,
+        ...aiGovernanceEnv(config),
         ...mailerEnv,
       },
     });
@@ -1186,6 +1201,18 @@ export class ApiStack extends AppStack {
     this.importsFunction = imports.function;
     // RouteSettings name the throttled create route by key only: order the stage after the imports routes.
     for (const route of imports.routes) this.httpApi.defaultStage?.node.addDependency(route);
+
+    // --- api-feedback (008): 5 JWT routes, one function (iam-precheck F-1..F-4) ----------------------
+    const feedback = new ApiFeedback(this, 'Feedback', {
+      config,
+      routes: this.routes,
+      mainTable,
+      auditTable,
+      documents: documentsBucket,
+      userContentKey: props.data.foundation.userContentKey,
+      userPool: props.auth.userPool,
+    });
+    this.feedbackFunction = feedback.function;
 
     // --- Alias record (domain mode) ----------------------------------------------------------
     if (this.domainName && zone && apiHost) {

@@ -38,6 +38,13 @@ export function Disc2Dialog({
   const [failed, setFailed] = useState(false);
   const entry = currentDisc2();
   const processor = entry?.params?.processor ?? '';
+  // CL-16: the region comes from the manifest entry (`'eu'` → "the European Union").
+  const regionCode = entry?.params?.region ?? 'eu';
+  const region = t(`legal:regions.${regionCode}` as 'legal:regions.eu', {
+    defaultValue: regionCode,
+  });
+  // CL-16: the server asks for a seq above the first one when the processor or region changed: "updated notice".
+  const updated = (seq ?? 1) > 1;
   const recordedSeq = seq ?? entry?.seq ?? 1;
 
   const acknowledge = async (): Promise<void> => {
@@ -55,8 +62,8 @@ export function Disc2Dialog({
       open={open}
       onClose={onCancel}
       busy={record.isPending}
-      title={t('legal:disc2Gate.title')}
-      description={t('legal:disc2Gate.intro')}
+      title={updated ? t('legal:disc2Gate.updatedTitle') : t('legal:disc2Gate.title')}
+      description={updated ? t('legal:disc2Gate.updatedIntro') : t('legal:disc2Gate.intro')}
       className="imports-disc2"
       actions={
         <>
@@ -73,7 +80,7 @@ export function Disc2Dialog({
         </>
       }
     >
-      <p className="imports-disc2__text">{t('legal:disc2', { processor })}</p>
+      <p className="imports-disc2__text">{t('legal:disc2', { processor, region })}</p>
       <div role="status" aria-live="polite">
         {failed ? <Alert tone="danger">{t('legal:disc2Gate.failed')}</Alert> : null}
       </div>

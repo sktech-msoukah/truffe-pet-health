@@ -17,7 +17,6 @@ import { NotFoundError, ServiceUnavailableError } from '../platform/errors.ts';
 import { canceled, conditionFailedError, OTHER_SUB, SUB } from '../pets/test-helpers.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
-  addSpend,
   batchWriteSequential,
   beginDiscard,
   buildImportFile,
@@ -694,34 +693,6 @@ describe('[NFR-034] PAGE#, batch writes, proposals and spend (steps 6 and 8)', (
     await expect(
       replaceProposals(IMPORT, [{ SK: 'PROP#g1#a#1', note: 'x'.repeat(7000) }]),
     ).rejects.toBeInstanceOf(RangeError);
-  });
-
-  it('[NFR-031] spend adds flat per-model attributes in one update and skips a run with no billed page', async () => {
-    ddb.on(UpdateCommand).resolves({});
-    expect(
-      await addSpend({
-        month: '2026-12',
-        modelId: 'eu.amazon.nova-lite-v1:0',
-        costMicroUsd: 450,
-        pagesBilled: 3,
-        now: NOW,
-      }),
-    ).toBe(true);
-    const input = lastUpdate();
-    expect(input.Key).toEqual({ PK: 'AISPEND#2026-12', SK: 'TOTAL' });
-    expect(input.UpdateExpression).toContain('ADD #spent :c, #pages :n, #mUsd :c, #mPages :n');
-    expect(input.UpdateExpression).toContain('#exp = if_not_exists(#exp, :exp)');
-    expect(input.ExpressionAttributeNames['#mUsd']).toBe('usd:eu.amazon.nova-lite-v1:0');
-    expect(input.ExpressionAttributeNames['#mPages']).toBe('pages:eu.amazon.nova-lite-v1:0');
-    expect(input.ExpressionAttributeValues[':exp']).toBe(Date.UTC(2027, 0, 1) / 1000 + 400 * DAY);
-    const before = ddb.commandCalls(UpdateCommand).length;
-    expect(
-      await addSpend({ month: '2026-12', modelId: 'm', costMicroUsd: 0, pagesBilled: 0, now: NOW }),
-    ).toBe(false);
-    expect(ddb.commandCalls(UpdateCommand)).toHaveLength(before);
-    await expect(
-      addSpend({ month: '2026-12', modelId: 'bad id!', costMicroUsd: 1, pagesBilled: 1, now: NOW }),
-    ).rejects.toBeInstanceOf(TypeError);
   });
 
   it('[NFR-031] the spend guard read is eventually consistent and tolerates a missing month', async () => {

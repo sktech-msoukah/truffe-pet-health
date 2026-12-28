@@ -134,6 +134,8 @@ test.describe('[US-001] sign-up', () => {
     for (const email of ['marc@example.com', 'new.person@example.com']) {
       await fillSignUp(page, { email, password: STRONG_PASSWORD });
       await expect(page).toHaveURL(/\/verify-email/);
+      // The URL changes before the verify page renders (seen on Firefox): wait for the sign-up heading to go.
+      await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Create an account');
       outcomes.push(
         `${await page.getByRole('heading', { level: 1 }).innerText()}|${await page.getByRole('alert').or(page.locator('.ui-alert')).first().innerText()}`,
       );

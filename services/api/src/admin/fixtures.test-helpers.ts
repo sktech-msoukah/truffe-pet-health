@@ -17,7 +17,6 @@ import { clearStaffCache } from '../platform/middleware/staff-guard.ts';
 import { setDefaultRateLimitDeps } from '../platform/middleware/rate-limit.ts';
 import { clearSessionCache } from '../platform/middleware/session-guard.ts';
 import { accessClaims, jwtEvent } from '../platform/middleware/fixtures.test-helpers.ts';
-import { clearUserMetadataCache } from './user-metadata.ts';
 
 export {
   SUB as CALLER,
@@ -67,7 +66,6 @@ export const installWorld = (
   process.env.WEB_CLIENT_ID = 'webclient';
   clearStaffCache();
   clearSessionCache();
-  clearUserMetadataCache();
   setDefaultRateLimitDeps(() => ({
     client: DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'eu-west-1' })),
     tableName: 'main',

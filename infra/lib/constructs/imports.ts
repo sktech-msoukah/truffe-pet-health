@@ -1,7 +1,7 @@
 // 007 AI import and review: infrastructure of the import pipeline (T027, ADR-0019).
 // [NFR-003] [NFR-011] [NFR-012] [NFR-013] [NFR-017] [NFR-031] [NFR-035] [FR-123] [FR-126] [FR-133]
 //
-// - `ApiImports` (Api stack): `api-imports` (1,024 MB / 15 s) and its 14 routes, all on the JWT authorizer;
+// - `ApiImports` (Api stack): `api-imports` (1,024 MB / 15 s) and its 15 routes, all on the JWT authorizer;
 //   `POST /v1/imports` gets the stage route throttle rate 2 / burst 5 (set by the Api stack from the constants below).
 // - `Imports` (Workflows stack): `import-worker` (512 MB / 900 s, async retry 2, max event age 6 h, on-failure
 //   `imports-failed`), the `imports-failed` queue (SSE-SQS, 14 days, no consumer), the env-scoped rule
@@ -17,6 +17,7 @@
 // Permissions only through explicit statements on literal ARNs; the env permissions boundary caps them (no change).
 import { createHash } from 'node:crypto';
 import { ArnFormat, Duration, Stack } from 'aws-cdk-lib';
+import { AI_CONFIG_DEFAULT_FILE_LIMITS } from '@truffe-pet-health/shared/ai/config';
 import { MAIN_INDEX } from '@truffe-pet-health/shared/model/keys';
 import { HttpMethod, type HttpRoute } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -60,8 +61,9 @@ export const IMPORT_WORKER_TIMEOUT_SECONDS = 900;
 export const IMPORT_CREATE_ROUTE_KEY = 'POST /v1/imports';
 export const IMPORT_CREATE_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
 
-/** The 14 routes of `api-imports` (contracts/openapi.yaml of 007), all on the JWT authorizer. */
+/** The 15 routes of `api-imports` (14 from 007 + `GET /v1/me/import-allowance` of 008), all on the JWT authorizer. */
 export const IMPORTS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
+  { method: HttpMethod.GET, path: '/v1/me/import-allowance' },
   { method: HttpMethod.GET, path: '/v1/imports' },
   { method: HttpMethod.POST, path: '/v1/imports' },
   { method: HttpMethod.GET, path: '/v1/imports/{importId}' },
@@ -128,6 +130,28 @@ export const BEDROCK_SIDS = {
 /** Hash of the `ai` config block, pinned on each import as `configVersion` (plan "Configuration"). */
 export function aiConfigVersion(ai: AiConfig): string {
   return createHash('sha256').update(JSON.stringify(ai)).digest('hex').slice(0, 12);
+}
+
+/**
+ * `AI_DEFAULTS` (008 T010): the deploy side of `CONFIG#ai`, one source for `api-imports`, `api-admin` and `import-worker`.
+ * Exact shape read by `parseDeployDefaults`: no `modelSettings` here (the per-model defaults live in the code).
+ */
+export function aiDefaultsEnv(config: ResolvedConfig): string {
+  return JSON.stringify({
+    defaultModelId: config.ai.defaultModelId,
+    monthlyImportQuota: config.imports.monthlyImportQuota,
+    spendCapMicroUsd: config.ai.spendCapDefaultMicroUsd,
+    spendCapMaxMicroUsd: config.ai.spendCapMaxMicroUsd,
+    fileLimits: {
+      maxFiles: AI_CONFIG_DEFAULT_FILE_LIMITS.maxFiles,
+      maxPages: AI_CONFIG_DEFAULT_FILE_LIMITS.maxPages,
+    },
+  });
+}
+
+/** The two 008 env vars of every function that reads the runtime AI configuration (`APP_ENV` is set by `AppFunction`). */
+export function aiGovernanceEnv(config: ResolvedConfig): Record<string, string> {
+  return { AI_DEFAULTS: aiDefaultsEnv(config), AI_ALLOWED_MODELS: allowedModelsEnv(config.ai) };
 }
 
 /** `AI_ALLOWED_MODELS`: the JSON of `ai.allowedModels`, the same list that generates the IAM statements (R-10). */
@@ -225,7 +249,7 @@ export interface ApiImportsProps {
   readonly userContentKey: IKey;
 }
 
-/** `api-imports` and its 14 routes (Api stack). */
+/** `api-imports` and its 15 routes (Api stack). */
 export class ApiImports extends Construct {
   public readonly function: AppFunction;
   public readonly routes: readonly HttpRoute[];
@@ -253,6 +277,7 @@ export class ApiImports extends Construct {
         IMPORTS_MONTHLY_QUOTA: String(config.imports.monthlyImportQuota),
         AI_DEFAULT_MODEL_ID: config.ai.defaultModelId,
         AI_CONFIG_VERSION: aiConfigVersion(config.ai),
+        ...aiGovernanceEnv(config),
         // Dev only: the submit route pins the processor from this parameter; prod forces amazon-bedrock.
         ...(extractorParam !== undefined && { EXTRACTOR_MODE_PARAMETER: extractorParam }),
       },
@@ -388,7 +413,7 @@ export class Imports extends Construct {
         MAIN_TABLE_NAME: mainTable.tableName,
         DOCUMENTS_BUCKET: documents.bucketName,
         IMPORT_WORKER_FUNCTION_NAME: resourceName(config, IMPORTS_NAMES.worker),
-        AI_ALLOWED_MODELS: allowedModelsEnv(config.ai),
+        ...aiGovernanceEnv(config),
         AI_SPEND_GUARD_MICRO_USD: String(config.ai.spendGuardMicroUsd),
         IMPORT_PAGE_CONCURRENCY: String(config.imports.pageConcurrency),
         WEB_BASE_URL: props.webBaseUrl,

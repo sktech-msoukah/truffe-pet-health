@@ -1,14 +1,16 @@
 // `POST /v1/imports/{importId}/retry` [US-046] [FR-133] [FR-126] [NFR-010] [NFR-011] (CL-26).
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unnecessary-type-assertion -- untyped mock inputs */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-unsafe-assignment -- untyped mock inputs */
 import { DynamoDBDocumentClient, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, type vi } from 'vitest';
 import { bodyOf } from '../../platform/middleware/fixtures.test-helpers.ts';
+import { resetAiConfigCache } from '../../ai-config/read.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
 import { handler } from '../handler.ts';
 import {
   FILE1,
   IMPORT,
+  aiConfigItem,
   OTHER_SUB,
   canceled,
   fileItem,
@@ -22,6 +24,7 @@ import {
   proposalItem,
   serve,
   setupRouterTest,
+  spendItem,
   teardownRouterTest,
 } from './test-helpers.ts';
 
@@ -73,6 +76,7 @@ const world = (meta: Record<string, unknown>, extra: Record<string, unknown>[] =
 beforeEach(() => {
   ddb.reset();
   invoker = setupRouterTest().invoker;
+  resetAiConfigCache();
   world(failedMeta());
 });
 afterEach(() => {
@@ -345,5 +349,77 @@ describe('POST /v1/imports/{importId}/retry', () => {
       .commandCalls(UpdateCommand)
       .map((c) => (c.args[0].input.Key as any).PK as string);
     expect(scopes.some((s) => s.includes('imports-write-sub'))).toBe(true);
+  });
+});
+
+describe('POST /retry with the 008 runtime configuration (CL-02, CL-04, CL-14)', () => {
+  const tx = (): any[] =>
+    ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems as any[];
+
+  it('[FR-149] [US-067] a failed import is refused while paused: 409 ai_spend_cap, nothing written', async () => {
+    world(failedMeta(), [aiConfigItem({ spendCapMicroUsd: 10_000 }), spendItem(10_001)]);
+    const res = await retry();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({
+      details: { limit: 'ai_spend_cap', resumesOn: '2027-01-01' },
+    });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(invoker).not.toHaveBeenCalled();
+  });
+
+  it('[FR-149] [FR-133] a partially completed import is refused while paused too (every retry is new AI work)', async () => {
+    world(metaItem({ status: 'partially_completed', lastProgressAt: FRESH, version: 6 }), [
+      aiConfigItem({ spendCapMicroUsd: 0 }),
+    ]);
+    const res = await retry();
+    expect(res.statusCode).toBe(409);
+    expect((bodyOf(res) as any).details).toEqual({ limit: 'ai_spend_cap' });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-149] a resend of a retry that already worked answers its view even while paused', async () => {
+    world(failedMeta({ status: 'queued', lastProgressAt: FRESH, reason: undefined }), [
+      aiConfigItem({ spendCapMicroUsd: 0 }),
+    ]);
+    const res = await retry();
+    expect(res.statusCode).toBe(200);
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-198] [NFR-027] a failed import that reserves again is pinned to the current model, settings and cfg-v<n>; the limit is the configured quota', async () => {
+    world(failedMeta(), [aiConfigItem({ version: 4, monthlyImportQuota: 25 })]);
+    const res = await retry();
+    expect(res.statusCode).toBe(200);
+    const v: Record<string, unknown> = tx()[0].Update.ExpressionAttributeValues;
+    expect(Object.values(v)).toEqual(
+      expect.arrayContaining(['cfg-v4', 'eu.amazon.nova-lite-v1:0', 'fake']),
+    );
+    expect(tx()[1].Update.ExpressionAttributeValues[':limit']).toBe(25);
+  });
+
+  it('[FR-198] a partially completed import keeps its pins (no pin attribute is rewritten)', async () => {
+    world(metaItem({ status: 'partially_completed', lastProgressAt: FRESH, version: 6 }), [
+      aiConfigItem({ version: 4 }),
+    ]);
+    store.set(`IMPORT#${IMPORT}|PROP#g1#rabies_vaccination#x`, proposalItem());
+    await retry();
+    const u: { ExpressionAttributeNames: unknown; UpdateExpression: string } = tx()[0].Update;
+    expect(JSON.stringify(u.ExpressionAttributeNames)).not.toContain('configVersion');
+    expect(u.UpdateExpression).not.toContain('#p0');
+  });
+
+  it('[FR-148] [CL-02] the quota refusal carries used and resetsOn', async () => {
+    ddb
+      .on(TransactWriteCommand)
+      .rejects(
+        canceled([
+          { code: 'None' },
+          { code: 'ConditionalCheckFailed', item: { importsCounted: 20 } },
+        ]),
+      );
+    const res = await retry();
+    expect(bodyOf(res)).toMatchObject({
+      details: { limit: 'monthly_imports', max: 20, used: 20, resetsOn: '2027-01-01' },
+    });
   });
 });

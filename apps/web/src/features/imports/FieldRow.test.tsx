@@ -89,4 +89,17 @@ describe('FieldRow', () => {
     await setup({ field: field({ sources: [] }) });
     expect(screen.getByText('Location not available')).toBeInTheDocument();
   });
+  it('[US-072] [FR-211] the "Report a problem" action appears only with onReport and passes the field and its label', async () => {
+    const onReport = vi.fn();
+    await setup({ onReport });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Report a problem with Batch number' }),
+    );
+    expect(onReport).toHaveBeenCalledWith('batch', 'Batch number');
+  });
+
+  it('[US-072] [FR-211] no report action without onReport', async () => {
+    await setup();
+    expect(screen.queryByRole('button', { name: /Report a problem/ })).not.toBeInTheDocument();
+  });
 });

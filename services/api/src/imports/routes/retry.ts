@@ -9,11 +9,19 @@ import { keys } from '@truffe-pet-health/shared/model/keys';
 import { etagHeaders } from '../../pets/common.ts';
 import { getDocClient, mainTableName } from '../../platform/ddb.ts';
 import { isConditionFailed } from '../../pets/common.ts';
-import { LimitReachedError, NotFoundError, ResourceReadOnlyError } from '../../platform/errors.ts';
+import { NotFoundError, ResourceReadOnlyError } from '../../platform/errors.ts';
 import { json } from '../../platform/http.ts';
 import { route } from '../../platform/middleware/index.ts';
 import { readOwnerContext } from '../../platform/owner-context.ts';
 import { logger } from '../../platform/logger.ts';
+import { configVersionPin, settingsFor } from '../../ai-config/read.ts';
+import { resolveProcessor } from '../ai/mode.ts';
+import {
+  assertAiNotPaused,
+  computeAllowance,
+  quotaExceededError,
+  readAllowanceInputs,
+} from '../allowance.ts';
 import { hasOwnerWork } from '../owner-work.ts';
 import { quotaMonthOf } from '../quota.ts';
 import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
@@ -31,9 +39,10 @@ import { triggerIfReady } from '../trigger.ts';
 import {
   asUnavailable,
   idempotencyKeyOf,
+  aiConfigVersion,
   importsNow,
   loadImportDetail,
-  monthlyImportQuota,
+  pinnedPromptVersion,
   unavailableResponse,
 } from './common.ts';
 import { viewOfDetail } from './view.ts';
@@ -115,7 +124,11 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
   const { sub, importId } = input;
   const now = importsNow();
   const owner = await readOwnerContext(sub);
-  const monthlyLimit = monthlyImportQuota();
+  // QUOTA#, CONFIG#ai and AISPEND# strongly consistent, once per request (CL-04, CL-14).
+  const inputs = await readAllowanceInputs(sub, now, { owner });
+  const allowance = computeAllowance(inputs);
+  const { config } = inputs;
+  const monthlyLimit = config.monthlyImportQuota;
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const detail = await loadImportDetail(sub, importId, now);
@@ -150,6 +163,8 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
     ) {
       throw new ResourceReadOnlyError({ details: { reason: 'review_in_progress' } });
     }
+    // CL-04: every retry is new AI work (also from `partially_completed`): refused while paused, nothing written.
+    assertAiNotPaused(allowance);
 
     const result = await retryImport({
       sub,
@@ -158,11 +173,23 @@ export async function retryImportRoute(input: RetryImportInput): Promise<ImportV
       expectedVersion: Number(detail.meta.version),
       currentMonth: quotaMonthOf(owner.timeZone, now),
       monthlyLimit,
+      // Fresh pins only when the retry reserves again (a `failed` import); `partially_completed` keeps its own (CL-14).
+      pins: {
+        processor: await resolveProcessor(),
+        modelId: config.effectiveModelId,
+        modelSettings: settingsFor(config, config.effectiveModelId),
+        configVersion: configVersionPin(config) ?? aiConfigVersion(),
+        promptVersion: pinnedPromptVersion(),
+      },
       now,
     });
     if (result.outcome === 'not_found') throw new NotFoundError();
     if (result.outcome === 'quota_exceeded') {
-      throw new LimitReachedError({ details: { limit: 'monthly_imports', max: monthlyLimit } });
+      throw quotaExceededError({
+        max: monthlyLimit,
+        used: result.usage.importsCounted,
+        resetsOn: allowance.resetsOn,
+      });
     }
     if (result.outcome === 'conflict') continue;
 

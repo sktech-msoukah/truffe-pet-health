@@ -32,6 +32,8 @@ export interface FieldRowProps {
   issueCode?: string | undefined;
   /** Locks the controls while a proposal is being saved by a bulk action. */
   disabled?: boolean;
+  /** Shows the "Report a problem" action (CL-18); the caller opens `ReportProblemDialog`. */
+  onReport?: ((name: string, label: string) => void) | undefined;
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -48,9 +50,11 @@ export function FieldRow({
   onEdit,
   issueCode,
   disabled = false,
+  onReport,
 }: FieldRowProps): ReactElement {
   const { t, i18n } = useTranslation('imports');
   const tt = t as unknown as Translate;
+  const { t: tf } = useTranslation('feedback');
   const id = useId();
   const row = useRef<HTMLLIElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -201,6 +205,17 @@ export function FieldRow({
           <Button variant="ghost" disabled={disabled} aria-label={editLabel} onClick={startEdit}>
             {t('decision.edit')}
           </Button>
+          {onReport ? (
+            <Button
+              variant="ghost"
+              aria-label={tf('report.actionFor', { field: label })}
+              onClick={() => {
+                onReport(name, label);
+              }}
+            >
+              {tf('report.action')}
+            </Button>
+          ) : null}
           {sources.length > 0 ? (
             sources.map((source, index) => (
               <Button

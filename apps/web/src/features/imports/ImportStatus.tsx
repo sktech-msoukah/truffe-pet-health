@@ -10,6 +10,8 @@ import { ApiClientError } from '../../api/client.ts';
 import { PageHeading } from '../../app/PageHeading.tsx';
 import { Alert, Button, Dialog, Skeleton } from '../../components/ui/index.ts';
 import '../../styles/imports.css';
+import { useAllowanceGate } from './useAllowanceGate.ts';
+import { useApplyAllowanceError } from './allowance.ts';
 import { useIdempotencyKey } from './api.ts';
 import { readOnlyReasonOf } from './reviewHelpers.ts';
 import { useDiscardImport, useImportPolling, useRetryImport } from './hooks.ts';
@@ -44,6 +46,8 @@ export function ImportStatus(): ReactElement {
   const retry = useRetryImport();
   const discard = useDiscardImport();
   const key = useIdempotencyKey();
+  const applyAllowanceError = useApplyAllowanceError();
+  const gate = useAllowanceGate();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [message, setMessage] = useState<{ tone: 'danger'; text: string } | null>(null);
 
@@ -103,6 +107,11 @@ export function ImportStatus(): ReactElement {
             void query.refetch();
             return;
           }
+          // 008 CL-06: a 409 on the monthly quota or the spend cap shows the allowance texts (cache updated).
+          if (applyAllowanceError(error)) {
+            setMessage(null);
+            return;
+          }
           const limit = error instanceof ApiClientError ? error.details?.limit : undefined;
           const max = error instanceof ApiClientError ? error.details?.max : undefined;
           setMessage({
@@ -131,6 +140,11 @@ export function ImportStatus(): ReactElement {
     );
   };
 
+  // CL-02: only a retry from `failed` reserves quota, so the monthly limit blocks it only then; the pause blocks always.
+  const retryBlocked =
+    gate.block === 'ai_spend_cap' || (gate.block === 'monthly_imports' && view.status === 'failed');
+  const retryReason = retryBlocked ? gate.reason : null;
+
   return (
     <section className="page imports-page" aria-busy={inProgress || undefined}>
       <PageHeading>{t('detail.title')}</PageHeading>
@@ -155,6 +169,11 @@ export function ImportStatus(): ReactElement {
       ) : null}
       {view.status === 'confirming' ? <p>{t('status.confirming')}</p> : null}
       {inProgress ? <p>{t('detail.leave')}</p> : null}
+      {retryReason && actions.includes('retry') ? (
+        <Alert tone="warning" id="imports-retry-reason">
+          {retryReason}
+        </Alert>
+      ) : null}
       {timedOut ? <Alert tone="info">{t('detail.stillRunning')}</Alert> : null}
       {view.status === 'ready_for_review' || view.status === 'partially_completed' ? (
         <p className="imports-card__flag">{t('notSaved')}</p>
@@ -205,7 +224,15 @@ export function ImportStatus(): ReactElement {
           </Link>
         ) : null}
         {actions.includes('retry') ? (
-          <Button loading={retry.isPending} loadingLabel={t('saving')} onClick={runRetry}>
+          <Button
+            loading={retry.isPending}
+            loadingLabel={t('saving')}
+            aria-disabled={retryBlocked || undefined}
+            aria-describedby={retryReason ? 'imports-retry-reason' : undefined}
+            onClick={() => {
+              if (!retryBlocked) runRetry();
+            }}
+          >
             {t('detail.retry')}
           </Button>
         ) : null}

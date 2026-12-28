@@ -1,5 +1,6 @@
 // Lambda `truffe-pet-health-<env>-api-imports` [US-044] [US-046] [US-047] [US-048] [US-049] [FR-123] [FR-124] [FR-125]
-// [FR-126] [FR-133] [FR-134] [FR-145] [NFR-010] [NFR-011] [NFR-014]. The 14 routes of specs/007-ai-import-review/contracts:
+// [FR-126] [FR-133] [FR-134] [FR-145] [NFR-010] [NFR-011] [NFR-014]. The 14 routes (+ the 008 allowance read) of specs/007-ai-import-review/contracts:
+//   GET    /v1/me/import-allowance                                   allowance (008 CL-01, no-store)           008 T011
 //   GET    /v1/imports                                               list (signed cursor)                      T018
 //   POST   /v1/imports                                               create (Idempotency-Key, 429 replay-safe) T018
 //   GET    /v1/imports/{importId}                                    status (ETag)                             T018
@@ -29,6 +30,7 @@ import {
   IMPORT_CREATE_SUB_RATE_LIMIT,
   IMPORT_WRITE_RATE_LIMIT,
 } from './rate-limits.ts';
+import { getImportAllowance } from './routes/allowance.ts';
 import { postAcceptRemaining } from './routes/accept-remaining.ts';
 import { postConfirm } from './routes/confirm.ts';
 import { postImport } from './routes/create.ts';
@@ -54,6 +56,8 @@ export {
 export const registerImportRoutes = (): string => 'imports.routes-registered';
 
 export const routes: HttpRoute[] = [
+  // --- 008 T011: allowance (CL-01) ---------------------------------------------------------------------------------
+  { method: 'GET', path: '/v1/me/import-allowance', handler: getImportAllowance },
   // --- T018: lifecycle -------------------------------------------------------------------------------------------
   { method: 'GET', path: '/v1/imports', handler: getImports },
   { method: 'POST', path: '/v1/imports', handler: postImport },

@@ -4,6 +4,7 @@
 // sign-in (the later route wins) and fills `imports`, `reviews`, `pageUrls` and `reminderProposals`, or answers writes
 // through `onWrite`. No AI call is ever made: every answer is synthetic and mirrors contracts/openapi.yaml.
 import type { Page, Route } from '@playwright/test';
+import { installGovernanceApi, type GovernanceApi } from './governance-api.ts';
 import { API_ORIGIN } from './mock-cognito.ts';
 
 export interface ImportsWrite {
@@ -38,6 +39,8 @@ export interface ImportsApi {
   onWrite?: (write: ImportsWrite) => ImportsWriteAnswer | undefined;
   calls: { method: string; path: string }[];
   writes: ImportsWrite[];
+  /** 008 allowance and feedback routes (defaults: 20 of 20 left, feedback 201). */
+  governance: GovernanceApi;
 }
 
 const IMPORTS_PATH = /^\/v1\/imports(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/;
@@ -51,6 +54,7 @@ export async function installImportsApi(page: Page): Promise<ImportsApi> {
     reminderProposals: new Map(),
     calls: [],
     writes: [],
+    governance: await installGovernanceApi(page),
   };
   const handle = async (route: Route): Promise<void> => {
     const request = route.request();

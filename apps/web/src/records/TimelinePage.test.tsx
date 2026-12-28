@@ -127,6 +127,30 @@ describe('TimelinePage', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it.each([
+    ['vaccination', {}],
+    ['antiparasitic', {}],
+    ['medication', {}],
+    ['visit', { status: 'planned' }],
+    ['condition', { status: 'active' }],
+  ] as const)(
+    '[US-050] [FR-150] [CL-08] an AI-imported %s record shows the "Imported with AI" badge',
+    async (category, extra) => {
+      route([
+        {
+          items: [
+            item(1, { category, origin: 'ai-import', title: `Record ${category}`, ...extra }),
+          ],
+        },
+      ]);
+      const { container } = await show();
+      const list = await screen.findByRole('list', { name: 'Health timeline' });
+      const row = within(within(list).getAllByRole('listitem')[0]!);
+      expect(row.getByText('Imported with AI')).toBeInTheDocument();
+      expect(await axe(container)).toHaveNoViolations();
+    },
+  );
+
   it('[US-030] [FR-080] shows a loading skeleton, then an announcement of the count', async () => {
     route([{ items: [item(1)] }]);
     await show();

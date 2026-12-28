@@ -176,3 +176,22 @@ describe('writeAudit', () => {
     }
   });
 });
+
+describe('buildAuditItem', () => {
+  it('[NFR-014] is pure and identical for identical inputs', async () => {
+    const { buildAuditItem } = await import('./audit.js');
+    const o = { now: NOW, newId: () => '01JE0F8Q2N3V4W5X6Y7Z8A9BCD' };
+    const a = buildAuditItem(input({ details: { changed: 'a,b' } }), o);
+    expect(a).toEqual(buildAuditItem(input({ details: { changed: 'a,b' } }), o));
+    expect(a).toMatchObject({
+      PK: 'AUDIT#2026-11-28#0',
+      auditId: '01JE0F8Q2N3V4W5X6Y7Z8A9BCD',
+      createdAt: '2026-11-28T08:10:00.123Z',
+      details: { changed: 'a,b' },
+    });
+  });
+  it('[NFR-014] validates like writeAudit', async () => {
+    const { buildAuditItem } = await import('./audit.js');
+    expect(() => buildAuditItem(input({ actorId: 'bad' }), { now: NOW })).toThrow(AuditWriteError);
+  });
+});

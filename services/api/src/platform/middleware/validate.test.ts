@@ -118,6 +118,26 @@ describe('request validation', () => {
 });
 
 describe('[PFR-015] refine contract codes', () => {
+  it('[FR-211] a custom issue carries numeric and short safe params (not code, not free text) on the wire', () => {
+    const issues = toValidationIssues('body', [
+      {
+        code: 'custom',
+        path: ['text'],
+        message: 'too_big',
+        params: {
+          code: 'too_big',
+          maximum: 2000,
+          note: 'user typed this sentence!',
+          bad: Infinity,
+        },
+        input: 'x',
+      },
+    ]);
+    expect(issues).toEqual([
+      { path: ['body', 'text'], code: 'too_big', params: { maximum: 2000 } },
+    ]);
+  });
+
   it('[FR-059] a custom issue carries its params.code on the wire (one_decimal_max, T043 on dev)', () => {
     const issues = toValidationIssues('body', [
       {

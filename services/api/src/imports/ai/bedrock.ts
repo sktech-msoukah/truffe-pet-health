@@ -115,6 +115,7 @@ export class BedrockExtractor implements PageExtractor {
     model: AllowedModel,
     input: ExtractPageInput,
     modelId: string,
+    settings: { maxOutputTokens?: number; temperature?: number } = {},
   ): ConverseCommandInput {
     const system: SystemContentBlock[] = [{ text: SYSTEM_PROMPT }];
     if (model.supportsCachePoint) system.push({ cachePoint: { type: 'default' } });
@@ -128,7 +129,10 @@ export class BedrockExtractor implements PageExtractor {
       modelId,
       system,
       messages: [{ role: 'user', content }],
-      inferenceConfig: { temperature: 0, maxTokens: MAX_OUTPUT_TOKENS },
+      inferenceConfig: {
+        temperature: settings.temperature ?? 0,
+        maxTokens: settings.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
+      },
       toolConfig: {
         tools: [
           {
@@ -151,7 +155,12 @@ export class BedrockExtractor implements PageExtractor {
       : undefined;
     if (model === undefined) throw new ExtractorError('fatal', 'ModelNotAllowed');
 
-    const command = new ConverseCommand(this.buildRequest(model, input, context.modelId));
+    const command = new ConverseCommand(
+      this.buildRequest(model, input, context.modelId, {
+        ...(context.maxOutputTokens !== undefined && { maxOutputTokens: context.maxOutputTokens }),
+        ...(context.temperature !== undefined && { temperature: context.temperature }),
+      }),
+    );
     const client = (this.client ??= createBedrockClient());
     const timeoutMs = context.timeoutMs > 0 ? context.timeoutMs : DEFAULT_TIMEOUT_MS;
     const controller = new AbortController();

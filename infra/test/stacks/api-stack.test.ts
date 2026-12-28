@@ -36,6 +36,7 @@ import {
   PET_PHOTO_UPLOAD_ROUTE_KEY,
   PET_PHOTO_UPLOAD_THROTTLE,
 } from '../../lib/stacks/api-stack.ts';
+import { FEEDBACK_ROUTES } from '../../lib/constructs/feedback.ts';
 import { IMPORTS_ROUTES } from '../../lib/constructs/imports.ts';
 import { synth, TEST_DOMAIN } from '../helpers/synth.ts';
 
@@ -121,6 +122,7 @@ function commonSuite(template: Template, env: Env): void {
         ...DOCUMENTS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...CONTACTS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...IMPORTS_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...FEEDBACK_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [
@@ -313,7 +315,7 @@ function commonSuite(template: Template, env: Env): void {
     expect(JSON.stringify(del[0])).toContain('SignupReplayFunction');
     expect(JSON.stringify(del[0])).not.toContain('IdentityFunction');
     expect(IDENTITY_COGNITO_ACTIONS).not.toContain('cognito-idp:AdminDeleteUser');
-    expect(withAction('cognito-idp:AdminGetUser')).toHaveLength(4); // replay, identity, account, admin
+    expect(withAction('cognito-idp:AdminGetUser')).toHaveLength(5); // replay, identity, account, admin, feedback (008 staff guard)
     template.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: `truffe-pet-health-${env}-api-identity`,
       Environment: {
@@ -336,7 +338,7 @@ function commonSuite(template: Template, env: Env): void {
 
   it('[US-007] [US-065] [FR-190] 002: 22 new routes, every one on the JWT authorizer (none public)', () => {
     expect(ACCOUNT_ROUTES).toHaveLength(10);
-    expect(ADMIN_ROUTES).toHaveLength(12);
+    expect(ADMIN_ROUTES).toHaveLength(14); // 12 of 002 + GET/PUT /v1/admin/ai-config (008)
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as Json,
     );
@@ -550,7 +552,15 @@ function commonSuite(template: Template, env: Env): void {
       const actions = statementsOfFunction(fn).flatMap((s) => [s.Action].flat());
       expect(actions).not.toContain('states:DescribeExecution');
     }
-    expect(ADMIN_LEADING_KEYS).not.toContain('SYS#*');
+    expect(ADMIN_LEADING_KEYS).not.toContain('SYS#*'); // DM-8: no api-admin code reads SYS#*
+    // 008 F-3: AISPEND#* is the only partition added (the spend gauge); no IMPORT#*, PET#*, IDEMP#*.
+    expect([...ADMIN_LEADING_KEYS]).toEqual([
+      'USER#*',
+      'DELETION#*',
+      'RATE#*',
+      'CONFIG#*',
+      'AISPEND#*',
+    ]);
     const decrypt = statementsOfFunction('AccountFunction').find((s) =>
       [s.Action].flat().includes('kms:Decrypt'),
     );

@@ -1,7 +1,9 @@
-// Account metadata for the back office [US-065] [FR-191] [NFR-010] (spec CL-17, data-model 002 section 3 AP-02).
+// Account metadata for the back office [US-065] [FR-191] [FR-148] [NFR-010] (spec CL-17, CL-28, data-model 002 section 3 AP-02).
 // The only data a staff member sees about a user: Cognito `AdminGetUser` + `AdminListGroupsForUser`, then single-key
-// `GetItem`s on `PROFILE`, `COUNTERS`, `ACTIVITY`, `QUOTA#<month>` and `CONFIG#ai`. The Lambda role is limited to the
-// partitions USER#*, DELETION#*, RATE#*, CONFIG#*, SYS#* with no index access (IAM LeadingKeys), so nothing here
+// `GetItem`s on `PROFILE`, `COUNTERS`, `ACTIVITY`, `CONFIG#ai` and, once the profile gave the owner's time zone,
+// `QUOTA#<month>` (the month in the owner's zone, like the 007 counter, CL-28). The limit comes from the 008 runtime
+// configuration resolver (strongly consistent, never cached). The Lambda role is limited to the
+// partitions USER#*, DELETION#*, RATE#*, CONFIG#*, AISPEND#* with no index access (IAM LeadingKeys), so nothing here
 // queries an index or reads another sort key (`user-metadata.test.ts` asserts the exact keys). The output goes through
 // the strict `UserMetadataSchema`: no display name, pet, document or email address is ever part of it.
 import {
@@ -20,12 +22,9 @@ import { keys, isExpired, type Lang } from '@truffe-pet-health/shared/model/keys
 import { cognitoClient } from '../identity/cognito.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { NotFoundError } from '../platform/errors.ts';
-
-/** Default monthly import quota when `CONFIG#ai` has no value (CL-17). */
-export const DEFAULT_MONTHLY_IMPORT_QUOTA = 20;
-
-/** Cache of the `CONFIG#ai` limit, in milliseconds (60 s, AP-02). */
-export const CONFIG_CACHE_MS = 60_000;
+import { DEFAULT_TIME_ZONE } from '../platform/owner-context.ts';
+import { readAiRuntimeConfig } from '../ai-config/read.ts';
+import { quotaMonthOf } from '../imports/quota.ts';
 
 const SOFTWARE_TOKEN_MFA = 'SOFTWARE_TOKEN_MFA';
 
@@ -45,16 +44,11 @@ export interface UserSnapshot {
   /** `false` for an unconfirmed account that never got a PROFILE. */
   readonly hasProfile: boolean;
   readonly cognitoStatus: string;
+  /** Owner's time zone (PROFILE, default Europe/Paris): the quota month is computed in it (CL-28). */
+  readonly timeZone: string;
 }
 
 type Item = Record<string, unknown> | undefined;
-
-let cachedQuota: { value: number; expiresAt: number } | undefined;
-
-/** Test helper: forgets the cached `CONFIG#ai` limit. */
-export const clearUserMetadataCache = (): void => {
-  cachedQuota = undefined;
-};
 
 const userPoolId = (): string => {
   const value = process.env.USER_POOL_ID;
@@ -62,8 +56,15 @@ const userPoolId = (): string => {
   return value;
 };
 
-/** Current UTC month as `yyyy-mm` (the QUOTA# sort key). */
-export const currentMonth = (at: Date): string => at.toISOString().slice(0, 7);
+const validZone = (value: unknown): value is string => {
+  if (typeof value !== 'string' || value === '') return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const count = (value: unknown): number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0;
@@ -90,24 +91,6 @@ export const listStaffRoles = async (username: string): Promise<StaffRole[]> => 
     token = page.NextToken;
   } while (token !== undefined);
   return STAFF_ROLES.filter((role) => names.includes(role));
-};
-
-const monthlyLimit = async (now: Date): Promise<number> => {
-  if (cachedQuota !== undefined && cachedQuota.expiresAt > now.getTime()) return cachedQuota.value;
-  const result = await getDocClient().send(
-    new GetCommand({
-      TableName: mainTableName(),
-      Key: keys.aiConfig(),
-      ProjectionExpression: 'monthlyImportQuota',
-    }),
-  );
-  const raw: unknown = result.Item?.monthlyImportQuota;
-  const value =
-    typeof raw === 'number' && Number.isInteger(raw) && raw >= 0
-      ? raw
-      : DEFAULT_MONTHLY_IMPORT_QUOTA;
-  cachedQuota = { value, expiresAt: now.getTime() + CONFIG_CACHE_MS };
-  return value;
 };
 
 const getItem = async (
@@ -145,17 +128,20 @@ export async function loadUser(
     throw cause;
   }
   const sub = attribute(user, 'sub') ?? user.Username ?? username;
-  const [roles, profile, counters, activity, quota, limit] = await Promise.all([
+  const [roles, profile, counters, activity, config] = await Promise.all([
     listStaffRoles(sub),
-    getItem(keys.userProfile(sub), '#status, emailDeliveryStatus, #lang', {
+    getItem(keys.userProfile(sub), '#status, emailDeliveryStatus, #lang, #tz', {
       '#status': 'status',
       '#lang': 'language',
+      '#tz': 'timeZone',
     }),
     getItem(keys.userCounters(sub), 'activePets, documents, imports'),
     getItem(keys.userActivity(sub), 'lastSignInAt'),
-    getItem(keys.aiQuotaUsage(sub, currentMonth(now)), 'importsCounted, expiresAt'),
-    monthlyLimit(now),
+    readAiRuntimeConfig({ consistent: true }),
   ]);
+  const timeZone = validZone(profile?.timeZone) ? profile.timeZone : DEFAULT_TIME_ZONE;
+  const month = quotaMonthOf(timeZone, now);
+  const quota = await getItem(keys.aiQuotaUsage(sub, month), 'importsCounted, expiresAt');
 
   const profileStatus: unknown = profile?.status;
   const status =
@@ -182,8 +168,8 @@ export async function loadUser(
     },
     quota: {
       used: expired ? 0 : count(quota?.importsCounted),
-      limit,
-      month: currentMonth(now),
+      limit: config.monthlyImportQuota,
+      month,
     },
     emailDeliveryStatus:
       profile?.emailDeliveryStatus === 'suppressed' ? 'suppressed' : 'delivering',
@@ -197,6 +183,7 @@ export async function loadUser(
     language: language === 'en' ? 'en' : 'fr',
     hasProfile: profile !== undefined,
     cognitoStatus: user.UserStatus ?? '',
+    timeZone,
   };
 }
 

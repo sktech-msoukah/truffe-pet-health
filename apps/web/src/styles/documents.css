@@ -432,3 +432,7 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+.documents-import__reason {
+  margin: var(--space-1) 0 0;
+}

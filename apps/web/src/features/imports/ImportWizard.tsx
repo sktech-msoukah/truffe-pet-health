@@ -26,8 +26,11 @@ import { checkFile } from '../../documents/uploadFiles.ts';
 import { useOfflineAwareSubmit } from '../../forms/useOfflineAwareSubmit.ts';
 import '../../styles/imports.css';
 import { type ImportUploadForm, useIdempotencyKey } from './api.ts';
+import { AllowanceBanner } from './AllowanceBanner.tsx';
+import { useApplyAllowanceError } from './allowance.ts';
 import { Disc2Dialog } from './Disc2Dialog.tsx';
 import { useCreateImport, useSubmitImport, useUploadImportFiles } from './hooks.ts';
+import { useAllowanceGate } from './useAllowanceGate.ts';
 import { VaultSourcePicker, type VaultDoc } from './VaultSourcePicker.tsx';
 
 const NEW_PET = 'new_pet';
@@ -98,6 +101,13 @@ export function ImportWizard(): ReactElement {
       ? petParam
       : (activePets[0]?.petId ?? NEW_PET);
   const target = chosen ?? defaultTarget;
+  const gate = useAllowanceGate();
+  // 008 CL-01, CL-12: the configured limits win; the absolute 007 limits only apply until the allowance is loaded.
+  const maxFiles = gate.allowance?.limits.maxFiles ?? IMPORT_LIMITS.maxFiles;
+  const maxPages = gate.allowance?.limits.maxPages ?? IMPORT_LIMITS.maxPagesTotal;
+  const applyAllowanceError = useApplyAllowanceError();
+  const manualHref =
+    target === NEW_PET ? '/app/pets' : `/app/pets/${encodeURIComponent(target)}/records/new`;
 
   const [files, setFiles] = useState<Source[]>([]);
   const [vault, setVault] = useState<VaultDoc[]>([]);
@@ -147,8 +157,8 @@ export function ImportWizard(): ReactElement {
           );
           continue;
         }
-        if (count + 1 > IMPORT_LIMITS.maxFiles) {
-          refuse('limits.maxFiles', { max: IMPORT_LIMITS.maxFiles });
+        if (count + 1 > maxFiles) {
+          refuse('limits.maxFiles', { max: maxFiles });
           continue;
         }
         let pages: number | null = 1;
@@ -160,8 +170,8 @@ export function ImportWizard(): ReactElement {
             continue;
           }
         }
-        if (pagesTotal + (pages ?? 1) > IMPORT_LIMITS.maxPagesTotal) {
-          refuse('limits.maxPages', { max: IMPORT_LIMITS.maxPagesTotal });
+        if (pagesTotal + (pages ?? 1) > maxPages) {
+          refuse('limits.maxPages', { max: maxPages });
           continue;
         }
         seen.add(k);
@@ -172,22 +182,31 @@ export function ImportWizard(): ReactElement {
       setRefused(refusals);
       if (added.length > 0) setFiles((current) => [...current, ...added]);
     },
-    [files, sourceCount, pageCount],
+    [files, sourceCount, pageCount, maxFiles, maxPages],
   );
 
   function errorMessage(cause: unknown): string {
     if (cause instanceof ApiClientError) {
+      // 400 `too_many_files` / `too_many_pages` carry the configured maximum in `params.max` (CL-12).
+      if (cause.status === 400 && Array.isArray(cause.details?.issues)) {
+        for (const issue of cause.details.issues as unknown[]) {
+          const { code, params } = (issue ?? {}) as { code?: unknown; params?: { max?: unknown } };
+          const max = typeof params?.max === 'number' ? params.max : undefined;
+          if (code === 'too_many_files') return t('limits.maxFiles', { max: max ?? maxFiles });
+          if (code === 'too_many_pages') return t('limits.maxPages', { max: max ?? maxPages });
+        }
+      }
       if (cause.code === 'RATE_LIMITED') return t('wizard.rateLimited');
       if (cause.code === 'LIMIT_REACHED') {
         const limit = cause.details?.limit;
         const max = typeof cause.details?.max === 'number' ? cause.details.max : undefined;
         if (limit === 'storage_quota') return t('limits.storage');
+        // 008 CL-06: the same banner and texts as the first step (the allowance cache is updated by the caller).
+        if (limit === 'ai_spend_cap') return t('allowance.paused');
         if (limit === 'monthly_imports' && max !== undefined) return t('limits.monthly', { max });
         if (limit === 'active_pets' && max !== undefined) return t('limits.activePets', { max });
-        if (limit === 'import_files') return t('limits.maxFiles', { max: IMPORT_LIMITS.maxFiles });
-        if (limit === 'import_pages') {
-          return t('limits.maxPages', { max: IMPORT_LIMITS.maxPagesTotal });
-        }
+        if (limit === 'import_files') return t('limits.maxFiles', { max: max ?? maxFiles });
+        if (limit === 'import_pages') return t('limits.maxPages', { max: max ?? maxPages });
       }
     }
     return t('wizard.failed');
@@ -289,6 +308,7 @@ export function ImportWizard(): ReactElement {
       await submit.mutateAsync({ importId: current.importId, idempotencyKey: key.current() });
       void navigate(`/app/imports/${current.importId}`);
     } catch (cause) {
+      applyAllowanceError(cause);
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
@@ -336,6 +356,7 @@ export function ImportWizard(): ReactElement {
     <section className="page imports-page" aria-busy={busy || undefined}>
       <PageHeading>{t('wizard.title')}</PageHeading>
       <p>{t('intro')}</p>
+      <AllowanceBanner manualHref={manualHref} />
       <StepIndicator
         steps={steps}
         current={stepIndex}
@@ -387,7 +408,7 @@ export function ImportWizard(): ReactElement {
             selected={vault}
             onChange={setVault}
             preselectIds={preselectIds}
-            maxSelectable={IMPORT_LIMITS.maxFiles - files.length}
+            maxSelectable={maxFiles - files.length}
             disabled={locked}
           />
         </div>
@@ -464,9 +485,9 @@ export function ImportWizard(): ReactElement {
         <p className="imports-wizard__summary" role="status">
           {t('wizard.summary', {
             files: sourceCount,
-            maxFiles: IMPORT_LIMITS.maxFiles,
+            maxFiles,
             pages: pageCount,
-            maxPages: IMPORT_LIMITS.maxPagesTotal,
+            maxPages,
           })}
         </p>
       </section>
@@ -488,12 +509,21 @@ export function ImportWizard(): ReactElement {
       </div>
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
+      {gate.reason ? (
+        <p id="imports-start-reason" className="imports-wizard__error">
+          {gate.reason}
+        </p>
+      ) : null}
       <div className="imports-wizard__actions">
         <Button
           loading={busy}
           loadingLabel={t('wizard.submitting')}
-          aria-disabled={offline.disabled || undefined}
-          onClick={() => void offline.submit()}
+          aria-disabled={offline.disabled || gate.block !== null || undefined}
+          aria-describedby={gate.reason ? 'imports-start-reason' : undefined}
+          onClick={() => {
+            if (gate.block !== null) return;
+            void offline.submit();
+          }}
         >
           {error && started ? t('wizard.retryUpload') : t('wizard.submit')}
         </Button>

@@ -111,12 +111,23 @@ const aiPricesSchema = z.strictObject({
  * One allowed Bedrock model (007 plan "Configuration"): an `eu.` inference profile and its foundation model.
  * Source of the `import-worker` Bedrock IAM statements and of `AI_ALLOWED_MODELS` (R-10, NFR-027).
  */
+export const aiBenchmarkSchema = z.strictObject({
+  /** Repository path of the NFR-026 report that approves the model (CL-10). */
+  reportRef: z.string().min(1),
+  /** Date the benchmark passed, YYYY-MM-DD. */
+  passedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a YYYY-MM-DD date'),
+  /** True for a dev-only stand-in record; the prod validator refuses it (CL-10). */
+  synthetic: z.boolean(),
+});
+
 export const aiModelSchema = z.strictObject({
   modelId: z.string().regex(/^eu\.[a-z0-9][a-z0-9.-]*:\d+$/, 'must be an eu. inference profile id'),
   foundationModelId: z.string().regex(/^[a-z0-9][a-z0-9.-]*:\d+$/, 'must be a foundation model id'),
   prices: aiPricesSchema,
   supportsCachePoint: z.boolean(),
   toolChoice: z.enum(['tool', 'any']),
+  /** Recorded NFR-026 pass (CL-10). Absent = the model cannot be activated by the admin. */
+  benchmark: aiBenchmarkSchema.optional(),
 });
 
 /**
@@ -131,6 +142,13 @@ export const EEA_BEDROCK_REGIONS = [
   'eu-west-1',
   'eu-west-3',
 ] as const;
+
+/** Region classification of 008 CL-10 / NFR-017: every `eu-*` region of the closed EEA list classifies `eu`. */
+export function classifyRegion(region: string): 'eu' | 'other' {
+  return (EEA_BEDROCK_REGIONS as readonly string[]).includes(region) && region.startsWith('eu-')
+    ? 'eu'
+    : 'other';
+}
 
 export const aiConfigSchema = z
   .strictObject({
@@ -148,8 +166,37 @@ export const aiConfigSchema = z
     defaultModelId: z.string().min(1),
     /** Engineering guard on the month's Bedrock spend, integer micro-USD (CD-3). */
     spendGuardMicroUsd: z.int().positive(),
+    /** Default of `CONFIG#ai.spendCapMicroUsd` while never saved, integer micro-USD (CL-05). */
+    spendCapDefaultMicroUsd: z.int().positive(),
+    /** Maximum the admin may set as the monthly cap, integer micro-USD (CL-05, CD-3). */
+    spendCapMaxMicroUsd: z.int().positive(),
   })
   .superRefine((value, ctx) => {
+    if (value.spendCapDefaultMicroUsd > value.spendCapMaxMicroUsd) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['spendCapDefaultMicroUsd'],
+        message: '[CL-05] ai.spendCapDefaultMicroUsd must be <= ai.spendCapMaxMicroUsd',
+      });
+    }
+    // guard >= 1.25 x capMax, in integers: guard * 4 >= capMax * 5.
+    if (value.spendGuardMicroUsd * 4 < value.spendCapMaxMicroUsd * 5) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['spendGuardMicroUsd'],
+        message:
+          '[CL-05] ai.spendGuardMicroUsd must be >= 1.25 x ai.spendCapMaxMicroUsd (running imports must finish at the cap)',
+      });
+    }
+    value.eeaRegions.forEach((region, i) => {
+      if (classifyRegion(region) !== 'eu') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['eeaRegions', i],
+          message: `[NFR-017] ai.eeaRegions entry ${region} does not classify as eu`,
+        });
+      }
+    });
     if (!value.allowedModels.some((m) => m.modelId === value.defaultModelId)) {
       ctx.addIssue({
         code: 'custom',
@@ -231,6 +278,17 @@ export const envConfigSchema = z
         path: ['allowClockOverride'],
         message:
           '[FR-215] allowClockOverride must be false for prod (the job clock is never overridable)',
+      });
+    }
+    if (value.envName === 'prod') {
+      value.ai.allowedModels.forEach((m, i) => {
+        if (m.benchmark?.synthetic === true) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['ai', 'allowedModels', i, 'benchmark', 'synthetic'],
+            message: `[NFR-026] prod refuses a synthetic benchmark record (${m.modelId}); only a real NFR-026 pass approves a model`,
+          });
+        }
       });
     }
     if (value.envName === 'prod' && value.imports.extractorModeParameter !== undefined) {

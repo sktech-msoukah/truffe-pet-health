@@ -348,3 +348,42 @@ describe('[FR-143] [FR-146] confirm and reminder proposals', () => {
     ).toBe(false);
   });
 });
+
+import { ImportAllowanceSchema } from './imports.ts';
+import { AdminMeSchema } from './admin.ts';
+
+describe('[FR-148] [FR-149] 008 additive ImportAllowanceSchema', () => {
+  const base = {
+    monthlyQuota: 20,
+    used: 18,
+    remaining: 2,
+    resetsOn: '2026-12-01',
+    aiPaused: false,
+    pause: null,
+    limits: { maxFiles: 10, maxPages: 30 },
+  };
+  it('[FR-148] two left', () => {
+    expect(ImportAllowanceSchema.safeParse(base).success).toBe(true);
+  });
+  it('[FR-149] paused with and without resumesOn', () => {
+    const paused = {
+      ...base,
+      aiPaused: true,
+      pause: { reason: 'spend_cap', resumesOn: '2026-12-01' },
+    };
+    expect(ImportAllowanceSchema.safeParse(paused).success).toBe(true);
+    expect(
+      ImportAllowanceSchema.safeParse({ ...paused, pause: { reason: 'spend_cap' } }).success,
+    ).toBe(true);
+    expect(ImportAllowanceSchema.safeParse({ ...paused, pause: { reason: 'other' } }).success).toBe(
+      false,
+    );
+  });
+  it('[FR-148] negative remaining and unknown keys are refused', () => {
+    expect(ImportAllowanceSchema.safeParse({ ...base, remaining: -1 }).success).toBe(false);
+    expect(ImportAllowanceSchema.safeParse({ ...base, extra: 1 }).success).toBe(false);
+  });
+  it('[FR-123] 007 payloads are untouched: AdminMe without capabilities still parses', () => {
+    expect(AdminMeSchema.safeParse({ roles: ['support'] }).success).toBe(true);
+  });
+});

@@ -11,7 +11,7 @@ import {
   type ResolvedConfig,
   type SharedConfig,
 } from '../config/index.ts';
-import { envConfigSchema, FREE_TIER_PROVISIONED_UNITS } from '../config/schema.ts';
+import { classifyRegion, envConfigSchema, FREE_TIER_PROVISIONED_UNITS } from '../config/schema.ts';
 import { synth, synthContext, TEST_DOMAIN } from './helpers/synth.ts';
 
 const DOMAIN = { domainName: 'example.org', hostedZoneId: 'Z0000000000000000TEST' };
@@ -499,5 +499,70 @@ describe('resolveConfig: [S-2] non-prod SES identity requires an email allow lis
       );
       expect(config.emailAllowList).toEqual(['k@allowlist.test']);
     });
+  });
+});
+
+describe('008 AI governance deploy config (CL-05, CL-10, CD-3)', () => {
+  const withAi = (base: typeof devConfig, ai: Partial<typeof devConfig.ai>) =>
+    envConfigSchema.safeParse({ ...base, ai: { ...base.ai, ...ai } });
+
+  it('[NFR-031] cap defaults, maxima and guards per env', () => {
+    expect(devConfig.ai).toMatchObject({
+      spendCapDefaultMicroUsd: 200_000,
+      spendCapMaxMicroUsd: 200_000,
+      spendGuardMicroUsd: 250_000,
+    });
+    expect(prodConfig.ai).toMatchObject({
+      spendCapDefaultMicroUsd: 10_000_000,
+      spendCapMaxMicroUsd: 20_000_000,
+      spendGuardMicroUsd: 25_000_000,
+    });
+    expect(envConfigSchema.safeParse(devConfig).success).toBe(true);
+    expect(envConfigSchema.safeParse(prodConfig).success).toBe(true);
+  });
+
+  it('[CL-05] refuses a guard of 1.2 x the cap maximum, accepts exactly 1.25 x', () => {
+    expect(withAi(prodConfig, { spendGuardMicroUsd: 24_000_000 }).success).toBe(false);
+    expect(withAi(prodConfig, { spendGuardMicroUsd: 25_000_000 }).success).toBe(true);
+  });
+
+  it('[CL-05] refuses a default cap above the maximum', () => {
+    expect(withAi(devConfig, { spendCapDefaultMicroUsd: 200_001 }).success).toBe(false);
+  });
+
+  it('[CL-10] dev has synthetic records for Nova Lite and Nova 2 Lite only; prod has none', () => {
+    const synthetic = devConfig.ai.allowedModels
+      .filter((m) => m.benchmark?.synthetic === true)
+      .map((m) => m.modelId);
+    expect(synthetic).toEqual(['eu.amazon.nova-lite-v1:0', 'eu.amazon.nova-2-lite-v1:0']);
+    expect(devConfig.ai.allowedModels.at(2)?.benchmark).toBeUndefined();
+    expect(prodConfig.ai.allowedModels.every((m) => m.benchmark === undefined)).toBe(true);
+  });
+
+  it('[NFR-026] prod refuses a synthetic benchmark record', () => {
+    const models = prodConfig.ai.allowedModels.map((m, i) =>
+      i === 0
+        ? {
+            ...m,
+            benchmark: { reportRef: 'docs/x.md', passedOn: '2026-12-28', synthetic: true },
+          }
+        : m,
+    );
+    expect(withAi(prodConfig, { allowedModels: models }).success).toBe(false);
+    const real = models.map((m) =>
+      m.benchmark === undefined ? m : { ...m, benchmark: { ...m.benchmark, synthetic: false } },
+    );
+    expect(withAi(prodConfig, { allowedModels: real }).success).toBe(true);
+  });
+
+  it('[NFR-017] [CL-10] every eeaRegions entry classifies eu; a default model outside the list is refused', () => {
+    expect(devConfig.ai.eeaRegions.every((r) => classifyRegion(r) === 'eu')).toBe(true);
+    expect(classifyRegion('eu-west-2')).toBe('other');
+    expect(withAi(devConfig, { defaultModelId: 'eu.other:0' }).success).toBe(false);
+  });
+
+  it('[PFR-002] dev and prod synth with the new keys', () => {
+    expect(() => synth({ env: 'dev' })).not.toThrow();
+    expect(() => synth({ env: 'prod', allowNoDomain: true })).not.toThrow();
   });
 });

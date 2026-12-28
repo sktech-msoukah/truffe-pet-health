@@ -393,6 +393,21 @@ describe('responsive shell (320 px) and banner slots', () => {
     ).toBeVisible();
     expect(await axe(container)).toHaveNoViolations();
   });
+  it('[US-072] [FR-211] the feedback slot renders in the footer', async () => {
+    await initI18n({ lng: 'en' });
+    const router = createMemoryRouter(
+      [
+        {
+          element: <Layout feedback={<button type="button">Send feedback</button>} />,
+          children: [{ path: '/', element: <h1>Home</h1> }],
+        },
+      ],
+      { initialEntries: ['/'] },
+    );
+    render(<RouterProvider router={router} />);
+    const footer = await screen.findByRole('contentinfo');
+    expect(within(footer).getByRole('button', { name: 'Send feedback' })).toBeVisible();
+  });
 });
 
 describe('001 auth routes and shell integration (T044)', () => {

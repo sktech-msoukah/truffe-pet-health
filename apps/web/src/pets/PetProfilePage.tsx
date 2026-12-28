@@ -27,6 +27,7 @@ import {
   UserText,
   type DescriptionItem,
 } from '../components/ui/index.ts';
+import { ImportEntry } from '../features/imports/ImportEntry.tsx';
 import { useOfflineAwareSubmit } from '../forms/useOfflineAwareSubmit.ts';
 import { ActiveConditions } from './components/ActiveConditions.tsx';
 import { ActiveCourses } from './components/ActiveCourses.tsx';
@@ -633,12 +634,12 @@ function ProfileBody({
           {t('profile.weightLink')}
         </Link>
         {derived.readOnly ? null : (
-          <Link
+          <ImportEntry
             to={`/app/imports/new?petId=${encodeURIComponent(pet.petId)}`}
             className="button button--secondary"
           >
             {tImports('entry.pet')}
-          </Link>
+          </ImportEntry>
         )}
       </div>
       <StatusActions

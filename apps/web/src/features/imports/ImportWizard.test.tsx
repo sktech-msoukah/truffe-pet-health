@@ -24,7 +24,18 @@ type Call = [string, { method?: string; body?: unknown; headers?: Record<string,
 const calls = (): Call[] => api.apiRequest.mock.calls as Call[];
 const importCalls = (): Call[] => calls().filter((c) => c[0].startsWith('/v1/imports'));
 
+const ALLOWANCE = {
+  monthlyQuota: 20,
+  used: 18,
+  remaining: 2,
+  resetsOn: '2026-12-01',
+  aiPaused: false,
+  pause: null,
+  limits: { maxFiles: 10, maxPages: 30 },
+};
+
 interface RouteOptions {
+  allowance?: unknown;
   acknowledged?: boolean;
   createError?: Error;
 }
@@ -35,6 +46,7 @@ function route(options: RouteOptions = {}): void {
       acknowledged = true;
       return Promise.resolve({});
     }
+    if (path === '/v1/me/import-allowance') return Promise.resolve(options.allowance ?? ALLOWANCE);
     if (path.startsWith('/v1/pets')) return Promise.resolve(petsPage);
     if (path.startsWith('/v1/documents')) return Promise.resolve({ items: [] });
     if (path === '/v1/imports' && init?.method === 'POST') {
@@ -227,6 +239,39 @@ describe('ImportWizard', () => {
     expect(importCalls().filter((c) => c[0] === '/v1/imports')).toHaveLength(2);
   });
 
+  it('[US-050] [FR-148] shows the allowance before any file choice', async () => {
+    route();
+    await show();
+    expect(await screen.findByText('2 imports left this month')).toBeInTheDocument();
+  });
+
+  it('[US-050] [FR-148] exhausted: start is disabled with the reason and nothing is sent', async () => {
+    route({ allowance: { ...ALLOWANCE, used: 20, remaining: 0 } });
+    const { user } = await show();
+    await user.upload(input(), [file('a.pdf')]);
+    const start = await screen.findByRole('button', { name: 'Start the import' });
+    expect(start).toHaveAttribute('aria-disabled', 'true');
+    await user.click(start);
+    expect(screen.getAllByText(/No imports left this month/).length).toBeGreaterThan(0);
+    expect(importCalls()).toHaveLength(0);
+  });
+
+  it('[US-067] [FR-149] a 409 spend-cap from create shows the paused banner', async () => {
+    route({
+      createError: new ApiClientError({
+        status: 409,
+        code: 'LIMIT_REACHED',
+        messageKey: 'errors.limitReached',
+        details: { limit: 'ai_spend_cap' },
+      }),
+    });
+    const { user } = await show();
+    await user.upload(input(), [file('a.pdf')]);
+    await user.click(screen.getByRole('button', { name: 'Start the import' }));
+    expect((await screen.findAllByText(/AI import is paused/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Enter a record manually' })).toBeInTheDocument();
+  });
+
   it('[US-044] [FR-124] once acknowledged no notice is shown', async () => {
     route({ acknowledged: true });
     const { user } = await show();
@@ -276,5 +321,81 @@ describe('ImportWizard', () => {
     await show('fr');
     expect(screen.getByRole('heading', { level: 1, name: 'Nouvel import' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Prendre une photo' })).toBeInTheDocument();
+  });
+
+  describe('configured limits (CR-02)', () => {
+    const LOW = { ...ALLOWANCE, remaining: 10, limits: { maxFiles: 3, maxPages: 5 } };
+
+    it('[FR-197] [FR-123] the pre-checks and the summary use the configured maxFiles and maxPages', async () => {
+      route({ allowance: LOW });
+      const { user } = await show();
+      await screen.findByText(/0 of 3 files, 0 of 5 pages/);
+      await user.upload(
+        input(),
+        Array.from({ length: 4 }, (_, i) => file(`f${String(i)}.pdf`)),
+      );
+      expect(await screen.findByText(/f3\.pdf: Maximum 3 files/)).toBeInTheDocument();
+      expect(importCalls()).toHaveLength(0);
+    });
+
+    it('[FR-197] pages over the configured maxPages are refused before any request', async () => {
+      route({ allowance: LOW });
+      const { user } = await show();
+      await screen.findByText(/0 of 3 files/);
+      await user.upload(input(), [pdfWithPages('a.pdf', 3), pdfWithPages('big.pdf', 4)]);
+      expect(await screen.findByText(/big\.pdf: Maximum 5 pages in total/)).toBeInTheDocument();
+      expect(importCalls()).toHaveLength(0);
+    });
+
+    it.each([
+      [
+        '400 too_many_files',
+        400,
+        'VALIDATION_FAILED',
+        { issues: [{ path: ['files'], code: 'too_many_files', params: { max: 3 } }] },
+        'Maximum 3 files',
+      ],
+      [
+        '400 too_many_pages',
+        400,
+        'VALIDATION_FAILED',
+        { issues: [{ path: ['files'], code: 'too_many_pages', params: { max: 5 } }] },
+        'Maximum 5 pages in total',
+      ],
+      [
+        '409 import_pages',
+        409,
+        'LIMIT_REACHED',
+        { limit: 'import_pages', max: 5 },
+        'Maximum 5 pages in total',
+      ],
+      [
+        '409 import_files',
+        409,
+        'LIMIT_REACHED',
+        { limit: 'import_files', max: 3 },
+        'Maximum 3 files',
+      ],
+    ])(
+      '[FR-197] a server %s is worded with the configured maximum',
+      async (_n, status, code, details, text) => {
+        route({
+          allowance: LOW,
+          createError: new ApiClientError({
+            status,
+            code: code as ApiClientError['code'],
+            messageKey: 'errors.x',
+            details,
+          }),
+        });
+        const { user } = await show();
+        await user.upload(input(), [file('a.pdf')]);
+        await user.click(screen.getByRole('button', { name: 'Start the import' }));
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(
+          screen.queryByText('The import could not be started. Try again.'),
+        ).not.toBeInTheDocument();
+      },
+    );
   });
 });

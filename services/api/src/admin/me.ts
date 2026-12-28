@@ -16,5 +16,9 @@ export const adminMeRouteOptions = {
 export const getAdminMe = route(adminMeRouteOptions, ({ context, correlationId }) => {
   const roles = context.staffRoles ?? [];
   if (roles.length === 0) throw new NotFoundError();
-  return ok(parseResponseBody(AdminMeSchema, { roles: [...roles] }), { correlationId });
+  // 008 capabilities: the AI configuration is admin only; the feedback inbox opens for every back-office role.
+  const capabilities = { aiConfig: roles.includes('admin'), feedbackInbox: true };
+  return ok(parseResponseBody(AdminMeSchema, { roles: [...roles], capabilities }), {
+    correlationId,
+  });
 });

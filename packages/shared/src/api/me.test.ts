@@ -166,10 +166,10 @@ describe('identity constants', () => {
     expect(IDENTITY_LIMITS.consents).toEqual({ limit: 5, windowSec: 900 });
     expect(NEUTRAL_RESPONSE_FLOOR_MS).toBe(1500);
   });
-  it('[NFR-014] [FR-194] 001 audit actions (14) plus the 26 of 002 and 2 of 003', () => {
-    expect(AUDIT_ACTIONS).toHaveLength(14 + 26 + 2);
+  it('[NFR-014] [FR-194] 001 audit actions (14) plus the 26 of 002 , 2 of 003 and 4 of 008', () => {
+    expect(AUDIT_ACTIONS).toHaveLength(14 + 26 + 2 + 4);
     expect(isAuditAction('auth.signin.locked')).toBe(true);
     expect(isAuditAction('auth.unknown')).toBe(false);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(14 + 26 + 2);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(14 + 26 + 2 + 4);
   });
 });

@@ -5,7 +5,9 @@
     "users": "Users",
     "auditLog": "Audit log",
     "roles": "Roles",
-    "rules": "Rules"
+    "rules": "Rules",
+    "aiConfig": "AI configuration",
+    "feedback": "Feedback"
   },
   "mfa": {
     "required": "Two-factor authentication is required for the administration area.",
@@ -138,7 +140,11 @@
       "support_account_deletion": "Account deletion",
       "admin_role_granted": "Role granted",
       "admin_role_removed": "Role removed",
-      "admin_audit_viewed": "Audit log viewed"
+      "admin_audit_viewed": "Audit log viewed",
+      "ai_config_updated": "AI configuration changed",
+      "feedback_viewed": "Feedback viewed",
+      "feedback_page_viewed": "Feedback page viewed",
+      "feedback_resolved": "Feedback resolved"
     }
   },
   "states": {
@@ -149,5 +155,92 @@
   "rules": {
     "title": "Rules",
     "empty": "No rule management available yet."
+  },
+  "aiConfig": {
+    "title": "AI configuration",
+    "intro": "Choose the active AI model and tune import limits. Changes apply to the next import; imports already started keep their settings.",
+    "loading": "Loading…",
+    "error": "The AI configuration could not be loaded. Try again.",
+    "retry": "Try again",
+    "models": {
+      "title": "Models",
+      "caption": "Allowed models and their benchmark approval",
+      "columns": {
+        "active": "Active",
+        "label": "Model",
+        "id": "Identifier",
+        "priceInput": "Input price per 1M tokens",
+        "priceOutput": "Output price per 1M tokens",
+        "benchmark": "Benchmark"
+      },
+      "activeLabel": "Activate {model}",
+      "notApproved": "Not approved",
+      "notBenchmarked": "Not benchmarked yet",
+      "benchmark": "{reportRef}, passed on {date}",
+      "synthetic": "Synthetic record (development only)",
+      "approvalNote": "A model is approved through a reviewed repository change and a deployment, not from this page."
+    },
+    "settings": {
+      "title": "Settings of {model}",
+      "maxOutputTokens": "Maximum output tokens",
+      "temperature": "Temperature",
+      "timeoutSeconds": "Timeout per call (seconds)",
+      "bounds": "Between {min, number} and {max, number}"
+    },
+    "limits": {
+      "title": "Limits",
+      "monthlyImportQuota": "Imports per user per month",
+      "spendCapUsd": "Monthly spend cap (USD)",
+      "spendCapHint": "0 pauses AI import for everyone. Maximum {max}.",
+      "maxFiles": "Files per import",
+      "maxPages": "Pages per import",
+      "bounds": "Between {min, number} and {max, number}"
+    },
+    "spend": {
+      "title": "Spend this month",
+      "gauge": "Spend this month",
+      "summary": "{spent} of {cap} ({percent, number, percent})",
+      "warning": "The monthly spend has reached 80 % of the cap.",
+      "paused": "AI import is paused for everyone: the cap is reached.",
+      "pausedNoDate": "AI import is paused for everyone: the cap is 0.",
+      "running": "AI import is running."
+    },
+    "reason": {
+      "label": "Reason (required)",
+      "hint": "3 to 500 characters. This text is saved in the audit log.",
+      "required": "A reason is required"
+    },
+    "save": "Save changes",
+    "saving": "Saving…",
+    "saved": "AI configuration saved.",
+    "saveFailed": "The AI configuration could not be saved. Try again.",
+    "noChanges": "There is nothing to save.",
+    "conflict": {
+      "title": "The configuration changed",
+      "body": "Another administrator saved a newer version. Review the current values before saving again.",
+      "reload": "Load the current configuration"
+    },
+    "history": {
+      "title": "Last changes",
+      "caption": "The last 20 changes, most recent first",
+      "empty": "No change recorded yet.",
+      "columns": {
+        "date": "Date",
+        "admin": "Administrator",
+        "changed": "Changed settings",
+        "reason": "Reason"
+      },
+      "keys": {
+        "activeModelId": "Active model",
+        "modelSettings": "Model settings",
+        "monthlyImportQuota": "Import quota",
+        "spendCap": "Spend cap",
+        "fileLimits": "File limits"
+      }
+    },
+    "warnings": {
+      "activeModelInvalid": "The active model is no longer in the list of allowed models. New imports use the default model.",
+      "defaultModel": "The default model is active and has no benchmark record yet."
+    }
   }
 }

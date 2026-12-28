@@ -58,6 +58,11 @@ export const REQUIRED_MARKERS = {
   '-api-imports': ['imports.routes-registered'],
   '-import-worker': ['imports.extractors-registered', ...IMPORT_WORKER_FIXTURE_MARKERS],
   '-doc-processor': ['doc-processor.branches-registered'],
+  // 008 (T026): `registerFeedbackRoutes()` runs at module load (explicit registration, feedback/handler.ts).
+  '-api-feedback': ['feedback.routes-registered'],
+  // 008 (T026): the 2 routes GET and PUT /v1/admin/ai-config share one path literal in the route table
+  // (admin/handler.ts AI_CONFIG_PATH); method literals are not checked because minification may quote them differently.
+  '-api-admin': ['/v1/admin/ai-config'],
 };
 
 // 006 doc-processor (R-5, plan D5): pdf.js (legacy build, loaded by path) and the arm64 canvas addon are native or

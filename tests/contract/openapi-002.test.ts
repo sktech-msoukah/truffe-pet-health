@@ -290,6 +290,9 @@ describe('openapi 002 routes vs routers and API stack [NFR-032] [NFR-010] [FR-19
     .sort();
   const routerKeys = (rs: readonly { method: string; path: string }[]): string[] =>
     rs.map((r) => `${r.method} ${r.path}`);
+  // The two AI configuration routes of 008 live in the `api-admin` router; they are checked by openapi-008.test.ts.
+  const without008 = (keys: string[]): string[] =>
+    keys.filter((k) => !k.endsWith(' /v1/admin/ai-config'));
   const stackKeys = (rs: readonly { method: unknown; path: string }[]): string[] =>
     rs.map((r) => `${String(r.method)} ${r.path}`);
   const operation = (key: string): Json => {
@@ -303,7 +306,7 @@ describe('openapi 002 routes vs routers and API stack [NFR-032] [NFR-010] [FR-19
       // GET /v1/me/session is the 001 route whose response 002 extends (staffRoles, pendingAcceptances).
       'GET /v1/me/session',
       ...routerKeys(accountRoutes),
-      ...routerKeys(adminRoutes),
+      ...without008(routerKeys(adminRoutes)),
     ].sort();
     expect(lambdaKeys).toEqual(contractOps);
     expect(identityRoutes.map((r) => `${r.method} ${r.path}`)).toContain('GET /v1/me/session');
@@ -341,7 +344,7 @@ describe('openapi 002 routes vs routers and API stack [NFR-032] [NFR-010] [FR-19
 
   it('[FR-190] every /v1/admin route is in the admin router and documents 404 for non-staff', () => {
     const adminContract = contractOps.filter((k) => k.split(' ')[1]!.startsWith('/v1/admin/'));
-    expect(adminContract).toEqual(routerKeys(adminRoutes).sort());
+    expect(adminContract).toEqual(without008(routerKeys(adminRoutes)).sort());
     for (const key of adminContract) {
       expect(statuses(key), key).toContain('404');
     }

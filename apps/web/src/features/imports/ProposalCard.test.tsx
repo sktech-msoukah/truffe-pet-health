@@ -1,6 +1,14 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+
+const client = vi.hoisted(() => ({ apiRequest: vi.fn() }));
+vi.mock('../../api/client.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof ClientModule>()),
+  apiRequest: client.apiRequest,
+}));
+
+import type * as ClientModule from '../../api/client.ts';
 import { axe } from 'vitest-axe';
 import { renderWithApp } from '../../documents/test-helpers.tsx';
 import { ProposalCard, type ProposalCardProps } from './ProposalCard.tsx';
@@ -9,6 +17,7 @@ import { CONTACT, baseReview } from './review-test-helpers.ts';
 async function setup(
   extra: Record<string, unknown> = {},
   index = 0,
+  importId?: string,
 ): Promise<{ onPatch: ReturnType<typeof vi.fn>; container: HTMLElement }> {
   const onPatch = vi.fn();
   const proposal = { ...baseReview().proposals[index]!, ...extra };
@@ -21,6 +30,7 @@ async function setup(
     selectedKey: null,
     onShowSource: vi.fn(),
     onPatch: onPatch as ProposalCardProps['onPatch'],
+    importId,
   };
   const { container } = await renderWithApp(<ProposalCard {...props} />);
   return { onPatch, container };
@@ -106,5 +116,30 @@ describe('ProposalCard', () => {
     expect(screen.getByRole('button', { name: /^Accept:/ })).toBeDisabled();
     expect(screen.getByText(/does not pass the same checks/)).toBeInTheDocument();
     expect(screen.getByText('To correct: Date')).toBeInTheDocument();
+  });
+  it('[US-072] [FR-211] reports a field without changing the review; focus returns to the action', async () => {
+    client.apiRequest.mockResolvedValue({ feedbackId: 'x', status: 'open' });
+    const { onPatch } = await setup({}, 0, '01JIIIIIIIIIIIIIIIIIIIIIII');
+    const user = userEvent.setup();
+    const action = screen.getAllByRole('button', { name: /^Report a problem with/ })[0]!;
+    await user.click(action);
+    await user.type(await screen.findByLabelText(/What is wrong/), 'Misread');
+    await user.click(screen.getByRole('button', { name: 'Send the report' }));
+    await screen.findByText('Thank you, your report was sent.');
+    const body = (
+      client.apiRequest.mock.calls[0]?.[1] as { body: { importRef: Record<string, unknown> } }
+    ).body;
+    expect(body.importRef).toMatchObject({
+      importId: '01JIIIIIIIIIIIIIIIIIIIIIII',
+      allowPage: false,
+    });
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(action).toHaveFocus();
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('[FR-211] no report action when the import is unknown', async () => {
+    await setup();
+    expect(screen.queryByRole('button', { name: /^Report a problem/ })).not.toBeInTheDocument();
   });
 });

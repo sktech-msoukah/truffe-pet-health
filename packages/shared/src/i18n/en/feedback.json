@@ -1,0 +1,138 @@
+{
+  "entry": {
+    "label": "Send feedback",
+    "offline": "You are offline. Reconnect to send feedback."
+  },
+  "dialog": {
+    "title": "Send feedback",
+    "intro": "Tell us about a bug, an idea or a rule that looks wrong. Do not include passwords.",
+    "categoryLegend": "Category",
+    "textLabel": "Your feedback",
+    "textHint": "Describe what you saw or what you would like.",
+    "counter": "{count, number} / {max, number}",
+    "limit": "The limit is {max, number} characters",
+    "textRequired": "Enter your feedback.",
+    "categoryRequired": "Choose a category.",
+    "submit": "Send",
+    "sending": "Sending…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "sendFailed": "Your feedback could not be sent. Try again.",
+    "rateLimited": "You have sent a lot of feedback. Try again later."
+  },
+  "categories": {
+    "bug": "Bug",
+    "idea": "Idea",
+    "rule_error": "Rule error",
+    "other": "Other",
+    "extraction_problem": "Extraction problem"
+  },
+  "thanks": {
+    "title": "Thank you, your feedback was sent.",
+    "report": "Thank you, your report was sent.",
+    "close": "Close"
+  },
+  "offline": "You are offline. Reconnect to send feedback.",
+  "report": {
+    "action": "Report a problem",
+    "actionFor": "Report a problem with {field}",
+    "title": "Report a problem",
+    "field": "Field",
+    "descriptionLabel": "What is wrong?",
+    "descriptionHint": "For example: the batch number was misread.",
+    "allowPage": "Allow support to see this page for this report (until it is resolved, at most 30 days)",
+    "allowPageHint": "Off by default. Support only sees the page of this field, and only while the report is open.",
+    "submit": "Send the report",
+    "sending": "Sending…",
+    "cancel": "Cancel",
+    "sendFailed": "Your report could not be sent. Try again.",
+    "importNotReady": "This import can no longer be reported on.",
+    "notFound": "This import or field was not found."
+  },
+  "inbox": {
+    "title": "Feedback",
+    "caption": "Feedback and reports, most recent first",
+    "loading": "Loading…",
+    "error": "The feedback could not be loaded. Try again.",
+    "retry": "Try again",
+    "empty": "No feedback for these filters.",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
+    "rulesEditorNotice": "You can only see and read rule errors.",
+    "columns": {
+      "date": "Date",
+      "category": "Category",
+      "status": "Status",
+      "reporter": "Reporter",
+      "text": "Feedback"
+    },
+    "filters": {
+      "legend": "Filters",
+      "status": "Status",
+      "category": "Category",
+      "allCategories": "All categories",
+      "apply": "Filter"
+    },
+    "status": {
+      "open": "Open",
+      "resolved": "Resolved"
+    },
+    "open": "Open {id}"
+  },
+  "detail": {
+    "title": "Feedback details",
+    "back": "Back to the feedback list",
+    "loading": "Loading…",
+    "error": "This feedback could not be loaded. Try again.",
+    "notFound": "This feedback was not found.",
+    "retry": "Try again",
+    "category": "Category",
+    "status": "Status",
+    "createdAt": "Sent on",
+    "text": "Text",
+    "reporter": "Reporter",
+    "reporterLink": "Open the user record",
+    "screen": "Screen",
+    "importRef": "Import reference",
+    "import": "Import",
+    "proposal": "Proposal",
+    "field": "Field",
+    "file": "File",
+    "page": "Page",
+    "source": "Source",
+    "sourceUpload": "Import upload",
+    "sourceVault": "Vault document",
+    "resolvedOn": "Resolved on {date}",
+    "noRef": "No import reference"
+  },
+  "permission": {
+    "label": "Page permission",
+    "none": "No page permission",
+    "active": "Page permission until {date}",
+    "ended": "Page permission ended"
+  },
+  "page": {
+    "view": "View page",
+    "loading": "Loading the page…",
+    "failed": "The page could not be loaded. Try again.",
+    "alt": "Source page of the reported field",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "zoomReset": "Reset zoom",
+    "close": "Close the page",
+    "noPermission": "No page permission was given for this report.",
+    "permissionEnded": "Page permission ended",
+    "unavailable": "The page is no longer available",
+    "notice": "This page is shown for this report only and is not saved."
+  },
+  "resolve": {
+    "action": "Mark as resolved",
+    "confirmTitle": "Mark this report as resolved?",
+    "confirmBody": "Support will no longer be able to open the page. The report is deleted 12 months after today.",
+    "confirm": "Mark as resolved",
+    "cancel": "Cancel",
+    "working": "Working…",
+    "done": "Report marked as resolved.",
+    "failed": "The report could not be resolved. Try again."
+  }
+}

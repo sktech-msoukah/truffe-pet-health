@@ -1,4 +1,4 @@
-import { currentVersion } from '@truffe-pet-health/shared';
+import { ImportAllowanceSchema, currentVersion } from '@truffe-pet-health/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { loadAcceptanceEnv } from '../../support/env.ts';
@@ -8,6 +8,7 @@ import {
   crossAccountRegistry,
   foreignReferenceRegistry,
   listIsolationRegistry,
+  staffRoutes008,
   type OwnerIds,
 } from './registry.ts';
 
@@ -170,3 +171,63 @@ describe.skipIf(!hasTokens || !hasOwnIds)(
     }
   },
 );
+
+/**
+ * [NFR-010] [FR-148] [FR-212] 008: the allowance shows only user B (a smuggled `userId` or `sub` is ignored), and every
+ * back-office route of 008 answers 404 to user B (not staff). With `ACCEPTANCE_RULES_EDITOR_TOKEN` (a staff member
+ * whose only role is `rules-editor`) the routes that role does not open answer 404 too (staff without the role).
+ */
+const rulesEditorToken = process.env.ACCEPTANCE_RULES_EDITOR_TOKEN?.trim();
+
+describe.skipIf(!hasTokens)('[NFR-010] 008 allowance and staff routes', () => {
+  const { apiUrl } = loadAcceptanceEnv();
+  const owner: OwnerIds = {
+    ownerId: userAId ?? '',
+    resourceIds: JSON.parse(process.env.ACCEPTANCE_RESOURCE_IDS ?? '{}') as Record<string, string>,
+  };
+  const call = (
+    token: string | undefined,
+    req: ReturnType<(typeof staffRoutes008)[number]['buildRequest']>,
+  ) =>
+    fetch(`${apiUrl}${req.path}`, {
+      method: req.method,
+      headers: {
+        authorization: `Bearer ${token ?? ''}`,
+        ...(req.headers ?? {}),
+        ...(req.body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),
+    });
+
+  it("[NFR-010] GET /v1/me/import-allowance as user B shows B's own allowance, whatever id is smuggled in", async () => {
+    const plain = await call(userBToken, { method: 'GET', path: '/v1/me/import-allowance' });
+    expect(plain.status).toBe(200);
+    const own = ImportAllowanceSchema.parse(await plain.json());
+    const smuggled = await call(userBToken, {
+      method: 'GET',
+      path: `/v1/me/import-allowance?userId=${owner.ownerId}&sub=${owner.ownerId}`,
+    });
+    // the platform may refuse unknown query keys (400) or ignore them (200 with the same body); never A's data
+    if (smuggled.status === 200) {
+      expect(ImportAllowanceSchema.parse(await smuggled.json())).toEqual(own);
+    } else {
+      expect(smuggled.status).toBe(400);
+    }
+  });
+
+  for (const entry of staffRoutes008) {
+    it(`[NFR-013] ${entry.routeKey} as non-staff user B returns 404`, async () => {
+      const res = await call(userBToken, entry.buildRequest(owner));
+      expect(res.status).toBe(404);
+    });
+  }
+
+  describe.skipIf(!rulesEditorToken)('staff without the role', () => {
+    for (const entry of staffRoutes008.filter((e) => !e.roles.includes('rules-editor'))) {
+      it(`[NFR-013] ${entry.routeKey} as a rules editor returns 404`, async () => {
+        const res = await call(rulesEditorToken, entry.buildRequest(owner));
+        expect(res.status).toBe(404);
+      });
+    }
+  });
+});

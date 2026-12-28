@@ -287,3 +287,26 @@ export const nonRateUpdates = (
       (i: { Key: { PK: string } }) =>
         i.Key.PK.startsWith('IMPORT#') || i.Key.PK.startsWith('USER#'),
     );
+
+/** `CONFIG#ai/CURRENT` as stored by 008 T016 (only the given attributes). */
+export const aiConfigItem = (over: Record<string, unknown> = {}): PlainItem => ({
+  PK: 'CONFIG#ai',
+  SK: 'CURRENT',
+  entityType: 'AiConfig',
+  version: 3,
+  ...over,
+});
+
+/** `AISPEND#<utc month>/TOTAL` (micro-USD spent). */
+export const spendItem = (spentMicroUsd: number, month = '2026-12'): PlainItem => ({
+  PK: `AISPEND#${month}`,
+  SK: 'TOTAL',
+  spentMicroUsd,
+});
+
+/** `USER#<sub>/QUOTA#<month>` with `importsCounted`. */
+export const quotaItem = (importsCounted: number, month = '2026-12'): PlainItem => ({
+  PK: `USER#${SUBJECT}`,
+  SK: `QUOTA#${month}`,
+  importsCounted,
+});

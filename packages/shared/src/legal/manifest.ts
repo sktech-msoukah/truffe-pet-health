@@ -39,8 +39,10 @@ export interface LegalManifestEntry {
   files?: Record<LegalLang, LegalFileRef>;
   /** i18n catalogue key holding the text (disc1 only). */
   catalogueKey?: string;
-  /** Parameters interpolated into the catalogue text (disc2: `{processor}`, 007 CL-03). */
+  /** Parameters interpolated into the catalogue text (disc2: `{processor, region}`, 007 CL-03, 008 CL-16). */
   params?: Record<string, string>;
+  /** disc2 only: SHA-256 of `processor id|region` the notice was published for (008 CL-16, D9). */
+  processorFingerprint?: string;
 }
 
 const EFFECTIVE_SEQ1 = '2026-12-01T00:00:00Z';
@@ -99,7 +101,9 @@ export const LEGAL_MANIFEST: readonly LegalManifestEntry[] = [
     material: true,
     effectiveAt: EFFECTIVE_SEQ1,
     catalogueKey: 'legal.disc2',
-    params: { processor: 'Amazon Bedrock (Amazon Web Services)' },
+    // Published literals (append-only): a change of AI_PROCESSOR must fail manifest.test.ts and force a new seq (CL-16).
+    params: { processor: 'Amazon Bedrock (Amazon Web Services)', region: 'eu' },
+    processorFingerprint: '64a836f415e533d09c31d788e89d2edb0c84bcba25ed97057ec25904c38bbb2d',
   },
 ];
 

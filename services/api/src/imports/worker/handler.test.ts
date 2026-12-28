@@ -12,7 +12,8 @@ import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransactSleep } from '../../pets/common.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
-import { resetSpendCache } from '../ai/spend.ts';
+import { recordSpend, recordSpendAndMark, resetSpendCache } from '../ai/spend.ts';
+import { readAiRuntimeConfig } from '../../ai-config/read.ts';
 import { ExtractorError, type PageExtractor } from '../ai/extractor.ts';
 import { setImportWorkerInvoker } from '../trigger.ts';
 import { file, fileIdOf, IMPORT_ID, NOW, resetStore, store, SUB } from './fake-store.ts';
@@ -21,6 +22,28 @@ import { handler, IMPORT_WORKER_MARKER, setWorkerDeps } from './handler.ts';
 vi.mock('../repository.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../repository.ts')>()),
   ...(await import('./fake-store.ts')).storeFunctions,
+}));
+
+vi.mock('../ai/spend.ts', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../ai/spend.ts')>();
+  const { store: st } = await import('./fake-store.ts');
+  return {
+    ...orig,
+    recordSpend: vi.fn((run: { costMicroUsd: number; pagesBilled: number; modelId: string }) => {
+      st().spend.push({ ...run });
+      return Promise.resolve(run.costMicroUsd);
+    }),
+    recordSpendAndMark: vi.fn(
+      (run: { costMicroUsd: number; pagesBilled: number; modelId: string }, _cap: number) => {
+        st().spend.push({ ...run });
+        return Promise.resolve(run.costMicroUsd);
+      },
+    ),
+  };
+});
+vi.mock('../../ai-config/read.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../ai-config/read.ts')>()),
+  readAiRuntimeConfig: vi.fn(() => Promise.resolve({ spendCapMicroUsd: 200_000 })),
 }));
 
 const ddb = mockClient(DynamoDBDocumentClient);
@@ -178,6 +201,12 @@ describe('[US-046] failures', () => {
     expect(reads).toHaveLength(0);
     expect(store().pages.size).toBe(0);
     expect(store().quota.counted).toBe(0);
+  });
+
+  it('[FR-198] META.limits.maxPages 5 with 6 pages fails too_many_pages', async () => {
+    resetStore([file(0, SHA.rabies, 6)], { limits: { maxFiles: 10, maxPages: 5 } });
+    await handler(EVENT, ctx('rid-1'));
+    expect(store().meta).toMatchObject({ status: 'failed', reason: 'too_many_pages' });
   });
 
   it('[NFR-016] the fake extractor is refused in prod: the import fails and the quota is released', async () => {
@@ -410,6 +439,28 @@ describe('[NFR-017] [NFR-031] spend and Bedrock path (stub extractor, never the 
       pagesBilled: 2,
       costMicroUsd: 2 * (69_000 + 276_000),
     });
+  });
+
+  it('[NFR-029] spend is recorded with the configured cap; an unreadable config still writes the spend', async () => {
+    const run = (): Promise<unknown> => {
+      resetStore([file(0, SHA.rabies)], { processor: 'amazon-bedrock' });
+      setWorkerDeps({
+        now: () => NOW,
+        sleep: noSleep,
+        readPage,
+        extractor: stub({ n: 0 }),
+        env: { APP_ENV: 'dev', AI_ALLOWED_MODELS: MODELS, AI_SPEND_GUARD_MICRO_USD: '10000000' },
+      });
+      return handler(EVENT, ctx('rid-1'));
+    };
+    vi.mocked(recordSpendAndMark).mockClear();
+    vi.mocked(recordSpend).mockClear();
+    await run();
+    expect(vi.mocked(recordSpendAndMark).mock.calls[0]?.[1]).toBe(200_000);
+    vi.mocked(readAiRuntimeConfig).mockRejectedValueOnce(new Error('ddb'));
+    await run();
+    expect(vi.mocked(recordSpend)).toHaveBeenCalledTimes(1);
+    expect(store().spend).toHaveLength(1);
   });
 
   it('[NFR-031] the spend guard reached fails the page ai_unavailable without a model call', async () => {

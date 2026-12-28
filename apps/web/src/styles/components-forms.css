@@ -454,3 +454,22 @@
   min-block-size: 44px;
   padding: 0.75rem 0;
 }
+
+/* TextAreaWithCounter [T009] [FR-211]: multi-line input and live counter */
+.ui-textarea {
+  min-height: 7rem;
+  resize: vertical;
+  font: inherit;
+}
+
+.ui-counter {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  text-align: end;
+}
+
+.ui-counter[data-over] {
+  color: var(--color-danger);
+  font-weight: 600;
+}
