@@ -119,18 +119,18 @@ export function validateAiConfigUpdate(
   document.modelSettings = normaliseSettings(document.modelSettings);
   // R-01: model settings are compared by effective value, so sending the defaults equals sending nothing. The stored
   // map stays minimal (entries equal to the defaults are dropped).
-  const isDefault = (s: ModelSettings): boolean =>
-    stableStringify(s) === stableStringify(AI_CONFIG_DEFAULT_MODEL_SETTINGS);
+  // The defaults are the resolver's: the deploy per-model settings, else the global defaults (one source, CR-05).
+  const defaultOf = (id: string): ModelSettings =>
+    current.deployModelSettings[id] ?? { ...AI_CONFIG_DEFAULT_MODEL_SETTINGS };
+  const isDefault = (id: string, s: ModelSettings): boolean =>
+    stableStringify(s) === stableStringify(defaultOf(id));
   document.modelSettings = Object.fromEntries(
-    Object.entries(document.modelSettings).filter(([, s]) => !isDefault(s)),
+    Object.entries(document.modelSettings).filter(([id, s]) => !isDefault(id, s)),
   );
   const effective = (doc: AiConfigDocument): AiConfigDocument => ({
     ...doc,
     modelSettings: Object.fromEntries(
-      [...allowed].map((id) => [
-        id,
-        doc.modelSettings[id] ?? { ...AI_CONFIG_DEFAULT_MODEL_SETTINGS },
-      ]),
+      [...allowed].map((id) => [id, doc.modelSettings[id] ?? defaultOf(id)]),
     ),
   });
   const changed = changedKeys(effective(current.document), effective(document));

@@ -148,5 +148,13 @@ describe('[NFR-021] feedback logs carry ids, categories and counts only', () => 
     expect(events).toContain('FeedbackListed');
     expect(events).toContain('FeedbackPageViewed');
     expect(events).toContain('FeedbackResolved');
+    // CR-09: the 503 paths log a data-free AuditWriteFailed event
+    const failed = lines.filter((l) => l.event === 'AuditWriteFailed');
+    expect(failed.length).toBeGreaterThanOrEqual(2);
+    for (const l of failed) {
+      expect(l).toMatchObject({ errorName: 'AuditWriteError' });
+      expect(typeof l.action).toBe('string');
+      expect(typeof l.correlationId).toBe('string');
+    }
   });
 });

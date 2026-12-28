@@ -93,6 +93,17 @@ describe('readAiRuntimeConfig', () => {
     );
   });
 
+  it('[FR-198] CR-10: AiConfigActiveModelInvalid is logged once per (version, activeModelId)', async () => {
+    ddb.on(GetCommand).resolves({ Item: { activeModelId: 'eu.gone.model-v1:0', version: 2 } });
+    warn.mockClear();
+    await readAiRuntimeConfig({ consistent: true }, deps());
+    await readAiRuntimeConfig({ consistent: true }, deps());
+    expect(warn).toHaveBeenCalledTimes(1);
+    ddb.on(GetCommand).resolves({ Item: { activeModelId: 'eu.gone.model-v1:0', version: 3 } });
+    await readAiRuntimeConfig({ consistent: true }, deps());
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
   it('[NFR-027] prod ignores synthetic approvals', async () => {
     ddb.on(GetCommand).resolves({});
     const cfg = await readAiRuntimeConfig(

@@ -12,6 +12,7 @@ import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HAIKU, NOVA_2, NOVA_LITE, testEnv } from '../ai-config/fixtures.test-helpers.ts';
 import { resetAiConfigCache } from '../ai-config/read.ts';
+import { captureLogs } from '../platform/middleware/log-capture.test-helpers.ts';
 import { accessClaims, jwtEvent } from '../platform/middleware/fixtures.test-helpers.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
@@ -383,6 +384,23 @@ describe('PUT /v1/admin/ai-config', () => {
     expect(r.body.code).toBe('SERVICE_UNAVAILABLE');
     expect(r.headers['retry-after']).toBeDefined();
     expect(transacts()).toHaveLength(0);
+  });
+
+  it('[NFR-014] CR-09: the 503 logs a data-free AuditWriteFailed event', async () => {
+    delete process.env.AUDIT_TABLE_NAME;
+    const logs = captureLogs();
+    try {
+      const r = await put(update({ reason: 'ZEBRASECRET reason' }));
+      expect(r.status).toBe(503);
+      const line = logs.lines().find((l) => l.event === 'AuditWriteFailed');
+      expect(line).toMatchObject({ action: 'ai_config.update', errorName: 'AuditWriteError' });
+      expect(Object.keys(line!).sort()).toEqual(
+        expect.arrayContaining(['action', 'correlationId', 'errorName', 'event']),
+      );
+      expect(logs.raw()).not.toContain('ZEBRASECRET');
+    } finally {
+      logs.restore();
+    }
   });
 
   it('[FR-198] the response puts the written history item first and never repeats it from the eventually consistent query', async () => {

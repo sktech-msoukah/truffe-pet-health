@@ -67,3 +67,10 @@ API: `readAiRuntimeConfig({ consistent, cacheMs? }, deps?)` → `AiRuntimeConfig
 - L-2 / L-3 (bidi and zero-width chars, lone surrogates in feedback text and config reason) → shared agent, in progress.
 - I-5 (503 from audit failure not logged) → optional, take with the code-review fixes.
 - I-2 (rate limiter fails open) → note for 011.
+
+## Review loop 1 (code review CHANGES_REQUESTED, spec compliance CHANGES_REQUESTED)
+
+- Fixed: CR-01..CR-11 (SC-M1..M3, SC-m3, SC-m4 are the same defects).
+- SC-m1: spec CL-12 now states the as-built 409 `import_pages` for vault totals (kept: 007 contract); web maps 400 and 409.
+- SC-m2: spec CL-07 now names `totalMicroUsd` and `ReturnValues: ALL_NEW`.
+- SC-m5: the 15 slice-004 screenshots rewritten by 43dc48f are restored from origin/main (not deliberate).

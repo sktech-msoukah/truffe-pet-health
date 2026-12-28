@@ -137,32 +137,38 @@ const admitCreate = (event: HttpEvent, context: PlatformContext) => async (): Pr
 export const postFeedback = route<undefined, undefined, FeedbackCreate>(
   { schemas: { body: FeedbackCreateSchema } },
   async ({ auth, body, event, context, correlationId }) =>
-    guarded(correlationId, async () => {
-      let result: CreateFeedbackResult;
-      try {
-        result = await requestFeedbackCreate({
-          sub: auth.sub,
-          idempotencyKey: idempotencyKeyOf(event.headers ?? {}),
-          request: body,
-          correlationId,
-          admit: admitCreate(event, context),
-        });
-      } catch (err) {
-        if (err instanceof RateLimitedError) {
-          const retryAfter = Number(err.details?.retryAfter);
-          return errorResponse(429, err.toApiError(), {
+    guarded(
+      correlationId,
+      async () => {
+        let result: CreateFeedbackResult;
+        try {
+          result = await requestFeedbackCreate({
+            sub: auth.sub,
+            idempotencyKey: idempotencyKeyOf(event.headers ?? {}),
+            request: body,
             correlationId,
-            ...(Number.isFinite(retryAfter) && { headers: { 'retry-after': String(retryAfter) } }),
+            admit: admitCreate(event, context),
+          });
+        } catch (err) {
+          if (err instanceof RateLimitedError) {
+            const retryAfter = Number(err.details?.retryAfter);
+            return errorResponse(429, err.toApiError(), {
+              correlationId,
+              ...(Number.isFinite(retryAfter) && {
+                headers: { 'retry-after': String(retryAfter) },
+              }),
+            });
+          }
+          throw err;
+        }
+        if (result.replay) {
+          return json(200, result.response, {
+            correlationId,
+            headers: { 'idempotent-replay': 'true' },
           });
         }
-        throw err;
-      }
-      if (result.replay) {
-        return json(200, result.response, {
-          correlationId,
-          headers: { 'idempotent-replay': 'true' },
-        });
-      }
-      return json(201, result.response, { correlationId });
-    }),
+        return json(201, result.response, { correlationId });
+      },
+      'feedback.create',
+    ),
 );

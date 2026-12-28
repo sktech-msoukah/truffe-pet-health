@@ -31,61 +31,65 @@ export const postResolveFeedback = route<FeedbackParams>(
     rateLimit: STAFF_WRITE_RATE_LIMIT,
   },
   async ({ auth, path, event, context, correlationId }) =>
-    guarded(correlationId, async () => {
-      const now = feedbackNow();
-      const roles = asRoles(context.staffRoles);
-      const version = expectedVersion(event.headers ?? {});
-      const userId = path.userId.toLowerCase();
-      const respond = (item: PlainItem) => {
-        const view = toDetail(item, roles, now);
-        return json(200, view, { correlationId, headers: etagHeaders(view.version) });
-      };
-      const conflict = (item: PlainItem): ConflictError =>
-        new ConflictError({ details: { current: toDetail(item, roles, now) } });
+    guarded(
+      correlationId,
+      async () => {
+        const now = feedbackNow();
+        const roles = asRoles(context.staffRoles);
+        const version = expectedVersion(event.headers ?? {});
+        const userId = path.userId.toLowerCase();
+        const respond = (item: PlainItem) => {
+          const view = toDetail(item, roles, now);
+          return json(200, view, { correlationId, headers: etagHeaders(view.version) });
+        };
+        const conflict = (item: PlainItem): ConflictError =>
+          new ConflictError({ details: { current: toDetail(item, roles, now) } });
 
-      const stored = await getFeedback(userId, path.feedbackId, { consistent: true, now });
-      if (stored === undefined) throw new NotFoundError();
-      if (stored.status === 'resolved') return respond(stored);
-      if (Number(stored.version) !== version) throw conflict(stored);
+        const stored = await getFeedback(userId, path.feedbackId, { consistent: true, now });
+        if (stored === undefined) throw new NotFoundError();
+        if (stored.status === 'resolved') return respond(stored);
+        if (Number(stored.version) !== version) throw conflict(stored);
 
-      const auditItem = buildAuditItem(
-        {
-          action: AuditAction.FEEDBACK_RESOLVED,
-          actorId: auth.sub,
-          actorRoles: roles,
-          targetType: 'feedback',
-          targetId: `${userId}/${path.feedbackId}`,
-          correlationId: correlationId ?? 'unknown',
-          details: { category: String(stored.category) },
-        },
-        { now },
-      );
-      const result = await resolveFeedbackItem({
-        sub: userId,
-        feedbackId: path.feedbackId,
-        expectedVersion: version,
-        staffSub: auth.sub,
-        now,
-        auditItem,
-      });
-      switch (result.outcome) {
-        case 'absent':
-          throw new NotFoundError();
-        case 'already_resolved':
-          return respond(result.item);
-        case 'version_conflict':
-          throw conflict(result.item);
-        case 'resolved': {
-          logger.info('feedback resolved', {
-            event: 'FeedbackResolved',
-            correlationId,
-            feedbackId: path.feedbackId,
-          });
-          const next: PlainItem = { ...stored, ...result.fields, status: 'resolved' };
-          next.GSI2PK = 'FEEDBACK#resolved';
-          delete next.pagePermissionUntil;
-          return respond(next);
+        const auditItem = buildAuditItem(
+          {
+            action: AuditAction.FEEDBACK_RESOLVED,
+            actorId: auth.sub,
+            actorRoles: roles,
+            targetType: 'feedback',
+            targetId: `${userId}/${path.feedbackId}`,
+            correlationId: correlationId ?? 'unknown',
+            details: { category: String(stored.category) },
+          },
+          { now },
+        );
+        const result = await resolveFeedbackItem({
+          sub: userId,
+          feedbackId: path.feedbackId,
+          expectedVersion: version,
+          staffSub: auth.sub,
+          now,
+          auditItem,
+        });
+        switch (result.outcome) {
+          case 'absent':
+            throw new NotFoundError();
+          case 'already_resolved':
+            return respond(result.item);
+          case 'version_conflict':
+            throw conflict(result.item);
+          case 'resolved': {
+            logger.info('feedback resolved', {
+              event: 'FeedbackResolved',
+              correlationId,
+              feedbackId: path.feedbackId,
+            });
+            const next: PlainItem = { ...stored, ...result.fields, status: 'resolved' };
+            next.GSI2PK = 'FEEDBACK#resolved';
+            delete next.pagePermissionUntil;
+            return respond(next);
+          }
         }
-      }
-    }),
+      },
+      'feedback.resolve',
+    ),
 );

@@ -188,14 +188,42 @@ describe('validateAiConfigUpdate', () => {
     expect(Object.keys(out.document.modelSettings)).toEqual([NOVA_2]);
   });
 
+  it('[FR-196] CR-05: pruning and no_changes use the deploy per-model defaults', () => {
+    const custom = { maxOutputTokens: 2000, temperature: 0.3, timeoutSeconds: 60 };
+    const cfg = resolveAiConfig(
+      undefined,
+      testEnv({
+        AI_DEFAULTS: JSON.stringify({
+          defaultModelId: NOVA_LITE,
+          monthlyImportQuota: 20,
+          spendCapMicroUsd: 200_000,
+          spendCapMaxMicroUsd: 200_000,
+          fileLimits: { maxFiles: 10, maxPages: 30 },
+          modelSettings: { [NOVA_2]: custom },
+        }),
+      }),
+      silent,
+    );
+    // sending the deploy default of NOVA_2 is no change
+    expect(
+      issuesOf(() => validateAiConfigUpdate(body({ modelSettings: { [NOVA_2]: custom } }), cfg)),
+    ).toEqual([expect.objectContaining({ code: 'no_changes' })]);
+    // setting NOVA_2 to the global defaults is a real change and the entry is kept
+    const d = { maxOutputTokens: 2000, temperature: 0, timeoutSeconds: 60 };
+    const out = validateAiConfigUpdate(body({ modelSettings: { [NOVA_2]: d } }), cfg);
+    expect(out.changed).toEqual(['modelSettings']);
+    expect(out.document.modelSettings[NOVA_2]).toEqual(d);
+  });
+
   it('[FR-199] a model switch never changes the disc2 seq', () => {
     const now = new Date('2026-12-28T10:00:00Z');
     const before = currentVersion('disc2', now)?.seq;
     validateAiConfigUpdate(body({ activeModelId: NOVA_2 }), defaults());
     expect(currentVersion('disc2', now)?.seq).toBe(before);
     expect(before).toBe(1);
-    expect(currentVersion('disc2', now)?.processorFingerprint).toBe(
-      processorFingerprint(AI_PROCESSOR),
-    );
+    // The published literal must equal the code processor: a processor change without a new seq fails here (CR-03).
+    const fp = currentVersion('disc2', now)?.processorFingerprint;
+    expect(fp).toBe('64a836f415e533d09c31d788e89d2edb0c84bcba25ed97057ec25904c38bbb2d');
+    expect(fp).toBe(processorFingerprint(AI_PROCESSOR));
   });
 });

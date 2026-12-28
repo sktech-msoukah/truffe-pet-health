@@ -153,7 +153,7 @@
     "corrupted": "This file is damaged and cannot be read.",
     "empty_file": "This file is empty.",
     "image_too_large": "This image is too large.",
-    "too_many_pages": "The files have more than 30 pages in total.",
+    "too_many_pages": "The files have too many pages in total.",
     "upload_missing": "A file was not received. Start the import again.",
     "all_pages_failed": "No page of this file could be read.",
     "all_files_failed": "None of the files could be read.",

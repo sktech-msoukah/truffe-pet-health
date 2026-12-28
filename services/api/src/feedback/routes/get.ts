@@ -23,28 +23,32 @@ export const getOneFeedback = route<FeedbackParams>(
     rateLimit: STAFF_READ_RATE_LIMIT,
   },
   async ({ auth, path, context, correlationId }) =>
-    guarded(correlationId, async () => {
-      const now = feedbackNow();
-      const roles = asRoles(context.staffRoles);
-      const userId = path.userId.toLowerCase();
-      const item = await getFeedback(userId, path.feedbackId, { consistent: true, now });
-      if (item === undefined) throw new NotFoundError();
-      if (!seesAllCategories(roles) && item.category !== 'rule_error') throw new NotFoundError();
-      const view = toDetail(item, roles, now);
-      await writeAudit({
-        action: AuditAction.FEEDBACK_VIEWED,
-        actorId: auth.sub,
-        actorRoles: roles,
-        targetType: 'feedback',
-        targetId: `${userId}/${path.feedbackId}`,
-        correlationId: correlationId ?? 'unknown',
-        details: { category: String(item.category) },
-      });
-      logger.info('feedback viewed', {
-        event: 'FeedbackViewed',
-        correlationId,
-        feedbackId: path.feedbackId,
-      });
-      return json(200, view, { correlationId, headers: etagHeaders(view.version) });
-    }),
+    guarded(
+      correlationId,
+      async () => {
+        const now = feedbackNow();
+        const roles = asRoles(context.staffRoles);
+        const userId = path.userId.toLowerCase();
+        const item = await getFeedback(userId, path.feedbackId, { consistent: true, now });
+        if (item === undefined) throw new NotFoundError();
+        if (!seesAllCategories(roles) && item.category !== 'rule_error') throw new NotFoundError();
+        const view = toDetail(item, roles, now);
+        await writeAudit({
+          action: AuditAction.FEEDBACK_VIEWED,
+          actorId: auth.sub,
+          actorRoles: roles,
+          targetType: 'feedback',
+          targetId: `${userId}/${path.feedbackId}`,
+          correlationId: correlationId ?? 'unknown',
+          details: { category: String(item.category) },
+        });
+        logger.info('feedback viewed', {
+          event: 'FeedbackViewed',
+          correlationId,
+          feedbackId: path.feedbackId,
+        });
+        return json(200, view, { correlationId, headers: etagHeaders(view.version) });
+      },
+      'feedback.detail',
+    ),
 );

@@ -408,7 +408,7 @@ aws logs get-query-results --profile <profile> --region eu-west-1 --query-id "$Q
 What to do:
 
 - `AiSpendThresholdCrossed` with `threshold: 80`: check the spend (section 10.1) and decide whether to raise the cap (section 6.5). With `threshold: 100`: imports are paused until the next UTC month or until the cap is raised.
-- `AiConfigActiveModelInvalid`: the saved active model is no longer in the deployed approved list. Imports fall back to `ai.defaultModelId`, and the admin page shows a warning. Fix it by choosing an approved model in the back office (section 6.5), or by restoring the model in the deploy config (section 6.3).
+- `AiConfigActiveModelInvalid`: the saved active model is no longer in the deployed approved list. Imports fall back to `ai.defaultModelId`, and the admin page shows a warning. Fix it by choosing an approved model in the back office (section 6.5), or by restoring the model in the deploy config (section 6.3). The event is logged once per Lambda container and per (config version, active model), so a count is a number of occurrences per container, not a number of requests.
 
 Logs Insights queries are asynchronous (see section 2.2). Never paste the log content with user data into a ticket.
 

@@ -322,4 +322,80 @@ describe('ImportWizard', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Nouvel import' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Prendre une photo' })).toBeInTheDocument();
   });
+
+  describe('configured limits (CR-02)', () => {
+    const LOW = { ...ALLOWANCE, remaining: 10, limits: { maxFiles: 3, maxPages: 5 } };
+
+    it('[FR-197] [FR-123] the pre-checks and the summary use the configured maxFiles and maxPages', async () => {
+      route({ allowance: LOW });
+      const { user } = await show();
+      await screen.findByText(/0 of 3 files, 0 of 5 pages/);
+      await user.upload(
+        input(),
+        Array.from({ length: 4 }, (_, i) => file(`f${String(i)}.pdf`)),
+      );
+      expect(await screen.findByText(/f3\.pdf: Maximum 3 files/)).toBeInTheDocument();
+      expect(importCalls()).toHaveLength(0);
+    });
+
+    it('[FR-197] pages over the configured maxPages are refused before any request', async () => {
+      route({ allowance: LOW });
+      const { user } = await show();
+      await screen.findByText(/0 of 3 files/);
+      await user.upload(input(), [pdfWithPages('a.pdf', 3), pdfWithPages('big.pdf', 4)]);
+      expect(await screen.findByText(/big\.pdf: Maximum 5 pages in total/)).toBeInTheDocument();
+      expect(importCalls()).toHaveLength(0);
+    });
+
+    it.each([
+      [
+        '400 too_many_files',
+        400,
+        'VALIDATION_FAILED',
+        { issues: [{ path: ['files'], code: 'too_many_files', params: { max: 3 } }] },
+        'Maximum 3 files',
+      ],
+      [
+        '400 too_many_pages',
+        400,
+        'VALIDATION_FAILED',
+        { issues: [{ path: ['files'], code: 'too_many_pages', params: { max: 5 } }] },
+        'Maximum 5 pages in total',
+      ],
+      [
+        '409 import_pages',
+        409,
+        'LIMIT_REACHED',
+        { limit: 'import_pages', max: 5 },
+        'Maximum 5 pages in total',
+      ],
+      [
+        '409 import_files',
+        409,
+        'LIMIT_REACHED',
+        { limit: 'import_files', max: 3 },
+        'Maximum 3 files',
+      ],
+    ])(
+      '[FR-197] a server %s is worded with the configured maximum',
+      async (_n, status, code, details, text) => {
+        route({
+          allowance: LOW,
+          createError: new ApiClientError({
+            status,
+            code: code as ApiClientError['code'],
+            messageKey: 'errors.x',
+            details,
+          }),
+        });
+        const { user } = await show();
+        await user.upload(input(), [file('a.pdf')]);
+        await user.click(screen.getByRole('button', { name: 'Start the import' }));
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(
+          screen.queryByText('The import could not be started. Try again.'),
+        ).not.toBeInTheDocument();
+      },
+    );
+  });
 });

@@ -330,7 +330,17 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
   ): Promise<void> => {
     // Non-staff callers: the area does not exist (404), same as an unknown route.
     if (caller.staffRoles.length === 0) return error(404, 'NOT_FOUND', 'notFound');
-    if (path === '/v1/admin/me') return json(200, { roles: caller.staffRoles });
+    if (path === '/v1/admin/me') {
+      // 008 capabilities follow the opt-in state and the roles (AI page: admin; inbox: support, admin, rules-editor).
+      const capabilities = {
+        ...(state.aiConfig && caller.staffRoles.includes('admin') ? { aiConfig: true } : {}),
+        ...(state.feedback ? { feedbackInbox: true } : {}),
+      };
+      return json(200, {
+        roles: caller.staffRoles,
+        ...(Object.keys(capabilities).length > 0 ? { capabilities } : {}),
+      });
+    }
     if (path === '/v1/admin/users/search' && method === 'POST') {
       const found = state.adminUsers.find((u) => u.email === String(body.email).toLowerCase());
       if (!found) return error(404, 'NOT_FOUND', 'notFound');
@@ -350,11 +360,54 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
     if (path === '/v1/admin/ai-config' && state.aiConfig) {
       if (method === 'GET') return json(200, state.aiConfig);
       if (method === 'PUT') {
-        const { reason: _reason, ...edited } = body;
+        // The view is strict: `modelSettings` goes into the models, `reason` into a new first history row.
+        const { reason, modelSettings, ...edited } = body as Record<string, unknown> & {
+          reason?: string;
+          modelSettings?: Record<string, unknown>;
+        };
+        const before = state.aiConfig as Record<string, unknown> & {
+          version: number;
+          models: Record<string, unknown>[];
+          history: Record<string, unknown>[];
+        };
+        const activeModelId = String(edited.activeModelId ?? before.activeModelId);
+        const version = Number(before.version ?? 0) + 1;
         state.aiConfig = {
-          ...state.aiConfig,
+          ...before,
           ...edited,
-          version: Number(state.aiConfig.version ?? 0) + 1,
+          version,
+          effectiveModelId: activeModelId,
+          models: before.models.map((m) => ({
+            ...m,
+            active: m.modelId === activeModelId,
+            ...(modelSettings?.[String(m.modelId)]
+              ? { settings: modelSettings[String(m.modelId)] }
+              : {}),
+          })),
+          history: [
+            {
+              changedAt: iso(0),
+              by: sampleAdminUser().userId,
+              fromVersion: version - 1,
+              toVersion: version,
+              changed: [
+                ...(
+                  ['activeModelId', 'monthlyImportQuota', 'spendCapUsd', 'fileLimits'] as const
+                ).filter(
+                  (k) => k in edited && JSON.stringify(edited[k]) !== JSON.stringify(before[k]),
+                ),
+                ...(modelSettings &&
+                before.models.some(
+                  (m) =>
+                    JSON.stringify(modelSettings[String(m.modelId)]) !== JSON.stringify(m.settings),
+                )
+                  ? (['modelSettings'] as const)
+                  : []),
+              ],
+              reason: String(reason ?? ''),
+            },
+            ...before.history,
+          ].slice(0, 20),
         };
         return json(200, state.aiConfig);
       }

@@ -102,6 +102,9 @@ export function ImportWizard(): ReactElement {
       : (activePets[0]?.petId ?? NEW_PET);
   const target = chosen ?? defaultTarget;
   const gate = useAllowanceGate();
+  // 008 CL-01, CL-12: the configured limits win; the absolute 007 limits only apply until the allowance is loaded.
+  const maxFiles = gate.allowance?.limits.maxFiles ?? IMPORT_LIMITS.maxFiles;
+  const maxPages = gate.allowance?.limits.maxPages ?? IMPORT_LIMITS.maxPagesTotal;
   const applyAllowanceError = useApplyAllowanceError();
   const manualHref =
     target === NEW_PET ? '/app/pets' : `/app/pets/${encodeURIComponent(target)}/records/new`;
@@ -154,8 +157,8 @@ export function ImportWizard(): ReactElement {
           );
           continue;
         }
-        if (count + 1 > IMPORT_LIMITS.maxFiles) {
-          refuse('limits.maxFiles', { max: IMPORT_LIMITS.maxFiles });
+        if (count + 1 > maxFiles) {
+          refuse('limits.maxFiles', { max: maxFiles });
           continue;
         }
         let pages: number | null = 1;
@@ -167,8 +170,8 @@ export function ImportWizard(): ReactElement {
             continue;
           }
         }
-        if (pagesTotal + (pages ?? 1) > IMPORT_LIMITS.maxPagesTotal) {
-          refuse('limits.maxPages', { max: IMPORT_LIMITS.maxPagesTotal });
+        if (pagesTotal + (pages ?? 1) > maxPages) {
+          refuse('limits.maxPages', { max: maxPages });
           continue;
         }
         seen.add(k);
@@ -179,11 +182,20 @@ export function ImportWizard(): ReactElement {
       setRefused(refusals);
       if (added.length > 0) setFiles((current) => [...current, ...added]);
     },
-    [files, sourceCount, pageCount],
+    [files, sourceCount, pageCount, maxFiles, maxPages],
   );
 
   function errorMessage(cause: unknown): string {
     if (cause instanceof ApiClientError) {
+      // 400 `too_many_files` / `too_many_pages` carry the configured maximum in `params.max` (CL-12).
+      if (cause.status === 400 && Array.isArray(cause.details?.issues)) {
+        for (const issue of cause.details.issues as unknown[]) {
+          const { code, params } = (issue ?? {}) as { code?: unknown; params?: { max?: unknown } };
+          const max = typeof params?.max === 'number' ? params.max : undefined;
+          if (code === 'too_many_files') return t('limits.maxFiles', { max: max ?? maxFiles });
+          if (code === 'too_many_pages') return t('limits.maxPages', { max: max ?? maxPages });
+        }
+      }
       if (cause.code === 'RATE_LIMITED') return t('wizard.rateLimited');
       if (cause.code === 'LIMIT_REACHED') {
         const limit = cause.details?.limit;
@@ -193,10 +205,8 @@ export function ImportWizard(): ReactElement {
         if (limit === 'ai_spend_cap') return t('allowance.paused');
         if (limit === 'monthly_imports' && max !== undefined) return t('limits.monthly', { max });
         if (limit === 'active_pets' && max !== undefined) return t('limits.activePets', { max });
-        if (limit === 'import_files') return t('limits.maxFiles', { max: IMPORT_LIMITS.maxFiles });
-        if (limit === 'import_pages') {
-          return t('limits.maxPages', { max: IMPORT_LIMITS.maxPagesTotal });
-        }
+        if (limit === 'import_files') return t('limits.maxFiles', { max: max ?? maxFiles });
+        if (limit === 'import_pages') return t('limits.maxPages', { max: max ?? maxPages });
       }
     }
     return t('wizard.failed');
@@ -398,7 +408,7 @@ export function ImportWizard(): ReactElement {
             selected={vault}
             onChange={setVault}
             preselectIds={preselectIds}
-            maxSelectable={IMPORT_LIMITS.maxFiles - files.length}
+            maxSelectable={maxFiles - files.length}
             disabled={locked}
           />
         </div>
@@ -475,9 +485,9 @@ export function ImportWizard(): ReactElement {
         <p className="imports-wizard__summary" role="status">
           {t('wizard.summary', {
             files: sourceCount,
-            maxFiles: IMPORT_LIMITS.maxFiles,
+            maxFiles,
             pages: pageCount,
-            maxPages: IMPORT_LIMITS.maxPagesTotal,
+            maxPages,
           })}
         </p>
       </section>

@@ -3,8 +3,6 @@
 // The sequence is shared by FR and EN. Pure TypeScript: no Node API (usable from apps/web and Lambdas).
 // Hashes are SHA-256 of the file content with line endings normalised to LF (see manifest.test.ts).
 
-import { AI_PROCESSOR, processorFingerprint } from '../ai/processor.ts';
-
 export const LEGAL_DOC_TYPES = [
   'terms',
   'privacy',
@@ -103,8 +101,9 @@ export const LEGAL_MANIFEST: readonly LegalManifestEntry[] = [
     material: true,
     effectiveAt: EFFECTIVE_SEQ1,
     catalogueKey: 'legal.disc2',
-    params: { processor: AI_PROCESSOR.displayName, region: AI_PROCESSOR.region },
-    processorFingerprint: processorFingerprint(AI_PROCESSOR),
+    // Published literals (append-only): a change of AI_PROCESSOR must fail manifest.test.ts and force a new seq (CL-16).
+    params: { processor: 'Amazon Bedrock (Amazon Web Services)', region: 'eu' },
+    processorFingerprint: '64a836f415e533d09c31d788e89d2edb0c84bcba25ed97057ec25904c38bbb2d',
   },
 ];
 

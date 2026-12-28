@@ -94,57 +94,61 @@ export const getFeedbackList = route<undefined, FeedbackListQuery>(
     rateLimit: STAFF_READ_RATE_LIMIT,
   },
   async ({ query, context, correlationId }) =>
-    guarded(correlationId, async () => {
-      const now = feedbackNow();
-      const roles = asRoles(context.staffRoles);
-      const forced = seesAllCategories(roles) ? undefined : 'rule_error';
-      if (forced !== undefined && query.category !== undefined && query.category !== forced) {
-        return json(200, parseResponseBody(FeedbackPageSchema, { items: [] }), { correlationId });
-      }
-      const category = forced ?? query.category;
-      const fingerprint = `feedback-list:${query.status}:${category ?? '*'}`;
-      const startKey =
-        query.cursor === undefined
-          ? undefined
-          : await decodeCursor(query.cursor, {
-              q: fingerprint,
-              partitionKey: `FEEDBACK#${query.status}`,
-            });
+    guarded(
+      correlationId,
+      async () => {
+        const now = feedbackNow();
+        const roles = asRoles(context.staffRoles);
+        const forced = seesAllCategories(roles) ? undefined : 'rule_error';
+        if (forced !== undefined && query.category !== undefined && query.category !== forced) {
+          return json(200, parseResponseBody(FeedbackPageSchema, { items: [] }), { correlationId });
+        }
+        const category = forced ?? query.category;
+        const fingerprint = `feedback-list:${query.status}:${category ?? '*'}`;
+        const startKey =
+          query.cursor === undefined
+            ? undefined
+            : await decodeCursor(query.cursor, {
+                q: fingerprint,
+                partitionKey: `FEEDBACK#${query.status}`,
+              });
 
-      const selected = await selectKeys({
-        status: query.status,
-        category,
-        limit: query.limit,
-        startKey,
-      });
-      const found = await batchGetFeedback(selected.keys);
-      const items: FeedbackSummary[] = [];
-      for (const key of selected.keys) {
-        const item: PlainItem | undefined = found.get(`${key.PK}|${key.SK}`);
-        if (item?.status !== query.status) continue;
-        if (isExpired(typeof item.expiresAt === 'number' ? item.expiresAt : undefined, now))
-          continue;
-        if (category !== undefined && item.category !== category) continue;
-        items.push(toSummary(item, now));
-      }
-      const nextCursor =
-        selected.nextKey === undefined
-          ? undefined
-          : await encodeCursor({ q: fingerprint, k: selected.nextKey });
-      logger.info('feedback inbox read', {
-        event: 'FeedbackListed',
-        correlationId,
-        returned: items.length,
-        examined: selected.keys.length,
-        filtered: category !== undefined,
-      });
-      return json(
-        200,
-        parseResponseBody(FeedbackPageSchema, {
-          items,
-          ...(nextCursor !== undefined && { nextCursor }),
-        }),
-        { correlationId },
-      );
-    }),
+        const selected = await selectKeys({
+          status: query.status,
+          category,
+          limit: query.limit,
+          startKey,
+        });
+        const found = await batchGetFeedback(selected.keys);
+        const items: FeedbackSummary[] = [];
+        for (const key of selected.keys) {
+          const item: PlainItem | undefined = found.get(`${key.PK}|${key.SK}`);
+          if (item?.status !== query.status) continue;
+          if (isExpired(typeof item.expiresAt === 'number' ? item.expiresAt : undefined, now))
+            continue;
+          if (category !== undefined && item.category !== category) continue;
+          items.push(toSummary(item, now));
+        }
+        const nextCursor =
+          selected.nextKey === undefined
+            ? undefined
+            : await encodeCursor({ q: fingerprint, k: selected.nextKey });
+        logger.info('feedback inbox read', {
+          event: 'FeedbackListed',
+          correlationId,
+          returned: items.length,
+          examined: selected.keys.length,
+          filtered: category !== undefined,
+        });
+        return json(
+          200,
+          parseResponseBody(FeedbackPageSchema, {
+            items,
+            ...(nextCursor !== undefined && { nextCursor }),
+          }),
+          { correlationId },
+        );
+      },
+      'feedback.list',
+    ),
 );

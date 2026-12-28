@@ -153,7 +153,7 @@
     "corrupted": "Ce fichier est endommagé et ne peut pas être lu.",
     "empty_file": "Ce fichier est vide.",
     "image_too_large": "Cette image est trop grande.",
-    "too_many_pages": "Les fichiers dépassent 30 pages au total.",
+    "too_many_pages": "Les fichiers ont trop de pages au total.",
     "upload_missing": "Un fichier n’a pas été reçu. Relancez l’import.",
     "all_pages_failed": "Aucune page de ce fichier n’a pu être lue.",
     "all_files_failed": "Aucun des fichiers n’a pu être lu.",

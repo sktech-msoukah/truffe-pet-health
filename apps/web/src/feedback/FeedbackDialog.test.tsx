@@ -128,4 +128,38 @@ describe('FeedbackDialog', () => {
     expect(screenPattern('/', {})).toBeUndefined(); // the accepted pattern needs one character after the slash
     expect(screenPattern('/app/pets?id=1', {})).toBeUndefined();
   });
+
+  it('[FR-211] (CR-08) a resend of the same body keeps the Idempotency-Key, an edited body gets a new one', async () => {
+    client.apiRequest.mockRejectedValue(
+      new ApiClientError({
+        status: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        messageKey: 'errors.unavailable',
+      }),
+    );
+    await renderWithApp(<FeedbackEntry />, { url: '/app', path: '/app' });
+    const user = await openDialog();
+    await user.click(screen.getByRole('radio', { name: 'Idea' }));
+    await user.click(screen.getByLabelText(/Your feedback/));
+    await user.paste('Export the calendar');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(client.apiRequest).toHaveBeenCalledTimes(1);
+    });
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(client.apiRequest).toHaveBeenCalledTimes(2);
+    });
+    await user.type(screen.getByLabelText(/Your feedback/), ' please');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(client.apiRequest).toHaveBeenCalledTimes(3);
+    });
+    const keys = client.apiRequest.mock.calls.map(
+      (c) => (c[1] as { headers: Record<string, string> }).headers['idempotency-key'],
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
 });

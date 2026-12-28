@@ -198,4 +198,57 @@ describe('ImportStatus', () => {
       await screen.findByRole('link', { name: 'Vérifier les propositions' }),
     ).toBeInTheDocument();
   });
+
+  describe('retry and the allowance (CR-01)', () => {
+    const exhausted = {
+      monthlyQuota: 20,
+      used: 20,
+      remaining: 0,
+      resetsOn: '2026-12-31',
+      aiPaused: false,
+      pause: null,
+      limits: { maxFiles: 10, maxPages: 30 },
+    };
+    const route = (status: 'failed' | 'partially_completed', allowance: unknown): void => {
+      api.apiRequest.mockImplementation((path: string) => {
+        if (path === '/v1/me/import-allowance') return Promise.resolve(allowance);
+        return Promise.resolve(importView(status));
+      });
+    };
+
+    it('[FR-148] [FR-133] quota 20/20 and partially_completed: the retry stays enabled (no reservation)', async () => {
+      route('partially_completed', exhausted);
+      await show();
+      const retry = await screen.findByRole('button', { name: 'Try again' });
+      await waitFor(() => {
+        expect(calls().some((c) => c[0] === '/v1/me/import-allowance')).toBe(true);
+      });
+      expect(retry).not.toHaveAttribute('aria-disabled');
+      expect(screen.queryByText(/No imports left this month/)).not.toBeInTheDocument();
+    });
+
+    it('[FR-148] quota 20/20 and failed: the retry is disabled with the reason', async () => {
+      route('failed', exhausted);
+      await show();
+      const retry = await screen.findByRole('button', { name: 'Try again' });
+      await waitFor(() => {
+        expect(retry).toHaveAttribute('aria-disabled', 'true');
+      });
+      expect(screen.getAllByText(/No imports left this month/).length).toBeGreaterThan(0);
+    });
+
+    it('[FR-149] the spend-cap pause blocks the retry of a partially_completed import too', async () => {
+      route('partially_completed', {
+        ...exhausted,
+        remaining: 5,
+        aiPaused: true,
+        pause: { reason: 'spend_cap' },
+      });
+      await show();
+      const retry = await screen.findByRole('button', { name: 'Try again' });
+      await waitFor(() => {
+        expect(retry).toHaveAttribute('aria-disabled', 'true');
+      });
+    });
+  });
 });

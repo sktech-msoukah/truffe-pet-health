@@ -11,7 +11,6 @@ import {
   type AuditQuery,
   type ReasonOnly,
   type SetRoles,
-  type StaffRole,
   type UserMetadata,
 } from '@truffe-pet-health/shared/api/admin';
 import {
@@ -46,8 +45,10 @@ export type AdminUserAction =
 
 const userPath = (userId: string): string => `/v1/admin/users/${encodeURIComponent(userId)}`;
 
-/** Roles of the caller (from the server, not the token). */
-export function useAdminMe(enabled = true): UseQueryResult<{ roles: StaffRole[] }> {
+/** Roles and capabilities of the caller (from the server, not the token). */
+export type AdminMe = z.infer<typeof AdminMeSchema>;
+
+export function useAdminMe(enabled = true): UseQueryResult<AdminMe> {
   return useQuery({
     queryKey: adminKeys.me,
     queryFn: () => apiRequest('/v1/admin/me', { schema: AdminMeSchema }),

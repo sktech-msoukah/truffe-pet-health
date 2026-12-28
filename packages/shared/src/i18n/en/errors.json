@@ -64,7 +64,7 @@
     "invalid_url": "Enter a web address starting with http:// or https://.",
     "contact_not_found": "This contact could not be found.",
     "no_files": "Add at least one file.",
-    "too_many_pages": "There are too many pages (30 at most).",
+    "too_many_pages": "There are too many pages ({max, number} at most).",
     "duplicate_document": "This document is already in the import.",
     "unsupported_type": "This file type is not supported.",
     "disc3_required": "Confirm that you checked the information against your documents.",

@@ -142,4 +142,31 @@ describe('FeedbackDetail', () => {
     );
     expect(await screen.findByText(/changed elsewhere/)).toBeInTheDocument();
   });
+
+  it('[FR-212] (CR-06) the source page disappears when the report turns out to be resolved elsewhere', async () => {
+    const url = 'https://bucket.example/page.png?X-Amz-Signature=secret';
+    answer({
+      [`/${FID}`]: detail(),
+      '/page': { url, expiresAt: '2026-12-28T10:01:00Z' },
+      '/resolve': new ApiClientError({
+        status: 409,
+        code: 'VERSION_CONFLICT',
+        messageKey: 'versionConflict',
+        details: { current: detail({ status: 'resolved', version: 2 }) },
+      }),
+    });
+    const user = userEvent.setup();
+    const { container } = await render(['support']);
+    await user.click(await screen.findByRole('button', { name: 'View page' }));
+    await screen.findByRole('img', { name: 'Source page of the reported field' });
+    await user.click(screen.getByRole('button', { name: 'Mark as resolved' }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark as resolved' }),
+    );
+    expect(await screen.findByText(/changed elsewhere/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: 'Source page of the reported field' }),
+    ).not.toBeInTheDocument();
+    expect(container.innerHTML).not.toContain(url);
+  });
 });

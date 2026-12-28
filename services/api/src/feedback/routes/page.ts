@@ -31,42 +31,46 @@ export const getFeedbackPage = route<FeedbackParams>(
     rateLimit: STAFF_READ_RATE_LIMIT,
   },
   async ({ auth, path, context, correlationId }) =>
-    guarded(correlationId, async () => {
-      const now = feedbackNow();
-      const roles = asRoles(context.staffRoles);
-      const userId = path.userId.toLowerCase();
-      const item = await getFeedback(userId, path.feedbackId, { consistent: true, now });
-      if (item === undefined) throw new NotFoundError();
-      const decision = pageDecision(item, roles, now);
-      if (decision !== 'allowed') throw new NotFoundError({ details: { reason: decision } });
-      const key = await resolvePageObject(item, now);
-      if (key === undefined) throw new NotFoundError({ details: { reason: 'page_unavailable' } });
+    guarded(
+      correlationId,
+      async () => {
+        const now = feedbackNow();
+        const roles = asRoles(context.staffRoles);
+        const userId = path.userId.toLowerCase();
+        const item = await getFeedback(userId, path.feedbackId, { consistent: true, now });
+        if (item === undefined) throw new NotFoundError();
+        const decision = pageDecision(item, roles, now);
+        if (decision !== 'allowed') throw new NotFoundError({ details: { reason: decision } });
+        const key = await resolvePageObject(item, now);
+        if (key === undefined) throw new NotFoundError({ details: { reason: 'page_unavailable' } });
 
-      const url = await getSignedUrl(
-        documentsS3(),
-        new GetObjectCommand({ Bucket: documentsBucket(), Key: key }),
-        { expiresIn: FEEDBACK_LIMITS.pageUrlSeconds, signingDate: now },
-      );
-      await writeAudit({
-        action: AuditAction.FEEDBACK_PAGE_VIEWED,
-        actorId: auth.sub,
-        actorRoles: roles,
-        targetType: 'feedback',
-        targetId: `${userId}/${path.feedbackId}`,
-        correlationId: correlationId ?? 'unknown',
-        details: { category: String(item.category) },
-      });
-      logger.info('feedback page url issued', {
-        event: 'FeedbackPageViewed',
-        correlationId,
-        feedbackId: path.feedbackId,
-      });
-      const expiresAt = new Date(
-        now.getTime() + FEEDBACK_LIMITS.pageUrlSeconds * 1000,
-      ).toISOString();
-      return json(200, parseResponseBody(FeedbackPageUrlSchema, { url, expiresAt }), {
-        correlationId,
-        headers: { 'cache-control': 'no-store' },
-      });
-    }),
+        const url = await getSignedUrl(
+          documentsS3(),
+          new GetObjectCommand({ Bucket: documentsBucket(), Key: key }),
+          { expiresIn: FEEDBACK_LIMITS.pageUrlSeconds, signingDate: now },
+        );
+        await writeAudit({
+          action: AuditAction.FEEDBACK_PAGE_VIEWED,
+          actorId: auth.sub,
+          actorRoles: roles,
+          targetType: 'feedback',
+          targetId: `${userId}/${path.feedbackId}`,
+          correlationId: correlationId ?? 'unknown',
+          details: { category: String(item.category) },
+        });
+        logger.info('feedback page url issued', {
+          event: 'FeedbackPageViewed',
+          correlationId,
+          feedbackId: path.feedbackId,
+        });
+        const expiresAt = new Date(
+          now.getTime() + FEEDBACK_LIMITS.pageUrlSeconds * 1000,
+        ).toISOString();
+        return json(200, parseResponseBody(FeedbackPageUrlSchema, { url, expiresAt }), {
+          correlationId,
+          headers: { 'cache-control': 'no-store' },
+        });
+      },
+      'feedback.page',
+    ),
 );

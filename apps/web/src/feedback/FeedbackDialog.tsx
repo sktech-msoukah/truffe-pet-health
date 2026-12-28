@@ -42,6 +42,7 @@ function FeedbackForm({ onClose }: { onClose: () => void }): ReactElement {
   const tt = t as unknown as Translate;
   const screen = useScreenPattern();
   const key = useIdempotencyKey();
+  const lastBody = useRef<string | null>(null);
   const [category, setCategory] = useState<Category | ''>('');
   const [text, setText] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -50,6 +51,7 @@ function FeedbackForm({ onClose }: { onClose: () => void }): ReactElement {
   const create = useCreateFeedback({
     onSuccess: () => {
       key.renew();
+      lastBody.current = null;
       setSent(true);
     },
   });
@@ -67,14 +69,16 @@ function FeedbackForm({ onClose }: { onClose: () => void }): ReactElement {
     event.preventDefault();
     setSubmitted(true);
     if (category === '' || sanitiseFeedbackText(text) === '' || over) return;
-    create.mutate({
-      body: {
-        category,
-        text: sanitiseFeedbackText(text),
-        ...(screen ? { context: { screen } } : {}),
-      },
-      idempotencyKey: key.current(),
-    });
+    const body = {
+      category,
+      text: sanitiseFeedbackText(text),
+      ...(screen ? { context: { screen } } : {}),
+    };
+    // CR-08: a failed send may have been stored; a changed body needs a new key, a plain retry keeps it.
+    const signature = JSON.stringify(body);
+    if (lastBody.current !== null && lastBody.current !== signature) key.renew();
+    lastBody.current = signature;
+    create.mutate({ body, idempotencyKey: key.current() });
   }
 
   if (sent) {

@@ -56,6 +56,7 @@ function ReportForm({
   const tt = t as unknown as Translate;
   const screen = useScreenPattern();
   const key = useIdempotencyKey();
+  const lastBody = useRef<string | null>(null);
   const [text, setText] = useState('');
   const [allowPage, setAllowPage] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -64,6 +65,7 @@ function ReportForm({
   const create = useCreateFeedback({
     onSuccess: () => {
       key.renew();
+      lastBody.current = null;
       setSent(true);
     },
   });
@@ -80,15 +82,17 @@ function ReportForm({
     event.preventDefault();
     setSubmitted(true);
     if (sanitiseFeedbackText(text) === '' || over) return;
-    create.mutate({
-      body: {
-        category: 'extraction_problem',
-        text: sanitiseFeedbackText(text),
-        ...(screen ? { context: { screen } } : {}),
-        importRef: { importId, proposalId, field, allowPage },
-      },
-      idempotencyKey: key.current(),
-    });
+    const body = {
+      category: 'extraction_problem' as const,
+      text: sanitiseFeedbackText(text),
+      ...(screen ? { context: { screen } } : {}),
+      importRef: { importId, proposalId, field, allowPage },
+    };
+    // CR-08: a failed send may have been stored; a changed body needs a new key, a plain retry keeps it.
+    const signature = JSON.stringify(body);
+    if (lastBody.current !== null && lastBody.current !== signature) key.renew();
+    lastBody.current = signature;
+    create.mutate({ body, idempotencyKey: key.current() });
   }
 
   if (sent) {

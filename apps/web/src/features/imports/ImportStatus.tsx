@@ -140,6 +140,11 @@ export function ImportStatus(): ReactElement {
     );
   };
 
+  // CL-02: only a retry from `failed` reserves quota, so the monthly limit blocks it only then; the pause blocks always.
+  const retryBlocked =
+    gate.block === 'ai_spend_cap' || (gate.block === 'monthly_imports' && view.status === 'failed');
+  const retryReason = retryBlocked ? gate.reason : null;
+
   return (
     <section className="page imports-page" aria-busy={inProgress || undefined}>
       <PageHeading>{t('detail.title')}</PageHeading>
@@ -164,9 +169,9 @@ export function ImportStatus(): ReactElement {
       ) : null}
       {view.status === 'confirming' ? <p>{t('status.confirming')}</p> : null}
       {inProgress ? <p>{t('detail.leave')}</p> : null}
-      {gate.reason && actions.includes('retry') ? (
+      {retryReason && actions.includes('retry') ? (
         <Alert tone="warning" id="imports-retry-reason">
-          {gate.reason}
+          {retryReason}
         </Alert>
       ) : null}
       {timedOut ? <Alert tone="info">{t('detail.stillRunning')}</Alert> : null}
@@ -222,10 +227,10 @@ export function ImportStatus(): ReactElement {
           <Button
             loading={retry.isPending}
             loadingLabel={t('saving')}
-            aria-disabled={gate.block !== null || undefined}
-            aria-describedby={gate.reason ? 'imports-retry-reason' : undefined}
+            aria-disabled={retryBlocked || undefined}
+            aria-describedby={retryReason ? 'imports-retry-reason' : undefined}
             onClick={() => {
-              if (gate.block === null) runRetry();
+              if (!retryBlocked) runRetry();
             }}
           >
             {t('detail.retry')}

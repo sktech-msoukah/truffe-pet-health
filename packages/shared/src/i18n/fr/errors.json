@@ -64,7 +64,7 @@
     "invalid_url": "Saisissez une adresse web commençant par http:// ou https://.",
     "contact_not_found": "Ce contact est introuvable.",
     "no_files": "Ajoutez au moins un fichier.",
-    "too_many_pages": "Il y a trop de pages (30 au maximum).",
+    "too_many_pages": "Il y a trop de pages ({max, number} au maximum).",
     "duplicate_document": "Ce document est déjà dans l’import.",
     "unsupported_type": "Ce type de fichier n’est pas pris en charge.",
     "disc3_required": "Confirmez avoir vérifié les informations par rapport à vos documents.",

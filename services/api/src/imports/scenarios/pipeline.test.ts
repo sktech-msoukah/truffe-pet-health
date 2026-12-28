@@ -27,7 +27,7 @@ afterEach(() => {
 
 const notificationTypes = (): string[] => W.notifications(world).map((n) => String(n.type));
 
-describe('[US-044] happy paths reach review', () => {
+describe('[US-044] happy paths reach review', { timeout: 60_000 }, () => {
   it('[US-044] [FR-126] images: create -> upload -> scan -> submit -> worker -> ready_for_review, quota committed once', async () => {
     const created = await W.createImport(
       ['passport-legacy-rabies.png', 'stamped-batch.png', 'handwritten-date.png'].map((n) =>

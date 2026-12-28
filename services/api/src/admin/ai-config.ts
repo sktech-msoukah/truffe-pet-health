@@ -30,6 +30,7 @@ import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { ConflictError, ServiceUnavailableError } from '../platform/errors.ts';
 import { ok, parseResponseBody } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
+import { logAuditWriteFailed } from '../feedback/common.ts';
 import { parseJsonBody, route } from '../platform/middleware/index.ts';
 import { etagHeaders, expectedVersion } from '../pets/common.ts';
 
@@ -263,7 +264,10 @@ export const putAiConfig = route(
           : err,
         req.correlationId,
       );
-      if (unavailable !== undefined) return unavailable;
+      if (unavailable !== undefined) {
+        logAuditWriteFailed('ai_config.update', req.correlationId, err);
+        return unavailable;
+      }
       throw err;
     }
   },

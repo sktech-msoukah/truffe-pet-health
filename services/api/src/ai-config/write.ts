@@ -139,8 +139,8 @@ export async function writeAiConfig(
     createdAt: changedAt,
     expiresAt: ttlFrom(at, TTL_SECONDS.aiConfigHistory),
   };
-  const bodyHash = sha256(JSON.stringify([input.document, input.reason]));
-  const token = sha256(`${input.staffSub}|${fromVersion}|${bodyHash}`).slice(0, 32);
+  // Derived from the built items (auditId is new per request): in-request retries resend the same token, a new request never reuses one.
+  const token = sha256(`${audit.auditId}|${fromVersion}`).slice(0, 32);
 
   const command = new TransactWriteCommand({
     ClientRequestToken: token,
@@ -183,9 +183,9 @@ export async function writeAiConfig(
       await client.send(command);
       break;
     } catch (err) {
-      // The same token with different parameters: this very save was already applied by an earlier request.
+      // Not expected with an items-derived token; never a false 409 (the version did not move): ask to retry.
       if ((err as { name?: string } | null)?.name === 'IdempotentParameterMismatchException') {
-        throw new AiConfigVersionConflict();
+        throw new ServiceUnavailableError({ cause: err });
       }
       const reasons = cancellationReasons(err);
       if (reasons[0]?.code === 'ConditionalCheckFailed') {

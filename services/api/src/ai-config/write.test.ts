@@ -175,9 +175,22 @@ describe('writeAiConfig', () => {
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(4);
   });
 
-  it('[FR-196] a token reused with other parameters maps to a conflict', async () => {
+  it('[FR-196] CR-04: a token mismatch is a 503, never a false version conflict', async () => {
     ddb.on(TransactWriteCommand).rejects({ name: 'IdempotentParameterMismatchException' });
-    await expect(writeAiConfig(input(), deps())).rejects.toBeInstanceOf(AiConfigVersionConflict);
+    const err = await writeAiConfig(input(), deps()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ServiceUnavailableError);
+    expect(err).not.toBeInstanceOf(AiConfigVersionConflict);
+  });
+
+  it('[FR-196] CR-04: the token derives from the items (new auditId, new token), identical across retries', async () => {
+    ddb.on(TransactWriteCommand).resolves({});
+    await writeAiConfig(input(), deps());
+    await writeAiConfig(input(), { ...deps(), newId: () => '01JE0F8Q2N3V4W5X6Y7Z8A9BCE' });
+    const [a, b] = ddb
+      .commandCalls(TransactWriteCommand)
+      .map((c) => c.args[0].input.ClientRequestToken);
+    expect(a).toMatch(/^[0-9a-f]{32}$/);
+    expect(a).not.toBe(b);
   });
 
   it('[FR-194] a collision on the audit item is a 503, not a version conflict', async () => {

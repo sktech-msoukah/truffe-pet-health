@@ -95,18 +95,14 @@ describe('[FR-028] [NFR-033] legal manifest', () => {
     const latest = LEGAL_MANIFEST.filter((m) => m.docType === 'disc2').sort(
       (a, b) => b.seq - a.seq,
     )[0];
+    // The manifest holds published literals: changing AI_PROCESSOR without a new disc2 seq fails here (CR-03).
     expect(latest?.processorFingerprint).toBe(processorFingerprint(AI_PROCESSOR));
+    expect(latest?.processorFingerprint).toBe(
+      '64a836f415e533d09c31d788e89d2edb0c84bcba25ed97057ec25904c38bbb2d',
+    );
     expect(latest?.params).toEqual({
       processor: AI_PROCESSOR.displayName,
       region: AI_PROCESSOR.region,
     });
-  });
-
-  it('[FR-199] [NFR-027] changing the processor region without a new disc2 entry fails the invariant', () => {
-    const latest = LEGAL_MANIFEST.filter((m) => m.docType === 'disc2').at(-1);
-    const changed = { ...AI_PROCESSOR, region: 'us' };
-    expect(latest?.processorFingerprint).not.toBe(processorFingerprint(changed));
-    const other = { ...AI_PROCESSOR, id: 'other-processor' };
-    expect(latest?.processorFingerprint).not.toBe(processorFingerprint(other));
   });
 });

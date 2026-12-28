@@ -300,7 +300,7 @@ export function FeedbackDetail({ roles }: { roles: readonly StaffRole[] }): Reac
           </Button>
         ) : null}
       </div>
-      {showPage ? (
+      {showPage && item.status === 'open' && canViewPage ? (
         <SourcePage
           userId={item.userId}
           feedbackId={item.feedbackId}

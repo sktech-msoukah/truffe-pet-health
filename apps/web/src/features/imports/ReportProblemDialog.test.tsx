@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -90,5 +90,38 @@ describe('ReportProblemDialog', () => {
       await screen.findByText('This import can no longer be reported on.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/What is wrong/)).toHaveValue('Misread');
+  });
+
+  it('[FR-211] (CR-08) a resend of the same body keeps the Idempotency-Key, an edited body gets a new one', async () => {
+    client.apiRequest.mockRejectedValue(
+      new ApiClientError({
+        status: 503,
+        code: 'SERVICE_UNAVAILABLE',
+        messageKey: 'errors.unavailable',
+      }),
+    );
+    await setup();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/What is wrong/), 'Misread');
+    const send = screen.getByRole('button', { name: 'Send the report' });
+    await user.click(send);
+    await waitFor(() => {
+      expect(client.apiRequest).toHaveBeenCalledTimes(1);
+    });
+    await user.click(screen.getByRole('button', { name: 'Send the report' }));
+    await waitFor(() => {
+      expect(client.apiRequest).toHaveBeenCalledTimes(2);
+    });
+    await user.type(screen.getByLabelText(/What is wrong/), ' again');
+    await user.click(screen.getByRole('button', { name: 'Send the report' }));
+    await waitFor(() => {
+      expect(client.apiRequest).toHaveBeenCalledTimes(3);
+    });
+    const keys = client.apiRequest.mock.calls.map(
+      (c) => (c[1] as { headers: Record<string, string> }).headers['idempotency-key'],
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 });

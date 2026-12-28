@@ -6,6 +6,7 @@ import { AuditWriteError } from '../platform/audit.ts';
 import { ServiceUnavailableError } from '../platform/errors.ts';
 import type { HttpResponse } from '../platform/http.ts';
 import { unavailableResponse } from '../imports/routes/common.ts';
+import { logger } from '../platform/logger.ts';
 
 let clock: () => Date = () => new Date();
 
@@ -36,6 +37,20 @@ export const toUnavailable = (err: unknown): unknown =>
     ? new ServiceUnavailableError({ details: { retryAfter: 2 }, cause: err })
     : err;
 
+/** Data-free log line of a 503 (CR-09): the action, the correlation id and the error class only. */
+export const logAuditWriteFailed = (
+  action: string,
+  correlationId: string | undefined,
+  err: unknown,
+): void => {
+  logger.error('AuditWriteFailed', {
+    event: 'AuditWriteFailed',
+    action,
+    correlationId: correlationId ?? 'unknown',
+    errorName: err instanceof Error ? err.name : 'unknown',
+  });
+};
+
 /**
  * Runs a route body: an `AuditWriteError` or a `ServiceUnavailableError` becomes a 503 response with `Retry-After`;
  * any other error is rethrown to the platform error handler.
@@ -43,12 +58,16 @@ export const toUnavailable = (err: unknown): unknown =>
 export async function guarded(
   correlationId: string | undefined,
   body: () => Promise<HttpResponse>,
+  action = 'feedback',
 ): Promise<HttpResponse> {
   try {
     return await body();
   } catch (err) {
     const unavailable = unavailableResponse(toUnavailable(err), correlationId);
-    if (unavailable !== undefined) return unavailable;
+    if (unavailable !== undefined) {
+      logAuditWriteFailed(action, correlationId, err);
+      return unavailable;
+    }
     throw err;
   }
 }

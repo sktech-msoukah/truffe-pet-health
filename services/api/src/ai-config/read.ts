@@ -66,6 +66,8 @@ export interface AiRuntimeConfig {
   /** Allowed models with an approval record that counts in this environment (CL-10). */
   approvedModelIds: readonly string[];
   deployDefaultModelId: string;
+  /** Deploy per-model settings (`AI_DEFAULTS.modelSettings`): the defaults of a model absent from the stored map. */
+  deployModelSettings: Record<string, ModelSettings>;
   /** The editable document as stored or defaulted (before/after of the history, `no_changes`). */
   document: AiConfigDocument;
   updatedAt?: string;
@@ -201,12 +203,17 @@ export function resolveAiConfig(
   let effectiveModelId = activeModelId;
   if (allowed.length > 0 && !deployed.has(activeModelId)) {
     effectiveModelId = d.defaultModelId;
-    (log ?? defaultLogger).warn('AiConfigActiveModelInvalid', {
-      event: 'AiConfigActiveModelInvalid',
-      activeModelId,
-      fallbackModelId: d.defaultModelId,
-      version,
-    });
+    // Once per container and (version, activeModelId): the counts of the runbook and the widget are occurrences, not requests.
+    const memoKey = `${version}|${activeModelId}`;
+    if (!invalidModelLogged.has(memoKey)) {
+      invalidModelLogged.add(memoKey);
+      (log ?? defaultLogger).warn('AiConfigActiveModelInvalid', {
+        event: 'AiConfigActiveModelInvalid',
+        activeModelId,
+        fallbackModelId: d.defaultModelId,
+        version,
+      });
+    }
   }
 
   return {
@@ -221,17 +228,21 @@ export function resolveAiConfig(
     allowedModels: allowed,
     approvedModelIds: approvedModelIds(allowed, deployEnvName(env)),
     deployDefaultModelId: d.defaultModelId,
+    deployModelSettings: d.modelSettings,
     document: { activeModelId, modelSettings, monthlyImportQuota, spendCapMicroUsd, fileLimits },
     ...(typeof stored('updatedAt') === 'string' && { updatedAt: s.updatedAt as string }),
     ...(typeof stored('updatedBy') === 'string' && { updatedBy: s.updatedBy as string }),
   };
 }
 
+const invalidModelLogged = new Set<string>();
+
 let cache: { at: number; value: AiRuntimeConfig } | undefined;
 
 /** Test helper. */
 export const resetAiConfigCache = (): void => {
   cache = undefined;
+  invalidModelLogged.clear();
 };
 
 /** `GetItem CONFIG#ai/CURRENT` merged over the deploy defaults (D2). */

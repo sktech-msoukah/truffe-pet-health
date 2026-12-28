@@ -54,7 +54,6 @@ export function AdminGuard({ children }: AdminGuardProps): ReactElement {
     }
     return <Failure retry={() => void me.refetch()} />;
   }
-  // `useAdminMe` types the answer as `{ roles }`; the parsed body also carries `capabilities` (008).
-  const capabilities = (me.data as z.infer<typeof AdminMeSchema>).capabilities ?? {};
+  const capabilities = me.data.capabilities ?? {};
   return <>{children(me.data.roles, capabilities)}</>;
 }
