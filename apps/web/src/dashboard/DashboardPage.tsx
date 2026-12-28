@@ -5,11 +5,12 @@ import { type DashboardResponse } from '@truffe-pet-health/shared/api/dashboard'
 import { type PetSummary } from '@truffe-pet-health/shared/api/pets';
 import { type ReactElement, Suspense, lazy, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 import { useDashboard } from '../api/dashboard.ts';
 import { useActivePets } from '../api/pets.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
 import { Alert, Button, Skeleton } from '../components/ui/index.ts';
+import { AllowanceBanner } from '../features/imports/AllowanceBanner.tsx';
+import { ImportEntry } from '../features/imports/ImportEntry.tsx';
 import '../styles/dashboard.css';
 import { DashboardSection } from './components/DashboardSection.tsx';
 import { EmptyState } from './components/EmptyState.tsx';
@@ -77,10 +78,11 @@ function Content({
   return (
     <>
       {live}
+      <AllowanceBanner />
       <div className="dashboard__actions">
-        <Link to="/app/imports/new" className="ui-button ui-button--secondary">
+        <ImportEntry to="/app/imports/new" className="ui-button ui-button--secondary">
           {tImports('entry.pet')}
-        </Link>
+        </ImportEntry>
       </div>
       <DashboardSection
         id="needs-attention"

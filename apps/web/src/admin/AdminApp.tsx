@@ -8,7 +8,10 @@ import { NotFound } from '../app/NotFound.tsx';
 import { PageHeading } from '../app/PageHeading.tsx';
 import { AdminGuard } from './AdminGuard.tsx';
 import { AdminLayout, canEditRules, canManageUsers, canReadAudit } from './AdminLayout.tsx';
+import { AiConfigPage } from './AiConfigPage.tsx';
 import { AuditLog } from './AuditLog.tsx';
+import { FeedbackDetail } from './FeedbackDetail.tsx';
+import { FeedbackInbox } from './FeedbackInbox.tsx';
 import { UserDetail } from './UserDetail.tsx';
 import { UserSearch } from './UserSearch.tsx';
 
@@ -32,8 +35,8 @@ export function AdminApp(): ReactElement {
   return (
     <RequireAuth>
       <AdminGuard>
-        {(roles) => (
-          <AdminLayout roles={roles}>
+        {(roles, capabilities) => (
+          <AdminLayout roles={roles} capabilities={capabilities}>
             <Routes>
               <Route index element={<Navigate to={home(roles)} replace />} />
               {canManageUsers(roles) ? (
@@ -44,6 +47,18 @@ export function AdminApp(): ReactElement {
               ) : null}
               {canReadAudit(roles) ? <Route path="audit" element={<AuditLog />} /> : null}
               {canEditRules(roles) ? <Route path="rules" element={<RulesPlaceholder />} /> : null}
+              {capabilities.aiConfig === true ? (
+                <Route path="ai" element={<AiConfigPage />} />
+              ) : null}
+              {capabilities.feedbackInbox === true ? (
+                <>
+                  <Route path="feedback" element={<FeedbackInbox roles={roles} />} />
+                  <Route
+                    path="feedback/:userId/:feedbackId"
+                    element={<FeedbackDetail roles={roles} />}
+                  />
+                </>
+              ) : null}
               <Route path="*" element={<NotFound />} />
             </Routes>
           </AdminLayout>

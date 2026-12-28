@@ -14,6 +14,8 @@ export type IssuePath = (string | number)[];
 export interface ValidationIssue {
   path: IssuePath;
   code: string;
+  /** Contract `ValidationIssue.params` (008): finite numbers and short safe strings of a refine, never an input value. */
+  params?: Record<string, number | string>;
 }
 
 /** Upper bound of issues returned to the client (bounded response size). */
@@ -32,15 +34,34 @@ const wireCode = (issue: z.core.$ZodIssue): string => {
   return typeof code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : issue.code;
 };
 
+const SAFE_PARAM = /^[a-z0-9_.:-]{1,40}$/i;
+
+/** Extra `params` of a custom issue (everything but `code`): finite numbers and short identifier-like strings only. */
+const wireParams = (issue: z.core.$ZodIssue): Record<string, number | string> | undefined => {
+  if (issue.code !== 'custom') return undefined;
+  const raw = (issue.params ?? {}) as Record<string, unknown>;
+  const out: Record<string, number | string> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (name === 'code' || !/^[a-zA-Z]{1,20}$/.test(name)) continue;
+    if (typeof value === 'number' && Number.isFinite(value)) out[name] = value;
+    else if (typeof value === 'string' && SAFE_PARAM.test(value)) out[name] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+};
+
 /** Maps Zod issues to `{ path, code }` (prefixed with the request location). Values are dropped. */
 export const toValidationIssues = (
   location: RequestLocation,
   issues: readonly z.core.$ZodIssue[],
 ): ValidationIssue[] =>
-  issues.map((issue) => ({
-    path: [location, ...issue.path.map((key) => (typeof key === 'number' ? key : String(key)))],
-    code: wireCode(issue),
-  }));
+  issues.map((issue) => {
+    const params = wireParams(issue);
+    return {
+      path: [location, ...issue.path.map((key) => (typeof key === 'number' ? key : String(key)))],
+      code: wireCode(issue),
+      ...(params !== undefined && { params }),
+    };
+  });
 
 /** `ValidationError` with the contract details shape. */
 export const validationFailed = (issues: ValidationIssue[]): ValidationError =>

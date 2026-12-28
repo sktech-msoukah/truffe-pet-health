@@ -56,4 +56,20 @@ describe('OriginLine', () => {
     expect(screen.getByText(/Importé avec l’IA|Importée avec l’IA|IA/)).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
   });
+
+  it('[US-050] [FR-150] [CL-08] an AI import without confirmedAt uses createdAt, never an empty date (EN)', async () => {
+    const { container } = await show({ type: 'ai-import' });
+    const text = container.textContent ?? '';
+    expect(text).toMatch(/Imported with AI, confirmed by you on \S.*2026/);
+    expect(text).not.toMatch(/confirmed by you on\s*\.?\s*$/);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-050] [FR-150] [CL-08] an AI import without confirmedAt uses createdAt, never an empty date (FR)', async () => {
+    const { container } = await show({ type: 'ai-import' }, 'fr');
+    const text = container.textContent ?? '';
+    expect(text).toMatch(/Importé avec l’IA, confirmé par vous le \S.*2026/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

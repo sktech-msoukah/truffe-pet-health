@@ -279,6 +279,17 @@ async function markFile(importId: string, file: PlainItem, ok: boolean): Promise
 // Finalise
 // ---------------------------------------------------------------------------
 
+/** Page limit pinned at create (`META.limits.maxPages`, 008 CL-13); 30 when absent. */
+export function maxPagesOf(meta: PlainItem): number {
+  const v = (meta.limits as { maxPages?: unknown } | undefined)?.maxPages;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : 30;
+}
+
+/** True when the real page total of the prepared files exceeds the pinned limit (`too_many_pages`). */
+export const exceedsPageLimit = (run: ClaimedRun): boolean =>
+  run.files.reduce((n, f) => n + (typeof f.pages === 'number' ? f.pages : 0), 0) >
+  maxPagesOf(run.meta);
+
 /** Ends the import `failed` with a reason, before or without any extraction (too many pages, nothing usable). */
 export async function finaliseFailed(
   run: ClaimedRun,

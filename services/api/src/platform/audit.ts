@@ -83,23 +83,33 @@ const validate = (input: AuditInput): void => {
   }
 };
 
-const write = async (input: AuditInput, deps: AuditDeps): Promise<void> => {
+export interface BuildAuditOptions {
+  /** The instant of the entry (`ts` and the TTL anchor). */
+  now: Date;
+  newId?: (at: Date) => string;
+}
+
+export type AuditItem = Record<string, unknown> & {
+  PK: string;
+  SK: string;
+  auditId: string;
+  createdAt: string;
+};
+
+/**
+ * Pure builder of the audit item (validation, keys, GSI keys, TTL). Used by `writeAudit` and by the transactions that
+ * carry the audit item (`Put` with `attribute_not_exists(PK)`); build it once and resend the same item on a retry.
+ * Throws `AuditWriteError` on an invalid input.
+ */
+export function buildAuditItem(input: AuditInput, options: BuildAuditOptions): AuditItem {
   validate(input);
-  let tableName = deps.tableName;
-  if (!tableName) {
-    try {
-      tableName = auditTableName();
-    } catch {
-      throw new AuditWriteError('AUDIT_TABLE_NAME is not set');
-    }
-  }
-  const at = (deps.now ?? (() => new Date()))();
+  if (AUDIT_SHARDS < 1) throw new AuditWriteError('invalid shard count');
+  const at = options.now;
   const ts = at.toISOString();
-  const auditId = (deps.newId ?? ((d: Date) => ulid(d.getTime())))(at);
+  const auditId = (options.newId ?? ((d: Date) => ulid(d.getTime())))(at);
   const day = ts.slice(0, 10);
   const shard = 0;
-  if (AUDIT_SHARDS < 1) throw new AuditWriteError('invalid shard count');
-  const item = {
+  return {
     ...keys.auditEntry(day, shard, ts, auditId),
     ...auditIndexKeys.byActor(input.actorId, ts, auditId),
     ...auditIndexKeys.byTarget(input.targetType, input.targetId, ts, auditId),
@@ -117,6 +127,22 @@ const write = async (input: AuditInput, deps: AuditDeps): Promise<void> => {
     createdAt: ts,
     expiresAt: ttlFrom(at, TTL_SECONDS.audit),
   };
+}
+
+const write = async (input: AuditInput, deps: AuditDeps): Promise<void> => {
+  validate(input);
+  let tableName = deps.tableName;
+  if (!tableName) {
+    try {
+      tableName = auditTableName();
+    } catch {
+      throw new AuditWriteError('AUDIT_TABLE_NAME is not set');
+    }
+  }
+  const item = buildAuditItem(input, {
+    now: (deps.now ?? (() => new Date()))(),
+    ...(deps.newId !== undefined && { newId: deps.newId }),
+  });
   try {
     await (deps.client ?? getDocClient()).send(
       new PutCommand({

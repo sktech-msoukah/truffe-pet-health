@@ -47,7 +47,7 @@ import {
   postSearch,
   postSuppressionClear,
 } from './users.ts';
-import { currentMonth } from './user-metadata.ts';
+import { quotaMonthOf } from '../imports/quota.ts';
 
 const ddb = mockClient(DynamoDBDocumentClient);
 const cognito = mockClient(CognitoIdentityProviderClient);
@@ -249,7 +249,10 @@ describe('actions', () => {
     const update = dataUpdates(ddb).find((i) =>
       String((i.Key as { SK: string }).SK).startsWith('QUOTA#'),
     )!;
-    expect(update.Key).toEqual({ PK: `USER#${TARGET}`, SK: `QUOTA#${currentMonth(new Date())}` });
+    expect(update.Key).toEqual({
+      PK: `USER#${TARGET}`,
+      SK: `QUOTA#${quotaMonthOf('Europe/Paris', new Date())}`,
+    });
     expect(update.UpdateExpression).toContain('#et = :t');
     expect(update.UpdateExpression).toContain('if_not_exists(#ttl, :ttl)');
     expect(update.ExpressionAttributeNames).toMatchObject({
@@ -263,6 +266,21 @@ describe('actions', () => {
     });
     expect(typeof update.ExpressionAttributeValues![':ttl']).toBe('number');
     expect(auditPuts(ddb)[0]).toMatchObject({ action: 'support.quota.reset' });
+  });
+
+  it('[FR-192] [CL-28] quota-reset hits the owner-zone month: Europe/Paris on 2026-11-30T23:30Z resets QUOTA#2026-12', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-30T23:30:00.000Z'));
+    world.items.PROFILE = { ...world.items.PROFILE, timeZone: 'Europe/Paris' };
+    world.items.QUOTA = { importsCounted: 20 };
+    const r = await run(quota, base('quota-reset'), { body: REASON });
+    vi.useRealTimers();
+    expect(r.status).toBe(200);
+    const update = dataUpdates(ddb).find((i) =>
+      String((i.Key as { SK: string }).SK).startsWith('QUOTA#'),
+    )!;
+    expect(update.Key).toEqual({ PK: `USER#${TARGET}`, SK: 'QUOTA#2026-12' });
+    expect(r.body).toMatchObject({ quota: { month: '2026-12' } });
   });
 
   it('[FR-192] quota-reset keeps an existing TTL (if_not_exists)', async () => {

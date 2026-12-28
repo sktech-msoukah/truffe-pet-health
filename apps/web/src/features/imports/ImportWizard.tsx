@@ -26,8 +26,11 @@ import { checkFile } from '../../documents/uploadFiles.ts';
 import { useOfflineAwareSubmit } from '../../forms/useOfflineAwareSubmit.ts';
 import '../../styles/imports.css';
 import { type ImportUploadForm, useIdempotencyKey } from './api.ts';
+import { AllowanceBanner } from './AllowanceBanner.tsx';
+import { useApplyAllowanceError } from './allowance.ts';
 import { Disc2Dialog } from './Disc2Dialog.tsx';
 import { useCreateImport, useSubmitImport, useUploadImportFiles } from './hooks.ts';
+import { useAllowanceGate } from './useAllowanceGate.ts';
 import { VaultSourcePicker, type VaultDoc } from './VaultSourcePicker.tsx';
 
 const NEW_PET = 'new_pet';
@@ -98,6 +101,10 @@ export function ImportWizard(): ReactElement {
       ? petParam
       : (activePets[0]?.petId ?? NEW_PET);
   const target = chosen ?? defaultTarget;
+  const gate = useAllowanceGate();
+  const applyAllowanceError = useApplyAllowanceError();
+  const manualHref =
+    target === NEW_PET ? '/app/pets' : `/app/pets/${encodeURIComponent(target)}/records/new`;
 
   const [files, setFiles] = useState<Source[]>([]);
   const [vault, setVault] = useState<VaultDoc[]>([]);
@@ -182,6 +189,8 @@ export function ImportWizard(): ReactElement {
         const limit = cause.details?.limit;
         const max = typeof cause.details?.max === 'number' ? cause.details.max : undefined;
         if (limit === 'storage_quota') return t('limits.storage');
+        // 008 CL-06: the same banner and texts as the first step (the allowance cache is updated by the caller).
+        if (limit === 'ai_spend_cap') return t('allowance.paused');
         if (limit === 'monthly_imports' && max !== undefined) return t('limits.monthly', { max });
         if (limit === 'active_pets' && max !== undefined) return t('limits.activePets', { max });
         if (limit === 'import_files') return t('limits.maxFiles', { max: IMPORT_LIMITS.maxFiles });
@@ -289,6 +298,7 @@ export function ImportWizard(): ReactElement {
       await submit.mutateAsync({ importId: current.importId, idempotencyKey: key.current() });
       void navigate(`/app/imports/${current.importId}`);
     } catch (cause) {
+      applyAllowanceError(cause);
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
@@ -336,6 +346,7 @@ export function ImportWizard(): ReactElement {
     <section className="page imports-page" aria-busy={busy || undefined}>
       <PageHeading>{t('wizard.title')}</PageHeading>
       <p>{t('intro')}</p>
+      <AllowanceBanner manualHref={manualHref} />
       <StepIndicator
         steps={steps}
         current={stepIndex}
@@ -488,12 +499,21 @@ export function ImportWizard(): ReactElement {
       </div>
       {error ? <Alert tone="danger">{error}</Alert> : null}
 
+      {gate.reason ? (
+        <p id="imports-start-reason" className="imports-wizard__error">
+          {gate.reason}
+        </p>
+      ) : null}
       <div className="imports-wizard__actions">
         <Button
           loading={busy}
           loadingLabel={t('wizard.submitting')}
-          aria-disabled={offline.disabled || undefined}
-          onClick={() => void offline.submit()}
+          aria-disabled={offline.disabled || gate.block !== null || undefined}
+          aria-describedby={gate.reason ? 'imports-start-reason' : undefined}
+          onClick={() => {
+            if (gate.block !== null) return;
+            void offline.submit();
+          }}
         >
           {error && started ? t('wizard.retryUpload') : t('wizard.submit')}
         </Button>

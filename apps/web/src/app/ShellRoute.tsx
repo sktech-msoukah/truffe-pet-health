@@ -10,6 +10,7 @@ import { useAuth } from '../auth/AuthProvider.tsx';
 import { type SupportedLang } from '../i18n/index.ts';
 import { OfflineBanner } from '../pwa/OfflineBanner.tsx';
 import { UpdatePrompt } from '../pwa/UpdatePrompt.tsx';
+import { FeedbackEntry } from '../feedback/FeedbackEntry.tsx';
 import { Layout } from './Layout.tsx';
 
 // Signed-in-only banners load on demand: signed-out pages (and the first paint) never pay for them.
@@ -71,6 +72,9 @@ export function ShellRoute(): ReactElement {
           </li>
         ) : null}
         <li>
+          <FeedbackEntry className="shell-nav__feedback" />
+        </li>
+        <li>
           <button type="button" className="shell-nav__link" onClick={onSignOut}>
             {t('nav.signOut')}
           </button>
@@ -114,6 +118,9 @@ export function ShellRoute(): ReactElement {
         ) : null
       }
       navExtra={navExtra}
+      {...(status === 'signedIn'
+        ? { feedback: <FeedbackEntry className="shell-footer__feedback" /> }
+        : {})}
       {...(status === 'signedIn' ? { persistLanguage } : {})}
     />
   );

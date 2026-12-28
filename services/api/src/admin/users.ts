@@ -43,7 +43,8 @@ import {
   type RateLimitOptions,
 } from '../platform/middleware/index.ts';
 import { emailHmac } from '../platform/secrets.ts';
-import { currentMonth, loadUser, type UserSnapshot } from './user-metadata.ts';
+import { quotaMonthOf } from '../imports/quota.ts';
+import { loadUser, type UserSnapshot } from './user-metadata.ts';
 
 type AuditActionName = (typeof AuditAction)[keyof typeof AuditAction];
 
@@ -262,7 +263,7 @@ export const postResendVerification = route<Params, undefined, ReasonOnly>(
     ),
 );
 
-/** POST /v1/admin/users/{userId}/quota-reset: upsert of the current month's item (data-model review F-08). */
+/** POST /v1/admin/users/{userId}/quota-reset: upsert of the current month's item in the owner's time zone (F-08, CL-28). */
 export const postQuotaReset = route<Params, undefined, ReasonOnly>(
   actionOptions(ReasonOnlySchema),
   (req) =>
@@ -271,7 +272,7 @@ export const postQuotaReset = route<Params, undefined, ReasonOnly>(
       await getDocClient().send(
         new UpdateCommand({
           TableName: mainTableName(),
-          Key: keys.aiQuotaUsage(target.userId, currentMonth(at)),
+          Key: keys.aiQuotaUsage(target.userId, quotaMonthOf(target.timeZone, at)),
           UpdateExpression:
             'SET #et = :t, importsCounted = :zero, resetBy = :staff, resetAt = :now, #ttl = if_not_exists(#ttl, :ttl)',
           ExpressionAttributeNames: { '#et': ATTR.ENTITY_TYPE, '#ttl': ATTR.TTL },

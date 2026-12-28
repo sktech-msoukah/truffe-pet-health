@@ -44,7 +44,6 @@ import {
   commitQuotaItem,
   discardReleasesQuota,
   needsReservation,
-  quotaExpiresAt,
   releaseQuotaItem,
   reserveQuotaItem,
   usageOf,
@@ -211,6 +210,8 @@ export interface ImportMetaInput {
   /** Upload files still to be prepared (vault files need no upload). */
   filesPending: number;
   requestHash: string;
+  /** Configured file limits pinned at create (008 CL-14); the worker's page check reads `META.limits.maxPages`. */
+  limits?: { maxFiles: number; maxPages: number } | undefined;
   now: Date;
 }
 
@@ -229,6 +230,7 @@ export function buildImportMeta(input: ImportMetaInput): PlainItem {
     pageCount: 0,
     keepOriginals: input.keepOriginals,
     requestHash: input.requestHash,
+    ...(input.limits !== undefined && { limits: input.limits }),
     createdAt: nowIso,
     lastProgressAt: nowIso,
     expiresAt: epoch(input.now) + ttl.importDraft,
@@ -590,10 +592,20 @@ export interface SubmitInput {
   expectedVersion: number;
   /** Upload `FILE#` ids with no staging object (`findMissingUploads`). */
   missingFileIds: readonly string[];
-  pins: { processor: string; modelId: string; configVersion: string; promptVersion: string };
+  pins: ImportPins;
   quotaMonth: string;
   monthlyLimit: number;
   now: Date;
+}
+
+/** Pins written at submit (and at a retry that reserves again): processor, model, its settings and the configuration version. */
+export interface ImportPins {
+  processor: string;
+  modelId: string;
+  /** 008 CL-13/CL-14: the settings of `modelId`; the worker passes them to the extractor. */
+  modelSettings?: { maxOutputTokens: number; temperature: number; timeoutSeconds: number };
+  configVersion: string;
+  promptVersion: string;
 }
 
 export type SubmitResult =
@@ -648,7 +660,7 @@ export async function submitImport(input: SubmitInput): Promise<SubmitResult> {
     names['#reason'] = 'reason';
     values[':reason'] = 'upload_missing';
   } else {
-    const pins = setClause(input.pins, 'p');
+    const pins = setClause({ ...input.pins }, 'p');
     setParts.push(...pins.parts, '#quotaMonth = :quotaMonth');
     Object.assign(names, pins.names, { '#quotaMonth': 'quotaMonth' });
     Object.assign(values, pins.values, { ':quotaMonth': input.quotaMonth });
@@ -1152,48 +1164,6 @@ export async function replaceProposals(
   return { written: proposals.length, deleted: stale.length };
 }
 
-const MODEL_ID = /^[A-Za-z0-9._:/-]{1,128}$/;
-
-/**
- * `AISPEND#<month>/TOTAL`: one `UpdateItem` per worker run with the run's totals, flat per-model attributes
- * `usd:<modelId>` / `pages:<modelId>` (an `ADD` inside a missing map would fail). Skipped when no page was billed.
- */
-export async function addSpend(input: {
-  month: string;
-  modelId: string;
-  costMicroUsd: number;
-  pagesBilled: number;
-  now: Date;
-}): Promise<boolean> {
-  if (input.pagesBilled <= 0) return false;
-  if (!MODEL_ID.test(input.modelId)) throw new TypeError('invalid model id');
-  await getDocClient().send(
-    new UpdateCommand({
-      TableName: mainTableName(),
-      Key: keys.aiSpend(input.month),
-      UpdateExpression:
-        'ADD #spent :c, #pages :n, #mUsd :c, #mPages :n SET #et = if_not_exists(#et, :et), #upd = :now, #exp = if_not_exists(#exp, :exp)',
-      ExpressionAttributeNames: {
-        '#spent': 'spentMicroUsd',
-        '#pages': 'pages',
-        '#mUsd': `usd:${input.modelId}`,
-        '#mPages': `pages:${input.modelId}`,
-        '#et': 'entityType',
-        '#upd': 'updatedAt',
-        '#exp': 'expiresAt',
-      },
-      ExpressionAttributeValues: {
-        ':c': input.costMicroUsd,
-        ':n': input.pagesBilled,
-        ':et': IMPORT_ENTITY.spend,
-        ':now': input.now.toISOString(),
-        ':exp': quotaExpiresAt(input.month),
-      },
-    }),
-  );
-  return true;
-}
-
 /** `GetItem` of the month's spend (eventual, for the 60-s cached guard). */
 export async function getSpend(
   month: string,
@@ -1403,9 +1373,12 @@ export async function retryImport(input: {
   expectedVersion: number;
   currentMonth: string;
   monthlyLimit: number;
+  /** Fresh pins (008 CL-14), applied only when the retry reserves again (`failed`); `partially_completed` keeps its own. */
+  pins?: ImportPins | undefined;
   now: Date;
 }): Promise<RetryResult> {
   const reserve = needsReservation(input.meta);
+  const pins = reserve && input.pins !== undefined ? setClause({ ...input.pins }, 'p') : undefined;
   const nowIso = input.now.toISOString();
   const items: TransactItem[] = [
     {
@@ -1413,7 +1386,7 @@ export async function retryImport(input: {
         TableName: mainTableName(),
         Key: keys.import(input.importId),
         UpdateExpression: reserve
-          ? 'SET #status = :queued, #lastProgressAt = :now, #quotaMonth = :month ADD #version :one REMOVE #released, #triggeredAt, #cont, #reason, #rid, #lease'
+          ? `SET #status = :queued, #lastProgressAt = :now, #quotaMonth = :month${pins === undefined ? '' : `, ${pins.parts.join(', ')}`} ADD #version :one REMOVE #released, #triggeredAt, #cont, #reason, #rid, #lease`
           : 'SET #status = :queued, #lastProgressAt = :now ADD #version :one REMOVE #released, #triggeredAt, #cont, #reason, #rid, #lease',
         ConditionExpression: '#status = :from AND #version = :v AND #ownerId = :sub',
         ExpressionAttributeNames: {
@@ -1428,6 +1401,7 @@ export async function retryImport(input: {
           '#lease': 'leaseUntil',
           '#ownerId': 'ownerId',
           ...(reserve && { '#quotaMonth': 'quotaMonth' }),
+          ...pins?.names,
         },
         ExpressionAttributeValues: {
           ':queued': 'queued',
@@ -1437,6 +1411,7 @@ export async function retryImport(input: {
           ':v': input.expectedVersion,
           ':sub': input.sub,
           ...(reserve && { ':month': input.currentMonth }),
+          ...pins?.values,
         },
         ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       },

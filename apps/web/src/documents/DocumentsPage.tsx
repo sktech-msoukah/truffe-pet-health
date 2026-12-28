@@ -20,6 +20,7 @@ import {
 } from '../api/documents.ts';
 import { useActivePets } from '../api/pets.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
+import { useAllowanceGate } from '../features/imports/useAllowanceGate.ts';
 import {
   Alert,
   Button,
@@ -45,9 +46,12 @@ function typesOf(raw: string | null): DocType[] {
   return DOC_TYPES.filter((type) => wanted.has(type));
 }
 
+const IMPORT_REASON_ID = 'documents-import-reason';
+
 export function DocumentsPage(): ReactElement {
   const { t } = useTranslation(['documents', 'errors']);
   const { t: tImports } = useTranslation('imports');
+  const importGate = useAllowanceGate();
   const format = useUserFormat();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -301,13 +305,22 @@ export function DocumentsPage(): ReactElement {
             ref={selectButton}
             variant="secondary"
             aria-expanded={selecting}
+            {...(importGate.reason
+              ? { 'aria-disabled': true, 'aria-describedby': IMPORT_REASON_ID }
+              : {})}
             onClick={() => {
+              if (importGate.reason) return;
               setSelecting((v) => !v);
               setSelected([]);
             }}
           >
             {tImports('entry.vault')}
           </Button>
+          {importGate.reason ? (
+            <p id={IMPORT_REASON_ID} className="documents-import__reason">
+              {importGate.reason}
+            </p>
+          ) : null}
           {selecting ? (
             <fieldset className="documents-import__panel">
               <legend>{tImports('entry.vaultLegend')}</legend>

@@ -2,12 +2,13 @@
 // CL-19, CL-21, CL-22): the record type and date, the fields (`FieldRow`), the duplicate choice, the vet contact match,
 // "Not saved, to review", accept / reject / undo. "Accept" stays disabled while a flagged field is neither checked nor
 // edited (the server refuses it too, 409 ACKNOWLEDGEMENT_REQUIRED). Every change goes through `onPatch` (autosave).
-import { useId, type ReactElement } from 'react';
+import { useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Checkbox } from '../../components/ui/index.ts';
 import type { SourceRef } from '@truffe-pet-health/shared/api/imports';
 import type { ProposalPatch, ProposalView } from './api.ts';
 import { FieldRow } from './FieldRow.tsx';
+import { ReportProblemDialog } from './ReportProblemDialog.tsx';
 import { proposalDate, unacknowledgedFields } from './reviewHelpers.ts';
 import '../../styles/imports-review.css';
 
@@ -25,6 +26,8 @@ export interface ProposalCardProps {
   /** Queues `patch` (autosave); `immediate` sends it now (decisions, checks), edits are merged and debounced. */
   onPatch: (proposal: ProposalView, patch: ProposalPatch, immediate: boolean) => void;
   disabled?: boolean;
+  /** Import of the proposal: enables the "Report a problem" action of each field (CL-18). */
+  importId?: string | undefined;
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -41,6 +44,7 @@ export function ProposalCard({
   onShowSource,
   onPatch,
   disabled = false,
+  importId,
 }: ProposalCardProps): ReactElement {
   const { t } = useTranslation('imports');
   const tt = t as unknown as Translate;
@@ -53,6 +57,8 @@ export function ProposalCard({
   const canAccept = flagged.length === 0 && proposal.canAccept !== false && issues.length === 0;
   const duplicateAction = proposal.duplicateAction ?? 'skip';
   const vet = proposal.vetMatch;
+  const [report, setReport] = useState<{ field: string; label: string } | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const vetLabel = proposal.fields.clinicName?.value ?? proposal.fields.vetName?.value ?? '';
 
   return (
@@ -106,6 +112,14 @@ export function ProposalCard({
               }}
               issueCode={issue?.code}
               disabled={disabled}
+              onReport={
+                importId
+                  ? (field, label) => {
+                      setReport({ field, label });
+                      setReportOpen(true);
+                    }
+                  : undefined
+              }
             />
           );
         })}
@@ -224,6 +238,18 @@ export function ProposalCard({
           </Button>
         )}
       </div>
+      {importId && report ? (
+        <ReportProblemDialog
+          open={reportOpen}
+          onClose={() => {
+            setReportOpen(false);
+          }}
+          importId={importId}
+          proposalId={proposal.proposalId}
+          field={report.field}
+          fieldLabel={report.label}
+        />
+      ) : null}
     </article>
   );
 }

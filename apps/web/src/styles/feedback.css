@@ -1,0 +1,32 @@
+/*
+ * Feedback and problem-report dialogs [US-072] [FR-211] [NFR-022]: classes only, no inline style. Targets are at
+ * least 44 px (the shared buttons and radios); the layout holds at 320 px.
+ */
+.feedback-entry {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.feedback-entry__offline {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.feedback-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.feedback-dialog__intro,
+.feedback-dialog__thanks {
+  margin: 0;
+}
+
+.feedback-dialog__readonly {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

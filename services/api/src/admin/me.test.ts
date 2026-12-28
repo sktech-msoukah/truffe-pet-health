@@ -70,7 +70,26 @@ beforeEach(() => {
 describe('GET /v1/admin/me', () => {
   it('[US-007] [FR-014] returns the verified roles of a staff member with TOTP', async () => {
     live(true, ['support']);
-    expect(await call('[support]')).toEqual({ status: 200, body: { roles: ['support'] } });
+    expect(await call('[support]')).toEqual({
+      status: 200,
+      body: { roles: ['support'], capabilities: { aiConfig: false, feedbackInbox: true } },
+    });
+  });
+
+  it('[FR-197] [FR-212] admin gets the aiConfig and feedbackInbox capabilities', async () => {
+    live(true, ['admin']);
+    expect((await call('[admin]')).body).toEqual({
+      roles: ['admin'],
+      capabilities: { aiConfig: true, feedbackInbox: true },
+    });
+  });
+
+  it('[FR-212] a rules editor gets the feedback inbox but not the AI configuration', async () => {
+    live(true, ['rules-editor']);
+    expect((await call('[rules-editor]')).body).toEqual({
+      roles: ['rules-editor'],
+      capabilities: { aiConfig: false, feedbackInbox: true },
+    });
   });
 
   it('[FR-190] a caller without a staff group gets 404', async () => {

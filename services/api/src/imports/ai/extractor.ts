@@ -63,6 +63,9 @@ export interface ExtractContext {
   correlationId: string;
   /** The import the page belongs to (keys the fake extractor's scripted attempt counters). */
   importId?: string;
+  /** Pinned `META.modelSettings` (008 CL-07). Absent: the 007 request (2,000 tokens, temperature 0). */
+  maxOutputTokens?: number;
+  temperature?: number;
 }
 
 export interface TokenUsage {

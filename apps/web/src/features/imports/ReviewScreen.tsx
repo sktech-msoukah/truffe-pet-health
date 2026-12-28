@@ -631,6 +631,7 @@ export function ReviewScreen(): ReactElement {
                     onShowSource={showSource}
                     onPatch={onPatch}
                     disabled={acceptRemaining.isPending}
+                    importId={importId}
                   />
                 </div>
               ))}

@@ -69,6 +69,9 @@ const T018_ROUTES = [
   'GET /v1/imports/{importId}/files/{fileId}/pages',
 ];
 
+/** 008 route, in `specs/008-ai-governance-feedback/contracts/openapi.yaml` (not in the 007 contract). */
+const ALLOWANCE_ROUTE = 'GET /v1/me/import-allowance';
+
 const T019_ROUTES = [
   'GET /v1/imports/{importId}/review',
   'PATCH /v1/imports/{importId}/proposals/{proposalId}',
@@ -92,7 +95,7 @@ describe('imports router: contract', () => {
     expect(contract).toHaveLength(14);
     const table = routes.map(({ method, path }) => `${method} ${path}`);
     expect(new Set(table).size).toBe(table.length);
-    for (const r of table) expect(contract).toContain(r);
+    for (const r of table.filter((t) => t !== ALLOWANCE_ROUTE)) expect(contract).toContain(r);
   });
 
   it('[FR-123] [FR-126] [FR-133] [FR-145] the eight lifecycle routes of T018 are registered', () => {
@@ -100,10 +103,15 @@ describe('imports router: contract', () => {
     for (const r of T018_ROUTES) expect(table).toContain(r);
   });
 
-  it('[FR-136] [FR-138] [FR-139] [FR-142] the four review and confirm routes of T019 are registered, so all 14 are', () => {
+  it('[FR-136] [FR-138] [FR-139] [FR-142] the four review and confirm routes of T019 are registered, so with T018 and the allowance read all 15 are', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`);
     for (const r of T019_ROUTES) expect(table).toContain(r);
-    expect(table).toHaveLength(14);
+    expect(table).toHaveLength(15);
+  });
+
+  it('[FR-148] [US-050] the 008 allowance read is registered (contract: specs/008 openapi), 14 + 1 routes', () => {
+    const table = routes.map(({ method, path }) => `${method} ${path}`);
+    expect(table).toContain(ALLOWANCE_ROUTE);
   });
 
   it('[NFR-011] the scopes are create 20/h per account and 40/h per IP, writes 900/h, confirm 30/h', () => {

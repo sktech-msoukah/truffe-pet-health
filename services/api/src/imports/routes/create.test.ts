@@ -5,6 +5,7 @@ import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bodyOf } from '../../platform/middleware/fixtures.test-helpers.ts';
 import { idFromKey } from '../../platform/deterministic-id.ts';
+import { resetAiConfigCache } from '../../ai-config/read.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
 
 const h = vi.hoisted(() => ({ post: vi.fn() }));
@@ -14,6 +15,7 @@ import { handler } from '../handler.ts';
 import {
   CREATED_AT,
   DOC,
+  aiConfigItem,
   FILE1,
   IMPORT,
   KEY,
@@ -31,6 +33,7 @@ import {
   profile,
   serve,
   setupRouterTest,
+  spendItem,
   teardownRouterTest,
 } from './test-helpers.ts';
 
@@ -60,6 +63,7 @@ beforeEach(() => {
     .mockImplementation((_c: unknown, o: { Key: string }) =>
       Promise.resolve({ url: 'https://s3.example', fields: { key: o.Key } }),
     );
+  resetAiConfigCache();
   serve(ddb, [profile(), petMeta()]);
 });
 afterEach(() => {
@@ -149,7 +153,11 @@ describe('POST /v1/imports', () => {
     const files = Array.from({ length: 11 }, () => JPEG);
     const res = await post(body({ files }));
     expect(res.statusCode).toBe(400);
-    expect(issuesOf(res)).toContainEqual({ path: ['body'], code: 'too_many_files' });
+    expect(issuesOf(res)).toContainEqual({
+      path: ['body'],
+      code: 'too_many_files',
+      params: { max: 10 },
+    });
     expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
@@ -169,7 +177,9 @@ describe('POST /v1/imports', () => {
     ];
     const res = await post(body({ files }));
     expect(res.statusCode).toBe(400);
-    expect(issuesOf(res).map((i) => i.code)).toContain('too_many_pages');
+    expect(issuesOf(res)).toContainEqual(
+      expect.objectContaining({ code: 'too_many_pages', params: { max: 30 } }),
+    );
   });
 
   it('[FR-123] a vault document counts in the 30 pages: 409 LIMIT_REACHED import_pages', async () => {
@@ -428,3 +438,104 @@ async function hashOf(): Promise<string> {
 
 void FILE1;
 void IMPORT;
+
+describe('POST /v1/imports with the 008 runtime configuration (CL-02, CL-04, CL-12, CL-14)', () => {
+  const withConfig = (over: Record<string, unknown>, extra: Record<string, unknown>[] = []) =>
+    serve(ddb, [profile(), petMeta(), aiConfigItem(over), ...(extra as never[])]);
+  const issuesWithParams = (res: unknown) =>
+    (bodyOf(res) as { details: { issues: { path: unknown[]; code: string; params?: unknown }[] } })
+      .details.issues;
+
+  it('[FR-197] [US-044] 5 files with a configured maximum of 4: 400 too_many_files { max: 4 }, nothing written', async () => {
+    withConfig({ fileLimits: { maxFiles: 4, maxPages: 30 } });
+    const res = await post(body({ files: Array.from({ length: 5 }, () => JPEG) }));
+    expect(res.statusCode).toBe(400);
+    expect(issuesWithParams(res)).toContainEqual({
+      path: ['body'],
+      code: 'too_many_files',
+      params: { max: 4 },
+    });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-197] [US-044] 13 estimated pages with a configured maximum of 12: 400 too_many_pages { max: 12 }', async () => {
+    withConfig({ fileLimits: { maxFiles: 10, maxPages: 12 } });
+    const res = await post(
+      body({ files: [{ mime: 'application/pdf', sizeBytes: 100, estimatedPages: 13 }] }),
+    );
+    expect(res.statusCode).toBe(400);
+    expect(issuesWithParams(res)).toContainEqual({
+      path: ['body'],
+      code: 'too_many_pages',
+      params: { max: 12 },
+    });
+  });
+
+  it('[FR-197] a vault document over the configured pages: 409 import_pages with the configured max', async () => {
+    withConfig({ fileLimits: { maxFiles: 10, maxPages: 5 } }, [docItem({ pages: 6 })]);
+    const res = await post(body({ files: undefined, vaultDocIds: [DOC] }));
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({ details: { limit: 'import_pages', max: 5 } });
+  });
+
+  it('[FR-197] [FR-198] the configured limits are pinned on META.limits at create', async () => {
+    withConfig({ fileLimits: { maxFiles: 6, maxPages: 15 } });
+    const res = await post();
+    expect(res.statusCode).toBe(201);
+    expect(transactItems()[0].Put.Item.limits).toEqual({ maxFiles: 6, maxPages: 15 });
+  });
+
+  it('[FR-148] without CONFIG#ai the deploy defaults are pinned (10 files, 30 pages)', async () => {
+    await post();
+    expect(transactItems()[0].Put.Item.limits).toEqual({ maxFiles: 10, maxPages: 30 });
+  });
+
+  it('[FR-148] [US-050] the configured quota is the fast refusal limit, with used and resetsOn', async () => {
+    withConfig({ monthlyImportQuota: 3 }, [
+      { PK: `USER#${SUB}`, SK: 'QUOTA#2026-12', importsCounted: 3 },
+    ]);
+    const res = await post();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({
+      code: 'LIMIT_REACHED',
+      details: { limit: 'monthly_imports', max: 3, used: 3, resetsOn: '2027-01-01' },
+    });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-197] a lowered quota under the usage refuses (nothing already reserved is cancelled)', async () => {
+    withConfig({ monthlyImportQuota: 5 }, [
+      { PK: `USER#${SUB}`, SK: 'QUOTA#2026-12', importsCounted: 9 },
+    ]);
+    expect((await post()).statusCode).toBe(409);
+  });
+
+  it('[FR-149] [US-067] paused: 409 ai_spend_cap { resumesOn }, nothing written', async () => {
+    withConfig({ spendCapMicroUsd: 2000 }, [spendItem(2000)]);
+    const res = await post();
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({
+      code: 'LIMIT_REACHED',
+      details: { limit: 'ai_spend_cap', resumesOn: '2027-01-01' },
+    });
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
+  it('[FR-149] a cap of 0 refuses with no resumesOn', async () => {
+    withConfig({ spendCapMicroUsd: 0 });
+    const res = await post();
+    expect((bodyOf(res) as any).details).toEqual({ limit: 'ai_spend_cap' });
+  });
+
+  it('[FR-149] a replay of an existing import is still answered while paused', async () => {
+    serve(ddb, [
+      profile(),
+      petMeta(),
+      aiConfigItem({ spendCapMicroUsd: 0 }),
+      metaItem({ PK: `IMPORT#${importId}`, status: 'draft', requestHash: 'x' }),
+    ]);
+    const first = await post();
+    // same key, other body hash: 409 idempotency_key_reused proves the replay path ran before the pause check
+    expect(bodyOf(first)).toMatchObject({ details: { reason: 'idempotency_key_reused' } });
+  });
+});

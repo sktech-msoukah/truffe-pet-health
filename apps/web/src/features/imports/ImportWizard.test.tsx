@@ -24,7 +24,18 @@ type Call = [string, { method?: string; body?: unknown; headers?: Record<string,
 const calls = (): Call[] => api.apiRequest.mock.calls as Call[];
 const importCalls = (): Call[] => calls().filter((c) => c[0].startsWith('/v1/imports'));
 
+const ALLOWANCE = {
+  monthlyQuota: 20,
+  used: 18,
+  remaining: 2,
+  resetsOn: '2026-12-01',
+  aiPaused: false,
+  pause: null,
+  limits: { maxFiles: 10, maxPages: 30 },
+};
+
 interface RouteOptions {
+  allowance?: unknown;
   acknowledged?: boolean;
   createError?: Error;
 }
@@ -35,6 +46,7 @@ function route(options: RouteOptions = {}): void {
       acknowledged = true;
       return Promise.resolve({});
     }
+    if (path === '/v1/me/import-allowance') return Promise.resolve(options.allowance ?? ALLOWANCE);
     if (path.startsWith('/v1/pets')) return Promise.resolve(petsPage);
     if (path.startsWith('/v1/documents')) return Promise.resolve({ items: [] });
     if (path === '/v1/imports' && init?.method === 'POST') {
@@ -225,6 +237,39 @@ describe('ImportWizard', () => {
     expect(acceptances).toHaveLength(1);
     expect(acceptances[0]?.[1].body).toEqual({ items: [{ docType: 'disc2', seq: 1 }] });
     expect(importCalls().filter((c) => c[0] === '/v1/imports')).toHaveLength(2);
+  });
+
+  it('[US-050] [FR-148] shows the allowance before any file choice', async () => {
+    route();
+    await show();
+    expect(await screen.findByText('2 imports left this month')).toBeInTheDocument();
+  });
+
+  it('[US-050] [FR-148] exhausted: start is disabled with the reason and nothing is sent', async () => {
+    route({ allowance: { ...ALLOWANCE, used: 20, remaining: 0 } });
+    const { user } = await show();
+    await user.upload(input(), [file('a.pdf')]);
+    const start = await screen.findByRole('button', { name: 'Start the import' });
+    expect(start).toHaveAttribute('aria-disabled', 'true');
+    await user.click(start);
+    expect(screen.getAllByText(/No imports left this month/).length).toBeGreaterThan(0);
+    expect(importCalls()).toHaveLength(0);
+  });
+
+  it('[US-067] [FR-149] a 409 spend-cap from create shows the paused banner', async () => {
+    route({
+      createError: new ApiClientError({
+        status: 409,
+        code: 'LIMIT_REACHED',
+        messageKey: 'errors.limitReached',
+        details: { limit: 'ai_spend_cap' },
+      }),
+    });
+    const { user } = await show();
+    await user.upload(input(), [file('a.pdf')]);
+    await user.click(screen.getByRole('button', { name: 'Start the import' }));
+    expect((await screen.findAllByText(/AI import is paused/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Enter a record manually' })).toBeInTheDocument();
   });
 
   it('[US-044] [FR-124] once acknowledged no notice is shown', async () => {

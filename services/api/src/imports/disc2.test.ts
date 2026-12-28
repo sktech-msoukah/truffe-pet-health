@@ -61,4 +61,29 @@ describe('requireDisc2', () => {
     await expect(requireDisc2('u1', NOW)).resolves.toBe(2);
     expect(ddb.commandCalls(GetCommand)).toHaveLength(2);
   });
+
+  it('[FR-199] [US-067] stored seq 1 with a manifest at seq 2 (processor change) gives 409 { disc2, 2 }; seq 2 passes', async () => {
+    setManifestForTests([
+      ...LEGAL_MANIFEST,
+      {
+        docType: 'disc2',
+        seq: 2,
+        versionLabel: '2',
+        material: true,
+        effectiveAt: '2027-01-10T00:00:00Z',
+        catalogueKey: 'legal.disc2',
+        params: { processor: 'Other processor', region: 'non-eu' },
+        processorFingerprint: 'f'.repeat(64),
+      },
+    ]);
+    ddb.on(GetCommand).resolvesOnce({ Item: { consents: { disc2: { seq: 1 } } } });
+    const err = await requireDisc2('u1', NOW).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AcknowledgementRequiredError);
+    expect(err).toMatchObject({
+      code: 'ACKNOWLEDGEMENT_REQUIRED',
+      details: { docType: 'disc2', seq: 2 },
+    });
+    ddb.on(GetCommand).resolves({ Item: { consents: { disc2: { seq: 2 } } } });
+    await expect(requireDisc2('u1', NOW)).resolves.toBe(2);
+  });
 });

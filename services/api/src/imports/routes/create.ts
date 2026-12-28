@@ -13,26 +13,28 @@ import {
   type ImportUploadForm,
   type ImportView,
 } from '@truffe-pet-health/shared/api/imports';
-import {
-  IMPORT_LIMITS,
-  IMPORT_TIMING,
-  checkImportCounts,
-} from '@truffe-pet-health/shared/imports/limits';
+import { IMPORT_LIMITS, IMPORT_TIMING } from '@truffe-pet-health/shared/imports/limits';
 import { ID_SCOPES, s3Keys } from '@truffe-pet-health/shared/model/keys';
 import { batchGetDocuments, documentNotAvailable } from '../../documents/repository.ts';
 import { documentsBucket, documentsS3 } from '../../documents/storage.ts';
 import type { PlainItem } from '../../platform/ddb-errors.ts';
 import { idFromKey } from '../../platform/deterministic-id.ts';
-import { ConflictError, LimitReachedError, NotFoundError } from '../../platform/errors.ts';
-import { RateLimitedError } from '../../platform/errors.ts';
+import {
+  ConflictError,
+  LimitReachedError,
+  NotFoundError,
+  RateLimitedError,
+  ValidationError,
+} from '../../platform/errors.ts';
 import { errorResponse, json } from '../../platform/http.ts';
 import { rateLimit, route } from '../../platform/middleware/index.ts';
 import { readOwnerContext } from '../../platform/owner-context.ts';
 import { loadOwnedPet } from '../../platform/ownership.ts';
 import { logger } from '../../platform/logger.ts';
+import { readAiRuntimeConfig, type AiRuntimeConfig } from '../../ai-config/read.ts';
+import { assertCanStartAi, computeAllowance, readAllowanceInputs } from '../allowance.ts';
 import { requireDisc2 } from '../disc2.ts';
 import { IMPORT_CREATE_IP_RATE_LIMIT, IMPORT_CREATE_SUB_RATE_LIMIT } from '../rate-limits.ts';
-import { getQuotaUsage, quotaMonthOf } from '../quota.ts';
 import {
   buildImportFile,
   buildImportMeta,
@@ -41,7 +43,7 @@ import {
   fileIdOf,
   getImportDetail,
 } from '../repository.ts';
-import { idempotencyKeyOf, importsNow, monthlyImportQuota, unavailableResponse } from './common.ts';
+import { idempotencyKeyOf, importsNow, unavailableResponse } from './common.ts';
 import { buildImportView } from './view.ts';
 import type { HttpEvent, PlatformContext } from '../../platform/middleware/index.ts';
 
@@ -58,6 +60,22 @@ export interface CreateImportInput {
 export interface CreateImportResult {
   replay: boolean;
   response: ImportCreateResponse;
+}
+
+/** 400 `too_many_files` / `too_many_pages` carrying the configured maximum (CL-12). */
+const overConfiguredLimit = (code: 'too_many_files' | 'too_many_pages', max: number) =>
+  new ValidationError({ details: { issues: [{ path: ['body'], code, params: { max } }] } });
+
+/** Source count and browser page estimates against the configured limits (the schema keeps the absolute 10 and 30). */
+function checkConfiguredCounts(request: ImportCreate, config: AiRuntimeConfig): void {
+  const { maxFiles, maxPages } = config.fileLimits;
+  const uploads = request.files ?? [];
+  if (uploads.length + (request.vaultDocIds ?? []).length > maxFiles) {
+    throw overConfiguredLimit('too_many_files', maxFiles);
+  }
+  if (uploads.reduce((n, f) => n + (f.estimatedPages ?? 1), 0) > maxPages) {
+    throw overConfiguredLimit('too_many_pages', maxPages);
+  }
 }
 
 const idempotencyKeyReused = (): ConflictError =>
@@ -167,7 +185,9 @@ export async function requestImportCreate(input: CreateImportInput): Promise<Cre
   await requireDisc2(sub, now);
   await input.admit?.();
 
-  // 3. Vault documents: owned (404 otherwise) and `available` (409), counted in the 10 files and 30 pages.
+  // 3. Configured limits (CL-12, strongly consistent, never cached), then the vault documents: owned (404 otherwise) and `available` (409), counted in the 10 files and 30 pages.
+  const config = await readAiRuntimeConfig({ consistent: true });
+  checkConfiguredCounts(request, config);
   const vaultIds = request.vaultDocIds ?? [];
   const vaultDocs =
     vaultIds.length === 0 ? [] : await batchGetDocuments(sub, vaultIds, { consistent: true, now });
@@ -176,12 +196,13 @@ export async function requestImportCreate(input: CreateImportInput): Promise<Cre
     if (doc.status !== 'available') throw documentNotAvailable(doc.status);
   }
   const uploads = request.files ?? [];
-  const counts = checkImportCounts([
-    ...uploads.map((f) => f.estimatedPages ?? 1),
-    ...vaultDocs.map((d) => (typeof d.pages === 'number' ? d.pages : 1)),
-  ]);
-  if (!counts.ok) {
-    throw new LimitReachedError({ details: { limit: counts.limit, max: counts.max } });
+  const totalPages =
+    uploads.reduce((n, f) => n + (f.estimatedPages ?? 1), 0) +
+    vaultDocs.reduce((n, d) => n + (typeof d.pages === 'number' ? d.pages : 1), 0);
+  if (totalPages > config.fileLimits.maxPages) {
+    throw new LimitReachedError({
+      details: { limit: 'import_pages', max: config.fileLimits.maxPages },
+    });
   }
 
   // 4. Target pet (never cached, a deny is never cached).
@@ -189,14 +210,10 @@ export async function requestImportCreate(input: CreateImportInput): Promise<Cre
     await loadOwnedPet(sub, request.target.petId, { requireActive: true, consistent: true });
   }
 
-  // 5. Monthly counter, fast refusal (D22: the reservation itself is made at submit).
-  const owner = await readOwnerContext(sub);
-  const month = quotaMonthOf(owner.timeZone, now);
-  const max = monthlyImportQuota();
-  const usage = await getQuotaUsage(sub, month, true);
-  if (usage.importsCounted >= max) {
-    throw new LimitReachedError({ details: { limit: 'monthly_imports', max } });
-  }
+  // 5. Global pause and monthly counter, fast refusals (D22: the reservation itself is made at submit).
+  const inputs = await readAllowanceInputs(sub, now, { config });
+  const owner = inputs.owner;
+  assertCanStartAi(computeAllowance(inputs));
 
   // 6. META + FILE# in one transaction.
   const meta = buildImportMeta({
@@ -207,6 +224,7 @@ export async function requestImportCreate(input: CreateImportInput): Promise<Cre
     fileCount: uploads.length + vaultDocs.length,
     filesPending: uploads.length,
     requestHash,
+    limits: { maxFiles: config.fileLimits.maxFiles, maxPages: config.fileLimits.maxPages },
     now,
   });
   const files: PlainItem[] = [

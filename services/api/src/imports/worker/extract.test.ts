@@ -195,6 +195,39 @@ describe('[NFR-021] [SEC-007-04] one scrub for the worker and the aggregation', 
   });
 });
 
+describe('[FR-149] [FR-197] pinned model settings', () => {
+  const capture = (): {
+    seen: Record<string, unknown>[];
+    extractor: ExtractDeps['extractor'];
+  } => {
+    const seen: Record<string, unknown>[] = [];
+    const fake = new FakePageExtractor();
+    return {
+      seen,
+      extractor: {
+        processor: 'fake' as const,
+        extractPage: (...args: Parameters<FakePageExtractor['extractPage']>) => {
+          seen.push({ ...args[1] });
+          return fake.extractPage(...args);
+        },
+      },
+    };
+  };
+  it('passes META.modelSettings to the extractor', async () => {
+    const run = runOf([file(0, RABIES)]);
+    run.meta.modelSettings = { maxOutputTokens: 3000, temperature: 0.3, timeoutSeconds: 90 };
+    const { seen, extractor } = capture();
+    await extractPages(run, planPages(run, []), deps({ extractor }));
+    expect(seen[0]).toMatchObject({ maxOutputTokens: 3000, temperature: 0.3, timeoutMs: 90_000 });
+  });
+  it('defaults to 2000 / 0 / 60 s when absent', async () => {
+    const run = runOf([file(0, RABIES)]);
+    const { seen, extractor } = capture();
+    await extractPages(run, planPages(run, []), deps({ extractor }));
+    expect(seen[0]).toMatchObject({ maxOutputTokens: 2000, temperature: 0, timeoutMs: 60_000 });
+  });
+});
+
 describe('[NFR-003] queue', () => {
   it('[NFR-003] runs the whole plan and sends one progress update per batch of three pages', async () => {
     const files = [0, 1, 2, 3, 4, 5].map((i) => file(i, RABIES));

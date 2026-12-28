@@ -2,6 +2,8 @@ import { type StaffRole } from '@truffe-pet-health/shared/api/admin';
 import { type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
+import { FeedbackEntry } from '../feedback/FeedbackEntry.tsx';
+import type { AdminCapabilities } from './AdminGuard.tsx';
 
 export const canManageUsers = (roles: readonly StaffRole[]): boolean =>
   roles.includes('support') || roles.includes('admin');
@@ -12,9 +14,11 @@ export const canEditRules = (roles: readonly StaffRole[]): boolean =>
 /** Back-office frame with a role-based navigation [US-065] [FR-190] [NFR-022]. */
 export function AdminLayout({
   roles,
+  capabilities = {},
   children,
 }: {
   roles: readonly StaffRole[];
+  capabilities?: AdminCapabilities;
   children: ReactNode;
 }): ReactElement {
   const { t } = useTranslation('admin');
@@ -43,6 +47,23 @@ export function AdminLayout({
               </NavLink>
             </li>
           ) : null}
+          {capabilities.aiConfig === true ? (
+            <li>
+              <NavLink to="/admin/ai" className="shell-nav__link">
+                {t('nav.aiConfig')}
+              </NavLink>
+            </li>
+          ) : null}
+          {capabilities.feedbackInbox === true ? (
+            <li>
+              <NavLink to="/admin/feedback" className="shell-nav__link">
+                {t('nav.feedback')}
+              </NavLink>
+            </li>
+          ) : null}
+          <li>
+            <FeedbackEntry className="admin-nav__feedback" />
+          </li>
         </ul>
       </nav>
       <div className="admin-content">{children}</div>

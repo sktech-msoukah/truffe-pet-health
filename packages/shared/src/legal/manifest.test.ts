@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { AI_PROCESSOR, processorFingerprint } from '../ai/processor.ts';
 import {
   ACCEPTABLE_DOC_TYPES,
   LEGAL_DOC_TYPES,
@@ -83,7 +84,29 @@ describe('[FR-028] [NFR-033] legal manifest', () => {
   it('[FR-124] disc2 seq 1 carries the Bedrock processor parameter and is acceptable', () => {
     const d = LEGAL_MANIFEST.find((m) => m.docType === 'disc2' && m.seq === 1);
     expect(d?.catalogueKey).toBe('legal.disc2');
-    expect(d?.params).toEqual({ processor: 'Amazon Bedrock (Amazon Web Services)' });
+    expect(d?.params).toEqual({
+      processor: 'Amazon Bedrock (Amazon Web Services)',
+      region: 'eu',
+    });
     expect(ACCEPTABLE_DOC_TYPES).toContain('disc2');
+  });
+
+  it('[FR-199] [NFR-033] the latest disc2 fingerprint equals the code processor (CL-16)', () => {
+    const latest = LEGAL_MANIFEST.filter((m) => m.docType === 'disc2').sort(
+      (a, b) => b.seq - a.seq,
+    )[0];
+    expect(latest?.processorFingerprint).toBe(processorFingerprint(AI_PROCESSOR));
+    expect(latest?.params).toEqual({
+      processor: AI_PROCESSOR.displayName,
+      region: AI_PROCESSOR.region,
+    });
+  });
+
+  it('[FR-199] [NFR-027] changing the processor region without a new disc2 entry fails the invariant', () => {
+    const latest = LEGAL_MANIFEST.filter((m) => m.docType === 'disc2').at(-1);
+    const changed = { ...AI_PROCESSOR, region: 'us' };
+    expect(latest?.processorFingerprint).not.toBe(processorFingerprint(changed));
+    const other = { ...AI_PROCESSOR, id: 'other-processor' };
+    expect(latest?.processorFingerprint).not.toBe(processorFingerprint(other));
   });
 });

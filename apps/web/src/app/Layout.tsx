@@ -33,6 +33,8 @@ export interface LayoutProps {
   bell?: ReactNode;
   /** Extra nav items (`<li>`), for example Sign in / Sign out (T044). */
   navExtra?: ReactNode;
+  /** Signed-in only: the "Send feedback" entry of the footer (008, CL-17). */
+  feedback?: ReactNode;
   /** Signed-in only: persists the language choice on the account (T044, FR-033). */
   persistLanguage?: (lang: SupportedLang) => Promise<void>;
 }
@@ -41,6 +43,7 @@ export function Layout({
   banners,
   bell,
   navExtra,
+  feedback,
   persistLanguage,
 }: LayoutProps = {}): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -139,7 +142,7 @@ export function Layout({
       <main id={MAIN_ID} ref={mainRef} tabIndex={-1} className="shell-main">
         <Outlet />
       </main>
-      <Footer />
+      <Footer {...(feedback ? { feedback } : {})} />
     </div>
   );
 }

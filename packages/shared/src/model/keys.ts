@@ -1288,7 +1288,22 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     exported: false,
     purge: 'Query USER#<sub> + S3 summaries/<sub>/',
   },
-  Feedback: { location: 'user-partition', exported: true, purge: 'Query USER#<sub>' },
+  Feedback: {
+    location: 'user-partition',
+    exported: true,
+    purge: 'Query USER#<sub>',
+    // 008 CL-24: no page permission dates, no requestHash, no resolver; importRef narrowed to importId + field.
+    projection: [
+      'feedbackId',
+      'category',
+      'text',
+      'context',
+      'importRef',
+      'status',
+      'createdAt',
+      'resolvedAt',
+    ],
+  },
   CalendarFeed: {
     location: 'user-partition',
     exported: false,

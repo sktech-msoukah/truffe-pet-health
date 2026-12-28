@@ -906,3 +906,62 @@ describe('007: AI imports, staging and outputs, AiQuotaUsage [FR-024] [FR-025] [
     expect(s3.commandCalls(DeleteObjectsCommand)).toHaveLength(0);
   });
 });
+
+describe('008: feedback purge, AiConfig stays global [FR-212] [FR-024] [NFR-020]', () => {
+  const FB_OPEN = '01JG3K6Q2W9V7R5T4N3M2P1AAA';
+  const FB_RESOLVED = '01JG3M6Q2W9V7R5T4N3M2P1BBB';
+
+  const seed008 = (): void => {
+    seed(0, 0, 0, 0, 0);
+    put({
+      PK: `USER#${SUB}`,
+      SK: `FEEDBACK#${FB_OPEN}`,
+      entityType: 'Feedback',
+      GSI2PK: 'FEEDBACK#open',
+      status: 'open',
+    });
+    put({
+      PK: `USER#${SUB}`,
+      SK: `FEEDBACK#${FB_RESOLVED}`,
+      entityType: 'Feedback',
+      GSI2PK: 'FEEDBACK#resolved',
+      status: 'resolved',
+      expiresAt: 1830528000,
+    });
+    put({ PK: 'USER#other', SK: `FEEDBACK#${FB_OPEN}`, entityType: 'Feedback', status: 'open' });
+    put({ PK: 'CONFIG#ai', SK: 'CURRENT', entityType: 'AiConfig', version: 3 });
+    put({
+      PK: 'CONFIG#ai',
+      SK: 'HIST#2026-12-28T09:00:00.000Z#000003',
+      entityType: 'AiConfigHistory',
+    });
+  };
+
+  it('[FR-212] [NFR-020] the registry plan purges Feedback with the user partition and never AiConfig', async () => {
+    const { purgePlan } = await import('./registry.ts');
+    const plan = purgePlan();
+    expect(plan['user-partition']).toContain('Feedback');
+    for (const unit of Object.values(plan)) {
+      expect(unit as string[]).not.toContain('AiConfig');
+      expect(unit as string[]).not.toContain('AiConfigHistory');
+    }
+  });
+
+  it('[FR-212] [FR-024] [NFR-020] the user-partition unit deletes open and resolved feedback of the user only', async () => {
+    seed008();
+    await run('user-partition');
+    expect(store.has(idOf(`USER#${SUB}`, `FEEDBACK#${FB_OPEN}`))).toBe(false);
+    expect(store.has(idOf(`USER#${SUB}`, `FEEDBACK#${FB_RESOLVED}`))).toBe(false);
+    expect(log).toContain(`del:USER#${SUB}|FEEDBACK#${FB_OPEN}`);
+    expect(log).toContain(`del:USER#${SUB}|FEEDBACK#${FB_RESOLVED}`);
+    expect(store.has(idOf('USER#other', `FEEDBACK#${FB_OPEN}`))).toBe(true);
+  });
+
+  it('[FR-212] [NFR-020] AiConfig and its history are global and survive every purge unit', async () => {
+    seed008();
+    for (const unit of ['pets', 'imports', 'grants', 'lookups', 'user-partition'] as const)
+      await run(unit);
+    expect(store.has(idOf('CONFIG#ai', 'CURRENT'))).toBe(true);
+    expect(store.has(idOf('CONFIG#ai', 'HIST#2026-12-28T09:00:00.000Z#000003'))).toBe(true);
+  });
+});

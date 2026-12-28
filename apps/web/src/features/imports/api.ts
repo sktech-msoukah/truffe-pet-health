@@ -416,3 +416,13 @@ export function mergeProposalPatch(first: ProposalPatch, second: ProposalPatch):
   }
   return merged;
 }
+
+// 008: allowance data layer (see `allowance.ts`).
+export {
+  allowanceBlock,
+  allowanceFromLimitError,
+  allowanceKeys,
+  applyAllowanceError,
+  fetchImportAllowance,
+  useImportAllowance,
+} from './allowance.ts';

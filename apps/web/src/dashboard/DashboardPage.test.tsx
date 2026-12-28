@@ -12,6 +12,17 @@ vi.mock('../api/client.ts', async (importActual) => ({
 import { DashboardPage } from './DashboardPage.tsx';
 import { OCC, REX, RECORD, dashboard, item, mina, rex, show } from './test-utils.tsx';
 
+const ALLOWANCE = {
+  monthlyQuota: 20,
+  used: 18,
+  remaining: 2,
+  resetsOn: '2027-01-01',
+  aiPaused: false,
+  pause: null,
+  limits: { maxFiles: 10, maxPages: 30 },
+};
+let allowance: unknown = ALLOWANCE;
+
 const petPage = { items: [rex, mina], limits: { activePets: 2, maxActivePets: 5 } };
 
 function serve(
@@ -23,6 +34,7 @@ function serve(
     if (options.method && options.method !== 'GET' && onWrite) {
       return Promise.resolve(onWrite(path, options));
     }
+    if (path === '/v1/me/import-allowance') return Promise.resolve(structuredClone(allowance));
     if (path === '/v1/dashboard') return Promise.resolve(structuredClone(dash));
     if (path.startsWith('/v1/pets')) return Promise.resolve(structuredClone(pets));
     return Promise.reject(new Error(`unexpected ${path}`));
@@ -31,6 +43,7 @@ function serve(
 
 beforeEach(() => {
   api.apiRequest.mockReset();
+  allowance = ALLOWANCE;
 });
 
 // axe is slow on a loaded machine.
@@ -70,6 +83,27 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-050] [FR-148] shows "2 imports left this month" above the import entry; axe clean', async () => {
+    serve(dashboard());
+    const { container } = await show(<DashboardPage />);
+    expect(await screen.findByText('2 imports left this month')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Import documents' })).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-050] [FR-148] exhausted: the reason replaces the link, the manual entry stays reachable', async () => {
+    allowance = { ...ALLOWANCE, used: 20, remaining: 0 };
+    serve(dashboard());
+    await show(<DashboardPage />);
+    expect((await screen.findAllByText(/Imports reset on/)).length).toBe(2);
+    expect(screen.queryByRole('link', { name: 'Import documents' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import documents' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(screen.getByRole('link', { name: 'Enter a record manually' })).toBeInTheDocument();
   });
 
   it('[US-044] [FR-123] shows a persistent "Import documents" link when there are active pets', async () => {

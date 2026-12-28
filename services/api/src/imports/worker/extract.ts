@@ -6,7 +6,6 @@
 // Nothing here logs an extracted value, a label, a key or model output (CL-32): ids, outcomes, counts and tokens only.
 import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { PROMPT_VERSION } from '@truffe-pet-health/shared/imports/extraction';
-import { IMPORT_TIMING } from '@truffe-pet-health/shared/imports/limits';
 import { documentS3Keys, s3Keys, ttl } from '@truffe-pet-health/shared/model/keys';
 import type { PlainItem } from '../../platform/ddb-errors.ts';
 import { logger } from '../../platform/logger.ts';
@@ -30,6 +29,7 @@ import {
   recordProgress,
   runIsCurrent,
 } from '../repository.ts';
+import { AI_CONFIG_DEFAULT_MODEL_SETTINGS } from '@truffe-pet-health/shared/ai/config';
 import type { ClaimedRun } from './claim.ts';
 
 /**
@@ -210,6 +210,25 @@ async function writeFailed(
   return { fileId: plan.fileId, page: plan.page, outcome: 'failed', failReason: reason };
 }
 
+/** `META.modelSettings` pinned at submit (008 CL-07); defaults 2,000 / 0 / 60 s when absent or invalid. */
+export function pinnedSettings(meta: PlainItem): {
+  maxOutputTokens: number;
+  temperature: number;
+  timeoutSeconds: number;
+} {
+  const raw = meta.modelSettings as Record<string, unknown> | undefined;
+  const d = AI_CONFIG_DEFAULT_MODEL_SETTINGS;
+  const pick = (k: 'maxOutputTokens' | 'temperature' | 'timeoutSeconds', min: number): number => {
+    const v = raw?.[k];
+    return typeof v === 'number' && Number.isFinite(v) && v >= min ? v : d[k];
+  };
+  return {
+    maxOutputTokens: pick('maxOutputTokens', 1),
+    temperature: pick('temperature', 0),
+    timeoutSeconds: pick('timeoutSeconds', 1),
+  };
+}
+
 /** Extracts and checkpoints one page. Never throws for a page-level failure (it is stored as a failed checkpoint). */
 export async function extractOnePage(
   run: ClaimedRun,
@@ -220,6 +239,7 @@ export async function extractOnePage(
   const started = Date.now();
   const modelId = String(run.meta.modelId);
   const real = deps.extractor.processor !== 'fake';
+  const settings = pinnedSettings(run.meta);
   const log = (outcome: string, attempts: number, extra: Record<string, unknown> = {}): void => {
     logger.info('ImportPageExtracted', {
       importId: run.importId,
@@ -255,7 +275,9 @@ export async function extractOnePage(
       () =>
         deps.extractor.extractPage(input, {
           modelId,
-          timeoutMs: IMPORT_TIMING.pageCallTimeoutMs,
+          timeoutMs: settings.timeoutSeconds * 1000,
+          maxOutputTokens: settings.maxOutputTokens,
+          temperature: settings.temperature,
           correlationId: run.requestId,
           importId: run.importId,
         }),

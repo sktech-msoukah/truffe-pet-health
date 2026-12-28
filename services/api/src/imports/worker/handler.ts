@@ -10,7 +10,8 @@ import { logger } from '../../platform/logger.ts';
 import { PROCESSORS, type PageExtractor, type Processor } from '../ai/extractor.ts';
 import { registerBedrockExtractor } from '../ai/bedrock.ts';
 import { getExtractor, registerExtractors } from '../ai/registry.ts';
-import { monthOf } from '../ai/spend.ts';
+import { readAiRuntimeConfig } from '../../ai-config/read.ts';
+import { monthOf, recordSpend, recordSpendAndMark } from '../ai/spend.ts';
 import { claimImport, MAX_CONTINUATIONS, WorkerEventSchema, type ClaimedRun } from './claim.ts';
 import {
   allowedModelsFromEnv,
@@ -20,13 +21,12 @@ import {
   planPages,
   s3PageReader,
   spendGuardFromEnv,
-  totalPages,
   type ExtractDeps,
   type ExtractSummary,
 } from './extract.ts';
-import { finaliseFailed, finaliseRun, type FinishSummary } from './finalise.ts';
+import { exceedsPageLimit, finaliseFailed, finaliseRun, type FinishSummary } from './finalise.ts';
 import { notifyImportFinished, type NotifyDeps } from './notify.ts';
-import { addSpend, queryPageResults, releaseForContinuation } from '../repository.ts';
+import { queryPageResults, releaseForContinuation } from '../repository.ts';
 import { invokeImportWorker } from '../trigger.ts';
 
 // Explicit registrations at module load (the bundles are `sideEffects: false`, check-bundles asserts the marker
@@ -81,13 +81,22 @@ async function recordRunSpend(
   now: Date,
 ): Promise<void> {
   if (summary.billedPages <= 0) return;
-  await addSpend({
+  const spend = {
     month: monthOf(now.getTime()),
     modelId: String(run.meta.modelId),
     costMicroUsd: summary.costMicroUsd,
     pagesBilled: summary.billedPages,
-    now,
-  });
+  };
+  let cap: number;
+  try {
+    cap = (await readAiRuntimeConfig({ consistent: false, cacheMs: 60_000 })).spendCapMicroUsd;
+  } catch {
+    // The spend write must not be lost: record it, skip the threshold markers.
+    logger.error('ImportSpendCapUnreadable', { importId: run.importId });
+    await recordSpend(spend, { now: () => now.getTime() });
+    return;
+  }
+  await recordSpendAndMark(spend, cap, { now: () => now.getTime() });
 }
 
 async function finish(
@@ -148,7 +157,7 @@ export async function handler(event: unknown, context?: LambdaContext): Promise<
     logger.info('ImportWorkerStarted', { importId: run.importId, continuation: run.continuation });
 
     // R-12: the real page total across the prepared files is checked before any AI call.
-    if (totalPages(run.files) > IMPORT_LIMITS.maxPagesTotal) {
+    if (exceedsPageLimit(run)) {
       return finish(run, await finaliseFailed(run, 'too_many_pages', { now: deps.now }), started);
     }
 

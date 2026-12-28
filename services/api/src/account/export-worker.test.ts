@@ -1065,6 +1065,149 @@ describe('export worker', () => {
     });
   });
 
+  describe('008: feedback projection and AiConfig exclusion [FR-212] [NFR-019] [NFR-020]', () => {
+    const FB_GENERAL = '01JG3K6Q2W9V7R5T4N3M2P1AAA';
+    const FB_REPORT = '01JG3M6Q2W9V7R5T4N3M2P1BBB';
+    const feedbackItems = [
+      {
+        PK: `USER#${SUB}`,
+        SK: `FEEDBACK#${FB_GENERAL}`,
+        entityType: 'Feedback',
+        GSI2PK: 'FEEDBACK#open',
+        GSI2SK: `2026-12-28T09:12:00.000Z#idea#${SUB}#${FB_GENERAL}`,
+        category: 'idea',
+        text: 'Export the calendar',
+        context: { screen: '/app/calendar' },
+        status: 'open',
+        createdAt: '2026-12-28T09:12:00.000Z',
+        requestHash: 'a'.repeat(64),
+        version: 1,
+      },
+      {
+        PK: `USER#${SUB}`,
+        SK: `FEEDBACK#${FB_REPORT}`,
+        entityType: 'Feedback',
+        GSI2PK: 'FEEDBACK#resolved',
+        GSI2SK: `2026-12-28T09:20:00.000Z#extraction_problem#${SUB}#${FB_REPORT}`,
+        category: 'extraction_problem',
+        text: 'Lot is A123B',
+        importRef: {
+          importId: '01JG2K6Q2W9V7R5T4N3M2P1CCC',
+          proposalId: '01JG2P6Q2W9V7R5T4N3M2P1DDD',
+          field: 'batch',
+          fileId: '01JG2F6Q2W9V7R5T4N3M2P1EEE',
+          page: 2,
+          source: 'upload',
+          docId: 'doc-secret',
+        },
+        pagePermissionUntil: '2027-01-27T09:20:00.000Z',
+        status: 'resolved',
+        createdAt: '2026-12-28T09:20:00.000Z',
+        resolvedAt: '2027-01-03T14:00:00.000Z',
+        resolvedBy: 'staff-sub-secret',
+        expiresAt: 1830528000,
+        requestHash: 'b'.repeat(64),
+        version: 2,
+      },
+    ];
+    const aiConfig = { PK: 'CONFIG#ai', SK: 'CURRENT', entityType: 'AiConfig', activeModelId: 'x' };
+
+    const runFeedback = async () => {
+      wire();
+      ddb
+        .on(QueryCommand)
+        .callsFake((input: { ExpressionAttributeValues: Record<string, string> }) => {
+          const pk = input.ExpressionAttributeValues[':pk'];
+          if (pk === `USER#${SUB}`) return { Items: [profile, ...feedbackItems, aiConfig] };
+          return { Items: [] };
+        });
+      const c: Collected = { entries: new Map() };
+      expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+      return ExportArchiveSchema.parse(JSON.parse(c.entries.get('data.json')!.toString()));
+    };
+
+    it('[FR-212] [NFR-019] the registry plan exports Feedback with the CL-24 projection and no AiConfig', async () => {
+      const { exportPlan } = await import('./registry.ts');
+      const plan = exportPlan();
+      const entry = plan.find((p) => p.entityType === 'Feedback');
+      expect(entry).toMatchObject({ location: 'user-partition' });
+      expect(entry?.projection).toEqual([
+        'feedbackId',
+        'category',
+        'text',
+        'context',
+        'importRef',
+        'status',
+        'createdAt',
+        'resolvedAt',
+      ]);
+      const types = plan.map((p) => p.entityType as string);
+      expect(types).not.toContain('AiConfig');
+      expect(types).not.toContain('AiConfigHistory');
+    });
+
+    it('[FR-212] [NFR-019] exports open and resolved feedback with only the CL-24 attributes', async () => {
+      const data = await runFeedback();
+      const list = data.entities.Feedback!;
+      expect(list.map((f) => f.feedbackId).sort()).toEqual([FB_GENERAL, FB_REPORT].sort());
+      const allowed = new Set([
+        'feedbackId',
+        'category',
+        'text',
+        'context',
+        'importRef',
+        'status',
+        'createdAt',
+        'resolvedAt',
+      ]);
+      for (const f of list) for (const k of Object.keys(f)) expect(allowed.has(k)).toBe(true);
+      const general = list.find((f) => f.feedbackId === FB_GENERAL)!;
+      expect(general).toMatchObject({
+        category: 'idea',
+        text: 'Export the calendar',
+        context: { screen: '/app/calendar' },
+        status: 'open',
+        createdAt: '2026-12-28T09:12:00.000Z',
+      });
+      expect(general).not.toHaveProperty('resolvedAt');
+      const report = list.find((f) => f.feedbackId === FB_REPORT)!;
+      expect(report).toMatchObject({
+        status: 'resolved',
+        resolvedAt: '2027-01-03T14:00:00.000Z',
+        importRef: { importId: '01JG2K6Q2W9V7R5T4N3M2P1CCC', field: 'batch' },
+      });
+      expect(Object.keys(report.importRef as object).sort()).toEqual(['field', 'importId']);
+    });
+
+    it('[FR-212] [NFR-019] never exports page permission dates, requestHash, resolver, TTL or keys', async () => {
+      const data = await runFeedback();
+      for (const f of data.entities.Feedback!)
+        for (const k of [
+          'pagePermissionUntil',
+          'requestHash',
+          'resolvedBy',
+          'expiresAt',
+          'version',
+          'PK',
+          'SK',
+          'GSI2PK',
+          'GSI2SK',
+          'entityType',
+        ])
+          expect(f).not.toHaveProperty(k);
+      const text = JSON.stringify(data);
+      for (const secret of ['2027-01-27', 'staff-sub-secret', 'doc-secret', 'proposalId', 'fileId'])
+        expect(text).not.toContain(secret);
+    });
+
+    it('[FR-212] [NFR-020] AiConfig (global) is never exported', async () => {
+      const data = await runFeedback();
+      expect(data.entities).not.toHaveProperty('AiConfig');
+      expect(JSON.stringify(data)).not.toContain('CONFIG#ai');
+      expect(JSON.stringify(data)).not.toContain('activeModelId');
+    });
+  });
+
   it('[FR-024] aborts and cancels when the account is deleting', async () => {
     wire({ profile: { ...profile, status: 'deleting' } });
     const zip = vi.fn();

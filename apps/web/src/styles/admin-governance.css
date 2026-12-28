@@ -1,0 +1,64 @@
+/*
+ * Back office AI configuration and feedback inbox [US-067] [US-072] [FR-196] [FR-212] [NFR-022]: classes only, no
+ * inline style. Targets are at least 44 px; the layout holds at 320 px.
+ */
+.admin-ai__form,
+.admin-ai__section,
+.admin-ai__fieldset,
+.admin-fb__filters,
+.admin-fb__detail,
+.admin-fb__page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.admin-ai__fieldset {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.admin-ai__radio {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  margin: 0.5rem;
+}
+
+.admin-ai__note,
+.admin-fb__notice {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.admin-ai__actions,
+.admin-fb__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.admin-fb__filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+}
+
+.admin-fb__frame {
+  max-block-size: 80vh;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.admin-fb__frame:focus-visible {
+  outline: 3px solid var(--color-focus, currentcolor);
+  outline-offset: 2px;
+}
+
+.admin-fb__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

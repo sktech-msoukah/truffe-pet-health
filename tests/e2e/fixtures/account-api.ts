@@ -78,6 +78,16 @@ export interface AccountApi {
   adminUsers: AdminUserDoc[];
   audit: AuditEntryDoc[];
   downloads: string[];
+  /**
+   * 008 `AiConfigView` answered by `GET /v1/admin/ai-config` (and the base of `PUT`, version + 1). `null` (default)
+   * keeps the admin AI routes 404, as older specs expect.
+   */
+  aiConfig: Record<string, unknown> | null;
+  /**
+   * 008 `FeedbackDetail` items of the admin inbox (`/v1/admin/feedback*`). `null` (default) keeps the routes 404;
+   * an array enables list, detail and resolve (the page route stays 404 `page_unavailable`).
+   */
+  feedback: Record<string, unknown>[] | null;
 }
 
 /** 26-character Crockford id (the API uses ULIDs). */
@@ -144,6 +154,8 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
     adminUsers: [sampleAdminUser()],
     audit: [],
     downloads: [],
+    aiConfig: null,
+    feedback: null,
   };
   let exportCounter = 0;
   let emailChange: { newEmail: string } | null = null;
@@ -333,6 +345,56 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
       const items = rows.slice(start, start + pageSize);
       const next = start + pageSize < rows.length ? String(start + pageSize) : undefined;
       return json(200, { items, ...(next ? { nextCursor: next } : {}) });
+    }
+    // 008 opt-in routes: 404 until a spec fills `aiConfig` or `feedback`.
+    if (path === '/v1/admin/ai-config' && state.aiConfig) {
+      if (method === 'GET') return json(200, state.aiConfig);
+      if (method === 'PUT') {
+        const { reason: _reason, ...edited } = body;
+        state.aiConfig = {
+          ...state.aiConfig,
+          ...edited,
+          version: Number(state.aiConfig.version ?? 0) + 1,
+        };
+        return json(200, state.aiConfig);
+      }
+    }
+    if (path === '/v1/admin/feedback' && method === 'GET' && state.feedback) {
+      const status = url.searchParams.get('status') ?? 'open';
+      const category = url.searchParams.get('category');
+      const items = state.feedback
+        .filter((f) => f.status === status && (!category || f.category === category))
+        .map((f) => ({
+          userId: f.userId,
+          feedbackId: f.feedbackId,
+          category: f.category,
+          status: f.status,
+          createdAt: f.createdAt,
+          textPreview: (typeof f.text === 'string' ? f.text : '').slice(0, 120),
+          pagePermission: f.pagePermission,
+        }));
+      return json(200, { items });
+    }
+    const feedbackMatch = /^\/v1\/admin\/feedback\/([^/]+)\/([^/]+)(?:\/(page|resolve))?$/.exec(
+      path,
+    );
+    if (feedbackMatch && state.feedback) {
+      const item = state.feedback.find(
+        (f) =>
+          f.userId === decodeURIComponent(feedbackMatch[1] ?? '') &&
+          f.feedbackId === decodeURIComponent(feedbackMatch[2] ?? ''),
+      );
+      if (!item) return error(404, 'NOT_FOUND', 'notFound');
+      const verb = feedbackMatch[3];
+      if (!verb && method === 'GET') return json(200, item);
+      if (verb === 'resolve' && method === 'POST') {
+        item.status = 'resolved';
+        item.resolvedAt = iso(0);
+        item.version = Number(item.version ?? 1) + 1;
+        item.pagePermission = { state: 'ended' };
+        return json(200, item);
+      }
+      if (verb === 'page' && method === 'GET') return error(404, 'NOT_FOUND', 'notFound');
     }
     const match = /^\/v1\/admin\/users\/([^/]+)(?:\/([a-z-]+))?$/.exec(path);
     if (match) {

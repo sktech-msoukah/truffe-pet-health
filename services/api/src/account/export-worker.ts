@@ -404,6 +404,18 @@ export async function runExport(
           if (entry.entityType === 'Import' && typeof item.PK === 'string') {
             out = { ...out, importId: item.PK.replace(/^IMPORT#/, '') };
           }
+          // 008 CL-24: the report id travels as `feedbackId`; `importRef` keeps `importId` and `field` only.
+          if (entry.entityType === 'Feedback' && typeof item.SK === 'string') {
+            out = { ...out, feedbackId: item.SK.replace(/^FEEDBACK#/, '') };
+            const ref = out.importRef;
+            if (typeof ref === 'object' && ref !== null) {
+              const { importId, field } = ref as Item;
+              out.importRef = {
+                ...(importId !== undefined && { importId }),
+                ...(field !== undefined && { field }),
+              };
+            }
+          }
           out = Object.fromEntries(Object.entries(out).filter(([k]) => projection.includes(k)));
         }
         if (fileKey !== undefined) delete out[fileKey];

@@ -155,10 +155,6 @@ export const storeFunctions = {
     }
     return Promise.resolve();
   },
-  addSpend: (input: { costMicroUsd: number; pagesBilled: number; modelId: string }) => {
-    state.s.spend.push({ ...input });
-    return Promise.resolve(input.pagesBilled > 0);
-  },
   finaliseImport: (input: {
     requestId: string;
     outcome: string;

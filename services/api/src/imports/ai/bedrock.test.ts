@@ -104,6 +104,13 @@ describe('[NFR-016] BedrockExtractor', () => {
     });
   });
 
+  it('[FR-197] pinned maxOutputTokens 3000 and temperature reach inferenceConfig', async () => {
+    mock.on(ConverseCommand).resolves(reply(validInput));
+    await make().extractPage(input, { ...ctx(), maxOutputTokens: 3000, temperature: 0.2 });
+    const sent = mock.commandCalls(ConverseCommand)[0]!.args[0].input;
+    expect(sent.inferenceConfig).toEqual({ temperature: 0.2, maxTokens: 3000 });
+  });
+
   it('[NFR-017] request shape: pinned profile, system prompt, webp image, temperature 0, maxTokens 2000', async () => {
     mock.on(ConverseCommand).resolves(reply(validInput));
     await make().extractPage(input, ctx());

@@ -27,10 +27,33 @@ beforeEach(() => {
 });
 
 describe('admin router', () => {
-  it('[FR-190] declares exactly the 12 /v1/admin routes of the 002 contract', () => {
+  it('[FR-190] declares the 12 /v1/admin routes of the 002 contract plus the 2 AI configuration routes of 008', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`).sort();
-    expect(table).toHaveLength(12);
-    expect(table).toEqual(contractRoutes('/v1/admin/'));
+    expect(table).toHaveLength(14);
+    expect(table).toEqual(
+      [
+        ...contractRoutes('/v1/admin/'),
+        'GET /v1/admin/ai-config',
+        'PUT /v1/admin/ai-config',
+      ].sort(),
+    );
+  });
+
+  it('[FR-197] the AI configuration routes are admin only: a support-only caller gets 404', async () => {
+    for (const method of ['GET', 'PUT']) {
+      const res = asStructured(
+        await handler(
+          jwtEvent({
+            method,
+            path: '/v1/admin/ai-config',
+            body: '{}',
+            claims: accessClaims({ 'cognito:groups': '[support]' }),
+          }),
+          lambdaContext(),
+        ),
+      );
+      expect(res.statusCode).toBe(404);
+    }
   });
 
   it('[NFR-009] answers 404 on an unknown path and 405 on a known path with another method', async () => {

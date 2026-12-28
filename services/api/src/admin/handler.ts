@@ -1,9 +1,10 @@
 // Lambda `truffe-pet-health-<env>-api-admin` [US-007] [US-065] [US-066] [FR-190] [NFR-009] [NFR-011].
-// The 12 routes of contracts/openapi.yaml (002) behind one `withPlatform` router. Every route declares `staff: { roles }`
+// The 12 routes of contracts/openapi.yaml (002) plus the 2 AI configuration routes (008) behind one `withPlatform` router. Every route declares `staff: { roles }`
 // (CL-16): a caller without the role gets 404 (never 403), see the staff guard.
 import { initRateLimitDeps } from '../platform/rate-limit-deps.ts';
 import { withPlatform } from '../platform/middleware/index.ts';
 import { httpRouter, type HttpRoute } from '../platform/router.ts';
+import { getAiConfig, putAiConfig } from './ai-config.ts';
 import { getAuditLog } from './audit-log.ts';
 import { getAdminMe } from './me.ts';
 import { putRoles } from './roles.ts';
@@ -25,6 +26,7 @@ export const ADMIN_ME_PATH = '/v1/admin/me';
 export const USER_SEARCH_PATH = '/v1/admin/users/search';
 export const USER_PATH = '/v1/admin/users/{userId}';
 export const AUDIT_PATH = '/v1/admin/audit';
+export const AI_CONFIG_PATH = '/v1/admin/ai-config';
 
 export const routes: HttpRoute[] = [
   { method: 'GET', path: ADMIN_ME_PATH, handler: getAdminMe },
@@ -39,6 +41,8 @@ export const routes: HttpRoute[] = [
   { method: 'POST', path: `${USER_PATH}/deletion`, handler: postDeletion },
   { method: 'PUT', path: `${USER_PATH}/roles`, handler: putRoles },
   { method: 'GET', path: AUDIT_PATH, handler: getAuditLog },
+  { method: 'GET', path: AI_CONFIG_PATH, handler: getAiConfig },
+  { method: 'PUT', path: AI_CONFIG_PATH, handler: putAiConfig },
 ];
 
 export const handler = withPlatform(httpRouter(routes));

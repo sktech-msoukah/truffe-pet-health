@@ -2,6 +2,8 @@
 import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { AllowanceBanner } from '../../features/imports/AllowanceBanner.tsx';
+import { ImportEntry } from '../../features/imports/ImportEntry.tsx';
 
 export interface EmptyStateProps {
   hasArchivedPets: boolean;
@@ -13,13 +15,14 @@ export function EmptyState({ hasArchivedPets }: EmptyStateProps): ReactElement {
     <section className="dashboard-empty" aria-labelledby="dashboard-empty-title">
       <h2 id="dashboard-empty-title">{t('empty.title')}</h2>
       <p>{t('empty.body')}</p>
+      <AllowanceBanner />
       <div className="dashboard-empty__actions">
         <Link to="/app/pets/new" className="ui-button ui-button--primary">
           {t('empty.addPet')}
         </Link>
-        <Link to="/app/imports/new" className="ui-button ui-button--secondary">
+        <ImportEntry to="/app/imports/new" className="ui-button ui-button--secondary">
           {t('empty.import')}
-        </Link>
+        </ImportEntry>
       </div>
       {hasArchivedPets ? (
         <p>

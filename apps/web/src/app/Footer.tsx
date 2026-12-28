@@ -1,5 +1,5 @@
 // Footer on every layout [US-012] [FR-028] [FR-031]: legal links (44 px targets) and the DISC-1 text.
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { Disc1Footer } from '../components/ui/index.ts';
@@ -12,7 +12,7 @@ export const FOOTER_LINKS = [
   ['accessibility', 'accessibility'],
 ] as const;
 
-export function Footer(): ReactElement {
+export function Footer({ feedback }: { feedback?: ReactNode } = {}): ReactElement {
   const { t } = useTranslation(['legal', 'common']);
   return (
     <footer className="shell-footer">
@@ -26,6 +26,7 @@ export function Footer(): ReactElement {
               </Link>
             </li>
           ))}
+          {feedback ? <li>{feedback}</li> : null}
         </ul>
       </nav>
       <p>

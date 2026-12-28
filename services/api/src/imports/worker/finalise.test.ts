@@ -12,7 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
 import type { Group, Proposal } from '../aggregate/index.ts';
 import type { ClaimedRun } from './claim.ts';
-import { finaliseFailed, finaliseRun, proposalItem, storedGroup } from './finalise.ts';
+import {
+  exceedsPageLimit,
+  finaliseFailed,
+  maxPagesOf,
+  finaliseRun,
+  proposalItem,
+  storedGroup,
+} from './finalise.ts';
 import { file, fileIdOf, IMPORT_ID, NOW, resetStore, store, SUB } from './fake-store.ts';
 
 vi.mock('../repository.ts', async (importOriginal) => ({
@@ -197,6 +204,18 @@ describe('[FR-127] stored shapes', () => {
       expiresAt: 1_800_000_000,
     });
     expect(item.body).toBeUndefined();
+  });
+});
+
+describe('[FR-198] pinned page limit', () => {
+  const six = (): any[] => [file(0, RABIES, 6)];
+  it('META.limits.maxPages 5 with 6 pages is too_many_pages', () => {
+    expect(maxPagesOf({ limits: { maxFiles: 10, maxPages: 5 } })).toBe(5);
+    expect(exceedsPageLimit(claimed(six(), { limits: { maxFiles: 10, maxPages: 5 } }))).toBe(true);
+  });
+  it('defaults to 30 when absent', () => {
+    expect(maxPagesOf({})).toBe(30);
+    expect(exceedsPageLimit(claimed(six()))).toBe(false);
   });
 });
 
