@@ -245,7 +245,17 @@ export async function staffSignIn(st: StaffSession): Promise<void> {
         `file (${ISOLATED_STATE_FILE}) and the user "${user.user.email}", then run again.`,
     );
   st.lastCode = await freshTotp(st.secret, st.lastCode);
-  user.tokens = expectTokens(await outcome.complete(st.lastCode));
+  let res = await outcome.complete(st.lastCode);
+  if (res.kind === 'error') {
+    // A TOTP code already used by the previous test file (same 30 s window, state is per process) is refused by
+    // Cognito: wait for the next window and sign in again (bounded: freshTotp waits at most 70 s).
+    console.warn(`[T038] staff TOTP refused (${res.code}); retrying with the next window`);
+    st.lastCode = await freshTotp(st.secret, st.lastCode);
+    const again = await srpSignIn(rt, user.user.email, user.user.password);
+    if (again.kind !== 'totp') throw new Error(`Staff sign-in retry: unexpected ${again.kind}`);
+    res = await again.complete(st.lastCode);
+  }
+  user.tokens = expectTokens(res);
 }
 
 async function groupsOf(st: StaffSession): Promise<StaffRole[]> {
