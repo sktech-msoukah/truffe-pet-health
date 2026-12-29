@@ -124,10 +124,10 @@ beforeEach(() => {
 });
 
 describe('records router: contract', () => {
-  it('[NFR-010] routes exactly the 10 operations of the 005 contract owned by api-records (method + path)', () => {
+  it('[NFR-010] routes the 10 operations of the 005 contract owned by api-records plus the 009 rabies status (method + path)', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`).sort();
-    expect(table).toHaveLength(10);
-    expect(table).toEqual(contractRoutes());
+    expect(table).toHaveLength(11);
+    expect(table).toEqual([...contractRoutes(), 'GET /v1/pets/{petId}/rabies-status'].sort());
   });
 
   it('[NFR-011] writes share the health-write-sub limit (300 per hour, per account)', () => {

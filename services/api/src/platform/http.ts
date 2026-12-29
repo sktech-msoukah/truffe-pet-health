@@ -71,6 +71,12 @@ export const fromError = (err: unknown, options?: ResponseOptions): HttpResponse
   return errorResponse(statusCode, body, options);
 };
 
+/**
+ * The only cache policy a route may set itself: a public, time-limited one (`public, max-age=300`, 009
+ * `GET /v1/public/rules`). Any other `cache-control` a handler sets is replaced by `no-store`.
+ */
+export const PUBLIC_CACHE_CONTROL_PATTERN = /^public, max-age=\d{1,6}$/;
+
 /** Returns a copy of `response` with the standard headers and the correlation id (used by middleware). */
 export const withStandardHeaders = (
   response: APIGatewayProxyStructuredResultV2,
@@ -79,10 +85,15 @@ export const withStandardHeaders = (
   const headers: HttpHeaders = {};
   for (const [name, value] of Object.entries(response.headers ?? {}))
     headers[name.toLowerCase()] = String(value);
+  const base = baseHeaders(correlationId);
+  const cacheControl = headers['cache-control'];
+  if (cacheControl !== undefined && PUBLIC_CACHE_CONTROL_PATTERN.test(cacheControl)) {
+    base['cache-control'] = cacheControl;
+  }
   return {
     ...response,
     statusCode: response.statusCode ?? 200,
-    headers: { ...headers, ...baseHeaders(correlationId) },
+    headers: { ...headers, ...base },
   };
 };
 

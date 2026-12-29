@@ -11,7 +11,7 @@ import {
 import { DashboardResponseSchema } from '@truffe-pet-health/shared/api/dashboard';
 import { setManifestForTests } from '@truffe-pet-health/shared/legal/manifest';
 import { mockClient } from 'aws-sdk-client-mock';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlainItem } from '../platform/ddb-errors.ts';
 import {
   asStructured,
@@ -23,9 +23,19 @@ import { withPlatform } from '../platform/middleware/index.ts';
 import { setDefaultRateLimitDeps } from '../platform/middleware/rate-limit.ts';
 import { clearSessionCache } from '../platform/middleware/session-guard.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
+import type * as RabiesStatus from '../rules/rabies-status.ts';
+import { computeRabiesSlots } from '../rules/rabies-status.ts';
 import { getDashboard, getDashboardRoute, weekStartOf } from './dashboard.ts';
 import { NOW, PET, SERIES, SUB } from './test-helpers.ts';
 import { buildOccurrenceItem, buildSeriesItem } from './series.ts';
+
+type RabiesStatusModule = typeof RabiesStatus;
+vi.mock('../rules/rabies-status.ts', async (importActual) => {
+  const actual = await importActual<RabiesStatusModule>();
+  return { ...actual, computeRabiesSlots: vi.fn(actual.computeRabiesSlots) };
+});
+const slotsMock = vi.mocked(computeRabiesSlots);
+const realSlots = slotsMock.getMockImplementation()!;
 
 const ddb = mockClient(DynamoDBDocumentClient);
 afterEach(() => expectAllCommandsSafe(ddb));
@@ -153,6 +163,8 @@ beforeEach(() => {
     tableName: 'main',
     subjectHash: (_k, raw) => `h-${raw}`,
   }));
+  slotsMock.mockReset();
+  slotsMock.mockImplementation(realSlots);
   timeZone = 'Europe/Paris';
   pageLimit = undefined;
   rows = [petRow(PET, 'Luna', '2026-01-01T00:00:00.000Z')];
@@ -384,8 +396,8 @@ describe('getDashboard (AP-18)', () => {
     ]);
   });
 
-  it('[NFR-023] [US-018] weeks start on Monday in the owner zone (Pacific/Auckland is already on the next day)', async () => {
-    timeZone = 'Pacific/Auckland';
+  it('[NFR-023] [US-018] weeks start on Monday in the owner zone (Pacific/Kiritimati is already on the next day)', async () => {
+    timeZone = 'Pacific/Kiritimati';
     const now = new Date('2026-12-24T12:00:00.000Z'); // 2026-12-25 01:00 in Auckland (Friday)
     rows.push(
       series({ currentSeq: 1, recurrence: { type: 'none' } }),
@@ -520,5 +532,68 @@ describe('GET /v1/dashboard route', () => {
     const res = asStructured(await handler(jwtEvent({ path: '/v1/dashboard' }), lambdaContext()));
     expect(res.statusCode).toBe(200);
     expect(DashboardResponseSchema.safeParse(bodyOf(res)).success).toBe(true);
+  });
+});
+
+describe('rabies slots of the pet cards (009 T019)', () => {
+  const slotsFor = (map: Record<string, Record<string, unknown>>) =>
+    slotsMock.mockImplementation((_o, pets) =>
+      Promise.resolve(
+        new Map(pets.map((p) => [p.petId, map[p.petId] ?? { status: 'unknown' }])) as never,
+      ),
+    );
+
+  it('[FR-154] [US-051] valid, not yet valid and unknown slots reach pets[].rabies', async () => {
+    rows = [
+      {
+        ...petRow(PET, 'Luna', '2026-01-01T00:00:00.000Z'),
+        species: 'dog',
+        birthDate: '2024-01-01',
+        birthDateApproximate: false,
+      },
+      { ...petRow(PET2, 'Milo', '2026-01-02T00:00:00.000Z'), species: 'cat' },
+    ];
+    slotsFor({
+      [PET]: { status: 'valid', validFrom: '2026-06-01', validUntil: '2027-06-01', daysLeft: 160 },
+      [PET2]: { status: 'not_yet_valid', validFrom: '2027-01-10' },
+    });
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out.pets.map((p) => p.rabies.status)).toEqual(['valid', 'not_yet_valid']);
+    expect(out.pets[0]!.rabies.daysLeft).toBe(160);
+    expect(DashboardResponseSchema.safeParse(out).success).toBe(true);
+    const [owner, pets, today] = slotsMock.mock.calls[0]!;
+    expect(owner).toEqual({ sub: SUB, timeZone: 'Europe/Paris' });
+    expect(today).toBe('2026-12-24');
+    expect(pets[0]).toMatchObject({ petId: PET, species: 'dog', birthDate: '2024-01-01' });
+    expect(pets[1]).toMatchObject({ petId: PET2, species: 'cat' });
+  });
+
+  it('[FR-154] a pet missing from the result, or unknown, stays unknown', async () => {
+    slotsFor({});
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out.pets[0]!.rabies).toEqual({ status: 'unknown' });
+  });
+
+  it('[FR-154] [NFR-004] a failing slot computation never fails the dashboard', async () => {
+    slotsMock.mockRejectedValue(new Error('boom'));
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(out.pets[0]!.rabies).toEqual({ status: 'unknown' });
+    expect(out.today).toBe('2026-12-24');
+  });
+
+  it('[FR-154] the date is today in the owner zone, and at most 20 pets are evaluated', async () => {
+    timeZone = 'Pacific/Kiritimati';
+    rows = Array.from({ length: 22 }, (_, i) =>
+      petRow(
+        `01JDX5K8Q2N3V4W5X6Y7Z8A9${String(i).padStart(2, '0')}`,
+        `P${i}`,
+        `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`,
+      ),
+    );
+    slotsFor({});
+    const out = await getDashboard({ sub: SUB, now: NOW });
+    expect(slotsMock.mock.calls[0]![2]).toBe(out.today);
+    expect(slotsMock.mock.calls[0]![2]).toBe('2026-12-25');
+    expect(slotsMock.mock.calls[0]![1]).toHaveLength(20);
   });
 });

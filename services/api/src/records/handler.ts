@@ -10,7 +10,8 @@
 //   GET    /v1/pets/{petId}/records/{recordId}/doses         doses of a course in a date range
 //   POST   /v1/pets/{petId}/records/{recordId}/complete      planned appointment becomes a visit (If-Match)
 //   POST   /v1/pets/{petId}/records/{recordId}/cancel        cancel a planned appointment (If-Match)
-//   GET    /v1/pets/{petId}/health-status                    vaccination status, conditions, courses
+//   GET    /v1/pets/{petId}/health-status                    vaccination status, conditions, courses, rabies slot
+//   GET    /v1/pets/{petId}/rabies-status?date=              009: rabies status computed on read (T018)
 // Every route is authenticated (JWT claims + session guard). Another owner's pet or record is 404 (no oracle).
 // Logs carry ids and outcome codes only (CL-21): the domain services log, the router never logs request content.
 import {
@@ -59,6 +60,7 @@ import { deleteRecord } from './delete.ts';
 import { getHealthStatus } from './health-status.ts';
 import { RECORD_WRITE_RATE_LIMIT } from './rate-limits.ts';
 import { getOwnedRecordItem, readRecordOwnerContext } from './repository.ts';
+import { getRabiesStatus } from './routes/rabies-status.ts';
 import { listTimeline } from './timeline.ts';
 import { updateRecord, type RecordUpdateExtensions } from './update.ts';
 import { loadRecordView } from './view.ts';
@@ -289,6 +291,7 @@ export const getStatus = route<PetPath>(
       sub: auth.sub,
       petId: path.petId,
       species: String(pet.species),
+      pet,
     });
     return json(200, status, { correlationId });
   },
@@ -305,6 +308,7 @@ export const routes: HttpRoute[] = [
   { method: 'POST', path: '/v1/pets/{petId}/records/{recordId}/complete', handler: postComplete },
   { method: 'POST', path: '/v1/pets/{petId}/records/{recordId}/cancel', handler: postCancel },
   { method: 'GET', path: '/v1/pets/{petId}/health-status', handler: getStatus },
+  { method: 'GET', path: '/v1/pets/{petId}/rabies-status', handler: getRabiesStatus },
 ];
 
 export const handler = withPlatform(httpRouter(routes));

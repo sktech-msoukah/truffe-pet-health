@@ -7,7 +7,8 @@
 //                 plus `Query GSI1 begins_with RSER#<petId>#` (active series of the pet: next dose, and the old `ongoing`
 //                 courses whose record is read with `BatchGetItem`). `course` comes from `buildCourseStatus`
 //                 (the series read here replaces the two extra reads of `courseStatusFor`).
-//   rabies        `{ status: 'unknown' }` (009 fills it)
+//   rabies        009 CL-11: the same vaccination query (+ `validFrom`, `rabiesClassification`, `isRabies`, data-model 009
+//                 AP-49) plus `GetItem IDENT` feed the rules engine for today; a failure gives `{ status: 'unknown' }`
 // Logs: ids and counts only, never names or dosage (CL-21).
 import { BatchGetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { HealthStatus } from '@truffe-pet-health/shared/api/records';
@@ -20,6 +21,10 @@ import type { PlainItem } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { ServiceUnavailableError } from '../platform/errors.ts';
 import { logger } from '../platform/logger.ts';
+import type { PetMetaItem } from '../platform/ownership.ts';
+import { buildRabiesFacts, getIdentification } from '../rules/rabies-facts.ts';
+import { evaluateFacts } from '../rules/rabies-status.ts';
+import { toRabiesSlot, unknownSlot } from '../rules/view.ts';
 import { buildCourseStatus } from './courses.ts';
 import { readRecordOwnerContext } from './repository.ts';
 
@@ -84,19 +89,32 @@ async function queryLsi2(
 // Vaccinations
 // ---------------------------------------------------------------------------
 
-async function readVaccinations(
-  petId: string,
-  species: string,
-  today: string,
-): Promise<HealthStatus['vaccinations']> {
-  const items = await queryLsi2(
+/** The vaccination items of the pet (the shared AP-49 query): vaccination status and rabies facts read the same rows. */
+async function queryVaccinations(petId: string): Promise<PlainItem[]> {
+  return queryLsi2(
     petId,
     {
       expression: 'PK = :pk AND begins_with(#sort, :prefix)',
       values: { ':prefix': 'REC#vaccination#' },
     },
-    ['recordId', 'date', 'valences', 'otherLabel', 'validUntil'],
+    [
+      'recordId',
+      'date',
+      'valences',
+      'otherLabel',
+      'validUntil',
+      'validFrom',
+      'rabiesClassification',
+      'isRabies',
+    ],
   );
+}
+
+function toVaccinations(
+  items: readonly PlainItem[],
+  species: string,
+  today: string,
+): HealthStatus['vaccinations'] {
   return vaccinationStatus(
     items.map((item) => ({
       recordId: String(item.recordId),
@@ -108,6 +126,32 @@ async function readVaccinations(
     species,
     today,
   );
+}
+
+/** The rabies slot for today (CL-11). Isolated failure: `{ status: 'unknown' }`, logged by id only. */
+async function readRabiesSlot(
+  petId: string,
+  meta: PetMetaItem | { species: string },
+  items: readonly PlainItem[],
+  today: string,
+  now: Date,
+): Promise<HealthStatus['rabies']> {
+  try {
+    const ident = await getIdentification(petId);
+    const facts = buildRabiesFacts(
+      meta,
+      ident === null ? undefined : { type: ident.type, date: ident.date ?? undefined },
+      items,
+    );
+    const { evaluation } = await evaluateFacts(facts, today, { now: () => now });
+    return toRabiesSlot(evaluation);
+  } catch (err) {
+    logger.error('RabiesEvaluationFailed', {
+      petId,
+      error: err instanceof Error ? err.name : 'unknown',
+    });
+    return unknownSlot();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -289,6 +333,8 @@ export interface HealthStatusInput {
   petId: string;
   /** Species of the pet, from `loadOwnedPet` (the caller owns the check). */
   species: string;
+  /** The owner-checked `META` (birth date for the rabies slot); without it only the species is known. */
+  pet?: PetMetaItem | undefined;
   now?: Date | undefined;
 }
 
@@ -296,17 +342,26 @@ export interface HealthStatusInput {
 export async function getHealthStatus(input: HealthStatusInput): Promise<HealthStatus> {
   const { sub, petId } = input;
   const owner = await readRecordOwnerContext(sub);
-  const today = todayInZone(owner.timeZone, input.now ?? new Date());
-  const [vaccinations, conditions, courses] = await Promise.all([
-    readVaccinations(petId, input.species, today),
+  const now = input.now ?? new Date();
+  const today = todayInZone(owner.timeZone, now);
+  const [vaccinationItems, conditions, courses] = await Promise.all([
+    queryVaccinations(petId),
     readConditions(petId),
     readCourses(sub, petId, today),
   ]);
+  const vaccinations = toVaccinations(vaccinationItems, input.species, today);
+  const rabies = await readRabiesSlot(
+    petId,
+    input.pet ?? { species: input.species },
+    vaccinationItems,
+    today,
+    now,
+  );
   logger.debug('records.healthStatus', {
     petId,
     vaccinations: vaccinations.length,
     conditions: conditions.length,
     courses: courses.length,
   });
-  return { today, vaccinations, conditions, courses, rabies: { status: 'unknown' } };
+  return { today, vaccinations, conditions, courses, rabies };
 }

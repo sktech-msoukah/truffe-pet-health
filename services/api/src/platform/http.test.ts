@@ -85,6 +85,21 @@ describe('http helpers', () => {
     });
     expect(withStandardHeaders({}).statusCode).toBe(200);
   });
+
+  it('[FR-168] keeps a public, time-limited cache-control a route sets, and nothing looser', () => {
+    const kept = withStandardHeaders(
+      { statusCode: 200, body: '{}', headers: { 'Cache-Control': 'public, max-age=300' } },
+      CID,
+    );
+    expect(kept.headers['cache-control']).toBe('public, max-age=300');
+    for (const value of ['public', 'public, max-age=300, immutable', 'max-age=300', 'private']) {
+      const res = withStandardHeaders(
+        { statusCode: 200, headers: { 'cache-control': value } },
+        CID,
+      );
+      expect(res.headers['cache-control']).toBe('no-store');
+    }
+  });
 });
 
 describe('response validation', () => {
