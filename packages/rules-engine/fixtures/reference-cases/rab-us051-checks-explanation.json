@@ -1,0 +1,62 @@
+{
+  "caseId": "rab-us051-checks-explanation",
+  "title": "US-051 explanation lists chip before vaccination, age 21 weeks, 21-day wait with their dates",
+  "requirements": ["US-051", "FR-154"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "params": {
+      "RULE-ID-1": {
+        "identificationDate": "2026-01-10",
+        "transitionDate": "2026-04-22"
+      },
+      "RULE-RAB-1": {
+        "identificationDate": "2026-01-10",
+        "vaccinationDate": "2026-03-01"
+      },
+      "RULE-RAB-2": {
+        "vaccinationDate": "2026-03-01",
+        "ageDays": 151,
+        "ageWeeks": 21,
+        "minAgeDays": 84
+      },
+      "RULE-RAB-3": {
+        "vaccinationDate": "2026-03-01",
+        "waitingDays": 21,
+        "computedValidFrom": "2026-03-22",
+        "validFrom": "2026-03-22"
+      },
+      "RULE-RAB-5": {
+        "validUntil": "2027-02-28"
+      }
+    },
+    "checks": {
+      "RULE-ID-1": "pass",
+      "RULE-RAB-1": "pass",
+      "RULE-RAB-2": "pass",
+      "RULE-RAB-3": "pass",
+      "RULE-RAB-5": "pass"
+    },
+    "rules": {
+      "version": "2026.1"
+    }
+  }
+}

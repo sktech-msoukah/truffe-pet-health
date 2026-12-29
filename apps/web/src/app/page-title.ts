@@ -29,6 +29,7 @@ export type PageTitleKey =
   | 'auth:reset.title'
   | 'auth:consentRecovery.title'
   | 'settings:security.title'
+  | 'rules:public.title'
   | 'legal:pages.terms.title'
   | 'legal:pages.privacy.title'
   | 'legal:pages.aiDisclaimer.title'

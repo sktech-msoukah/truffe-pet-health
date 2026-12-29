@@ -86,3 +86,29 @@ describe('[FR-047] 007 pending imports (additive)', () => {
     ).toBe(false);
   });
 });
+
+describe('[FR-154] [FR-042] 009 dashboard rabies slot', () => {
+  it('[FR-154] the 005 slot still parses and the widened slot is accepted', () => {
+    expect(DashboardResponseSchema.safeParse(base).success).toBe(true);
+    const widened = {
+      ...base,
+      pets: [
+        {
+          petId: PET,
+          rabies: {
+            status: 'valid',
+            validUntil: '2027-02-28',
+            daysLeft: 92,
+            rulesVersion: '2026.1',
+            stale: false,
+          },
+          overdueCount: 0,
+          next: [item],
+        },
+      ],
+    };
+    expect(DashboardResponseSchema.safeParse(widened).success).toBe(true);
+    widened.pets[0]!.rabies = { status: 'bogus' } as never;
+    expect(DashboardResponseSchema.safeParse(widened).success).toBe(false);
+  });
+});

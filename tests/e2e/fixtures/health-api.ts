@@ -9,6 +9,7 @@
 import type { Page, Route } from '@playwright/test';
 import { todayLocal } from './dashboard-api.ts';
 import { API_ORIGIN } from './mock-cognito.ts';
+import { DEFAULT_RABIES_SLOT } from './rules-api.ts';
 
 export interface HealthWrite {
   method: string;
@@ -111,7 +112,7 @@ export async function installHealthApi(page: Page): Promise<HealthApi> {
           vaccinations: [],
           conditions: [],
           courses: [],
-          rabies: { status: 'unknown' },
+          rabies: { ...DEFAULT_RABIES_SLOT },
         },
       );
     }

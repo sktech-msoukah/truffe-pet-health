@@ -57,5 +57,10 @@
     "ready": "Your import is ready to review ({fileCount, plural, one {# file} other {# files}})",
     "partiallyCompleted": "Your import is partly ready: some of the {fileCount, plural, one {# file} other {# files}} could not be read",
     "failed": "Your import failed ({fileCount, plural, one {# file} other {# files}}). Nothing was saved"
+  },
+  "rulesStale": {
+    "title": "{count, plural, one {# rule to re-verify} other {# rules to re-verify}}",
+    "body": "{count, plural, one {This rule has not been verified for 6 months or more} other {These rules have not been verified for 6 months or more}} (version {version}): {rules}",
+    "open": "Open the rules"
   }
 }

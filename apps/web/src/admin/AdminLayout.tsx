@@ -40,7 +40,7 @@ export function AdminLayout({
               </NavLink>
             </li>
           ) : null}
-          {canEditRules(roles) ? (
+          {capabilities.rulesCatalog === true ? (
             <li>
               <NavLink to="/admin/rules" className="shell-nav__link">
                 {t('nav.rules')}

@@ -215,6 +215,35 @@ export const importsConfigSchema = z.strictObject({
   workerMemoryMb: z.int().min(128).max(10240),
 });
 
+/**
+ * 009 rules engine settings (plan "Configuration", FR-205, CL-14, CD-1). `packId` is the rules pack of the
+ * `RULES#<packId>` partition and the env `RULES_PACK_ID` of the rules functions.
+ */
+export const rulesConfigSchema = z.strictObject({
+  packId: z.literal('eu-internal'),
+  /** CD-1: one daily EventBridge Scheduler schedule invoking `rules-staleness-job`; `false` = no schedule (FR-205 degrades). */
+  stalenessSchedule: z.strictObject({
+    enabled: z.boolean(),
+    /** EventBridge cron expression (six fields). */
+    cron: z.string().regex(/^\S+( \S+){5}$/, 'must be a six-field cron expression'),
+    /** IANA time zone of the schedule. */
+    timeZone: z.string().min(1),
+  }),
+  /** CL-14: TTL of the in-container `RulesCatalog` cache, milliseconds (0 = no cache). */
+  catalogCacheMs: z
+    .int()
+    .min(0)
+    .max(60_000, '[CL-14] rules.catalogCacheMs must be at most 60,000 ms'),
+});
+
+/** 009 API settings (plan "Configuration"): throttle of the public `GET /v1/public/rules` route (CL-15). */
+export const apiConfigSchema = z.strictObject({
+  publicRulesThrottle: z.strictObject({
+    rateLimit: z.int().positive(),
+    burstLimit: z.int().positive(),
+  }),
+});
+
 export const envConfigSchema = z
   .strictObject({
     envName: envNameSchema,
@@ -263,6 +292,10 @@ export const envConfigSchema = z
     ai: aiConfigSchema,
     /** 007 import pipeline settings. */
     imports: importsConfigSchema,
+    /** 009 rules engine settings (FR-205, CL-14, CD-1). */
+    rules: rulesConfigSchema,
+    /** 009 API settings (CL-15). */
+    api: apiConfigSchema,
     /** Reminder sweep pacing (004, plan "Configuration"): SES send rate and groups per second. */
     notifications: z
       .object({

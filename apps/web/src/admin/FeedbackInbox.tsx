@@ -4,7 +4,7 @@ import { FEEDBACK_CATEGORIES } from '@truffe-pet-health/shared/feedback/limits';
 import { type StaffRole } from '@truffe-pet-health/shared/api/admin';
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useUserFormat } from '../account/useUserFormat.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
 import {
@@ -32,7 +32,10 @@ export function FeedbackInbox({ roles }: { roles: readonly StaffRole[] }): React
   const format = useUserFormat();
   const readOnly = rulesEditorOnly(roles);
   const [status, setStatus] = useState<'open' | 'resolved'>('open');
-  const [category, setCategory] = useState<FeedbackCategory | ''>('');
+  const [params] = useSearchParams();
+  const [category, setCategory] = useState<FeedbackCategory | ''>(
+    () => FEEDBACK_CATEGORIES.find((c) => c === params.get('category')) ?? '',
+  );
   const effective: FeedbackCategory | undefined = readOnly
     ? 'rule_error'
     : category === ''

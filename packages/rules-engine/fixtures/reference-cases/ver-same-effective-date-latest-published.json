@@ -1,0 +1,32 @@
+{
+  "caseId": "ver-same-effective-date-latest-published",
+  "title": "CL-08 two versions with the same effective date: the latest published wins",
+  "requirements": ["FR-169", "CL-8"],
+  "kind": "rabies",
+  "catalog": "same-effective-date",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "rules": {
+      "version": "2026.2",
+      "selection": "effective"
+    }
+  }
+}

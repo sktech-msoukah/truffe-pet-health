@@ -532,3 +532,41 @@ describe('[FR-197] [FR-211] 008 refine codes', () => {
     }
   });
 });
+
+describe('[FR-200] [FR-201] 009 refine codes', () => {
+  const CONTRACT_009 = [
+    'out_of_range',
+    'out_of_bounds',
+    'unknown_rule',
+    'missing_rule',
+    'unknown_country',
+    'missing_zone',
+    'invalid_zone',
+    'missing_translation',
+    'invalid_characters',
+    'invalid_link',
+    'date_order',
+    'not_verified',
+    'justification_required',
+    'no_changes',
+    'invalid_date',
+    'too_small',
+    'too_big',
+    'duplicate_id',
+  ];
+  it('[FR-200] source check: every fail() of rules/version.ts names a contract code', () => {
+    const src = readFileSync(new URL('../rules/version.ts', import.meta.url), 'utf8');
+    const used = [...src.matchAll(/fail\(\s*ctx,\s*'([a-z_]+)'/g)].map((m) => m[1]);
+    expect(used.length).toBeGreaterThan(8);
+    for (const c of used) expect(CONTRACT_009, String(c)).toContain(c);
+    expect(src.match(/\.refine\(/g)).toBeNull();
+  });
+  it('[FR-201] source check: every addIssue of api/rules.ts names its code', () => {
+    const src = readFileSync(new URL('./rules.ts', import.meta.url), 'utf8');
+    const addIssues = src.match(/ctx\.addIssue\(/g)?.length ?? 0;
+    const withCode = src.match(/params: \{ code: '[a-z_]+'/g)?.length ?? 0;
+    expect(addIssues).toBeGreaterThan(0);
+    expect(withCode).toBeGreaterThanOrEqual(addIssues);
+    expect(src.match(/\.refine\(/g)).toBeNull();
+  });
+});

@@ -1,0 +1,645 @@
+{
+  "schemaVersion": 1,
+  "packId": "eu-internal",
+  "engineMajor": 1,
+  "effectiveFrom": "2026-04-22",
+  "coverage": {
+    "origins": [
+      "AT",
+      "BE",
+      "BG",
+      "HR",
+      "CY",
+      "CZ",
+      "DK",
+      "EE",
+      "FI",
+      "FR",
+      "DE",
+      "GR",
+      "HU",
+      "IE",
+      "IT",
+      "LV",
+      "LT",
+      "LU",
+      "MT",
+      "NL",
+      "PL",
+      "PT",
+      "RO",
+      "SK",
+      "SI",
+      "ES",
+      "SE"
+    ],
+    "destinations": [
+      "AT",
+      "BE",
+      "BG",
+      "HR",
+      "CY",
+      "CZ",
+      "DK",
+      "EE",
+      "FI",
+      "FR",
+      "DE",
+      "GR",
+      "HU",
+      "IE",
+      "IT",
+      "LV",
+      "LT",
+      "LU",
+      "MT",
+      "NL",
+      "PL",
+      "PT",
+      "RO",
+      "SK",
+      "SI",
+      "ES",
+      "SE",
+      "GB-NIR",
+      "NO"
+    ],
+    "notCoveredLink": {
+      "label": {
+        "fr": "UE : voyager avec un animal de compagnie",
+        "en": "EU: travelling with pets"
+      },
+      "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+    }
+  },
+  "countryZones": {
+    "AT": "Europe/Vienna",
+    "BE": "Europe/Brussels",
+    "BG": "Europe/Sofia",
+    "HR": "Europe/Zagreb",
+    "CY": "Asia/Nicosia",
+    "CZ": "Europe/Prague",
+    "DK": "Europe/Copenhagen",
+    "EE": "Europe/Tallinn",
+    "FI": "Europe/Helsinki",
+    "FR": "Europe/Paris",
+    "DE": "Europe/Berlin",
+    "GR": "Europe/Athens",
+    "HU": "Europe/Budapest",
+    "IE": "Europe/Dublin",
+    "IT": "Europe/Rome",
+    "LV": "Europe/Riga",
+    "LT": "Europe/Vilnius",
+    "LU": "Europe/Luxembourg",
+    "MT": "Europe/Malta",
+    "NL": "Europe/Amsterdam",
+    "PL": "Europe/Warsaw",
+    "PT": "Europe/Lisbon",
+    "RO": "Europe/Bucharest",
+    "SK": "Europe/Bratislava",
+    "SI": "Europe/Ljubljana",
+    "ES": "Europe/Madrid",
+    "SE": "Europe/Stockholm",
+    "NO": "Europe/Oslo",
+    "GB-NIR": "Europe/London"
+  },
+  "rules": {
+    "RULE-ID-1": {
+      "params": {
+        "tattooCutoffDate": "2011-07-03",
+        "transponderTransitionDate": "2026-04-22"
+      },
+      "title": {
+        "fr": "Identification",
+        "en": "Identification"
+      },
+      "text": {
+        "fr": "L'animal doit être identifié par un transpondeur (puce électronique). Un tatouage n'est accepté que s'il a été posé avant le 03/07/2011 et s'il est clairement lisible. Les puces posées avant le 22/04/2026 selon le règlement 576/2013 restent valables.",
+        "en": "The animal must be identified by a transponder (microchip). A tattoo is accepted only if applied before 03/07/2011 and clearly legible. Chips implanted before 22/04/2026 under 576/2013 remain valid."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/131 et 2026/132 ; dispositions transitoires du règlement (UE) 576/2013",
+            "en": "Del. Reg. (EU) 2026/131 and 2026/132; transitional provisions of Reg. (EU) 576/2013"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-RAB-1": {
+      "params": {},
+      "title": {
+        "fr": "Vaccination après identification",
+        "en": "Vaccination after identification"
+      },
+      "text": {
+        "fr": "La vaccination antirabique ne doit pas précéder la pose ou la lecture du transpondeur (date d'identification ≤ date de vaccination).",
+        "en": "The rabies vaccination must not precede the implantation or reading of the transponder (identification date ≤ vaccination date)."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/133",
+            "en": "Del. Reg. (EU) 2026/133"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-RAB-2": {
+      "params": {
+        "minAgeDays": 84
+      },
+      "title": {
+        "fr": "Âge minimal à la vaccination",
+        "en": "Minimum age at vaccination"
+      },
+      "text": {
+        "fr": "L'animal doit avoir au moins 12 semaines (84 jours) à la date de vaccination.",
+        "en": "The animal must be at least 12 weeks old (84 days) on the vaccination date."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/133",
+            "en": "Del. Reg. (EU) 2026/133"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-RAB-3": {
+      "params": {
+        "waitingDays": 21
+      },
+      "title": {
+        "fr": "Délai avant validité de la primovaccination",
+        "en": "Waiting period of a primary vaccination"
+      },
+      "text": {
+        "fr": "La validité d'une primovaccination commence 21 jours après la fin du protocole de primovaccination (date de vaccination comptée comme jour 0 ; pour un protocole à deux doses, à partir de la seconde dose). Une date « valable à partir du » écrite par le vétérinaire est utilisée lorsqu'elle est enregistrée.",
+        "en": "Validity of a primary vaccination starts 21 days after completion of the primary vaccination protocol (vaccination date counted as day 0; for a two-dose protocol, from the second dose). A \"valid from\" date written by the vet is used when recorded."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/133",
+            "en": "Del. Reg. (EU) 2026/133"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-RAB-4": {
+      "params": {},
+      "title": {
+        "fr": "Rappel et continuité",
+        "en": "Booster and continuity"
+      },
+      "text": {
+        "fr": "Un rappel effectué pendant la période de validité de la vaccination précédente maintient la validité sans interruption (valable immédiatement). Une vaccination effectuée après la fin de la validité précédente est une nouvelle primovaccination (la règle RULE-RAB-3 s'applique).",
+        "en": "A booster given within the validity period of the previous vaccination keeps validity continuous (valid immediately). A vaccination given after the previous validity ended is a new primary vaccination (RULE-RAB-3 applies)."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/133",
+            "en": "Del. Reg. (EU) 2026/133"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-RAB-5": {
+      "params": {},
+      "title": {
+        "fr": "Fin de validité",
+        "en": "Validity end"
+      },
+      "text": {
+        "fr": "La fin de validité est la date « valable jusqu'au » écrite par le vétérinaire (durée du fabricant) ; le système ne suppose jamais une durée.",
+        "en": "The validity end is the \"valid until\" date written by the vet (manufacturer's duration); the system never assumes a duration."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/133",
+            "en": "Del. Reg. (EU) 2026/133"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-TRV-1": {
+      "params": {
+        "species": ["dog", "cat", "ferret"]
+      },
+      "title": {
+        "fr": "Périmètre des déplacements",
+        "en": "Scope of movements"
+      },
+      "text": {
+        "fr": "Périmètre : déplacement non commercial de chiens, chats et furets depuis un État membre de l'UE vers un autre État membre de l'UE, l'Irlande du Nord ou la Norvège (pack de règles « UE-interne »). Autres destinations : « non couvert ».",
+        "en": "Scope: non-commercial movement of dogs, cats and ferrets from an EU member state to another EU member state, Northern Ireland or Norway (rules pack \"EU-internal\"). Other destinations: \"not covered\"."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/131",
+            "en": "Del. Reg. (EU) 2026/131"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-TRV-2": {
+      "params": {},
+      "title": {
+        "fr": "Conditions générales du voyage",
+        "en": "General travel conditions"
+      },
+      "text": {
+        "fr": "L'animal doit avoir une identification valable (RULE-ID-1), une vaccination antirabique valable à la date d'entrée (F-030) et un passeport.",
+        "en": "The animal must have a valid identification (RULE-ID-1), a valid rabies vaccination on the date of entry (F-030) and a passport."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/131, 2026/133",
+            "en": "Del. Reg. (EU) 2026/131, 2026/133"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-PSP-1": {
+      "params": {
+        "transitionDate": "2026-04-22",
+        "legacyAcceptedUntil": "2028-01-01"
+      },
+      "title": {
+        "fr": "Modèle de passeport",
+        "en": "Passport model"
+      },
+      "text": {
+        "fr": "Les passeports du modèle 577/2013 délivrés avant le 22/04/2026 sont acceptés jusqu'au 01/01/2028 (non acceptés pour une entrée à partir de cette date) ; les passeports du modèle 2026/705 sont acceptés. Modèles plus anciens ou inconnus : « impossible à déterminer, vérifiez auprès de votre vétérinaire ».",
+        "en": "Passports of the 577/2013 model issued before 22/04/2026 are accepted until 01/01/2028 (not accepted for an entry on or after that date); 2026/705 model passports are accepted. Older or unknown models: \"cannot determine, check with your vet\"."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. d'exécution (UE) 2026/705 ; dispositions transitoires",
+            "en": "Impl. Reg. (EU) 2026/705; transitional provisions"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-ECH-1": {
+      "params": {
+        "territories": ["FI", "IE", "MT", "NO", "GB-NIR"],
+        "minHours": 24,
+        "maxHours": 120,
+        "species": ["dog"]
+      },
+      "title": {
+        "fr": "Traitement contre Echinococcus",
+        "en": "Echinococcus treatment"
+      },
+      "text": {
+        "fr": "Les chiens entrant en Finlande, en Irlande, à Malte, en Norvège ou en Irlande du Nord doivent avoir reçu un traitement contre Echinococcus multilocularis (praziquantel ou équivalent), administré et consigné dans le passeport par un vétérinaire au moins 24 heures et au plus 120 heures avant l'heure d'entrée prévue. Non exigé pour les chiens venant directement d'un autre de ces territoires. Non applicable aux chats et aux furets.",
+        "en": "Dogs entering Finland, Ireland, Malta, Norway or Northern Ireland need a treatment against Echinococcus multilocularis (praziquantel or equivalent), administered and recorded in the passport by a vet not less than 24 hours and not more than 120 hours before the scheduled entry time. Not required for dogs coming directly from another of these territories. Not applicable to cats and ferrets."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/133 (avec la liste des pays figurant dans l'acte d'exécution applicable)",
+            "en": "Del. Reg. (EU) 2026/133 (with the country list in the applicable implementing act)"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-NB-1": {
+      "params": {
+        "maxAnimals": 5
+      },
+      "title": {
+        "fr": "Nombre maximal d'animaux",
+        "en": "Maximum number of animals"
+      },
+      "text": {
+        "fr": "Au maximum 5 animaux par déplacement non commercial (des conditions d'exception existent).",
+        "en": "At most 5 animals per non-commercial movement (exception conditions exist)."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/131",
+            "en": "Del. Reg. (EU) 2026/131"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    },
+    "RULE-YNG-1": {
+      "params": {},
+      "title": {
+        "fr": "Jeunes animaux non vaccinés",
+        "en": "Young unvaccinated animals"
+      },
+      "text": {
+        "fr": "Les jeunes animaux non vaccinés (ou dans le délai d'attente de 21 jours) ne peuvent être admis que par certaines destinations au titre de dérogations nationales : résultat « impossible à déterminer, vérifiez les règles de la destination ».",
+        "en": "Young unvaccinated animals (or within the 21-day wait) may be admitted only by some destinations under national derogations: result \"cannot determine, check the destination's rules\"."
+      },
+      "legalBasis": [
+        {
+          "citation": {
+            "fr": "Règl. délégué (UE) 2026/131",
+            "en": "Del. Reg. (EU) 2026/131"
+          }
+        }
+      ],
+      "links": [
+        {
+          "label": {
+            "fr": "EUR-Lex : accueil",
+            "en": "EUR-Lex: home page"
+          },
+          "url": "https://eur-lex.europa.eu/homepage.html"
+        },
+        {
+          "label": {
+            "fr": "EUR-Lex : recherche",
+            "en": "EUR-Lex: search"
+          },
+          "url": "https://eur-lex.europa.eu/advanced-search-form.html"
+        },
+        {
+          "label": {
+            "fr": "UE : voyager avec un animal de compagnie",
+            "en": "EU: travelling with pets"
+          },
+          "url": "https://food.ec.europa.eu/animals/movement-pets_en"
+        }
+      ]
+    }
+  },
+  "nationalNotes": [
+    {
+      "noteId": "fr-category-1-dogs",
+      "destination": "FR",
+      "text": {
+        "fr": "La France interdit l'introduction des chiens de catégorie 1.",
+        "en": "France prohibits the introduction of category 1 dogs."
+      },
+      "legalBasis": {
+        "fr": "Droit national (référence à vérifier)",
+        "en": "National law (reference to verify)"
+      }
+    }
+  ]
+}

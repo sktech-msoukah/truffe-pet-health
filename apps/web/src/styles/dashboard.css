@@ -277,3 +277,15 @@
 .dashboard-imports__meta {
   color: var(--color-text-muted);
 }
+
+.dashboard-card__rabies-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-right: var(--space-2);
+  vertical-align: text-bottom;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

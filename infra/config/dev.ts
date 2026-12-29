@@ -1,6 +1,14 @@
 // dev environment (plan "Configuration" table, data-model §13). [PFR-002] [NFR-031]
 import { RemovalPolicy } from 'aws-cdk-lib';
-import { DEV_AI_ALLOWED_MODELS, AI_EEA_REGIONS } from './shared.ts';
+import {
+  AI_EEA_REGIONS,
+  DEV_AI_ALLOWED_MODELS,
+  PUBLIC_RULES_THROTTLE,
+  RULES_CATALOG_CACHE_MS,
+  RULES_PACK_ID,
+  RULES_STALENESS_CRON,
+  RULES_STALENESS_TIME_ZONE,
+} from './shared.ts';
 import type { EnvConfig } from './types.ts';
 
 export const devConfig: EnvConfig = {
@@ -53,6 +61,16 @@ export const devConfig: EnvConfig = {
     spendCapDefaultMicroUsd: 200_000,
     spendCapMaxMicroUsd: 200_000,
   },
+  rules: {
+    packId: RULES_PACK_ID,
+    stalenessSchedule: {
+      enabled: true,
+      cron: RULES_STALENESS_CRON,
+      timeZone: RULES_STALENESS_TIME_ZONE,
+    },
+    catalogCacheMs: RULES_CATALOG_CACHE_MS,
+  },
+  api: { publicRulesThrottle: PUBLIC_RULES_THROTTLE },
   imports: {
     extractorModeParameter: '/truffe-pet-health/dev/imports/extractor-mode',
     monthlyImportQuota: 500,

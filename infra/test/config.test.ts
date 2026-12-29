@@ -566,3 +566,60 @@ describe('008 AI governance deploy config (CL-05, CL-10, CD-3)', () => {
     expect(() => synth({ env: 'prod', allowNoDomain: true })).not.toThrow();
   });
 });
+
+describe('009 rules engine and public rules deploy config (FR-205, NFR-031, CD-1, CD-2, CL-14, CL-15)', () => {
+  const withRules = (base: typeof devConfig, rules: Partial<typeof devConfig.rules>) =>
+    envConfigSchema.safeParse({ ...base, rules: { ...base.rules, ...rules } });
+  const withApi = (base: typeof devConfig, api: Partial<typeof devConfig.api>) =>
+    envConfigSchema.safeParse({ ...base, api: { ...base.api, ...api } });
+
+  it('[FR-205] rules pack, staleness schedule on in dev and prod, cache 10,000 ms', () => {
+    for (const config of [devConfig, prodConfig]) {
+      expect(config.rules).toEqual({
+        packId: 'eu-internal',
+        stalenessSchedule: { enabled: true, cron: '0 6 * * ? *', timeZone: 'Europe/Paris' },
+        catalogCacheMs: 10_000,
+      });
+    }
+  });
+
+  it('[CL-15] public rules route throttle is rate 5 / burst 10 in dev and prod', () => {
+    expect(devConfig.api.publicRulesThrottle).toEqual({ rateLimit: 5, burstLimit: 10 });
+    expect(prodConfig.api.publicRulesThrottle).toEqual({ rateLimit: 5, burstLimit: 10 });
+  });
+
+  it('[CL-14] refuses a catalogue cache of 70,000 ms; accepts the 0 and 60,000 bounds', () => {
+    expect(withRules(devConfig, { catalogCacheMs: 70_000 }).success).toBe(false);
+    expect(withRules(devConfig, { catalogCacheMs: 60_001 }).success).toBe(false);
+    expect(withRules(devConfig, { catalogCacheMs: -1 }).success).toBe(false);
+    expect(withRules(devConfig, { catalogCacheMs: 0 }).success).toBe(true);
+    expect(withRules(devConfig, { catalogCacheMs: 60_000 }).success).toBe(true);
+  });
+
+  it('[CD-1] accepts the staleness schedule switched off (degraded FR-205) and refuses a malformed cron', () => {
+    expect(
+      withRules(prodConfig, {
+        stalenessSchedule: { enabled: false, cron: '0 6 * * ? *', timeZone: 'Europe/Paris' },
+      }).success,
+    ).toBe(true);
+    expect(
+      withRules(devConfig, {
+        stalenessSchedule: { enabled: true, cron: 'daily at six', timeZone: 'Europe/Paris' },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('[NFR-011] refuses a non-positive public rules throttle', () => {
+    expect(
+      withApi(devConfig, { publicRulesThrottle: { rateLimit: 0, burstLimit: 10 } }).success,
+    ).toBe(false);
+    expect(
+      withApi(prodConfig, { publicRulesThrottle: { rateLimit: 5, burstLimit: 0 } }).success,
+    ).toBe(false);
+  });
+
+  it('[PFR-002] dev and prod synth with the 009 keys', () => {
+    expect(() => synth({ env: 'dev' })).not.toThrow();
+    expect(() => synth({ env: 'prod', allowNoDomain: true })).not.toThrow();
+  });
+});

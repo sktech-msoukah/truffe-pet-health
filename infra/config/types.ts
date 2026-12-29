@@ -4,12 +4,14 @@ import type { z } from 'zod';
 import type {
   aiConfigSchema,
   aiModelSchema,
+  apiConfigSchema,
   dockerCacheSchema,
   domainSchema,
   dynamoConfigSchema,
   envConfigSchema,
   envNameSchema,
   importsConfigSchema,
+  rulesConfigSchema,
   sharedConfigSchema,
 } from './schema.ts';
 
@@ -19,6 +21,8 @@ export type DynamoConfig = z.infer<typeof dynamoConfigSchema>;
 export type AiModelConfig = z.infer<typeof aiModelSchema>;
 export type AiConfig = z.infer<typeof aiConfigSchema>;
 export type ImportsConfig = z.infer<typeof importsConfigSchema>;
+export type RulesConfig = z.infer<typeof rulesConfigSchema>;
+export type ApiConfig = z.infer<typeof apiConfigSchema>;
 export type DockerCacheMode = z.infer<typeof dockerCacheSchema>;
 
 /** Settings shared by both envs (`infra/config/shared.ts`). */

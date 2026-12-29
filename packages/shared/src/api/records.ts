@@ -11,7 +11,9 @@ import { RECORD_LIMITS, RECORD_TEXT_MAX } from '../records/limits.ts';
 import { ALL_VACCINE_VALENCES } from '../records/valences.ts';
 import { localDaysBetween } from '../reminders/limits.ts';
 import { courseLastDay, type CourseEnd as CourseEndType } from '../time/doses.ts';
-import { Id26Schema, InstantSchema } from './pets.ts';
+import { Id26Schema, InstantSchema, LocalDateSchema } from './pets.ts';
+import { RabiesMissingSchema, RabiesStatusValueSchema } from './rules.ts';
+import { RuleCodeSchema, RulesVersionIdSchema } from '../rules/version.ts';
 import { RecordVetContactSchema } from './contacts.ts';
 import { RecordDocumentSummarySchema } from './documents.ts';
 import {
@@ -769,8 +771,21 @@ export const ActiveCourseSchema = z.strictObject({
   course: CourseStatusSchema,
 });
 
-/** Status slot of FR-042 / FR-154: always `unknown` in 005; 009 adds values and fields. */
-export const RabiesSlotSchema = z.looseObject({ status: z.literal('unknown') });
+/**
+ * Status slot of FR-042 / FR-154. 005 sent `{ status: 'unknown' }`; 009 (CL-11) widens `status` to the 5 values and adds
+ * optional fields (additive: the 005 payload still parses, unknown keys are kept).
+ */
+export const RabiesSlotSchema = z.looseObject({
+  status: RabiesStatusValueSchema,
+  validFrom: LocalDateSchema.optional(),
+  validUntil: LocalDateSchema.optional(),
+  daysLeft: z.number().int().min(0).optional(),
+  endedOn: LocalDateSchema.optional(),
+  failedRule: RuleCodeSchema.optional(),
+  missing: z.array(RabiesMissingSchema).optional(),
+  rulesVersion: RulesVersionIdSchema.optional(),
+  stale: z.boolean().optional(),
+});
 export type RabiesSlot = z.infer<typeof RabiesSlotSchema>;
 
 export const HealthStatusSchema = z.strictObject({

@@ -39,6 +39,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useRef } from 'react';
 import { type z } from 'zod';
+import { rabiesKeys } from '../rules/api.ts';
 import { ApiClientError, apiRequest } from './client.ts';
 
 type PetPage = z.infer<typeof PetPageSchema>;
@@ -135,6 +136,8 @@ export function petErrorState(error: unknown): PetErrorState {
 function setDetail(queryClient: QueryClient, detail: PetDetail): void {
   queryClient.setQueryData(petKeys.detail(detail.pet.petId), detail);
   void queryClient.invalidateQueries({ queryKey: ['pets', 'list'] });
+  // Identification and birth date feed the rabies status (009, FR-152).
+  void queryClient.invalidateQueries({ queryKey: rabiesKeys.all });
 }
 
 /** Never cache a deny: after LIMIT_REACHED the pet limits are refetched, so no stale count/max stays shown. */

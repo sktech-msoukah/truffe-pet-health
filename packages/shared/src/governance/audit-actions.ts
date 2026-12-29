@@ -9,3 +9,16 @@ export const GovernanceAuditAction = {
 
 export type GovernanceAuditAction =
   (typeof GovernanceAuditAction)[keyof typeof GovernanceAuditAction];
+
+// Audit actions added by 009 (spec CL-26): target type `rules`, target id `<packId>/<version>` [FR-201] [FR-203]
+// [FR-194] [NFR-014]. Merged into `AuditAction` (identity/audit-actions.ts).
+export const RulesAuditAction = {
+  RULES_DRAFT_CREATED: 'rules.draft_created',
+  RULES_DRAFT_UPDATED: 'rules.draft_updated',
+  RULES_DRAFT_DISCARDED: 'rules.draft_discarded',
+  RULES_CASES_RUN: 'rules.cases_run',
+  RULES_VERSION_PUBLISHED: 'rules.version_published',
+  RULES_VERIFIED: 'rules.verified',
+} as const;
+
+export type RulesAuditAction = (typeof RulesAuditAction)[keyof typeof RulesAuditAction];

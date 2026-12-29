@@ -74,3 +74,22 @@ const DEV_SYNTHETIC_BENCHMARK = {
 export const DEV_AI_ALLOWED_MODELS: readonly AiModelConfig[] = AI_ALLOWED_MODELS.map((m) =>
   m.modelId.startsWith('eu.amazon.nova-') ? { ...m, benchmark: DEV_SYNTHETIC_BENCHMARK } : m,
 );
+
+/**
+ * 009 rules pack (FR-205, data-model §4.4): the partition `RULES#<packId>` of every rules item and the env
+ * `RULES_PACK_ID` of `api-rules`, `api-records`, `api-reminders` and `rules-staleness-job` (plan "Configuration").
+ */
+export const RULES_PACK_ID = 'eu-internal' as const;
+
+/**
+ * CD-1 staleness schedule: daily at 06:00 Europe/Paris, one EventBridge Scheduler schedule per env (cost < USD 0.001
+ * per month). The owner confirmed `enabled: true` in dev and prod; `false` degrades FR-205 to the back office list.
+ */
+export const RULES_STALENESS_CRON = '0 6 * * ? *';
+export const RULES_STALENESS_TIME_ZONE = 'Europe/Paris';
+
+/** CL-14: default TTL of the in-container `RulesCatalog` cache (10 s; validator 0 to 60,000 ms). */
+export const RULES_CATALOG_CACHE_MS = 10_000;
+
+/** CL-15: route throttle of the public `GET /v1/public/rules` (rate 5 / burst 10), same in dev and prod. */
+export const PUBLIC_RULES_THROTTLE = { rateLimit: 5, burstLimit: 10 } as const;

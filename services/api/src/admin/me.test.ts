@@ -72,7 +72,17 @@ describe('GET /v1/admin/me', () => {
     live(true, ['support']);
     expect(await call('[support]')).toEqual({
       status: 200,
-      body: { roles: ['support'], capabilities: { aiConfig: false, feedbackInbox: true } },
+      body: {
+        roles: ['support'],
+        capabilities: { aiConfig: false, feedbackInbox: true, rulesCatalog: false },
+      },
+    });
+  });
+
+  it('[FR-200] support-only gets no rules catalog capability', async () => {
+    live(true, ['support']);
+    expect((await call('[support]')).body).toMatchObject({
+      capabilities: { rulesCatalog: false },
     });
   });
 
@@ -80,7 +90,14 @@ describe('GET /v1/admin/me', () => {
     live(true, ['admin']);
     expect((await call('[admin]')).body).toEqual({
       roles: ['admin'],
-      capabilities: { aiConfig: true, feedbackInbox: true },
+      capabilities: { aiConfig: true, feedbackInbox: true, rulesCatalog: true },
+    });
+  });
+
+  it('[FR-200] admin gets the rules catalog capability', async () => {
+    live(true, ['admin']);
+    expect((await call('[admin]')).body).toMatchObject({
+      capabilities: { rulesCatalog: true },
     });
   });
 
@@ -88,7 +105,14 @@ describe('GET /v1/admin/me', () => {
     live(true, ['rules-editor']);
     expect((await call('[rules-editor]')).body).toEqual({
       roles: ['rules-editor'],
-      capabilities: { aiConfig: false, feedbackInbox: true },
+      capabilities: { aiConfig: false, feedbackInbox: true, rulesCatalog: true },
+    });
+  });
+
+  it('[FR-200] [FR-205] a rules editor gets the rules catalog capability', async () => {
+    live(true, ['rules-editor']);
+    expect((await call('[rules-editor]')).body).toMatchObject({
+      capabilities: { rulesCatalog: true },
     });
   });
 

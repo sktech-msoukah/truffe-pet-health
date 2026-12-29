@@ -65,6 +65,11 @@ export async function loadAccountDeleted(): Promise<ComponentType> {
   return (await import('../pages/AccountDeleted.tsx')).AccountDeleted;
 }
 
+/** Lazy loader of the public "Rules and sources" page (chunk `rules`, no sign-in) [US-055]. */
+export async function loadPublicRules(): Promise<ComponentType> {
+  return (await import('../rules/PublicRulesPage.tsx')).PublicRulesPage;
+}
+
 /** Lazy loader of one legal document page (chunk `legal`, public). */
 export function loadLegalPage(slug: LegalSlug): () => Promise<ComponentType> {
   return async () => {
@@ -194,6 +199,11 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
               handle: handle(titleKey),
               lazy: { Component: loadLegalPage(slug) },
             })),
+            {
+              path: 'rules',
+              handle: handle('rules:public.title'),
+              lazy: { Component: loadPublicRules },
+            },
             {
               path: 'auth/callback',
               Component: AuthCallback,

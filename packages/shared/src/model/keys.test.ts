@@ -967,3 +967,28 @@ describe('[FR-211] feedback id scope', () => {
     expect(ID_SCOPES.feedback).toBe('feedback');
   });
 });
+
+describe('[FR-200] [FR-205] 009 rules keys', () => {
+  it('[FR-200] rulesCatalog sorts as RULES#<pack>/CATALOG and VER# does not match VERIFY#', () => {
+    expect(keys.rulesCatalog('eu-internal')).toEqual({ PK: 'RULES#eu-internal', SK: 'CATALOG' });
+    expect('VERIFY#2026.0001#RULE-RAB-1#x'.startsWith('VER#')).toBe(false);
+    expect(keys.rulesVersion('eu-internal', '2027.2').SK.startsWith('VER#')).toBe(true);
+  });
+  it('[FR-205] RulesCatalog is a global, never exported or purged entity', () => {
+    expect(ENTITY_TYPES).toContain('RulesCatalog');
+    expect(DATA_REGISTRY.RulesCatalog).toEqual({
+      location: 'global',
+      exported: false,
+      purge: 'none',
+    });
+  });
+  it('[FR-205] RulesVersion, RulesVerification and ReferenceCaseRun are global, never exported or purged', () => {
+    for (const t of ['RulesVersion', 'RulesVerification', 'ReferenceCaseRun'] as const) {
+      expect(ENTITY_TYPES).toContain(t);
+      expect(DATA_REGISTRY[t].location).toBe('global');
+      expect(DATA_REGISTRY[t].exported).toBe(false);
+      expect(DATA_REGISTRY[t].purge.startsWith('none')).toBe(true);
+    }
+    expect(DATA_REGISTRY.RulesVerification.purge).toBe('none (staff identifier, audit-grade)');
+  });
+});

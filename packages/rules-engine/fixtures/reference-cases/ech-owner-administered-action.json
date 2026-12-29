@@ -1,0 +1,54 @@
+{
+  "caseId": "ech-owner-administered-action",
+  "title": "RULE-ECH-1 treatment given by the owner does not count: a vet must give and record it",
+  "requirements": ["NFR-28", "FR-169"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": [
+          {
+            "administeredAt": "2026-12-18T10:00:00Z",
+            "byVet": false
+          }
+        ]
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "IE",
+      "entryLocal": "2026-12-20T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "action_needed",
+    "pets": {
+      "p1": {
+        "checks": {
+          "RULE-ECH-1": "action_needed"
+        }
+      }
+    }
+  }
+}

@@ -77,7 +77,17 @@
     "model_not_approved": "This model is not approved and cannot be activated.",
     "unknown_model": "This model is not in the list of allowed models.",
     "too_big": "The limit is {maximum, number} characters.",
-    "reason_required": "A reason is required"
+    "reason_required": "A reason is required",
+    "unknown_rule": "This rule does not exist.",
+    "missing_rule": "A rule is missing.",
+    "unknown_country": "This country is not recognised.",
+    "missing_zone": "Choose a time zone for this destination.",
+    "invalid_zone": "This time zone is not valid.",
+    "missing_translation": "Provide the text in both French and English.",
+    "invalid_link": "Enter a valid https address.",
+    "date_order": "The dates are not in the right order.",
+    "not_verified": "This rule needs a verification date and source.",
+    "justification_required": "A justification of 10 to 1,000 characters is required."
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
@@ -142,7 +152,13 @@
     "pagePermissionEnded": "Page permission ended.",
     "pageUnavailable": "The page is no longer available.",
     "aiSpendCap": "AI import is paused.",
-    "importNotReadyForReport": "This import can no longer be reported on."
+    "importNotReadyForReport": "This import can no longer be reported on.",
+    "draftExists": "A draft already exists (version {version}).",
+    "draftNotFound": "This draft was not found.",
+    "versionPublished": "A published version cannot be edited. Create a new draft.",
+    "runRequired": "Run the reference cases on this draft first.",
+    "engineIncompatible": "This rules version needs a software update.",
+    "notInForce": "Only the version in force can be marked verified."
   },
   "limit": {
     "storageQuota": "Not enough storage: {used} used of {quota}, {requested} to add.",

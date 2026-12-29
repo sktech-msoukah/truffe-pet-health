@@ -11,6 +11,7 @@ import { signInAs, type SignedIn } from './screens.ts';
 import { installContactsApi } from './contacts-api.ts';
 import { installDocumentsApi } from './documents-api.ts';
 import { installImportsApi } from './imports-api.ts';
+import { RABIES_STATUS_PATH, defaultRabiesStatus } from './rules-api.ts';
 import { installHealthApi } from './health-api.ts';
 
 export type PetSpecies = 'dog' | 'cat' | 'ferret';
@@ -343,6 +344,15 @@ export async function installPetsApi(page: Page, account: AccountApi): Promise<P
         limit: 'active_pets',
         max: state.maxActivePets,
       });
+
+    // 009: the rabies status is `unknown` / `rules_unavailable` by default (rules-api.ts).
+    const rabies = RABIES_STATUS_PATH.exec(path);
+    if (rabies && method === 'GET') {
+      return json(
+        200,
+        defaultRabiesStatus(decodeURIComponent(rabies[1] ?? ''), url.searchParams.get('date')),
+      );
+    }
 
     // ------------------------------------------------------------ collection
     if (path === '/v1/pets' && method === 'GET') {

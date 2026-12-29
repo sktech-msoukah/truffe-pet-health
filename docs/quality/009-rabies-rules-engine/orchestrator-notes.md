@@ -1,0 +1,27 @@
+# 009 orchestrator notes
+
+## Owner decisions
+- CD-1 (daily staleness schedule, < USD 0.001/month per env): **ON**, confirmed by the owner on 2026-12-29.
+- CD-2 (job-failure alarm): OFF by default.
+- 2026-12-29: `apply-iam.sh --envs dev` applied by the orchestrator (owner allows dev only); prod stays with the owner.
+
+## Wave 1
+- T003 scaffold done; T004 linked the workspace (`npm install`, lockfile +15 lines), `@types/luxon` 3.7.6 added as a devDependency.
+- T033 (FR-156) gap check: 3 tests added. Follow-ups:
+  - FU9-01: the 005 save-time default (on by default, due on future valid-until) lives in apps/web/src/records/forms/form-model.ts; add a web test (route to the frontend-developer with T027).
+  - FU9-02: non-rabies booster leads differ between 005 ([30,7], shared helper) and 007 (owner account default [7,0]). Outside FR-156; product decision for 011.
+  - FU9-03: 007 uses the constant `RABIES_BOOSTER_LEADS` instead of `defaultBoosterLeadDays`; an invariant test now pins them equal.
+- T007: rules:check.* params assumed (transitionDate, cutoffDate, birthMonth, computedValidFrom, vetValidFrom, previousValidUntil); engine T014 must use them. T027 removes dashboard pet.rabiesUnknown.
+
+## Wave 1 results (T002, T008, T012, T034)
+- T002 data model v1.12: F-05 (runs as a 3-item transaction) and F-06 (publish refuses a run made by another engine version) **accepted by the orchestrator** (stricter, no new error code). `versionId` vs numeric `version` (F-02); catalogue verify overlay write (F-03); never store `draft = NULL` (F-04); ClientRequestToken = digest of the built request (F-07); content loader checks contentSha256 with an SC retry (F-12); 404 when the stored versionId differs from the path (F-20). `ID_SCOPES.rulesStale` removed (F-17) by the orchestrator.
+- Owner item (end of project): staff subs and names stay in global rules items after a staff account is deleted → record of processing line (data-model open point 12).
+- T008 IAM: boundary + `cognito-idp:ListUsersInGroup` (dev and prod JSON). Dev applied by the orchestrator (owner allows dev only). **Prod: owner runs `apply-iam.sh --envs prod` before the first 009 prod deploy.**
+- T035 must add `index/LSI2` to the api-reminders DynamoDB statement (dashboard rabies slots; otherwise always `unknown` on AWS).
+- T012 seed: unpublishable draft, all sources "to verify"; the EU pet-travel and EUR-Lex URLs were written from memory (rules editor checks them); capital-city IANA zones. `package.json` export `./seed/*` points to `./src/seed/*.ts` but the seed is JSON in `seed/` → loader (T016) reads it by path or fixes the export.
+- T026 web data layer done. For T027: add `rabiesKeys.all` invalidation in apps/web/src/api/records.ts write path (~line 142); add back the `useSaveRulesDraft` 409 conflict-cache hook test (dropped). Shared e2e fixtures changed → full Playwright on 4 projects before the PR.
+- Dev IAM applied 2026-12-29: boundary at v7 (ListUsersInGroup).
+- T013 reference cases: 68 (48 rabies, 20 travel), 4 more than the plan. Interpretations encoded by the test-writer (worst-item-wins travel overall, ECH-1 statuses, NB-1 six animals = action_needed, tattoo before cut-off = valid + toVerify, late booster = primary) → for code review and spec compliance to confirm against spec. `zod` declared in rules-engine (lock +16 lines).
+- T015 travel kinds done (20/20 travel cases against a test-only rabies stand-in `travel/test-rabies.ts`). **T016 must:** wire `evaluateRabies` → `RabiesEvaluator` adapter (status, validFrom, validUntil, RULE-ID-1 verdict as `identification`), delete the stand-in, re-run the 20 travel cases, re-export `travel/index.ts` from `src/index.ts` and check `CheckParams`/`RabiesFacts` name clashes. For 010 to confirm: ECH-1 "no treatment recorded" stays `action_needed` even after the window (only recorded-but-missed treatments `fail`); TRV-2 checks passport presence only (model validity is PSP-1). 010 i18n needs the `rules:check.<code>.<reason>` keys the travel kinds emit.
+- T014 rabies engine done: 48/48 rabies cases. Case `ver-2027-01-10-uses-2026.1` changed expired → valid (CL-06 inclusive valid-until; vaccination valid until 2027-02-28, date 2027-01-10). Reviewers confirm.
+- T027 rabies panel/card done (FU9-01 web test added). The vaccination group heading needs a `vaccinationDate` check param from the engine — T038/reviewers check that the engine sends it.

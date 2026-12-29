@@ -1,7 +1,6 @@
-// PROVISIONAL rabies classification (CL-04, FR-063, OQ-3). RULE-RAB-4 reading only: 009 replaces this module
-// (same signature, `provisional: false`). The computed value is never stored.
-
-export const provisional = true as const;
+// Rabies classification of one record (FR-063, spec 009 CL-07, D7): the RULE-RAB-4 reading, moved here from the 005
+// provisional module in `packages/shared` with the same signature. The 005 view reports `provisional: false`.
+// The computed value is never stored.
 
 export interface RabiesVaccinationLike {
   recordId: string;

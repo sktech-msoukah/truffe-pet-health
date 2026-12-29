@@ -192,14 +192,14 @@ describe('RecordFormPage vaccination', () => {
     expect(screen.getByLabelText('30 days before')).toBeChecked();
   });
 
-  it('[US-025] [FR-063] shows the provisional rabies classification only for rabies', async () => {
+  it('[US-025] [FR-063] shows the rabies classification only for rabies, without a provisional hint (009)', async () => {
     const user = userEvent.setup();
     await renderPage();
     expect(screen.queryByLabelText('Rabies classification')).not.toBeInTheDocument();
     await user.click(await screen.findByLabelText('Rabies'));
     const select = screen.getByLabelText('Rabies classification');
     expect(select).toHaveValue('');
-    expect(screen.getByText(/provisional/)).toBeInTheDocument();
+    expect(screen.queryByText(/provisional/)).not.toBeInTheDocument();
   });
 
   it('[US-024] [FR-062] a future date offers a reminder or an appointment and sends nothing', async () => {

@@ -1,0 +1,45 @@
+// Zone-aware time helpers of the travel kinds (Luxon). Elapsed hours are real hours: the DST change of the
+// destination zone never shifts a window [NFR-023].
+import { DateTime } from 'luxon';
+
+const HOUR_MS = 3_600_000;
+
+export function entryDateTime(entryLocal: string, zone: string): DateTime {
+  const dt = DateTime.fromISO(entryLocal, { zone });
+  if (!dt.isValid) throw new Error(`invalid entry time ${entryLocal} in zone ${zone}`);
+  return dt;
+}
+
+export function toInstant(ms: number): string {
+  return DateTime.fromMillis(ms, { zone: 'utc' }).toISO({ suppressMilliseconds: true })!;
+}
+
+export function instantMs(iso: string): number {
+  const dt = DateTime.fromISO(iso, { setZone: true });
+  if (!dt.isValid) throw new Error(`invalid instant ${iso}`);
+  return dt.toMillis();
+}
+
+export function hoursBetween(fromMs: number, toMs: number): number {
+  return Math.round(((toMs - fromMs) / HOUR_MS) * 100) / 100;
+}
+
+export function hoursToMs(hours: number): number {
+  return hours * HOUR_MS;
+}
+
+export function localDate(ms: number, zone: string): string {
+  return DateTime.fromMillis(ms, { zone }).toISODate()!;
+}
+
+/** Whole days from `a` to `b` (both `YYYY-MM-DD`). */
+export function daysBetween(a: string, b: string): number {
+  const x = DateTime.fromISO(a, { zone: 'utc' });
+  const y = DateTime.fromISO(b, { zone: 'utc' });
+  return Math.round(y.diff(x, 'days').days);
+}
+
+/** Last day of a `YYYY-MM` month. */
+export function endOfMonth(month: string): string {
+  return DateTime.fromISO(`${month}-01`, { zone: 'utc' }).endOf('month').toISODate()!;
+}

@@ -1,0 +1,43 @@
+{
+  "caseId": "rab-before-chip",
+  "title": "US-051 chip 2026-03-05 after vaccination 2026-03-01: invalid, RULE-RAB-1",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-03-05"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "invalid",
+    "failedRule": "RULE-RAB-1",
+    "actions": ["discuss_with_vet"],
+    "checks": {
+      "RULE-RAB-1": "fail"
+    },
+    "params": {
+      "RULE-RAB-1": {
+        "identificationDate": "2026-03-05",
+        "vaccinationDate": "2026-03-01"
+      }
+    },
+    "vaccinations": {
+      "rec-1": {
+        "counts": false
+      }
+    }
+  }
+}

@@ -13,7 +13,7 @@ export const FOOTER_LINKS = [
 ] as const;
 
 export function Footer({ feedback }: { feedback?: ReactNode } = {}): ReactElement {
-  const { t } = useTranslation(['legal', 'common']);
+  const { t } = useTranslation(['legal', 'common', 'rules']);
   return (
     <footer className="shell-footer">
       <Disc1Footer label={t('legal:disc1Footer.label')}>{t('legal:disc1')}</Disc1Footer>
@@ -26,6 +26,11 @@ export function Footer({ feedback }: { feedback?: ReactNode } = {}): ReactElemen
               </Link>
             </li>
           ))}
+          <li>
+            <Link to="/rules" className="shell-footer__link">
+              {t('rules:public.title')}
+            </Link>
+          </li>
           {feedback ? <li>{feedback}</li> : null}
         </ul>
       </nav>

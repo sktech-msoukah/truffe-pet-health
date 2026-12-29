@@ -1,0 +1,37 @@
+{
+  "caseId": "rab-tattoo-after-cutoff-invalid",
+  "title": "US-051 tattoo applied 2012-05-01: invalid, identification not accepted (RULE-ID-1)",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2008-05-01",
+    "identification": {
+      "type": "tattoo",
+      "date": "2012-05-01"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "invalid",
+    "failedRule": "RULE-ID-1",
+    "checks": {
+      "RULE-ID-1": "fail"
+    },
+    "params": {
+      "RULE-ID-1": {
+        "identificationDate": "2012-05-01",
+        "cutoffDate": "2011-07-03"
+      }
+    }
+  }
+}

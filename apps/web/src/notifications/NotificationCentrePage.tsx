@@ -28,12 +28,21 @@ function NotificationItem({
   disabled: boolean;
 }): ReactElement {
   const { t } = useTranslation('notifications');
+  const type = normalizeNotificationType(item.type);
+  // rules_stale [US-069] [FR-205]: the title carries the count; the body lists the rules and the version.
+  const isRulesStale = type === 'rules_stale';
   return (
-    <li
-      className={item.read ? 'notif-item' : 'notif-item notif-item--unread'}
-      data-type={normalizeNotificationType(item.type)}
-    >
+    <li className={item.read ? 'notif-item' : 'notif-item notif-item--unread'} data-type={type}>
       <p className="notif-item__text">{text}</p>
+      {isRulesStale ? (
+        <p className="notif-item__body">
+          {t('rulesStale.body', {
+            count: Number(item.params.count ?? 0),
+            rules: String(item.params.rules ?? ''),
+            version: String(item.params.version ?? ''),
+          })}
+        </p>
+      ) : null}
       {notificationKey(item.titleKey) === 'dose.due' ? (
         <Disc5Notice label={t('dose.disc5Label')}>{t('dose.disc5')}</Disc5Notice>
       ) : null}
@@ -44,7 +53,9 @@ function NotificationItem({
         <time dateTime={item.createdAt}>{when}</time>
       </p>
       <div className="notif-item__actions">
-        {item.link ? <Link to={item.link}>{t('open')}</Link> : null}
+        {item.link ? (
+          <Link to={item.link}>{isRulesStale ? t('rulesStale.open') : t('open')}</Link>
+        ) : null}
         {item.read ? null : (
           <Button
             variant="secondary"

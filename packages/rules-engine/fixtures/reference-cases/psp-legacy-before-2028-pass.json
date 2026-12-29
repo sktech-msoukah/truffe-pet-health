@@ -1,0 +1,49 @@
+{
+  "caseId": "psp-legacy-before-2028-pass",
+  "title": "RULE-PSP-1 legacy passport issued before 2026-04-22 accepted for entry before 2028-01-01",
+  "requirements": ["NFR-28", "FR-169"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-11-01",
+            "validUntil": "2027-10-31"
+          }
+        ],
+        "passport": {
+          "model": "legacy-577-2013",
+          "issuedOn": "2025-06-01"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2027-06-10T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "pets": {
+      "p1": {
+        "checks": {
+          "RULE-PSP-1": "pass"
+        }
+      }
+    }
+  }
+}

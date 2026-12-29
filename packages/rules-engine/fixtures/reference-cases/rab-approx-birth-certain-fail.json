@@ -1,0 +1,34 @@
+{
+  "caseId": "rab-approx-birth-certain-fail",
+  "title": "FR-153 approximate birth month with even the earliest day too young fails RULE-RAB-2",
+  "requirements": ["NFR-28", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": {
+      "month": "2026-02",
+      "approximate": true
+    },
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "invalid",
+    "failedRule": "RULE-RAB-2",
+    "checks": {
+      "RULE-RAB-2": "fail"
+    }
+  }
+}

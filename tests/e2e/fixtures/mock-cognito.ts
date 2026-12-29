@@ -13,6 +13,12 @@
 // Out of scope here (not mockable meaningfully): real mailbox delivery, token signature checks.
 import AxeBuilder from '@axe-core/playwright';
 import type { AxeResults } from 'axe-core';
+import {
+  DEFAULT_PUBLIC_RULES,
+  PUBLIC_RULES_PATH,
+  RABIES_STATUS_PATH,
+  defaultRabiesStatus,
+} from './rules-api.ts';
 import { test as base, expect, type Page, type Route } from '@playwright/test';
 
 export { expect };
@@ -491,6 +497,17 @@ export class MockBackend {
         status: 'open',
         createdAt: new Date().toISOString(),
       });
+    }
+
+    // 009: default rabies status (`unknown` / `rules_unavailable`, also in pets-api.ts) and public rules
+    // (`not_published`, anonymous), so every older spec keeps its texts. The admin rules routes stay 404 (account-api.ts).
+    if (method === 'GET' && path === PUBLIC_RULES_PATH) return json(200, DEFAULT_PUBLIC_RULES);
+    const rabiesRoute = RABIES_STATUS_PATH.exec(path);
+    if (method === 'GET' && rabiesRoute) {
+      return json(
+        200,
+        defaultRabiesStatus(decodeURIComponent(rabiesRoute[1] ?? ''), url.searchParams.get('date')),
+      );
     }
 
     if (method === 'POST' && path === '/v1/auth/sign-up') {

@@ -1,0 +1,45 @@
+{
+  "caseId": "rab-too-young",
+  "title": "US-051 born 2026-01-01, vaccinated 2026-03-01: invalid, under 12 weeks (RULE-RAB-2)",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2026-01-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "invalid",
+    "failedRule": "RULE-RAB-2",
+    "actions": ["discuss_with_vet"],
+    "checks": {
+      "RULE-RAB-2": "fail"
+    },
+    "params": {
+      "RULE-RAB-2": {
+        "vaccinationDate": "2026-03-01",
+        "ageDays": 59,
+        "ageWeeks": 8,
+        "minAgeDays": 84
+      }
+    },
+    "vaccinations": {
+      "rec-1": {
+        "counts": false
+      }
+    }
+  }
+}

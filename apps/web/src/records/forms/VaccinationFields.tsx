@@ -1,5 +1,5 @@
 // Vaccination fields [US-024] [US-025] [FR-062] [FR-063] [FR-064] (CL-03, CL-04): species valence list, validity,
-// rabies classification (provisional; empty lets Truffe compute it) and the booster proposal.
+// rabies classification (empty lets Truffe compute it) and the booster proposal.
 import { valencesForSpecies } from '@truffe-pet-health/shared/records/valences';
 import { type Species } from '@truffe-pet-health/shared/pets/species';
 import { type ReactElement } from 'react';
@@ -122,7 +122,6 @@ export function VaccinationFields(props: VaccinationFieldsProps): ReactElement {
         <Select
           id={fieldId('rabiesClassification')}
           label={t('records:rabies.label')}
-          hint={t('records:rabies.provisional')}
           value={values.rabiesClassification}
           error={errors.rabiesClassification}
           onChange={(e) => {

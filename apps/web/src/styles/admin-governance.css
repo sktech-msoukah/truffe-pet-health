@@ -69,3 +69,36 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Rules draft editor and run results (009 T030, T031): classes only; two columns from 48 em, one at 320 px. */
+.admin-rules__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@media (min-width: 48em) {
+  .admin-rules__pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.admin-rules__rule,
+.admin-rules__item,
+.admin-rules__case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.admin-rules__cases {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-rules__case code {
+  overflow-wrap: anywhere;
+}

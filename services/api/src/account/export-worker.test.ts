@@ -369,6 +369,35 @@ describe('export worker', () => {
     expect(data.files).toMatchObject([{ entityType: 'Pet', id: PET }]);
   });
 
+  it('[FR-205] [NFR-019] 009: RULES# global items are never queried or exported; a rules_stale notification of the user is exported as a Notification', async () => {
+    wire();
+    const rulesStale = {
+      PK: `USER#${SUB}`,
+      SK: 'NOTIF#01JFA2B3C4D5E6F7G8H9J0K1R1',
+      entityType: 'Notification',
+      type: 'rules_stale',
+      expiresAt: 1800000000,
+      version: 1,
+    };
+    ddb
+      .on(QueryCommand)
+      .callsFake((input: { ExpressionAttributeValues: Record<string, string> }) => {
+        const pk = input.ExpressionAttributeValues[':pk']!;
+        return pk === `USER#${SUB}` ? { Items: [profile, rulesStale] } : { Items: [] };
+      });
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+    const queried = ddb.commandCalls(QueryCommand).map((call) => {
+      const values = call.args[0].input.ExpressionAttributeValues as Record<string, string>;
+      return values[':pk'];
+    });
+    expect(queried.some((pk) => pk?.startsWith('RULES#'))).toBe(false);
+    const raw = c.entries.get('data.json')!.toString();
+    expect(raw).not.toMatch(/RULES#|RulesCatalog|RulesVersion|RulesVerification|ReferenceCaseRun/);
+    const data = ExportArchiveSchema.parse(JSON.parse(raw));
+    expect(data.entities.Notification).toEqual([{ type: 'rules_stale' }]);
+  });
+
   it('[FR-024] [FR-099] [NFR-020] 004: exports series, occurrences, notifications and the calendar filter; never notification entries or sent markers', async () => {
     wire();
     const series = {

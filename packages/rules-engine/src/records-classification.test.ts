@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { classifyRabies, provisional } from './rabies-classification';
+import { classifyRabies } from './records-classification.ts';
 
 const r = (recordId: string, date: string, validUntil?: string) => ({ recordId, date, validUntil });
 
 describe('classifyRabies', () => {
-  it('[FR-063] is provisional until 009', () => expect(provisional).toBe(true));
   it('[FR-063] injection within the previous validity is a booster', () => {
     expect(classifyRabies([r('a', '2025-03-01', '2026-03-01')], r('b', '2026-02-20'))).toBe(
       'booster',

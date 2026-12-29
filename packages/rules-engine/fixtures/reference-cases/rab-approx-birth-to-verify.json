@@ -1,0 +1,43 @@
+{
+  "caseId": "rab-approx-birth-to-verify",
+  "title": "US-051 approximate birth month October 2025: age check is to verify",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": {
+      "month": "2025-10",
+      "approximate": true
+    },
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "validUntil": "2027-02-28",
+    "daysLeft": 92,
+    "toVerify": ["RULE-RAB-2"],
+    "checks": {
+      "RULE-RAB-2": "to_verify"
+    },
+    "params": {
+      "RULE-RAB-2": {
+        "birthMonth": "2025-10",
+        "vaccinationDate": "2026-03-01",
+        "minAgeDays": 84
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "caseId": "rab-dose1-without-dose2",
+  "title": "OQ-6 dose 1 without dose 2: unknown, second dose missing; classification set by you",
+  "requirements": ["FR-153", "OQ-6", "FR-063"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-02-20",
+        "validUntil": "2027-02-19",
+        "rabiesClassification": "primary_dose_1"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["primary_dose_2"],
+    "vaccinations": {
+      "rec-1": {
+        "classification": {
+          "value": "primary",
+          "source": "user"
+        }
+      }
+    }
+  }
+}

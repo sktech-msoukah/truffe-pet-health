@@ -1,0 +1,29 @@
+{
+  "caseId": "ver-none-published-rules-unavailable",
+  "title": "US-051 no rules version published: unknown, rules being verified, no validity computed",
+  "requirements": ["US-051", "FR-152", "FR-169", "CL-8"],
+  "kind": "rabies",
+  "catalog": "none",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["rules_unavailable"]
+  }
+}

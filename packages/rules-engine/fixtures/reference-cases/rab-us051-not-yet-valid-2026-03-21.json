@@ -1,0 +1,41 @@
+{
+  "caseId": "rab-us051-not-yet-valid-2026-03-21",
+  "title": "US-051 primary 2026-03-01: on 2026-03-21 not yet valid, valid from 22/03/2026",
+  "requirements": ["US-051", "FR-152", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-03-21"
+  },
+  "expected": {
+    "status": "not_yet_valid",
+    "validFrom": "2026-03-22",
+    "computedValidFrom": "2026-03-22",
+    "vaccinationId": "rec-1",
+    "checks": {
+      "RULE-ID-1": "pass",
+      "RULE-RAB-1": "pass",
+      "RULE-RAB-2": "pass"
+    },
+    "params": {
+      "RULE-RAB-3": {
+        "waitingDays": 21,
+        "computedValidFrom": "2026-03-22"
+      }
+    }
+  }
+}

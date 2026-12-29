@@ -36,6 +36,7 @@ import { LatestRecords } from './components/LatestRecords.tsx';
 import { OfflineNote } from './components/OfflineNote.tsx';
 import { PetDocuments } from './components/PetDocuments.tsx';
 import { PrimaryVetCard } from './components/PrimaryVetCard.tsx';
+import { RabiesPanel } from '../rules/RabiesPanel.tsx';
 import { VaccinationStatus } from './components/VaccinationStatus.tsx';
 import '../styles/pets.css';
 
@@ -612,6 +613,7 @@ function ProfileBody({
       <IdentificationSection detail={detail} t={t} format={format} />
       <PassportSection detail={detail} t={t} format={format} />
       <VaccinationStatus petId={pet.petId} />
+      <RabiesPanel petId={pet.petId} />
       <ActiveCourses petId={pet.petId} />
       <LatestRecords petId={pet.petId} readOnly={derived.readOnly} />
       <PetDocuments petId={pet.petId} petName={name} />

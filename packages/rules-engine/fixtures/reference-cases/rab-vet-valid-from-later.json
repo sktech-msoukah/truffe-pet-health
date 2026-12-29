@@ -1,0 +1,38 @@
+{
+  "caseId": "rab-vet-valid-from-later",
+  "title": "US-051 vet wrote valid from 2026-03-25, computed 2026-03-22: both shown, 25/03/2026 used",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28",
+        "validFrom": "2026-03-25"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-03-23"
+  },
+  "expected": {
+    "status": "not_yet_valid",
+    "validFrom": "2026-03-25",
+    "computedValidFrom": "2026-03-22",
+    "vetValidFrom": "2026-03-25",
+    "params": {
+      "RULE-RAB-3": {
+        "computedValidFrom": "2026-03-22",
+        "vetValidFrom": "2026-03-25",
+        "validFrom": "2026-03-25"
+      }
+    }
+  }
+}

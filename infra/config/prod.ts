@@ -1,6 +1,14 @@
 // prod environment (plan "Configuration" table, data-model §13). [PFR-002] [PFR-004] [NFR-031]
 import { RemovalPolicy } from 'aws-cdk-lib';
-import { AI_ALLOWED_MODELS, AI_EEA_REGIONS } from './shared.ts';
+import {
+  AI_ALLOWED_MODELS,
+  AI_EEA_REGIONS,
+  PUBLIC_RULES_THROTTLE,
+  RULES_CATALOG_CACHE_MS,
+  RULES_PACK_ID,
+  RULES_STALENESS_CRON,
+  RULES_STALENESS_TIME_ZONE,
+} from './shared.ts';
 import type { EnvConfig } from './types.ts';
 
 const MAIN_MAX = { maxRead: 2000, maxWrite: 1000 } as const;
@@ -50,6 +58,16 @@ export const prodConfig: EnvConfig = {
     spendCapDefaultMicroUsd: 10_000_000,
     spendCapMaxMicroUsd: 20_000_000,
   },
+  rules: {
+    packId: RULES_PACK_ID,
+    stalenessSchedule: {
+      enabled: true,
+      cron: RULES_STALENESS_CRON,
+      timeZone: RULES_STALENESS_TIME_ZONE,
+    },
+    catalogCacheMs: RULES_CATALOG_CACHE_MS,
+  },
+  api: { publicRulesThrottle: PUBLIC_RULES_THROTTLE },
   imports: {
     // No extractor-mode parameter in prod: the extractor is forced to amazon-bedrock (D17).
     monthlyImportQuota: 20,

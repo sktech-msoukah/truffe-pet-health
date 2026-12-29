@@ -1,0 +1,26 @@
+{
+  "caseId": "rab-no-identification",
+  "title": "CL-05 no identification: unknown, add the identification",
+  "requirements": ["US-051", "FR-152", "CL-5"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": null,
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["identification"],
+    "actions": ["add_identification"]
+  }
+}

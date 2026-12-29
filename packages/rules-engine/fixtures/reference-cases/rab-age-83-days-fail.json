@@ -1,0 +1,36 @@
+{
+  "caseId": "rab-age-83-days-fail",
+  "title": "NFR-028 vaccinated at 83 days of age fails RULE-RAB-2",
+  "requirements": ["NFR-28", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2026-01-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-25",
+        "validUntil": "2027-03-24"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "invalid",
+    "failedRule": "RULE-RAB-2",
+    "params": {
+      "RULE-RAB-2": {
+        "vaccinationDate": "2026-03-25",
+        "ageDays": 83,
+        "ageWeeks": 11,
+        "minAgeDays": 84
+      }
+    }
+  }
+}

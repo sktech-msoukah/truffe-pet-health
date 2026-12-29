@@ -57,5 +57,10 @@
     "ready": "Votre import est prêt à vérifier ({fileCount, plural, one {# fichier} other {# fichiers}})",
     "partiallyCompleted": "Votre import est partiellement prêt : certains des {fileCount, plural, one {# fichier} other {# fichiers}} n’ont pas pu être lus",
     "failed": "Votre import a échoué ({fileCount, plural, one {# fichier} other {# fichiers}}). Rien n’a été enregistré"
+  },
+  "rulesStale": {
+    "title": "{count, plural, one {# règle à revérifier} other {# règles à revérifier}}",
+    "body": "{count, plural, one {Cette règle n’a pas été vérifiée depuis 6 mois ou plus} other {Ces règles n’ont pas été vérifiées depuis 6 mois ou plus}} (version {version}) : {rules}",
+    "open": "Ouvrir les règles"
   }
 }

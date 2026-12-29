@@ -297,3 +297,20 @@ button.shell-nav__link {
   vertical-align: top;
   overflow-wrap: normal;
 }
+
+.rules-page {
+  overflow-wrap: anywhere;
+}
+
+.rules-page__section,
+.rules-page__rule {
+  min-width: 0;
+  margin-block: var(--space-4);
+}
+
+.rules-page__version,
+.rules-page__verified,
+.rules-page__external {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}

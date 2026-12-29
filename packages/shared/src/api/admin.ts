@@ -19,6 +19,8 @@ export const StaffReasonSchema = z
 export const AdminCapabilitiesSchema = z.strictObject({
   aiConfig: z.boolean().optional(),
   feedbackInbox: z.boolean().optional(),
+  /** 009: rules editor and admin open the rules catalogue. */
+  rulesCatalog: z.boolean().optional(),
 });
 
 export const AdminMeSchema = z.strictObject({

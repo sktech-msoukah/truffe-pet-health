@@ -156,3 +156,17 @@ describe('[FR-196] [FR-212] 008 AdminMe capabilities', () => {
     ).toBe(false);
   });
 });
+
+describe('[FR-200] 009 AdminMe capabilities.rulesCatalog', () => {
+  it('[FR-200] rulesCatalog is an optional boolean; older payloads still parse', () => {
+    expect(
+      AdminMeSchema.safeParse({ roles: ['admin'], capabilities: { rulesCatalog: true } }).success,
+    ).toBe(true);
+    expect(
+      AdminMeSchema.safeParse({ roles: ['admin'], capabilities: { aiConfig: true } }).success,
+    ).toBe(true);
+    expect(
+      AdminMeSchema.safeParse({ roles: ['admin'], capabilities: { rulesCatalog: 'x' } }).success,
+    ).toBe(false);
+  });
+});

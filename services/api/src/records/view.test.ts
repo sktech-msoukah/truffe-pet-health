@@ -147,11 +147,11 @@ describe('toRecordView (CL-02, CL-13)', () => {
   });
 });
 
-describe('rabies classification (CL-04, provisional)', () => {
+describe('rabies classification (CL-04, 009 engine)', () => {
   const rabies = (over: Record<string, unknown> = {}) =>
     item('vaccination', '2026-03-01', { valences: ['rabies'], isRabies: true, ...over });
 
-  it('[FR-063] the owner value is returned as set by the user, still provisional', () => {
+  it('[FR-063] the owner value is returned as set by the user, no longer provisional', () => {
     const view = toRecordView(rabies({ rabiesClassification: 'primary_dose_1' }), {
       today: TODAY,
       linkedReminders: [],
@@ -159,7 +159,7 @@ describe('rabies classification (CL-04, provisional)', () => {
     expect(view.rabiesClassification).toEqual({
       value: 'primary_dose_1',
       source: 'user',
-      provisional: true,
+      provisional: false,
     });
   });
 
@@ -168,7 +168,7 @@ describe('rabies classification (CL-04, provisional)', () => {
     expect(none.rabiesClassification).toEqual({
       value: 'primary',
       source: 'computed',
-      provisional: true,
+      provisional: false,
     });
     const booster = toRecordView(rabies(), {
       today: TODAY,

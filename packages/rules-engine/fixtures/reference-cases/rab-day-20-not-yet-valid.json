@@ -1,0 +1,28 @@
+{
+  "caseId": "rab-day-20-not-yet-valid",
+  "title": "NFR-028 day 20 after the vaccination is not yet valid",
+  "requirements": ["NFR-28", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-06-10",
+        "validUntil": "2027-06-09"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-06-30"
+  },
+  "expected": {
+    "status": "not_yet_valid",
+    "validFrom": "2026-07-01"
+  }
+}

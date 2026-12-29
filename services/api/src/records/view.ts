@@ -7,7 +7,7 @@ import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
 import type { HealthRecordCategory } from '@truffe-pet-health/shared/model/keys';
 import type { CourseStatus, RecordView } from '@truffe-pet-health/shared/api/records';
 import { echinococcusCountsForTravel } from '@truffe-pet-health/shared/records/echinococcus';
-import { classifyRabies } from '@truffe-pet-health/shared/records/rabies-classification';
+import { classifyRabies } from '@truffe-pet-health/rules-engine';
 import {
   recordSubtitle,
   recordTitle,
@@ -107,14 +107,14 @@ function rabiesViewOf(
   if (item.category !== 'vaccination' || item.isRabies !== true) return undefined;
   const owner = str(item.rabiesClassification);
   if (owner !== undefined) {
-    return { value: owner as 'booster', source: 'user', provisional: true };
+    return { value: owner as 'booster', source: 'user', provisional: false };
   }
   const value = classifyRabies(history ?? [], {
     recordId: String(item.recordId),
     date: String(item.date),
     validUntil: str(item.validUntil),
   });
-  return { value, source: 'computed', provisional: true };
+  return { value, source: 'computed', provisional: false };
 }
 
 /** Pure mapping of a stored record to its view (`RecordView`, strict about what leaves the service). */
