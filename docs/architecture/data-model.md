@@ -146,6 +146,8 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. **Deter
 
 ### 4.4 Global, staff-managed and lookup partitions
 
+> **Pending amendment (2026-12-29, spec 009, `specs/009-rabies-rules-engine/data-model.md` §1; v1.12 written by 009 T002).** New `RulesCatalog` read model `RULES#<packId>/CATALOG` (published versions, open draft, used ids, verification overlay); `RulesVersion` without `LSI1SK` (`lsi1.rulesEffective` deprecated) and `status` ∈ `draft`/`published` only (superseded is derived); `RulesVerificationState` and `ReferenceCase` items never written (overlay in the catalogue; bundled case fixtures); `ReferenceCaseRun` with `resultsGz`; `Pet.rabiesSnapshot` never written. No table, index, capacity, stream or TTL change.
+
 | Entity | PK | SK | Other keys | TTL | keys.ts |
 |---|---|---|---|---|---|
 | RulesVersion | `RULES#<packId>` | `VER#<yyyy.nnnn>` | LSI1 (published/superseded only) `PUB#<effectiveFrom>#<publishedAt>` | | `keys.rulesVersion`, `lsi1.rulesEffective` |
@@ -1111,7 +1113,7 @@ Use the classic CDK `aws-dynamodb.Table` construct in both envs (000 plan D9, AD
 |---|---|---|
 | 1 | ~~Audit entries keep the `sub` of deleted users for 1 year: confirm the legitimate-interest wording in the record of processing~~ **Closed (002, v1.4)**: stated in the Privacy Policy (spec CL-12); final legal wording tracked as OQ-6 | 002 |
 | 2 | ~~Whether the email-sender caches the email on `PROFILE` (then sync on FR-018 email change) or calls `AdminGetUser` per message~~ **Closed (004, v1.6, plan D14)**: `AdminGetUser` once per user group at send time (≤ 1,000 calls at the month-12 peak, within Cognito's `UserRead` quota); no email copy in the table | 004 |
-| 3 | `Pet.rabiesSnapshot` denormalisation for the dashboard (recommended) or per-pet LSI2 queries on read | 009 |
+| 3 | `Pet.rabiesSnapshot` denormalisation for the dashboard (recommended) or per-pet LSI2 queries on read. **Decided (spec 009 plan D2, to be written into v1.12 by 009 T002)**: no snapshot; the status is computed on read (per-pet LSI2 query + `IDENT` read, ≤ 20 pets on the dashboard) | 009 |
 | 4 | Travel plan horizon cap (`TRIP_HORIZON_MONTHS = 24`), enforced by validation | 010 |
 | 5 | ~~Dev capacity: fixed provisioned or capped auto scaling~~ **Closed (000, v1.1)**: fixed provisioned, no auto scaling, 0 auto-scaling alarms (ADR-0002 orchestrator note, 000 plan D9) | 000 |
 | 6 | ~~Legal baseline (001 → 002): accounts created by 001 record Terms and Privacy **sequence 1** (D11); 002 must publish its first versions as seq 1~~ **Closed (002, v1.4, ADR-0018)**: `terms` seq 1 and `privacy` seq 1 are the first entries of the repository manifest (FR and EN share the seq); the final wording is a later seq (011) | 002 |

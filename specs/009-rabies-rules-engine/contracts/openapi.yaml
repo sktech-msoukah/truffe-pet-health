@@ -1,0 +1,943 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 009 rabies validity and versioned rules engine
+  version: 0.9.0
+  description: |
+    Slice 009 (F-030 FR-152 to FR-157, F-032 FR-168 to FR-170, F-043 FR-200 to FR-205).
+    Conventions of 000 to 008 apply:
+    - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance,
+      account status), except `GET /v1/public/rules` (no authorizer, route throttle rate 5 / burst 10).
+    - `/v1/admin/*` routes also run the 002 staff guard: a caller without the route's role, or without TOTP MFA,
+      gets 404 `NOT_FOUND` (never 403). Roles per operation are listed in `x-staff-roles`.
+    - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]` with `path`
+      and `code` (refine `params.code` or the Zod issue code).
+    - Updates need `If-Match: "v<version>"` (missing or malformed: 400 with the issue on `header.If-Match`;
+      stale: 409 `VERSION_CONFLICT` with `details.current`). Creates that are not naturally idempotent need
+      `Idempotency-Key`.
+    - Local dates are `YYYY-MM-DD`; instants are ISO 8601 UTC. Rules version ids are `^[0-9]{4}\.[0-9]{1,4}$`.
+    - No new error code. New `details.reason` values and validation issue codes are listed in `ApiError`.
+    Zod mirror: `packages/shared/src/api/rules.ts` and `packages/shared/src/rules/version.ts`; additive changes in
+    `packages/shared/src/api/{records,dashboard,admin,notifications,errors}.ts`.
+    Changes to earlier operations (no new path):
+    - `GET /v1/dashboard` (005): `pets[].rabies` is a `RabiesSlot` (status widened from `unknown` to the 5 values,
+      new optional fields).
+    - `GET /v1/pets/{petId}/health-status` (005): `rabies` is a `RabiesSlot` for today.
+    - Record views (005): `rabiesClassification.provisional` is now `false`.
+    - `GET /v1/admin/me` (002): `capabilities.rulesCatalog` (optional boolean).
+    - `GET /v1/notifications` (004): type `rules_stale`; `link` pattern `^/(app|admin)/`.
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: rabies
+  - name: public-rules
+  - name: admin-rules
+paths:
+  /pets/{petId}/rabies-status:
+    get:
+      tags: [rabies]
+      operationId: getRabiesStatus
+      summary: Rabies validity status of a pet for a date (FR-152 to FR-155, FR-169, FR-170; CL-05 to CL-10). Lambda api-records.
+      description: |
+        Computed on read from the owner's confirmed data and the rules version selected for `date` (never stored).
+        Another user's pet, or a pet being deleted, answers 404. `Cache-Control: no-store`.
+      parameters:
+        - $ref: '#/components/parameters/PetId'
+        - name: date
+          in: query
+          required: false
+          description: Evaluation date; default today in the owner's time zone. From 2000-01-01 to today + 5 years (else 400 `out_of_range`).
+          schema: { $ref: '#/components/schemas/LocalDate' }
+      responses:
+        '200':
+          description: The status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RabiesStatus' }
+              examples:
+                valid:
+                  value:
+                    petId: 01P99999999999999999999999
+                    date: '2026-11-28'
+                    status: valid
+                    validFrom: '2026-03-22'
+                    validUntil: '2027-02-28'
+                    daysLeft: 92
+                    computedValidFrom: '2026-03-22'
+                    missing: []
+                    actions: []
+                    toVerify: []
+                    vaccinationId: 01R00000000000000000000001
+                    classification: { value: primary, source: computed }
+                    checks:
+                      - { ruleCode: RULE-ID-1, status: pass, explanationKey: rules:check.RULE-ID-1.pass_microchip, params: { identificationDate: '2026-01-10' } }
+                      - { ruleCode: RULE-RAB-1, status: pass, explanationKey: rules:check.RULE-RAB-1.pass, params: { identificationDate: '2026-01-10', vaccinationDate: '2026-03-01' }, vaccinationId: 01R00000000000000000000001 }
+                      - { ruleCode: RULE-RAB-2, status: pass, explanationKey: rules:check.RULE-RAB-2.pass, params: { ageWeeks: 21, ageDays: 151, minAgeDays: 84 }, vaccinationId: 01R00000000000000000000001 }
+                      - { ruleCode: RULE-RAB-3, status: pass, explanationKey: rules:check.RULE-RAB-3.pass, params: { waitingDays: 21, validFrom: '2026-03-22' }, vaccinationId: 01R00000000000000000000001 }
+                      - { ruleCode: RULE-RAB-5, status: pass, explanationKey: rules:check.RULE-RAB-5.pass, params: { validUntil: '2027-02-28' }, vaccinationId: 01R00000000000000000000001 }
+                    rules:
+                      packId: eu-internal
+                      version: '2026.1'
+                      selection: effective
+                      effectiveFrom: '2026-04-22'
+                      lastVerifiedOn: '2026-12-10'
+                      stale: false
+                      legalBasis:
+                        - { ruleCode: RULE-RAB-3, citations: ['Del. Reg. (EU) 2026/133'], links: [{ label: 'EUR-Lex', url: 'https://eur-lex.europa.eu/' }] }
+                    computedAt: '2026-11-28T08:00:00.000Z'
+                rulesNotPublished:
+                  value:
+                    petId: 01P99999999999999999999999
+                    date: '2026-11-28'
+                    status: unknown
+                    missing: [rules_unavailable]
+                    actions: []
+                    toVerify: []
+                    checks: []
+                    rules: null
+                    computedAt: '2026-11-28T08:00:00.000Z'
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /public/rules:
+    get:
+      tags: [public-rules]
+      operationId: getPublicRules
+      summary: Public "Rules and sources" (FR-168, FR-170; CL-15). Lambda api-rules. No authorizer.
+      security: []
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          schema: { type: string, enum: [fr, en], default: fr }
+      responses:
+        '200':
+          description: '`Cache-Control: public, max-age=300`. Drafts are never returned. Editor names never appear.'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/PublicRules'
+                  - $ref: '#/components/schemas/PublicRulesNotPublished'
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/rules:
+    get:
+      tags: [admin-rules]
+      operationId: getRulesOverview
+      summary: Rules administration overview (FR-202, FR-205; CL-16). Lambda api-rules.
+      x-staff-roles: [rules-editor, admin]
+      responses:
+        '200':
+          description: Overview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RulesOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/rules/versions/{version}:
+    get:
+      tags: [admin-rules]
+      operationId: getRulesVersion
+      summary: One version, draft or published, with its content and verification state (FR-202, FR-203; CL-16). Lambda api-rules.
+      x-staff-roles: [rules-editor, admin]
+      parameters:
+        - $ref: '#/components/parameters/RulesVersionId'
+      responses:
+        '200':
+          description: '`ETag: "v<version>"` on a draft.'
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RulesVersionView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/rules/versions/{version}/verifications:
+    post:
+      tags: [admin-rules]
+      operationId: markRulesVerified
+      summary: Mark rules of the version in force as re-verified, without new content (FR-203; CL-22). Lambda api-rules.
+      x-staff-roles: [rules-editor, admin]
+      parameters:
+        - $ref: '#/components/parameters/RulesVersionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerificationRequest' }
+            examples:
+              one:
+                value: { ruleCodes: [RULE-RAB-3], source: 'EUR-Lex 2026/133' }
+      responses:
+        '200':
+          description: Verified (also the replay with the same key and body).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RulesVersionView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/rules/drafts:
+    post:
+      tags: [admin-rules]
+      operationId: createRulesDraft
+      summary: Create the draft from the version in force, a given published version, or the bundled seed (FR-200; CL-17). Lambda api-rules.
+      x-staff-roles: [rules-editor, admin]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RulesVersionView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/rules/drafts/{version}:
+    put:
+      tags: [admin-rules]
+      operationId: updateRulesDraft
+      summary: Replace the draft content (FR-200, FR-202; CL-18). Lambda api-rules.
+      x-staff-roles: [rules-editor, admin]
+      parameters:
+        - $ref: '#/components/parameters/RulesVersionId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftUpdate' }
+      responses:
+        '200':
+          description: 'Saved (the latest run is cleared, so cases must run again before publication).'
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RulesVersionView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      tags: [admin-rules]
+      operationId: discardRulesDraft
+      summary: Discard the draft (its id is never reused) (FR-200; CL-17). Lambda api-rules.
+      x-staff-roles: [rules-editor, admin]
+      parameters:
+        - $ref: '#/components/parameters/RulesVersionId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204': { description: Discarded. }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/rules/drafts/{version}/runs:
+    post:
+      tags: [admin-rules]
+      operationId: runReferenceCases
+      summary: Run the reference cases on the draft and compare with the version in force (FR-201; CL-20). Lambda api-rules.
+      x-staff-roles: [rules-editor, admin]
+      parameters:
+        - $ref: '#/components/parameters/RulesVersionId'
+      responses:
+        '201':
+          description: Run stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /admin/rules/drafts/{version}/publish:
+    post:
+      tags: [admin-rules]
+      operationId: publishRulesDraft
+      summary: Publish the draft (immutable afterwards) (FR-201, FR-202, FR-204; CL-21). Lambda api-rules.
+      description: |
+        Gates (each refuses with nothing written): `runId` is the draft's latest run on its current content
+        (else 409 `run_required`); `engineMajor` and the rule kinds are supported (else 409 `engine_incompatible`);
+        every rule has `lastVerified` (else 400 `not_verified` per rule); `failed > 0` requires `justification`
+        (else 400 `justification_required`). One transaction writes the version, the catalogue and the audit entry.
+      x-staff-roles: [rules-editor, admin]
+      parameters:
+        - $ref: '#/components/parameters/RulesVersionId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublishRequest' }
+      responses:
+        '200':
+          description: Published.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RulesVersionView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '`"v<version>"`'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    RulesVersionId:
+      name: version
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/RulesVersionId' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token (gateway or handler).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` with `details.issues[]` (codes in `ValidationIssue`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: |
+        `NOT_FOUND`: another user's pet, unknown route for the caller's role (staff guard), unknown rules version.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: |
+        `VERSION_CONFLICT` (`details.current` holds the current RulesVersionView), or `RESOURCE_READ_ONLY` with
+        `details.reason` ∈ `draft_exists` (`details.version` names it), `draft_not_found`, `version_published`,
+        `run_required`, `engine_incompatible`, `not_in_force`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    PayloadTooLarge:
+      description: '`PAYLOAD_TOO_LARGE`: content above 300 KB compressed.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED` (scopes `rules-admin-write-sub` 60/hour, `rules-run-sub` 30/hour) or the gateway route throttle on the public route.'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    TermsAcceptanceRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED` or `FORBIDDEN` (account not active).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE` after bounded retries (transaction conflict, throttle, audit write failure, rules content invalid on an admin read).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    Instant:
+      type: string
+      format: date-time
+    RulesVersionId:
+      type: string
+      pattern: '^[0-9]{4}\.[0-9]{1,4}$'
+      examples: ['2026.1']
+    RuleCode:
+      type: string
+      enum: [RULE-ID-1, RULE-RAB-1, RULE-RAB-2, RULE-RAB-3, RULE-RAB-4, RULE-RAB-5, RULE-TRV-1, RULE-TRV-2, RULE-PSP-1, RULE-ECH-1, RULE-NB-1, RULE-YNG-1]
+    CountryOrTerritory:
+      type: string
+      description: ISO 3166-1 alpha-2 code from `COUNTRY_CODES`, or `GB-NIR` (Northern Ireland).
+      pattern: '^([A-Z]{2}|GB-NIR)$'
+    Localised:
+      type: object
+      additionalProperties: false
+      required: [fr, en]
+      properties:
+        fr: { type: string, minLength: 1, maxLength: 2000 }
+        en: { type: string, minLength: 1, maxLength: 2000 }
+    Link:
+      type: object
+      additionalProperties: false
+      required: [label, url]
+      properties:
+        label: { $ref: '#/components/schemas/Localised' }
+        url: { type: string, format: uri, pattern: '^https://', maxLength: 500 }
+    LastVerified:
+      type: object
+      additionalProperties: false
+      required: [date, source]
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        source: { type: string, minLength: 3, maxLength: 200 }
+        by: { type: string, description: 'Set by the server (staff sub); ignored on input.' }
+        byName: { type: string, description: 'Set by the server; back office only.' }
+    RuleParams:
+      type: object
+      description: |
+        Parameters per rule code (CL-02, bounds CL-18). RULE-ID-1 `tattooCutoffDate`, `transponderTransitionDate`;
+        RULE-RAB-2 `minAgeDays` (0-365); RULE-RAB-3 `waitingDays` (0-90); RULE-TRV-1 `species[]`; RULE-PSP-1
+        `transitionDate`, `legacyAcceptedUntil` (transitionDate < legacyAcceptedUntil); RULE-ECH-1 `territories[]`,
+        `minHours` (0-240), `maxHours` (minHours-240), `species[]`; RULE-NB-1 `maxAnimals` (1-20); others `{}`.
+      additionalProperties:
+        oneOf:
+          - type: integer
+          - $ref: '#/components/schemas/LocalDate'
+          - type: array
+            items: { type: string }
+    RuleContent:
+      type: object
+      additionalProperties: false
+      required: [params, title, text, legalBasis, links]
+      properties:
+        params: { $ref: '#/components/schemas/RuleParams' }
+        title: { $ref: '#/components/schemas/Localised' }
+        text: { $ref: '#/components/schemas/Localised' }
+        legalBasis:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [citation]
+            properties:
+              citation: { $ref: '#/components/schemas/Localised' }
+              celex: { type: string, pattern: '^[0-9A-Z()]{6,20}$' }
+        links: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/Link' } }
+        lastVerified: { $ref: '#/components/schemas/LastVerified' }
+    NationalNote:
+      type: object
+      additionalProperties: false
+      required: [noteId, destination, text, legalBasis]
+      properties:
+        noteId: { type: string, pattern: '^[a-z0-9-]{3,40}$' }
+        destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+        text: { $ref: '#/components/schemas/Localised' }
+        legalBasis: { $ref: '#/components/schemas/Localised' }
+        link: { $ref: '#/components/schemas/Link' }
+    RulesVersionContent:
+      type: object
+      additionalProperties: false
+      description: The editable rules version document (CL-02). `rules` must hold exactly the engine's rule codes.
+      required: [schemaVersion, packId, engineMajor, effectiveFrom, coverage, countryZones, rules, nationalNotes]
+      properties:
+        schemaVersion: { type: integer, enum: [1] }
+        packId: { type: string, enum: [eu-internal] }
+        engineMajor: { type: integer, minimum: 1 }
+        effectiveFrom: { $ref: '#/components/schemas/LocalDate' }
+        coverage:
+          type: object
+          additionalProperties: false
+          required: [origins, destinations, notCoveredLink]
+          properties:
+            origins: { type: array, minItems: 1, items: { $ref: '#/components/schemas/CountryOrTerritory' } }
+            destinations: { type: array, minItems: 1, items: { $ref: '#/components/schemas/CountryOrTerritory' } }
+            notCoveredLink: { $ref: '#/components/schemas/Link' }
+        countryZones:
+          type: object
+          description: IANA time zone per covered destination (for 010 hour windows).
+          additionalProperties: { type: string, maxLength: 64 }
+        rules:
+          type: object
+          propertyNames: { $ref: '#/components/schemas/RuleCode' }
+          additionalProperties: { $ref: '#/components/schemas/RuleContent' }
+        nationalNotes: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/NationalNote' } }
+    RabiesStatusValue:
+      type: string
+      enum: [valid, not_yet_valid, expired, invalid, unknown]
+    RabiesMissing:
+      type: string
+      enum: [rules_unavailable, identification, identification_date, birth_date, rabies_vaccination, valid_until, previous_valid_until, primary_dose_2]
+    RabiesAction:
+      type: string
+      enum: [add_identification, add_birth_date, add_vaccination, import_passport, enter_valid_until, discuss_with_vet]
+    RuleCheck:
+      type: object
+      additionalProperties: false
+      required: [ruleCode, status, explanationKey, params]
+      properties:
+        ruleCode: { $ref: '#/components/schemas/RuleCode' }
+        status: { type: string, enum: [pass, fail, to_verify, not_applicable, unknown] }
+        explanationKey: { type: string, maxLength: 120, description: 'i18n key (namespace `rules`).' }
+        params:
+          type: object
+          description: Dates as YYYY-MM-DD, instants as ISO, numbers; no free text.
+          additionalProperties:
+            oneOf: [{ type: string, maxLength: 40 }, { type: number }, { type: boolean }]
+        vaccinationId: { $ref: '#/components/schemas/Id26' }
+        counts: { type: boolean, description: 'False when this vaccination does not count for validity (RULE-RAB-1 or RULE-RAB-2 failed).' }
+    RulesUsed:
+      type: object
+      additionalProperties: false
+      required: [packId, version, selection, effectiveFrom, lastVerifiedOn, stale, legalBasis]
+      properties:
+        packId: { type: string }
+        version: { $ref: '#/components/schemas/RulesVersionId' }
+        selection: { type: string, enum: [effective, current_fallback] }
+        effectiveFrom: { $ref: '#/components/schemas/LocalDate' }
+        lastVerifiedOn:
+          description: Oldest effective last-verified date of the rules used (DISC-4 `{date}`); null when a rule has none.
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+        stale: { type: boolean, description: 'A rule used was last verified more than 12 months ago (FR-170).' }
+        staleRules: { type: array, items: { $ref: '#/components/schemas/RuleCode' } }
+        legalBasis:
+          type: array
+          description: Per rule used, its citations and links in the caller's language.
+          items:
+            type: object
+            additionalProperties: false
+            required: [ruleCode, citations, links]
+            properties:
+              ruleCode: { $ref: '#/components/schemas/RuleCode' }
+              citations: { type: array, items: { type: string } }
+              links:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [label, url]
+                  properties:
+                    label: { type: string }
+                    url: { type: string, format: uri }
+    RabiesStatus:
+      type: object
+      additionalProperties: false
+      required: [petId, date, status, missing, actions, toVerify, checks, rules, computedAt]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        date: { $ref: '#/components/schemas/LocalDate' }
+        status: { $ref: '#/components/schemas/RabiesStatusValue' }
+        validFrom: { $ref: '#/components/schemas/LocalDate' }
+        validUntil: { $ref: '#/components/schemas/LocalDate' }
+        daysLeft: { type: integer, minimum: 0 }
+        endedOn: { $ref: '#/components/schemas/LocalDate' }
+        computedValidFrom: { $ref: '#/components/schemas/LocalDate' }
+        vetValidFrom: { $ref: '#/components/schemas/LocalDate' }
+        failedRule: { $ref: '#/components/schemas/RuleCode' }
+        missing: { type: array, items: { $ref: '#/components/schemas/RabiesMissing' } }
+        actions: { type: array, items: { $ref: '#/components/schemas/RabiesAction' } }
+        toVerify: { type: array, items: { $ref: '#/components/schemas/RuleCode' } }
+        vaccinationId: { $ref: '#/components/schemas/Id26' }
+        classification:
+          type: object
+          additionalProperties: false
+          required: [value, source]
+          properties:
+            value: { type: string, enum: [primary_single, primary_dose_1, primary_dose_2, booster, primary, unknown] }
+            source: { type: string, enum: [user, computed] }
+            overriddenByRule: { type: boolean, description: 'The owner said booster but RULE-RAB-4 counts it as a new primary (CL-07).' }
+        checks: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/RuleCheck' } }
+        rules:
+          oneOf: [{ $ref: '#/components/schemas/RulesUsed' }, { type: 'null' }]
+        computedAt: { $ref: '#/components/schemas/Instant' }
+    RabiesSlot:
+      type: object
+      description: Compact form on the dashboard and the health status (CL-11). 005 clients reading only `status` keep working.
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/RabiesStatusValue' }
+        validFrom: { $ref: '#/components/schemas/LocalDate' }
+        validUntil: { $ref: '#/components/schemas/LocalDate' }
+        daysLeft: { type: integer, minimum: 0 }
+        endedOn: { $ref: '#/components/schemas/LocalDate' }
+        failedRule: { $ref: '#/components/schemas/RuleCode' }
+        missing: { type: array, items: { $ref: '#/components/schemas/RabiesMissing' } }
+        rulesVersion: { $ref: '#/components/schemas/RulesVersionId' }
+        stale: { type: boolean }
+    PublicRule:
+      type: object
+      additionalProperties: false
+      required: [ruleCode, title, text, params, legalBasis, links, lastVerifiedOn]
+      properties:
+        ruleCode: { $ref: '#/components/schemas/RuleCode' }
+        title: { type: string }
+        text: { type: string }
+        params:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, value]
+            properties:
+              key: { type: string, description: 'i18n label key `rules:param.<key>`.' }
+              value: { oneOf: [{ type: integer }, { type: string }, { type: array, items: { type: string } }] }
+        legalBasis: { type: array, items: { type: string } }
+        links:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, url]
+            properties:
+              label: { type: string }
+              url: { type: string, format: uri }
+        lastVerifiedOn:
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+        stale: { type: boolean }
+    PublicRulesVersion:
+      type: object
+      additionalProperties: false
+      required: [version, effectiveFrom, publishedAt, rules, nationalNotes, coverage]
+      properties:
+        version: { $ref: '#/components/schemas/RulesVersionId' }
+        effectiveFrom: { $ref: '#/components/schemas/LocalDate' }
+        publishedAt: { $ref: '#/components/schemas/Instant' }
+        coverage:
+          type: object
+          additionalProperties: false
+          required: [destinations]
+          properties:
+            destinations: { type: array, items: { $ref: '#/components/schemas/CountryOrTerritory' } }
+        rules: { type: array, items: { $ref: '#/components/schemas/PublicRule' } }
+        nationalNotes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [destination, text, legalBasis]
+            properties:
+              destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+              text: { type: string }
+              legalBasis: { type: string }
+              link:
+                type: object
+                properties:
+                  label: { type: string }
+                  url: { type: string, format: uri }
+    PublicRules:
+      type: object
+      additionalProperties: false
+      required: [status, packId, lang, current]
+      properties:
+        status: { type: string, enum: [published] }
+        packId: { type: string }
+        lang: { type: string, enum: [fr, en] }
+        current: { $ref: '#/components/schemas/PublicRulesVersion' }
+        upcoming: { $ref: '#/components/schemas/PublicRulesVersion' }
+    PublicRulesNotPublished:
+      type: object
+      additionalProperties: false
+      required: [status, packId]
+      properties:
+        status: { type: string, enum: [not_published] }
+        packId: { type: string }
+    VersionSummary:
+      type: object
+      additionalProperties: false
+      required: [version, effectiveFrom, publishedAt, publishedByName, withFailures, state]
+      properties:
+        version: { $ref: '#/components/schemas/RulesVersionId' }
+        effectiveFrom: { $ref: '#/components/schemas/LocalDate' }
+        publishedAt: { $ref: '#/components/schemas/Instant' }
+        publishedByName: { type: string }
+        withFailures: { type: boolean }
+        state: { type: string, enum: [in_force, scheduled, superseded] }
+    RunSummary:
+      type: object
+      additionalProperties: false
+      required: [runId, runAt, contentSha256, passed, failed, differs]
+      properties:
+        runId: { $ref: '#/components/schemas/Id26' }
+        runAt: { $ref: '#/components/schemas/Instant' }
+        contentSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        passed: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        differs: { type: integer, minimum: 0 }
+    RulesOverview:
+      type: object
+      additionalProperties: false
+      required: [packId, engine, current, versions, draft, staleness]
+      properties:
+        packId: { type: string }
+        engine:
+          type: object
+          additionalProperties: false
+          required: [version, major]
+          properties:
+            version: { type: string }
+            major: { type: integer }
+        current:
+          oneOf: [{ $ref: '#/components/schemas/RulesVersionId' }, { type: 'null' }]
+        versions: { type: array, items: { $ref: '#/components/schemas/VersionSummary' } }
+        draft:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [version, basedOn, updatedAt, updatedByName]
+              properties:
+                version: { $ref: '#/components/schemas/RulesVersionId' }
+                basedOn: { oneOf: [{ $ref: '#/components/schemas/RulesVersionId' }, { type: string, enum: [seed] }] }
+                updatedAt: { $ref: '#/components/schemas/Instant' }
+                updatedByName: { type: string }
+                latestRun: { $ref: '#/components/schemas/RunSummary' }
+        staleness:
+          type: object
+          additionalProperties: false
+          required: [sixMonths, twelveMonths]
+          properties:
+            sixMonths:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [ruleCode, lastVerifiedOn]
+                properties:
+                  ruleCode: { $ref: '#/components/schemas/RuleCode' }
+                  lastVerifiedOn: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+            twelveMonths:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [ruleCode, lastVerifiedOn]
+                properties:
+                  ruleCode: { $ref: '#/components/schemas/RuleCode' }
+                  lastVerifiedOn: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+    RulesVersionView:
+      type: object
+      additionalProperties: false
+      required: [version, status, content, verification, rowVersion]
+      properties:
+        version: { $ref: '#/components/schemas/RulesVersionId' }
+        status: { type: string, enum: [draft, published] }
+        state: { type: string, enum: [draft, in_force, scheduled, superseded] }
+        basedOn: { oneOf: [{ $ref: '#/components/schemas/RulesVersionId' }, { type: string, enum: [seed] }] }
+        content: { $ref: '#/components/schemas/RulesVersionContent' }
+        contentSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        verification:
+          type: object
+          description: Effective last-verified state per rule (content date or later re-verification).
+          propertyNames: { $ref: '#/components/schemas/RuleCode' }
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            required: [date]
+            properties:
+              date: { oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }] }
+              byName: { type: string }
+              source: { type: string }
+              origin: { type: string, enum: [content, reverification] }
+        latestRun: { $ref: '#/components/schemas/RunSummary' }
+        publishedAt: { $ref: '#/components/schemas/Instant' }
+        publishedByName: { type: string }
+        withFailures: { type: boolean }
+        justification: { type: string, description: 'Only for staff; only when withFailures.' }
+        rowVersion: { type: integer, minimum: 1, description: 'The `If-Match` value of a draft.' }
+    DraftCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        basedOn: { $ref: '#/components/schemas/RulesVersionId' }
+    DraftUpdate:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content: { $ref: '#/components/schemas/RulesVersionContent' }
+        reason: { type: string, maxLength: 500 }
+    RunResult:
+      type: object
+      additionalProperties: false
+      required: [runId, runAt, contentSha256, engineVersion, comparedWith, total, passed, failed, differs, results]
+      properties:
+        runId: { $ref: '#/components/schemas/Id26' }
+        runAt: { $ref: '#/components/schemas/Instant' }
+        contentSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        engineVersion: { type: string }
+        comparedWith: { oneOf: [{ $ref: '#/components/schemas/RulesVersionId' }, { type: string, enum: [seed] }, { type: 'null' }] }
+        total: { type: integer, minimum: 0 }
+        passed: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        differs: { type: integer, minimum: 0 }
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [caseId, title, kind, status, differs]
+            properties:
+              caseId: { type: string, pattern: '^[a-z0-9.-]{3,80}$' }
+              title: { type: string }
+              kind: { type: string, enum: [rabies, travel] }
+              status: { type: string, enum: [passed, failed] }
+              differs: { type: boolean }
+              expected: { type: object, additionalProperties: true }
+              actual: { type: object, additionalProperties: true }
+    PublishRequest:
+      type: object
+      additionalProperties: false
+      required: [runId]
+      properties:
+        runId: { $ref: '#/components/schemas/Id26' }
+        justification: { type: string, minLength: 10, maxLength: 1000 }
+    VerificationRequest:
+      type: object
+      additionalProperties: false
+      required: [ruleCodes, source]
+      properties:
+        ruleCodes: { type: array, minItems: 1, maxItems: 12, uniqueItems: true, items: { $ref: '#/components/schemas/RuleCode' } }
+        source: { type: string, minLength: 3, maxLength: 200 }
+        note: { type: string, maxLength: 500 }
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+        - ACKNOWLEDGEMENT_REQUIRED
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        code:
+          type: string
+          description: |
+            Zod issue codes plus the 009 codes: out_of_range (`date` query), out_of_bounds (`params.min`,
+            `params.max`), unknown_rule, missing_rule, unknown_country, missing_zone, invalid_zone,
+            missing_translation, invalid_characters, invalid_link, date_order, not_verified, justification_required,
+            no_changes. A missing or malformed `If-Match` is `required` or `invalid_format` on `header.If-Match`.
+        params:
+          type: object
+          additionalProperties: true
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              description: |
+                RESOURCE_READ_ONLY: draft_exists, draft_not_found, version_published, run_required, engine_incompatible,
+                not_in_force. The earlier reasons stay valid on their routes.
+              enum: [draft_exists, draft_not_found, version_published, run_required, engine_incompatible, not_in_force]
+            version: { $ref: '#/components/schemas/RulesVersionId' }
+            current:
+              description: Current RulesVersionView on VERSION_CONFLICT.
+              type: object
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
