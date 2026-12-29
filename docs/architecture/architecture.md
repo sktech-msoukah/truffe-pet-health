@@ -285,6 +285,8 @@ Security actions are server-authoritative (spec 001, ADR-0010 amendment 2, super
 
 Staff never get access to pet data. The admin routes are written against metadata projections only (FR-191), and the documents KMS key is not granted to the `api-admin` role. The only exception is FR-212 (a page the user explicitly allowed for a feedback report). Implemented by spec 008 in `api-feedback` (`GET /v1/admin/feedback/{userId}/{feedbackId}/page`) for the **support role only**: an admin without the support role, and a rules-editor, get 404. It issues one presigned GET (60 s, `Cache-Control: no-store`) for one page rendition, only while the report is open and the page permission has not ended (30 days after the report, or resolution, whichever comes first). Every issue is audited before the response.
 
+**As built (2026-12-28, spec 008, T042).** The role check runs in code (`staff: { roles }` in `infra/lib/constructs/feedback.ts`). The dev acceptance run (`us-072`, 7 of 7 passed) covers the support page route and its 404 refusals.
+
 ---
 
 ## 7. API design
@@ -308,6 +310,12 @@ Indicative route families (detailed per feature): `/v1/me`, `/v1/me/preferences`
 - `GET /v1/admin/feedback` and `GET /v1/admin/feedback/{userId}/{feedbackId}` (`api-feedback`, support and admin; rules-editor sees `rule_error` only).
 - `GET /v1/admin/feedback/{userId}/{feedbackId}/page` (support only) and `POST /v1/admin/feedback/{userId}/{feedbackId}/resolve` (support and admin, `If-Match`).
 - Changed without a new path: `POST /v1/imports`, `POST /v1/imports/{importId}/submit` and `POST /v1/imports/{importId}/retry` (configured quota and limits, pause check, pins; additive 409 and 400 details).
+
+**As built (2026-12-28, spec 008, T042).**
+- `api-feedback`: 512 MB, 10 s, 30-day log group, no reserved concurrency, 5 routes on the JWT authorizer. The four `/v1/admin/feedback*` routes check the role in code.
+- `api-admin`: 14 routes (the 12 from 002 plus the 2 `ai-config` routes).
+- Env names: `AI_DEFAULTS` and `AI_ALLOWED_MODELS` on `api-imports`, `import-worker` and `api-admin`. `APP_ENV` is set by `AppFunction` on every function. `api-feedback` sets none of the AI variables.
+- Dev timings (API access log, fake extractor, medians; `docs/quality/008-ai-governance-feedback/dev-verification.md`): `POST /v1/feedback` 205 ms (cold start 1.4 s), inbox 338 ms, detail 69 ms, page 226 ms, resolve about 80 ms.
 
 ---
 
@@ -508,6 +516,8 @@ sequenceDiagram
 - **Cap versus guard.** `spendCapMicroUsd` (deploy default `ai.spendCapDefaultMicroUsd`: prod USD 10; maximum `ai.spendCapMaxMicroUsd`: prod USD 20) pauses new imports (FR-149). It is checked with strongly consistent reads at create, submit and retry. `ai.spendGuardMicroUsd` (007) stays an engineering hard stop above which a page fails `ai_unavailable`; prod raised from USD 10 to USD 25 (CD-3). The synth-time validator requires `spendCapDefault ≤ spendCapMax` and `spendGuard ≥ 1.25 × spendCapMax`, so imports in progress at the cap complete.
 - **Pins.** Create pins `META.limits` (`maxFiles`, `maxPages`). Submit, and retry from `failed`, pin `processor`, `modelId`, `modelSettings` and `configVersion` (`cfg-v<n>`) from one strongly consistent read of `CONFIG#ai`, so a save racing a submit is never mixed. The worker uses only the pins. If the active model is removed from `ai.allowedModels` by a later deploy, new imports fall back to `ai.defaultModelId` and an `AiConfigActiveModelInvalid` log event is written.
 
+**As built (2026-12-28, spec 008, T042).** Dev timings (API access log, fake extractor, `dev-verification.md`), medians: `GET /v1/me/import-allowance` 55 ms; `GET /v1/admin/ai-config` 91 ms (cold start 1.7 s); `PUT /v1/admin/ai-config` 99 ms.
+
 ## 11. Reminders, scheduling and email (F-019 to F-021, NFR-006)
 
 ### 11.1 Model
@@ -633,6 +643,8 @@ Removed compared with version 1.0: GuardDuty Malware Protection (≈ $3-5 at mon
 - **CD-3**: prod AI limits (quota 20, cap default USD 10, cap maximum USD 20, engineering guard USD 25). No standing cost. Worst-case prod Bedrock spend: the admin-set cap (at most USD 20) plus the in-flight overshoot (at most USD 5).
 - **CD-4**: one owner-gated real-Bedrock dev run after a model switch. About USD 0.015 per run. Not run.
 
+**As built (2026-12-28, spec 008, T042).** No standing cost was added. The resource types of the dev stacks are identical before and after the T038 run, and no 008 alarm, schedule, state machine or metric filter is deployed. The one 008 dashboard item is a Logs Insights widget (query charges only). CD-1 and CD-2 are off.
+
 ## 15. CDK stacks, environments and configuration
 
 ### 15.1 Stacks
@@ -750,6 +762,8 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 - **NFR-029**: free signals only (threshold marker, `AiSpendThresholdCrossed`, `AiConfigActiveModelInvalid`, a Logs Insights widget). The 80 % spend alarm and the failure-rate alarm are CD-1 and CD-2, default OFF.
 - **NFR-031**: the default global spend cap is USD 10 per month (configurable, FR-149). Costs are in §14.
 
+**As built (2026-12-28, spec 008, T042).** NFR-011: the feedback create route uses the app-level rate scope (`initRateLimitDeps()`). NFR-029: the one widget is a Logs Insights query on `AiSpendThresholdCrossed` and `AiConfigActiveModelInvalid`, over the import worker, `api-imports` and `api-admin` log groups, on the existing dashboard. No alarm, metric or metric filter.
+
 ## 17. Security and IAM overview (input for aws-iam-security-engineer)
 
 **Same-account scoping (ADR-0016)** applies to every file in `iam/`: each policy that touches app resources is rendered **per env** (`<env>` ∈ `dev`, `prod`) and scoped to the ARN prefixes `truffe-pet-health-<env>-*` (resources), `TruffePetHealth-<Env>-*` (stacks, and the CDK-generated names that start with the stack name, for example custom-resource handler roles and functions), `/truffe-pet-health/<env>/*` (SSM), `alias/truffe-pet-health-<env>-*` (KMS) and `cdk-tph<env>-*` (CDK bootstrap roles, assets bucket, ECR repository). A dev principal must never match a prod ARN. Where a resource name is random (KMS key ids, CloudFront distribution ids, the hosted zone), use the `aws:ResourceTag/Environment` condition where the service supports it, or the id from the stack outputs.
@@ -813,6 +827,8 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 **Amendment (2026-12-28, spec 008, plan "IAM impact").** New role **`api-feedback`** (`AppFunction`, env permissions boundary; the boundary is expected unchanged, T006 verifies): DynamoDB `GetItem`, `PutItem`, `UpdateItem`, `Query` and `BatchGetItem` on `main`, and `Query` on `index/GSI2`. No `LeadingKeys` restriction is possible, because the function reads `IMPORT#*` and `USER#*`; no `DeleteItem`, no `Scan`. `PutItem` on the audit table, also inside the resolve transaction. S3 `GetObject` on `imports/*/pages/*` and `vault/*/pages/*` only (presign and `HeadObject`). KMS user-content key `Decrypt` through S3 (`kms:ViaService = s3.eu-west-1.amazonaws.com`). SSM `GetParameter` on the cursor HMAC key and the rate-limit key. Cognito `AdminGetUser` and `AdminListGroupsForUser` for the staff guard. No S3 write, no tagging, no Bedrock, no SES. It is the only staff path to a document page (FR-212, §6.2).
 
 **`api-admin`** gains the `AISPEND#*` key prefix in `ADMIN_LEADING_KEYS` (read for the spend gauge; `CONFIG#*` was already allowed), and one transaction across `main` (`CONFIG#ai`) and the audit table. The audit-table explicit deny of `UpdateItem`, `DeleteItem` and `BatchWriteItem` is unchanged. The CFN execution policy and the maintainer policies are expected unchanged.
+
+**As built (2026-12-28, spec 008, T042).** The sentence "No `LeadingKeys` restriction is possible" above is superseded. `api-feedback` has a `dynamodb:LeadingKeys` allow-list on `main` (`infra/lib/constructs/feedback.ts`, with a `Null` guard): reads (`GetItem`, `BatchGetItem`, `Query`) on `USER#*`, `IMPORT#*` and `RATE#*`; writes (`PutItem`, `UpdateItem`) on `USER#*` and `RATE#*` only. The table ARN is the resource, plus `index/GSI2` for `Query`. `api-admin` reads `AISPEND#*`. `SYS#*` is deliberately absent from its allow-list (DM-8).
 
 ## 18. Native mobile readiness (v2-mobile, ADR-0008)
 

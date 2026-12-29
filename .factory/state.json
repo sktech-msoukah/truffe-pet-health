@@ -249,12 +249,12 @@
     {
       "id": "008-ai-governance-feedback",
       "release": "MVP",
-      "status": "specifying",
+      "status": "done",
       "reviewIteration": 0,
-      "pr": null,
+      "pr": 61,
       "reports": [],
       "branch": "008-ai-governance-feedback",
-      "progress": "2026-12-28: branch from main 5989d5d; se-architect FEATURE_SPEC running."
+      "progress": "2026-12-29: done. PR #61 merged 4f73756, deployed to dev. T038 dev run PASSED (governance 8/8 + 7/7, smoke 64/64, Bedrock 0, no standing cost). QA ACCEPTED WITH FOLLOW-UPS (41/41). T039 not run (owner default CD-4). Owner: confirm CD-3 before prod; CD-1/CD-2 alarms; 002/007 dev regressions deferred."
     },
     {
       "id": "009-rabies-rules-engine",
