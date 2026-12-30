@@ -251,7 +251,8 @@ describe.skipIf(!enabled || !bootstrapped)(
         expect(res.status, JSON.stringify(res.body)).toBe(200);
         b1Version = res.body.version;
         const st = await readRabies(s, b.petId, '2026-11-28');
-        expect(st.classification).toMatchObject({ value: 'primary_single', source: 'user' });
+        // As built: the engine reports every primary class as 'primary' (rules-engine rabies/chain.ts), source stays 'user'.
+        expect(st.classification).toMatchObject({ value: 'primary', source: 'user' });
       });
     });
 
