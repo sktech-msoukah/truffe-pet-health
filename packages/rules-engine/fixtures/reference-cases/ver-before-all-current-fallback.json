@@ -1,0 +1,33 @@
+{
+  "caseId": "ver-before-all-current-fallback",
+  "title": "CL-08 date before every version uses the current version, labelled current fallback",
+  "requirements": ["US-055", "FR-169", "CL-08"],
+  "kind": "rabies",
+  "catalog": "two-versions",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-03-21",
+    "today": "2026-11-28"
+  },
+  "expected": {
+    "status": "not_yet_valid",
+    "rules": {
+      "version": "2026.1",
+      "selection": "current_fallback"
+    }
+  }
+}

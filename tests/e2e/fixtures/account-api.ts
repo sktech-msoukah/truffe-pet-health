@@ -4,6 +4,7 @@
 // first); anything it does not handle falls back to the 001 mock, so sessions, Cognito and the
 // other `/v1/me/*` routes behave as in 001. Nothing leaves the machine.
 import type { Page, Route } from '@playwright/test';
+import { handleRulesAdmin, type RulesAdminFixture } from './rules-api.ts';
 import {
   API_ORIGIN,
   VALID_CODE,
@@ -88,6 +89,12 @@ export interface AccountApi {
    * an array enables list, detail and resolve (the page route stays 404 `page_unavailable`).
    */
   feedback: Record<string, unknown>[] | null;
+  /**
+   * 009 rules catalogue of the back office (`/v1/admin/rules*`, see rules-api.ts). `null` (default) keeps the routes
+   * 404 and the `rulesCatalog` capability off, as older specs expect; a fixture enables overview, version, draft,
+   * run, publish and verification, for the roles rules-editor and admin.
+   */
+  rules: RulesAdminFixture | null;
 }
 
 /** 26-character Crockford id (the API uses ULIDs). */
@@ -156,6 +163,7 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
     downloads: [],
     aiConfig: null,
     feedback: null,
+    rules: null,
   };
   let exportCounter = 0;
   let emailChange: { newEmail: string } | null = null;
@@ -335,6 +343,9 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
       const capabilities = {
         ...(state.aiConfig && caller.staffRoles.includes('admin') ? { aiConfig: true } : {}),
         ...(state.feedback ? { feedbackInbox: true } : {}),
+        ...(state.rules && caller.staffRoles.some((r) => r === 'admin' || r === 'rules-editor')
+          ? { rulesCatalog: true }
+          : {}),
       };
       return json(200, {
         roles: caller.staffRoles,
@@ -410,6 +421,21 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
           ].slice(0, 20),
         };
         return json(200, state.aiConfig);
+      }
+    }
+    if (state.rules && path.startsWith('/v1/admin/rules')) {
+      if (!caller.staffRoles.some((r) => r === 'admin' || r === 'rules-editor')) {
+        return error(404, 'NOT_FOUND', 'notFound');
+      }
+      const answer = handleRulesAdmin(
+        state.rules,
+        method,
+        path,
+        body,
+        state.calls.at(-1)?.headers ?? {},
+      );
+      if (answer) {
+        return json(answer.status, answer.body);
       }
     }
     if (path === '/v1/admin/feedback' && method === 'GET' && state.feedback) {

@@ -39,6 +39,8 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useRef } from 'react';
 import { type z } from 'zod';
+import { rabiesKeys } from '../rules/api.ts';
+import { dashboardKeys } from './dashboard.ts';
 import { ApiClientError, apiRequest } from './client.ts';
 
 type PetPage = z.infer<typeof PetPageSchema>;
@@ -135,6 +137,8 @@ export function petErrorState(error: unknown): PetErrorState {
 function setDetail(queryClient: QueryClient, detail: PetDetail): void {
   queryClient.setQueryData(petKeys.detail(detail.pet.petId), detail);
   void queryClient.invalidateQueries({ queryKey: ['pets', 'list'] });
+  // Identification and birth date feed the rabies status (009, FR-152).
+  void queryClient.invalidateQueries({ queryKey: rabiesKeys.all });
 }
 
 /** Never cache a deny: after LIMIT_REACHED the pet limits are refetched, so no stale count/max stays shown. */
@@ -142,6 +146,12 @@ function refetchLimitsOnDeny(queryClient: QueryClient, error: unknown): void {
   if (petErrorState(error).kind === 'limit_reached') {
     void queryClient.invalidateQueries({ queryKey: ['pets', 'list'] });
   }
+}
+
+/** Identification feeds the rabies engine (009, FR-157): the pet's status and the dashboard slot are refreshed. */
+function invalidateRabies(queryClient: QueryClient, petId: string): void {
+  void queryClient.invalidateQueries({ queryKey: rabiesKeys.forPet(petId) });
+  void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
 }
 
 function invalidateDetail(queryClient: QueryClient, petId: string): void {
@@ -300,6 +310,7 @@ export function usePutIdentification(
       }),
     onSuccess: () => {
       invalidateDetail(queryClient, petId);
+      invalidateRabies(queryClient, petId);
     },
   });
 }
@@ -316,6 +327,7 @@ export function useDeleteIdentification(
       }),
     onSuccess: () => {
       invalidateDetail(queryClient, petId);
+      invalidateRabies(queryClient, petId);
     },
   });
 }

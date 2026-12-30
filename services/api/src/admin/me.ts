@@ -17,7 +17,12 @@ export const getAdminMe = route(adminMeRouteOptions, ({ context, correlationId }
   const roles = context.staffRoles ?? [];
   if (roles.length === 0) throw new NotFoundError();
   // 008 capabilities: the AI configuration is admin only; the feedback inbox opens for every back-office role.
-  const capabilities = { aiConfig: roles.includes('admin'), feedbackInbox: true };
+  // 009 [FR-200]: the rules catalogue (overview, drafts, publication) opens for rules editors and admins, never support.
+  const capabilities = {
+    aiConfig: roles.includes('admin'),
+    feedbackInbox: true,
+    rulesCatalog: roles.includes('admin') || roles.includes('rules-editor'),
+  };
   return ok(parseResponseBody(AdminMeSchema, { roles: [...roles], capabilities }), {
     correlationId,
   });

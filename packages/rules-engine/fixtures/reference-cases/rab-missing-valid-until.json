@@ -1,0 +1,31 @@
+{
+  "caseId": "rab-missing-valid-until",
+  "title": "US-051 last vaccination without valid until: unknown, enter it from the passport, no duration assumed",
+  "requirements": ["US-051", "FR-155"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["valid_until"],
+    "actions": ["enter_valid_until"],
+    "checks": {
+      "RULE-RAB-5": "unknown"
+    }
+  }
+}

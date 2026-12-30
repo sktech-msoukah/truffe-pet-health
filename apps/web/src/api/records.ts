@@ -33,6 +33,7 @@ import {
 import { type z } from 'zod';
 import { ApiClientError, apiRequest } from './client.ts';
 import { dashboardKeys } from './dashboard.ts';
+import { rabiesKeys } from '../rules/api.ts';
 import { reminderKeys } from './reminders.ts';
 
 export { newIdempotencyKey, useIdempotencyKey } from './reminders.ts';
@@ -142,6 +143,8 @@ function invalidateAfterWrite(queryClient: QueryClient, petId: string): void {
   void queryClient.invalidateQueries({ queryKey: recordKeys.timelineAll(petId) });
   void queryClient.invalidateQueries({ queryKey: recordKeys.health(petId) });
   void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+  // The rabies status depends on vaccinations and identification (009, FR-152).
+  void queryClient.invalidateQueries({ queryKey: rabiesKeys.all });
   void queryClient.invalidateQueries({ queryKey: reminderKeys.calendarAll });
   void queryClient.invalidateQueries({ queryKey: ['reminders', 'list'] });
 }

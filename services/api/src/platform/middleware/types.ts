@@ -52,6 +52,8 @@ export type PlatformContext = Context & {
   staffRoles?: readonly StaffGroup[];
   /** Set by the validate middleware. */
   input?: ValidatedInput;
+  /** Set by the route chain: the route is declared `public: true`, the only kind that may set a public cache policy. */
+  publicRoute?: boolean;
 };
 
 /** Middy request of the platform chain. */

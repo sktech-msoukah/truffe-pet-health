@@ -17,6 +17,7 @@ import { dashboardKeys } from '../../api/dashboard.ts';
 import { documentKeys } from '../../api/documents.ts';
 import { recordKeys } from '../../api/records.ts';
 import { reminderKeys } from '../../api/reminders.ts';
+import { rabiesKeys } from '../../rules/api.ts';
 import {
   PAGE_URL_STALE_TIME_MS,
   PROPOSAL_DEBOUNCE_MS,
@@ -552,6 +553,8 @@ function invalidateAfterConfirm(queryClient: QueryClient, importId: string): voi
   void queryClient.invalidateQueries({ queryKey: documentKeys.listAll });
   void queryClient.invalidateQueries({ queryKey: documentKeys.usage });
   void queryClient.invalidateQueries({ queryKey: reminderKeys.all });
+  // Imported vaccinations and identification feed the rabies status (009, FR-157).
+  void queryClient.invalidateQueries({ queryKey: rabiesKeys.all });
 }
 
 /**

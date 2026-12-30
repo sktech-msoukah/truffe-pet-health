@@ -1,0 +1,31 @@
+{
+  "caseId": "rab-vet-valid-from-earlier-ignored",
+  "title": "FR-153 a vet valid from earlier than the computed date is ignored (later date used)",
+  "requirements": ["NFR-028", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28",
+        "validFrom": "2026-03-10"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-03-15"
+  },
+  "expected": {
+    "status": "not_yet_valid",
+    "validFrom": "2026-03-22",
+    "computedValidFrom": "2026-03-22",
+    "vetValidFrom": "2026-03-10"
+  }
+}

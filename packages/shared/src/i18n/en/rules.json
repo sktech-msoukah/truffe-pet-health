@@ -1,0 +1,426 @@
+{
+  "disc4": {
+    "heading": "Important information",
+    "text": "Result based on the data you confirmed and rules version {v} (last verified on {date}). This is not an official opinion: confirm with your vet and the authorities of the destination country.",
+    "noDate": "Result based on the data you confirmed and rules version {v} (no verification recorded). This is not an official opinion: confirm with your vet and the authorities of the destination country.",
+    "rulesLink": "Rules and sources"
+  },
+  "fallback": "Current rules version (no version was in force on that date)",
+  "unavailable": "Rules being verified",
+  "unavailableBody": "No result is computed until the rules are published.",
+  "version": "Rules version {version}",
+  "versionUsed": "Rules version used: {version}",
+  "stale": {
+    "warning": "These rules may be outdated: check the official source",
+    "link": "Official source for {rule}"
+  },
+  "status": {
+    "valid": {
+      "short": "Valid",
+      "long": "Valid until {validUntil}, {daysLeft, plural, one {# day left} other {# days left}}"
+    },
+    "not_yet_valid": {
+      "short": "Not yet valid",
+      "long": "Not yet valid, valid from {validFrom}"
+    },
+    "expired": {
+      "short": "Expired",
+      "long": "Expired on {endedOn}"
+    },
+    "invalid": {
+      "short": "Invalid",
+      "long": "Invalid: {reason}",
+      "reason": {
+        "RULE-ID-1": "identification not accepted (RULE-ID-1)",
+        "RULE-RAB-1": "vaccinated before identification (RULE-RAB-1)",
+        "RULE-RAB-2": "under 12 weeks at vaccination (RULE-RAB-2)",
+        "other": "rule not met ({rule})"
+      },
+      "advice": {
+        "RULE-ID-1": "An accepted identification is needed. Discuss it with your vet.",
+        "RULE-RAB-1": "A new vaccination after identification is needed. Discuss it with your vet.",
+        "RULE-RAB-2": "A new vaccination at 12 weeks or older is needed. Discuss it with your vet.",
+        "other": "A new vaccination may be needed. Discuss it with your vet."
+      }
+    },
+    "unknown": {
+      "short": "Unknown",
+      "long": "Unknown: some information is missing"
+    }
+  },
+  "validity": {
+    "title": "Rabies vaccination validity",
+    "validUntil": "Valid until",
+    "validFrom": "Valid from",
+    "endedOn": "Ended on",
+    "daysLeft": "{count, plural, one {# day left} other {# days left}}"
+  },
+  "missing": {
+    "title": "Missing information",
+    "rules_unavailable": "Rules being verified",
+    "identification": "The animal’s identification is not recorded.",
+    "identification_date": "The identification date is not recorded.",
+    "birth_date": "The birth date is not recorded.",
+    "rabies_vaccination": "No rabies vaccination is recorded.",
+    "valid_until": "Enter the “valid until” date as written in the passport.",
+    "valid_until_note": "No validity duration is assumed.",
+    "previous_valid_until": "Enter the “valid until” date of the previous rabies vaccination to check continuity.",
+    "primary_dose_2": "The second dose of the primary protocol is not recorded."
+  },
+  "actions": {
+    "add_identification": "Add the identification",
+    "add_birth_date": "Add the birth date",
+    "add_vaccination": "Add a vaccination",
+    "import_passport": "Import a passport",
+    "enter_valid_until": "Enter the “valid until” date",
+    "discuss_with_vet": "Discuss with my vet"
+  },
+  "checkStatus": {
+    "pass": "Passed",
+    "fail": "Failed",
+    "to_verify": "To verify",
+    "not_applicable": "Not applicable",
+    "unknown": "Unknown",
+    "doesNotCount": "Does not count"
+  },
+  "ruleLabel": {
+    "RULE-ID-1": "Identification",
+    "RULE-RAB-1": "Chip before vaccination",
+    "RULE-RAB-2": "Age at vaccination",
+    "RULE-RAB-3": "Waiting period",
+    "RULE-RAB-4": "Booster continuity",
+    "RULE-RAB-5": "End of validity",
+    "RULE-TRV-1": "Rabies vaccination required",
+    "RULE-TRV-2": "Destination country",
+    "RULE-PSP-1": "Passport",
+    "RULE-ECH-1": "Echinococcus treatment",
+    "RULE-NB-1": "Number of animals",
+    "RULE-YNG-1": "Young animal"
+  },
+  "check": {
+    "title": "How this result was reached",
+    "vaccination": "Vaccination of {date}",
+    "ruleCode": "Rule {ruleCode}",
+    "generic": {
+      "pass": "Check passed.",
+      "fail": "Check failed.",
+      "to_verify": "To verify.",
+      "not_applicable": "Not applicable to this vaccination.",
+      "unknown": "Unknown: some information is missing."
+    },
+    "RULE-ID-1": {
+      "pass_microchip": "Microchip implanted on {identificationDate}.",
+      "pass_microchip_transition": "Microchip implanted on {identificationDate}, before {transitionDate}: it remains valid.",
+      "to_verify_tattoo": "Tattoo applied on {identificationDate}, before {cutoffDate}: legibility to verify.",
+      "fail_tattoo": "Tattoo applied on {identificationDate}, on or after {cutoffDate}: identification not accepted.",
+      "fail_tattoo_no_date": "Tattoo without a date: identification not accepted.",
+      "unknown": "No identification recorded."
+    },
+    "RULE-RAB-1": {
+      "pass": "Identified on {identificationDate}, before the vaccination of {vaccinationDate}.",
+      "fail": "Identified on {identificationDate}, after the vaccination of {vaccinationDate}.",
+      "unknown": "Identification date unknown: the order with the vaccination of {vaccinationDate} cannot be checked."
+    },
+    "RULE-RAB-2": {
+      "pass": "Age at vaccination: {ageWeeks, plural, one {# week} other {# weeks}} ({ageDays, plural, one {# day} other {# days}}), minimum {minAgeDays, plural, one {# day} other {# days}}.",
+      "fail": "Age at vaccination: {ageWeeks, plural, one {# week} other {# weeks}} ({ageDays, plural, one {# day} other {# days}}), minimum {minAgeDays, plural, one {# day} other {# days}}.",
+      "to_verify": "Approximate birth date ({birthMonth}): age at vaccination to verify (minimum {minAgeDays, plural, one {# day} other {# days}}).",
+      "unknown": "Birth date unknown: the age at vaccination cannot be checked."
+    },
+    "RULE-RAB-3": {
+      "pass": "Waiting period of {waitingDays, plural, one {# day} other {# days}}: valid from {validFrom}.",
+      "pass_vet": "Valid from {computedValidFrom} (computed); the vet wrote {vetValidFrom}: {validFrom} is used.",
+      "unknown": "First dose of a two-dose protocol: validity starts after the second dose, which is not recorded.",
+      "not_applicable": "Booster in continuity: no new waiting period."
+    },
+    "RULE-RAB-4": {
+      "pass": "Booster given during the previous validity (until {previousValidUntil}): no waiting period.",
+      "to_verify": "Previous vaccination not recorded: continuity to verify.",
+      "overridden": "Classified as booster by you, but the previous validity ended on {previousValidUntil}: counted as a new primary vaccination.",
+      "not_applicable": "Primary vaccination: no booster to check.",
+      "unknown": "The previous vaccination’s validity end date is unknown: continuity cannot be checked."
+    },
+    "RULE-RAB-5": {
+      "pass": "Valid until {validUntil}, as written in the passport.",
+      "unknown": "No “valid until” date: no duration is assumed."
+    }
+  },
+  "classification": {
+    "label": "Classification",
+    "computedBooster": "booster (computed)",
+    "computedPrimary": "primary (computed)",
+    "computedUnknown": "classification cannot be computed",
+    "setByYou": "{value} (classification set by you)",
+    "overridden": "Classified as booster by you, but the previous validity ended on {date}: counted as a new primary vaccination.",
+    "value": {
+      "primary_single": "primary, single dose",
+      "primary_dose_1": "primary, dose 1 of 2",
+      "primary_dose_2": "primary, dose 2 of 2",
+      "booster": "booster"
+    }
+  },
+  "legal": {
+    "title": "Legal basis",
+    "empty": "No legal basis recorded for this rule.",
+    "externalSite": "external site"
+  },
+  "panel": {
+    "title": "Rabies",
+    "loading": "Computing rabies validity…",
+    "error": "Rabies validity could not be computed. Check your connection and try again.",
+    "retry": "Retry",
+    "noVaccinations": "No rabies vaccination to detail.",
+    "computedValidFrom": "Valid from (computed)",
+    "vetValidFrom": "Valid from (written by the vet)",
+    "usedValidFrom": "Valid from (used)",
+    "ageAtVaccination": "Age at vaccination",
+    "otherDate": {
+      "label": "Status on another date",
+      "hint": "Choose a date to recompute the status.",
+      "reset": "Back to today",
+      "showing": "Status on {date}",
+      "invalid": "Enter a valid date between 01/01/2000 and at most 5 years from today."
+    }
+  },
+  "param": {
+    "tattooCutoffDate": "Tattoo cut-off date",
+    "transponderTransitionDate": "Transponder transition date",
+    "minAgeDays": "Minimum age at vaccination (days)",
+    "waitingDays": "Waiting period (days)",
+    "species": "Species concerned",
+    "transitionDate": "Transition date",
+    "legacyAcceptedUntil": "Legacy passports accepted until",
+    "territories": "Territories concerned",
+    "minHours": "Minimum interval (hours)",
+    "maxHours": "Maximum interval (hours)",
+    "maxAnimals": "Maximum number of animals"
+  },
+  "public": {
+    "title": "Rules and sources",
+    "intro": "The rules Truffe uses, their legal basis, effective date and last verification. This information does not replace the official sources.",
+    "loading": "Loading the rules…",
+    "error": "The rules could not be loaded. Try again later.",
+    "retry": "Retry",
+    "notPublished": "The rules are being verified. No result is computed until they are published.",
+    "version": "Version {version}",
+    "effectiveFrom": "In force since {date}",
+    "publishedOn": "Published on {date}",
+    "lastVerified": "Last verified: {date}",
+    "neverVerified": "Not verified yet",
+    "parameters": "Parameters",
+    "legalBasis": "Legal basis",
+    "links": "Official links",
+    "externalSite": "external site",
+    "nationalNotes": "National notes",
+    "nationalNotesInfo": "Information only: Truffe does not evaluate these notes.",
+    "nationalNote": "Destination: {destination}",
+    "upcoming": {
+      "title": "Upcoming version",
+      "body": "Version {version} takes effect on {date}."
+    },
+    "disc4Link": "See the rules and their sources"
+  },
+  "admin": {
+    "overview": {
+      "title": "Rules",
+      "loading": "Loading the rules…",
+      "error": "The rules could not be loaded.",
+      "retry": "Retry",
+      "inForce": "Version in force",
+      "scheduled": "Scheduled versions",
+      "history": "History",
+      "columns": {
+        "version": "Version",
+        "effective": "Effective date",
+        "published": "Publication",
+        "state": "State"
+      },
+      "noneInForce": "No published version.",
+      "noneScheduled": "No scheduled version.",
+      "engine": "Rules engine {version}",
+      "effectiveFrom": "Effective {date}",
+      "publishedBy": "Published on {date} by {name}",
+      "withFailures": "Published with failing reference cases",
+      "state": {
+        "in_force": "In force",
+        "scheduled": "Scheduled",
+        "superseded": "Superseded"
+      },
+      "draft": {
+        "title": "Draft",
+        "none": "No draft in progress.",
+        "basedOn": "Based on version {version}",
+        "updated": "Updated on {date} by {name}",
+        "create": "Create a draft",
+        "open": "Open the draft",
+        "latestRun": "Latest run: {passed} passed, {failed} failed",
+        "noRun": "No reference-case run yet.",
+        "exists": "A draft already exists (version {version})."
+      },
+      "staleness": {
+        "title": "Rules to re-verify",
+        "sixMonths": "Not verified for 6 months or more",
+        "twelveMonths": "Not verified for 12 months or more",
+        "none": "No rule to re-verify.",
+        "lastVerified": "{rule}: last verified on {date}",
+        "never": "{rule}: never verified"
+      },
+      "ruleErrors": "See reported rule errors"
+    },
+    "version": {
+      "title": "Version {version}",
+      "readOnly": "This version is published: its content can no longer be edited. Create a new draft to correct it.",
+      "back": "Back to rules",
+      "verification": "Verification",
+      "verified": "Verified",
+      "verifiedBy": "Verified on {date} by {name} ({source})",
+      "notVerified": "Not verified yet",
+      "markVerified": "Mark verified",
+      "notInForce": "Only the version in force can be marked verified.",
+      "content": "Content"
+    },
+    "verify": {
+      "title": "Mark rules as verified",
+      "intro": "Confirm you compared these rules with the official source. Today’s date and your name are recorded.",
+      "rules": "Rules verified",
+      "source": "Source consulted",
+      "sourceHint": "Between 3 and 200 characters, for example “EUR-Lex 2026/133”.",
+      "note": "Note (optional)",
+      "submit": "Record the verification",
+      "cancel": "Cancel",
+      "success": "Verification recorded.",
+      "selectOne": "Select at least one rule."
+    },
+    "editor": {
+      "title": "Draft {version}",
+      "published": "A published version cannot be edited. Create a new draft.",
+      "section": {
+        "coverage": "Coverage",
+        "zones": "Destination time zones",
+        "params": "Rule parameters",
+        "legalBasis": "Legal basis",
+        "links": "Official links",
+        "texts": "Texts",
+        "lastVerified": "Last verification",
+        "nationalNotes": "National notes",
+        "effective": "Effective date"
+      },
+      "field": {
+        "origins": "Covered origin countries",
+        "destinations": "Covered destination countries",
+        "notCoveredLink": "Link for countries not covered",
+        "zone": "Time zone of {country}",
+        "textFr": "French text",
+        "textEn": "English text",
+        "titleFr": "French title",
+        "titleEn": "English title",
+        "citationFr": "French citation",
+        "citationEn": "English citation",
+        "celex": "CELEX number (optional)",
+        "linkLabelFr": "Link label in French",
+        "linkLabelEn": "Link label in English",
+        "linkUrl": "Link address (https)",
+        "verifiedDate": "Verification date",
+        "verifiedSource": "Verification source",
+        "effectiveFrom": "Effective from",
+        "reason": "Reason for the change (optional)",
+        "noteDestination": "Note destination",
+        "noteText": "Note text",
+        "noteLegalBasis": "Note legal basis",
+        "noteLink": "Note link (optional)",
+        "noteId": "Note identifier",
+        "noteLinkLabelFr": "Note link label in French",
+        "noteLinkLabelEn": "Note link label in English",
+        "noteLinkUrl": "Note link address (https)"
+      },
+      "error": {
+        "outOfBounds": "Enter a value between {min} and {max}.",
+        "missingTranslation": "Provide the text in both French and English.",
+        "invalidLink": "Enter a valid https address.",
+        "dateOrder": "The transition date must be before the legacy acceptance end date.",
+        "unknownCountry": "This country is not recognised.",
+        "missingZone": "Choose a time zone for this destination.",
+        "invalidZone": "This time zone is not valid.",
+        "invalidCharacters": "The text must not contain angle brackets or control characters.",
+        "save": "The draft could not be saved. Fix the flagged fields and try again.",
+        "conflict": "This draft was changed elsewhere. Reload it before continuing."
+      },
+      "addNote": "Add a national note",
+      "removeNote": "Remove national note {index}",
+      "addLegalBasis": "Add a legal basis",
+      "removeLegalBasis": "Remove legal basis {index}",
+      "addLink": "Add a link",
+      "removeLink": "Remove link {index}",
+      "save": "Save the draft",
+      "saved": "Draft saved.",
+      "discard": "Discard the draft",
+      "discardTitle": "Discard this draft?",
+      "discardBody": "The draft and its changes will be permanently deleted.",
+      "discardConfirm": "Discard",
+      "discardCancel": "Keep",
+      "discarded": "Draft discarded.",
+      "back": "Back to rules",
+      "unsaved": "You have unsaved changes.",
+      "saving": "Saving…",
+      "csvHint": "Separate values with commas.",
+      "conflictTitle": "The draft changed",
+      "conflictReload": "Load the current version",
+      "ruleSection": "{code} · {label}"
+    },
+    "run": {
+      "title": "Reference cases",
+      "start": "Run the reference cases",
+      "running": "Running…",
+      "summary": "{passed} passed, {failed} failed out of {total}",
+      "allPassed": "All reference cases passed.",
+      "failedCases": "Failing cases",
+      "caseResult": "{caseId}: expected {expected}, got {actual}",
+      "changed": "Results that differ from the version in force",
+      "stale": "The draft changed since this run: run the reference cases again.",
+      "error": "The run failed. Try again.",
+      "badge": {
+        "passed": "Passed",
+        "failed": "Failed",
+        "differs": "Differs"
+      },
+      "filter": {
+        "label": "Filter the cases",
+        "all": "All",
+        "failed": "Failed",
+        "differs": "Differs"
+      },
+      "expected": "Expected",
+      "actual": "Actual",
+      "none": "No case matches this filter.",
+      "comparedWith": "Compared with version {version}",
+      "runAt": "Run on {date}",
+      "counts": "Total {total}, passed {passed}, failed {failed}, differing {differs}",
+      "latest": "Latest run: {passed} passed, {failed} failed, {differs} differ.",
+      "engineChanged": "The rules engine changed since this run: run the reference cases again.",
+      "cases": "Case results",
+      "seeDetails": "Run the cases to see the detail of each case."
+    },
+    "publish": {
+      "title": "Publish version {version}",
+      "submit": "Publish",
+      "cancel": "Cancel",
+      "runRequired": "Run the reference cases on this draft first.",
+      "notVerified": "Every rule needs a verification date and source.",
+      "justification": "Justification",
+      "justificationHint": "Required when reference cases fail (10 to 1,000 characters).",
+      "effectiveNotice": "This version applies from {date}.",
+      "success": "Version {version} published.",
+      "failed": "Publication failed. Nothing was changed.",
+      "open": "Publish this draft",
+      "needRun": "Run the reference cases on the current content to enable publication.",
+      "unsaved": "Save your changes, then run the reference cases again.",
+      "runAgain": "Run again",
+      "summary": "Run of {date}: {passed} passed, {failed} failed, {differs} differ.",
+      "failuresNotice": "Some reference cases fail. Explain why you publish anyway.",
+      "justificationError": "Enter a justification of 10 to 1,000 characters.",
+      "gateErrors": "Publication was refused",
+      "notVerifiedRule": "{rule}: {message}",
+      "done": "Published."
+    }
+  }
+}

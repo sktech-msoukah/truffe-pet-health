@@ -1,0 +1,52 @@
+{
+  "caseId": "rab-us051-valid-92-days-2026-11-28",
+  "title": "US-051 primary 2026-03-01: on 2026-11-28 valid until 28/02/2027, 92 days left",
+  "requirements": ["US-051", "FR-152", "FR-153", "FR-154"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "validFrom": "2026-03-22",
+    "validUntil": "2027-02-28",
+    "daysLeft": 92,
+    "vaccinationId": "rec-1",
+    "checks": {
+      "RULE-ID-1": "pass",
+      "RULE-RAB-1": "pass",
+      "RULE-RAB-2": "pass",
+      "RULE-RAB-3": "pass",
+      "RULE-RAB-4": "not_applicable",
+      "RULE-RAB-5": "pass"
+    },
+    "vaccinations": {
+      "rec-1": {
+        "counts": true,
+        "classification": {
+          "value": "primary",
+          "source": "computed"
+        }
+      }
+    },
+    "rules": {
+      "version": "2026.1",
+      "selection": "effective"
+    }
+  }
+}

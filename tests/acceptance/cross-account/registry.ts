@@ -17,6 +17,7 @@
  * that user B (a different, signed-in user) will send. The suite asserts the response is 404.
  * `routeKey` is `METHOD /path` and must be unique in the registry.
  */
+import { readFileSync } from 'node:fs';
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type HttpMethod = (typeof HTTP_METHODS)[number];
@@ -304,6 +305,12 @@ function recordEntries(): CrossAccountEntry[] {
     e('GET /v1/pets/{petId}/health-status', (o) => ({
       method: 'GET',
       path: `/v1/pets/${o.resourceIds.petId}/health-status`,
+    })),
+    // 009 [NFR-010] [US-051] (CL-10, CL-14): the rabies status is computed on read. The ownership check comes before the
+    // `date` range check, so user B gets 404 on user A's pet whatever the date.
+    e('GET /v1/pets/{petId}/rabies-status', (o) => ({
+      method: 'GET',
+      path: `/v1/pets/${o.resourceIds.petId}/rabies-status?date=2026-12-01`,
     })),
     // Dose occurrences (current or past dose: done and skip are allowed for the owner).
     e('POST /v1/occurrences/{occurrenceId}/done?kind=dose', (o) => ({
@@ -1003,6 +1010,77 @@ export const staffRoutes008: readonly StaffRouteEntry[] = [
       method: 'POST',
       path: `${feedbackItem(o)}/resolve`,
       headers: { 'if-match': '"v1"' },
+    }),
+  },
+];
+
+/**
+ * Staff routes of slice 009 [FR-200] [FR-201] [FR-203] [NFR-013] (CL-25): the 8 rules administration operations. Roles
+ * are those of `x-staff-roles` in the 009 contract and of the route options (checked by openapi-009.test.ts). A caller
+ * without `rules-editor` or `admin` (a non-staff user, or a support-only member) gets 404, never 403. Path values are
+ * well-formed and bodies valid, so the 404 comes from the staff guard and not from validation. The public route
+ * `GET /v1/public/rules` has no authorizer and is not listed.
+ */
+const SEED_CONTENT_URL = new URL(
+  '../../../packages/rules-engine/seed/eu-internal-2026.1.json',
+  import.meta.url,
+);
+const rulesDraft = '/v1/admin/rules/drafts/2026.1';
+
+export const staffRoutes009: readonly StaffRouteEntry[] = [
+  {
+    routeKey: 'GET /v1/admin/rules',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({ method: 'GET', path: '/v1/admin/rules' }),
+  },
+  {
+    routeKey: 'GET /v1/admin/rules/versions/{version}',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({ method: 'GET', path: '/v1/admin/rules/versions/2026.1' }),
+  },
+  {
+    routeKey: 'POST /v1/admin/rules/versions/{version}/verifications',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({
+      method: 'POST',
+      path: '/v1/admin/rules/versions/2026.1/verifications',
+      headers: { 'idempotency-key': 'cross-account-key-0021' },
+      body: { ruleCodes: ['RULE-RAB-3'], source: 'EUR-Lex cross-account check' },
+    }),
+  },
+  {
+    routeKey: 'POST /v1/admin/rules/drafts',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({ method: 'POST', path: '/v1/admin/rules/drafts', body: {} }),
+  },
+  {
+    routeKey: 'PUT /v1/admin/rules/drafts/{version}',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({
+      method: 'PUT',
+      path: rulesDraft,
+      headers: { 'if-match': '"v1"' },
+      body: { content: JSON.parse(readFileSync(SEED_CONTENT_URL, 'utf8')) as unknown },
+    }),
+  },
+  {
+    routeKey: 'DELETE /v1/admin/rules/drafts/{version}',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({ method: 'DELETE', path: rulesDraft, headers: { 'if-match': '"v1"' } }),
+  },
+  {
+    routeKey: 'POST /v1/admin/rules/drafts/{version}/runs',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({ method: 'POST', path: `${rulesDraft}/runs` }),
+  },
+  {
+    routeKey: 'POST /v1/admin/rules/drafts/{version}/publish',
+    roles: ['rules-editor', 'admin'],
+    buildRequest: () => ({
+      method: 'POST',
+      path: `${rulesDraft}/publish`,
+      headers: { 'if-match': '"v1"' },
+      body: { runId: '0'.repeat(26) },
     }),
   },
 ];

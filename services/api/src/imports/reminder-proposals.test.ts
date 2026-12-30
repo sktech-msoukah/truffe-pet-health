@@ -3,6 +3,7 @@ import { BatchWriteCommand, DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { keys } from '@truffe-pet-health/shared/model/keys';
+import { defaultBoosterLeadDays } from '@truffe-pet-health/shared/records/valences';
 import { resetDocClient } from '../platform/ddb.ts';
 import { idFromKey } from '../platform/deterministic-id.ts';
 import { courseSeriesId } from '../records/courses.ts';
@@ -10,6 +11,7 @@ import { setBatchWriteHooks } from './repository.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   EQUIVALENT_WINDOW_DAYS,
+  RABIES_BOOSTER_LEADS,
   deriveReminderProposals,
   findPendingOccurrences,
   reminderProposalIdOf,
@@ -66,6 +68,11 @@ const rabies = (n = 1, over: Record<string, unknown> = {}) => {
 };
 
 describe('deriveReminderProposals: booster (CL-28 a)', () => {
+  it('[FR-156] [FR-065] the import rabies leads equal the shared booster default (one source of 60/30/7)', () => {
+    expect(RABIES_BOOSTER_LEADS).toEqual(defaultBoosterLeadDays(['rabies']));
+    expect(RABIES_BOOSTER_LEADS).toEqual(defaultBoosterLeadDays(['other', 'rabies']));
+  });
+
   it('[FR-146] [FR-156] [US-049] a rabies vaccination valid until 2027-02-28 proposes 60/30/7 and nothing is created', async () => {
     rabies();
     const count = await deriveReminderProposals(SUB, IMPORT, NOW);

@@ -1,0 +1,36 @@
+{
+  "caseId": "stale-11-months-no-warning",
+  "title": "US-055 rule verified 11 months ago: no warning",
+  "requirements": ["US-055", "FR-170", "CL-09"],
+  "kind": "rabies",
+  "lastVerified": {
+    "default": "2027-04-01",
+    "RULE-RAB-3": "2026-05-15"
+  },
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28",
+    "today": "2027-04-15"
+  },
+  "expected": {
+    "status": "valid",
+    "rules": {
+      "stale": false,
+      "lastVerifiedOn": "2026-05-15"
+    }
+  }
+}

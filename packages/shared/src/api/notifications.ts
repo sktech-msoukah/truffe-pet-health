@@ -25,6 +25,7 @@ export const NOTIFICATION_TYPES = [
   'import_ready',
   'import_partially_completed',
   'import_failed',
+  'rules_stale',
 ] as const;
 export type KnownNotificationType = (typeof NOTIFICATION_TYPES)[number];
 export const NotificationTypeSchema = z.string().min(1).max(64);
@@ -36,7 +37,7 @@ export const NotificationSchema = z.strictObject({
   params: z.record(z.string(), z.union([z.string().max(200), z.number(), z.boolean()])),
   link: z
     .string()
-    .regex(/^\/app\//)
+    .regex(/^\/(app|admin)\//)
     .nullable()
     .optional(),
   read: z.boolean(),

@@ -12,6 +12,7 @@ import {
   type DashboardResponse,
   type DashboardWeek,
 } from '@truffe-pet-health/shared/api/dashboard';
+import type { RabiesSlot } from '@truffe-pet-health/shared/api/records';
 import { GSI1_PREFIX, encodeOccurrenceRef } from '@truffe-pet-health/shared/model/keys';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import {
@@ -26,6 +27,7 @@ import { ok } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
 import { route } from '../platform/middleware/index.ts';
 import { readOwnerContext } from '../platform/owner-context.ts';
+import { computeRabiesSlots, type SlotPet } from '../rules/rabies-status.ts';
 import { listPendingImports, type PendingImports } from '../imports/queries.ts';
 import { agendaRange, prefixed, toActivePets, type ActivePet } from './calendar.ts';
 import { classifyDose, dosePlanOf } from './doses.ts';
@@ -69,6 +71,8 @@ interface Composition {
   hasArchivedPets: boolean;
   /** 007 (CL-29): pending imports; the fields are emitted only when there is at least one. */
   pendingImports?: PendingImports;
+  /** 009 (FR-154): rabies slot by pet id; a pet without an entry is `unknown`. */
+  rabies?: ReadonlyMap<string, RabiesSlot>;
 }
 
 const compareItems = (order: ReadonlyMap<string, number>) => (a: Item, b: Item) =>
@@ -295,7 +299,7 @@ export function composeDashboard(c: Composition): DashboardResponse {
   const dueFrom = [...dated, ...nextCourse.values()].sort(compare);
   const pets: DashboardPet[] = c.pets.slice(0, DASHBOARD_LIMITS.pets).map((p) => ({
     petId: p.petId,
-    rabies: { status: 'unknown' },
+    rabies: c.rabies?.get(p.petId) ?? { status: 'unknown' },
     overdueCount: overdue.get(p.petId) ?? 0,
     next: dueFrom.filter((i) => i.petId === p.petId).slice(0, DASHBOARD_LIMITS.nextPerPet),
   }));
@@ -345,6 +349,39 @@ function pendingImportsView(
   };
 }
 
+/**
+ * 009 (FR-154, AP-62): the rabies slots of the cards (at most 20 pets) for today in the owner's zone. The pet facts
+ * come from the GSI1 pets-list META copy (EC). Never throws: any failure leaves every card `unknown`.
+ */
+async function rabiesSlotsOf(
+  owner: { sub: string; timeZone: string },
+  active: readonly ActivePet[],
+  items: readonly PlainItem[],
+  today: string,
+  now: Date,
+): Promise<ReadonlyMap<string, RabiesSlot>> {
+  try {
+    const byId = new Map(
+      items
+        .filter((i) => String(i.GSI1SK).startsWith(GSI1_PREFIX.activePet))
+        .map((i) => [String(i.GSI1SK).slice(GSI1_PREFIX.activePet.length), i] as const),
+    );
+    const pets: SlotPet[] = active.slice(0, DASHBOARD_LIMITS.pets).map((p) => {
+      const meta = byId.get(p.petId) ?? {};
+      return {
+        petId: p.petId,
+        species: meta.species,
+        birthDate: meta.birthDate,
+        birthDateApproximate: meta.birthDateApproximate,
+      };
+    });
+    return await computeRabiesSlots(owner, pets, today, { now: () => now });
+  } catch {
+    logger.warn('rabies slots unavailable');
+    return new Map();
+  }
+}
+
 /** AP-18: four parallel GSI1 queries, then the pure composition. */
 export async function getDashboard(input: DashboardInput): Promise<DashboardResponse> {
   const { sub } = input;
@@ -367,9 +404,17 @@ export async function getDashboard(input: DashboardInput): Promise<DashboardResp
   const archived = petsPage.items.some((i) =>
     ARCHIVED_PET_PREFIXES.some((prefix) => String(i.GSI1SK).startsWith(prefix)),
   );
+  const activePets = toActivePets(petsPage.items);
+  const rabies = await rabiesSlotsOf(
+    { sub, timeZone: owner.timeZone },
+    activePets,
+    petsPage.items,
+    today,
+    now,
+  );
   const response = composeDashboard({
     today,
-    pets: toActivePets(petsPage.items),
+    pets: activePets,
     pending: pending.items,
     closedToday: closedToday.items,
     series: seriesPage.items,
@@ -378,6 +423,7 @@ export async function getDashboard(input: DashboardInput): Promise<DashboardResp
       !pending.complete || !closedToday.complete || !seriesPage.complete || !petsPage.complete,
     hasArchivedPets: archived,
     ...(pendingImports !== undefined && { pendingImports }),
+    rabies,
   });
   logger.info('dashboard read', {
     pets: response.pets.length,

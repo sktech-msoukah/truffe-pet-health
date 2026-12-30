@@ -1,0 +1,48 @@
+{
+  "caseId": "psp-unknown-model-cannot-determine",
+  "title": "RULE-PSP-1 unknown passport model: cannot determine, check with your vet",
+  "requirements": ["NFR-028", "FR-169"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "unknown"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2026-11-28T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "cannot_determine",
+    "pets": {
+      "p1": {
+        "checks": {
+          "RULE-PSP-1": "cannot_determine"
+        }
+      }
+    }
+  }
+}

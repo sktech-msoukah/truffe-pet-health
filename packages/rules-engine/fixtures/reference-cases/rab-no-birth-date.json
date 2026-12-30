@@ -1,0 +1,29 @@
+{
+  "caseId": "rab-no-birth-date",
+  "title": "OQ-3 no birth date: unknown, add the date of birth or an approximate month",
+  "requirements": ["FR-153", "OQ-3"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": null,
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["birth_date"],
+    "actions": ["add_birth_date"]
+  }
+}

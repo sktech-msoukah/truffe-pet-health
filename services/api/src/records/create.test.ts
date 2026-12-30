@@ -2,6 +2,7 @@
 // [FR-062] [FR-064] [FR-065] [FR-067] [FR-068] [FR-069] [FR-075] [FR-078] [NFR-034].
 import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { RecordCreateSchema, type RecordCreateInput } from '@truffe-pet-health/shared/api/records';
+import { defaultBoosterLeadDays } from '@truffe-pet-health/shared/records/valences';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { idFromKey } from '../platform/deterministic-id.ts';
@@ -50,6 +51,21 @@ beforeEach(() => {
   ddb.reset();
   process.env.MAIN_TABLE_NAME = 'main';
   db = setupDb(ddb);
+});
+
+describe('classification inputs fail safe (R2-01)', () => {
+  it('[FR-063] [NFR-004] a rabies creation does not 5xx when only the identification read fails', async () => {
+    ddb.on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'IDENT' } }).rejects(new TypeError('down'));
+    const { record, replay } = await create({ ...VACCINATION, valences: ['rabies'] });
+    expect(replay).toBe(false);
+    expect(record.rabiesClassification?.value).toBe('unknown');
+  });
+
+  it('[FR-063] the pet loaded by the creation is not read again by the view', async () => {
+    await create({ ...VACCINATION, valences: ['rabies'] });
+    const metaGets = ddb.commandCalls(GetCommand).filter((c) => c.args[0].input.Key?.SK === 'META');
+    expect(metaGets).toHaveLength(1);
+  });
 });
 
 describe('vaccination (US-024)', () => {
@@ -141,6 +157,14 @@ describe('booster proposal (US-024, CL-05)', () => {
     validUntil: '2027-12-01',
     booster: { title: 'Rappel rage', dueDate: '2027-12-01', leadDays: [60, 30, 7] },
   } as const;
+
+  it('[FR-156] [FR-065] a rabies booster saved with the shared default leads (60/30/7) stores them unchanged', async () => {
+    const leads = defaultBoosterLeadDays(['rabies']);
+    expect(leads).toEqual([60, 30, 7]);
+    await create({ ...WITH_BOOSTER, booster: { ...WITH_BOOSTER.booster, leadDays: leads } });
+    const [, seriesTx] = txs();
+    expect(seriesTx![1]!.Put!.Item).toMatchObject({ kind: 'reminder', leadDays: [60, 30, 7] });
+  });
 
   it('[FR-065] creates a user-managed series linked to the record, with deterministic ids', async () => {
     const { record } = await create(WITH_BOOSTER);

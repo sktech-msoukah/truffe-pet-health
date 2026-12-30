@@ -1,0 +1,426 @@
+{
+  "disc4": {
+    "heading": "Information importante",
+    "text": "« Résultat établi à partir des données que vous avez confirmées et des règles version {v} (dernière vérification le {date}). Ce n’est pas un avis officiel : confirmez auprès de votre vétérinaire et des autorités du pays de destination. »",
+    "noDate": "« Résultat établi à partir des données que vous avez confirmées et des règles version {v} (aucune vérification enregistrée). Ce n’est pas un avis officiel : confirmez auprès de votre vétérinaire et des autorités du pays de destination. »",
+    "rulesLink": "Règles et sources"
+  },
+  "fallback": "Version actuelle des règles (aucune version n’était en vigueur à cette date)",
+  "unavailable": "Règles en cours de vérification",
+  "unavailableBody": "Aucun résultat n’est calculé tant que les règles ne sont pas publiées.",
+  "version": "Version des règles {version}",
+  "versionUsed": "Version des règles utilisée : {version}",
+  "stale": {
+    "warning": "Ces règles sont peut-être obsolètes : consultez la source officielle",
+    "link": "Source officielle de {rule}"
+  },
+  "status": {
+    "valid": {
+      "short": "Valide",
+      "long": "Valide jusqu’au {validUntil}, {daysLeft, plural, one {# jour restant} other {# jours restants}}"
+    },
+    "not_yet_valid": {
+      "short": "Pas encore valide",
+      "long": "Pas encore valide, valide à partir du {validFrom}"
+    },
+    "expired": {
+      "short": "Expirée",
+      "long": "Expirée le {endedOn}"
+    },
+    "invalid": {
+      "short": "Invalide",
+      "long": "Invalide : {reason}",
+      "reason": {
+        "RULE-ID-1": "identification non acceptée (RULE-ID-1)",
+        "RULE-RAB-1": "vaccination avant l’identification (RULE-RAB-1)",
+        "RULE-RAB-2": "moins de 12 semaines à la vaccination (RULE-RAB-2)",
+        "other": "règle non respectée ({rule})"
+      },
+      "advice": {
+        "RULE-ID-1": "Une identification acceptée est nécessaire. À discuter avec votre vétérinaire.",
+        "RULE-RAB-1": "Une nouvelle vaccination après l’identification est nécessaire. À discuter avec votre vétérinaire.",
+        "RULE-RAB-2": "Une nouvelle vaccination à 12 semaines ou plus est nécessaire. À discuter avec votre vétérinaire.",
+        "other": "Une nouvelle vaccination est peut-être nécessaire. À discuter avec votre vétérinaire."
+      }
+    },
+    "unknown": {
+      "short": "Inconnue",
+      "long": "Inconnue : des informations manquent"
+    }
+  },
+  "validity": {
+    "title": "Validité de la vaccination antirabique",
+    "validUntil": "Valable jusqu’au",
+    "validFrom": "Valable à partir du",
+    "endedOn": "Terminée le",
+    "daysLeft": "{count, plural, one {# jour restant} other {# jours restants}}"
+  },
+  "missing": {
+    "title": "Informations manquantes",
+    "rules_unavailable": "Règles en cours de vérification",
+    "identification": "L’identification de l’animal n’est pas enregistrée.",
+    "identification_date": "La date d’identification n’est pas enregistrée.",
+    "birth_date": "La date de naissance n’est pas enregistrée.",
+    "rabies_vaccination": "Aucune vaccination antirabique n’est enregistrée.",
+    "valid_until": "Saisissez la date « valable jusqu’au » telle qu’elle est écrite dans le passeport.",
+    "valid_until_note": "Aucune durée de validité n’est supposée.",
+    "previous_valid_until": "Saisissez la date « valable jusqu’au » de la vaccination antirabique précédente pour vérifier la continuité.",
+    "primary_dose_2": "La deuxième dose du protocole de primovaccination n’est pas enregistrée."
+  },
+  "actions": {
+    "add_identification": "Ajouter l’identification",
+    "add_birth_date": "Ajouter la date de naissance",
+    "add_vaccination": "Ajouter une vaccination",
+    "import_passport": "Importer un passeport",
+    "enter_valid_until": "Saisir la date « valable jusqu’au »",
+    "discuss_with_vet": "En parler avec mon vétérinaire"
+  },
+  "checkStatus": {
+    "pass": "Réussie",
+    "fail": "Échouée",
+    "to_verify": "À vérifier",
+    "not_applicable": "Sans objet",
+    "unknown": "Inconnue",
+    "doesNotCount": "Ne compte pas"
+  },
+  "ruleLabel": {
+    "RULE-ID-1": "Identification",
+    "RULE-RAB-1": "Puce avant la vaccination",
+    "RULE-RAB-2": "Âge à la vaccination",
+    "RULE-RAB-3": "Délai d’attente",
+    "RULE-RAB-4": "Continuité du rappel",
+    "RULE-RAB-5": "Fin de validité",
+    "RULE-TRV-1": "Vaccination antirabique obligatoire",
+    "RULE-TRV-2": "Pays de destination",
+    "RULE-PSP-1": "Passeport",
+    "RULE-ECH-1": "Traitement contre l’échinocoque",
+    "RULE-NB-1": "Nombre d’animaux",
+    "RULE-YNG-1": "Animal jeune"
+  },
+  "check": {
+    "title": "Détail des vérifications",
+    "vaccination": "Vaccination du {date}",
+    "ruleCode": "Règle {ruleCode}",
+    "generic": {
+      "pass": "Vérification réussie.",
+      "fail": "Vérification échouée.",
+      "to_verify": "À vérifier.",
+      "not_applicable": "Sans objet pour cette vaccination.",
+      "unknown": "Résultat inconnu : des informations manquent."
+    },
+    "RULE-ID-1": {
+      "pass_microchip": "Puce électronique posée le {identificationDate}.",
+      "pass_microchip_transition": "Puce électronique posée le {identificationDate}, avant le {transitionDate} : elle reste valable.",
+      "to_verify_tattoo": "Tatouage posé le {identificationDate}, avant le {cutoffDate} : lisibilité à vérifier.",
+      "fail_tattoo": "Tatouage posé le {identificationDate}, à partir du {cutoffDate} : identification non acceptée.",
+      "fail_tattoo_no_date": "Tatouage sans date : identification non acceptée.",
+      "unknown": "Aucune identification enregistrée."
+    },
+    "RULE-RAB-1": {
+      "pass": "Identification le {identificationDate}, avant la vaccination du {vaccinationDate}.",
+      "fail": "Identification le {identificationDate}, après la vaccination du {vaccinationDate}.",
+      "unknown": "Date d’identification inconnue : l’ordre avec la vaccination du {vaccinationDate} ne peut pas être vérifié."
+    },
+    "RULE-RAB-2": {
+      "pass": "Âge à la vaccination : {ageWeeks, plural, one {# semaine} other {# semaines}} ({ageDays, plural, one {# jour} other {# jours}}), minimum {minAgeDays, plural, one {# jour} other {# jours}}.",
+      "fail": "Âge à la vaccination : {ageWeeks, plural, one {# semaine} other {# semaines}} ({ageDays, plural, one {# jour} other {# jours}}), minimum {minAgeDays, plural, one {# jour} other {# jours}}.",
+      "to_verify": "Date de naissance approximative ({birthMonth}) : l’âge à la vaccination est à vérifier (minimum {minAgeDays, plural, one {# jour} other {# jours}}).",
+      "unknown": "Date de naissance inconnue : l’âge à la vaccination ne peut pas être vérifié."
+    },
+    "RULE-RAB-3": {
+      "pass": "Délai d’attente de {waitingDays, plural, one {# jour} other {# jours}} : valable à partir du {validFrom}.",
+      "pass_vet": "Valable à partir du {computedValidFrom} (calculé) ; le vétérinaire a écrit {vetValidFrom} : le {validFrom} est retenu.",
+      "unknown": "Première dose d’un protocole en deux doses : la validité commence après la deuxième dose, qui n’est pas enregistrée.",
+      "not_applicable": "Rappel en continuité : pas de nouveau délai d’attente."
+    },
+    "RULE-RAB-4": {
+      "pass": "Rappel donné pendant la validité précédente (jusqu’au {previousValidUntil}) : aucun délai d’attente.",
+      "to_verify": "Vaccination précédente non enregistrée : la continuité est à vérifier.",
+      "overridden": "Classée comme rappel par vous, mais la validité précédente s’est terminée le {previousValidUntil} : comptée comme une nouvelle primovaccination.",
+      "not_applicable": "Primovaccination : pas de rappel à vérifier.",
+      "unknown": "La date de fin de validité de la vaccination précédente est inconnue : la continuité ne peut pas être vérifiée."
+    },
+    "RULE-RAB-5": {
+      "pass": "Valable jusqu’au {validUntil}, date écrite dans le passeport.",
+      "unknown": "Date « valable jusqu’au » absente : aucune durée n’est supposée."
+    }
+  },
+  "classification": {
+    "label": "Classification",
+    "computedBooster": "rappel (calculé)",
+    "computedPrimary": "primovaccination (calculée)",
+    "computedUnknown": "classification impossible à calculer",
+    "setByYou": "{value} (classification définie par vous)",
+    "overridden": "Classé comme rappel par vous, mais la validité précédente s’est terminée le {date} : compté comme une nouvelle primovaccination.",
+    "value": {
+      "primary_single": "primovaccination, dose unique",
+      "primary_dose_1": "primovaccination, dose 1 sur 2",
+      "primary_dose_2": "primovaccination, dose 2 sur 2",
+      "booster": "rappel"
+    }
+  },
+  "legal": {
+    "title": "Base légale",
+    "empty": "Aucune base légale enregistrée pour cette règle.",
+    "externalSite": "site externe"
+  },
+  "panel": {
+    "title": "Rage",
+    "loading": "Calcul de la validité antirabique…",
+    "error": "La validité antirabique n’a pas pu être calculée. Vérifiez votre connexion et réessayez.",
+    "retry": "Réessayer",
+    "noVaccinations": "Aucune vaccination antirabique à détailler.",
+    "computedValidFrom": "Valable à partir du (calculé)",
+    "vetValidFrom": "Valable à partir du (écrit par le vétérinaire)",
+    "usedValidFrom": "Valable à partir du (retenu)",
+    "ageAtVaccination": "Âge à la vaccination",
+    "otherDate": {
+      "label": "Statut à une autre date",
+      "hint": "Choisissez une date pour recalculer le statut.",
+      "reset": "Revenir à aujourd’hui",
+      "showing": "Statut au {date}",
+      "invalid": "Saisissez une date valide, comprise entre le 01/01/2000 et dans 5 ans au plus."
+    }
+  },
+  "param": {
+    "tattooCutoffDate": "Date limite des tatouages acceptés",
+    "transponderTransitionDate": "Date de transition des transpondeurs",
+    "minAgeDays": "Âge minimal à la vaccination (jours)",
+    "waitingDays": "Délai d’attente (jours)",
+    "species": "Espèces concernées",
+    "transitionDate": "Date de transition",
+    "legacyAcceptedUntil": "Anciens passeports acceptés jusqu’au",
+    "territories": "Territoires concernés",
+    "minHours": "Durée minimale (heures)",
+    "maxHours": "Durée maximale (heures)",
+    "maxAnimals": "Nombre maximal d’animaux"
+  },
+  "public": {
+    "title": "Règles et sources",
+    "intro": "Les règles utilisées par Truffe, leur base légale, leur date d’entrée en vigueur et leur dernière vérification. Ces informations ne remplacent pas les sources officielles.",
+    "loading": "Chargement des règles…",
+    "error": "Les règles n’ont pas pu être chargées. Réessayez plus tard.",
+    "retry": "Réessayer",
+    "notPublished": "Les règles sont en cours de vérification. Aucun résultat n’est calculé tant qu’elles ne sont pas publiées.",
+    "version": "Version {version}",
+    "effectiveFrom": "En vigueur depuis le {date}",
+    "publishedOn": "Publiée le {date}",
+    "lastVerified": "Dernière vérification : {date}",
+    "neverVerified": "Pas encore vérifiée",
+    "parameters": "Paramètres",
+    "legalBasis": "Base légale",
+    "links": "Liens officiels",
+    "externalSite": "site externe",
+    "nationalNotes": "Notes nationales",
+    "nationalNotesInfo": "Information uniquement : ces notes ne sont pas évaluées par Truffe.",
+    "nationalNote": "Destination : {destination}",
+    "upcoming": {
+      "title": "Prochaine version",
+      "body": "La version {version} entrera en vigueur le {date}."
+    },
+    "disc4Link": "Voir les règles et leurs sources"
+  },
+  "admin": {
+    "overview": {
+      "title": "Règles",
+      "loading": "Chargement des règles…",
+      "error": "Les règles n’ont pas pu être chargées.",
+      "retry": "Réessayer",
+      "inForce": "Version en vigueur",
+      "scheduled": "Versions planifiées",
+      "history": "Historique",
+      "columns": {
+        "version": "Version",
+        "effective": "Date d’effet",
+        "published": "Publication",
+        "state": "État"
+      },
+      "noneInForce": "Aucune version publiée.",
+      "noneScheduled": "Aucune version planifiée.",
+      "engine": "Moteur de règles {version}",
+      "effectiveFrom": "En vigueur le {date}",
+      "publishedBy": "Publiée le {date} par {name}",
+      "withFailures": "Publiée avec des cas de référence en échec",
+      "state": {
+        "in_force": "En vigueur",
+        "scheduled": "Planifiée",
+        "superseded": "Remplacée"
+      },
+      "draft": {
+        "title": "Brouillon",
+        "none": "Aucun brouillon en cours.",
+        "basedOn": "Basé sur la version {version}",
+        "updated": "Modifié le {date} par {name}",
+        "create": "Créer un brouillon",
+        "open": "Ouvrir le brouillon",
+        "latestRun": "Dernière exécution : {passed} réussis, {failed} échoués",
+        "noRun": "Aucune exécution des cas de référence.",
+        "exists": "Un brouillon existe déjà (version {version})."
+      },
+      "staleness": {
+        "title": "Règles à revérifier",
+        "sixMonths": "Non vérifiées depuis 6 mois ou plus",
+        "twelveMonths": "Non vérifiées depuis 12 mois ou plus",
+        "none": "Aucune règle à revérifier.",
+        "lastVerified": "{rule} : dernière vérification le {date}",
+        "never": "{rule} : jamais vérifiée"
+      },
+      "ruleErrors": "Voir les erreurs de règle signalées"
+    },
+    "version": {
+      "title": "Version {version}",
+      "readOnly": "Cette version est publiée : son contenu ne peut plus être modifié. Créez un nouveau brouillon pour la corriger.",
+      "back": "Retour aux règles",
+      "verification": "Vérification",
+      "verified": "Vérifiée",
+      "verifiedBy": "Vérifiée le {date} par {name} ({source})",
+      "notVerified": "Pas encore vérifiée",
+      "markVerified": "Marquer comme vérifiée",
+      "notInForce": "Seule la version en vigueur peut être marquée comme vérifiée.",
+      "content": "Contenu"
+    },
+    "verify": {
+      "title": "Marquer des règles comme vérifiées",
+      "intro": "Confirmez avoir comparé ces règles à la source officielle. La date du jour et votre nom sont enregistrés.",
+      "rules": "Règles vérifiées",
+      "source": "Source consultée",
+      "sourceHint": "Entre 3 et 200 caractères, par exemple « EUR-Lex 2026/133 ».",
+      "note": "Note (facultative)",
+      "submit": "Enregistrer la vérification",
+      "cancel": "Annuler",
+      "success": "Vérification enregistrée.",
+      "selectOne": "Choisissez au moins une règle."
+    },
+    "editor": {
+      "title": "Brouillon {version}",
+      "published": "Une version publiée ne peut pas être modifiée. Créez un nouveau brouillon.",
+      "section": {
+        "coverage": "Couverture",
+        "zones": "Fuseaux horaires des destinations",
+        "params": "Paramètres des règles",
+        "legalBasis": "Base légale",
+        "links": "Liens officiels",
+        "texts": "Textes",
+        "lastVerified": "Dernière vérification",
+        "nationalNotes": "Notes nationales",
+        "effective": "Date d’entrée en vigueur"
+      },
+      "field": {
+        "origins": "Pays d’origine couverts",
+        "destinations": "Pays de destination couverts",
+        "notCoveredLink": "Lien pour les pays non couverts",
+        "zone": "Fuseau horaire de {country}",
+        "textFr": "Texte en français",
+        "textEn": "Texte en anglais",
+        "titleFr": "Titre en français",
+        "titleEn": "Titre en anglais",
+        "citationFr": "Citation en français",
+        "citationEn": "Citation en anglais",
+        "celex": "Numéro CELEX (facultatif)",
+        "linkLabelFr": "Libellé du lien en français",
+        "linkLabelEn": "Libellé du lien en anglais",
+        "linkUrl": "Adresse du lien (https)",
+        "verifiedDate": "Date de vérification",
+        "verifiedSource": "Source de la vérification",
+        "effectiveFrom": "En vigueur à partir du",
+        "reason": "Motif de la modification (facultatif)",
+        "noteDestination": "Destination de la note",
+        "noteText": "Texte de la note",
+        "noteLegalBasis": "Base légale de la note",
+        "noteLink": "Lien de la note (facultatif)",
+        "noteId": "Identifiant de la note",
+        "noteLinkLabelFr": "Libellé du lien de la note en français",
+        "noteLinkLabelEn": "Libellé du lien de la note en anglais",
+        "noteLinkUrl": "Adresse du lien de la note (https)"
+      },
+      "error": {
+        "outOfBounds": "Saisissez une valeur comprise entre {min} et {max}.",
+        "missingTranslation": "Renseignez le texte en français et en anglais.",
+        "invalidLink": "Saisissez une adresse https valide.",
+        "dateOrder": "La date de transition doit précéder la date de fin d’acceptation.",
+        "unknownCountry": "Ce pays n’est pas reconnu.",
+        "missingZone": "Choisissez un fuseau horaire pour cette destination.",
+        "invalidZone": "Ce fuseau horaire n’est pas valide.",
+        "invalidCharacters": "Le texte ne doit contenir ni chevrons ni caractères de contrôle.",
+        "save": "Le brouillon n’a pas pu être enregistré. Corrigez les champs signalés et réessayez.",
+        "conflict": "Ce brouillon a été modifié ailleurs. Rechargez-le avant de continuer."
+      },
+      "addNote": "Ajouter une note nationale",
+      "removeNote": "Retirer la note nationale {index}",
+      "addLegalBasis": "Ajouter une base légale",
+      "removeLegalBasis": "Retirer la base légale {index}",
+      "addLink": "Ajouter un lien",
+      "removeLink": "Retirer le lien {index}",
+      "save": "Enregistrer le brouillon",
+      "saved": "Brouillon enregistré.",
+      "discard": "Supprimer le brouillon",
+      "discardTitle": "Supprimer ce brouillon ?",
+      "discardBody": "Le brouillon et ses modifications seront définitivement supprimés.",
+      "discardConfirm": "Supprimer",
+      "discardCancel": "Conserver",
+      "discarded": "Brouillon supprimé.",
+      "back": "Retour aux règles",
+      "unsaved": "Vous avez des modifications non enregistrées.",
+      "saving": "Enregistrement…",
+      "csvHint": "Séparez les valeurs par des virgules.",
+      "conflictTitle": "Le brouillon a changé",
+      "conflictReload": "Charger la version actuelle",
+      "ruleSection": "{code} · {label}"
+    },
+    "run": {
+      "title": "Cas de référence",
+      "start": "Exécuter les cas de référence",
+      "running": "Exécution en cours…",
+      "summary": "{passed} réussis, {failed} échoués sur {total}",
+      "allPassed": "Tous les cas de référence ont réussi.",
+      "failedCases": "Cas en échec",
+      "caseResult": "{caseId} : attendu {expected}, obtenu {actual}",
+      "changed": "Résultats différents de la version en vigueur",
+      "stale": "Le brouillon a changé depuis cette exécution : relancez les cas de référence.",
+      "error": "L’exécution a échoué. Réessayez.",
+      "badge": {
+        "passed": "Réussi",
+        "failed": "Échoué",
+        "differs": "Différent"
+      },
+      "filter": {
+        "label": "Filtrer les cas",
+        "all": "Tous",
+        "failed": "Échoués",
+        "differs": "Différents"
+      },
+      "expected": "Attendu",
+      "actual": "Obtenu",
+      "none": "Aucun cas ne correspond à ce filtre.",
+      "comparedWith": "Comparé à la version {version}",
+      "runAt": "Exécuté le {date}",
+      "counts": "Total : {total}, réussis : {passed}, échoués : {failed}, différents : {differs}",
+      "latest": "Dernière exécution : {passed} réussis, {failed} échoués, {differs} différents.",
+      "engineChanged": "Le moteur de règles a changé depuis cette exécution : relancez les cas de référence.",
+      "cases": "Résultats par cas",
+      "seeDetails": "Exécutez les cas pour voir le détail de chacun."
+    },
+    "publish": {
+      "title": "Publier la version {version}",
+      "submit": "Publier",
+      "cancel": "Annuler",
+      "runRequired": "Exécutez d’abord les cas de référence sur ce brouillon.",
+      "notVerified": "Chaque règle doit avoir une date et une source de vérification.",
+      "justification": "Justification",
+      "justificationHint": "Obligatoire quand des cas de référence échouent (10 à 1 000 caractères).",
+      "effectiveNotice": "Cette version s’appliquera à partir du {date}.",
+      "success": "Version {version} publiée.",
+      "failed": "La publication a échoué. Rien n’a été modifié.",
+      "open": "Publier ce brouillon",
+      "needRun": "Exécutez les cas de référence sur le contenu actuel pour activer la publication.",
+      "unsaved": "Enregistrez vos modifications, puis relancez les cas de référence.",
+      "runAgain": "Relancer",
+      "summary": "Exécution du {date} : {passed} réussis, {failed} échoués, {differs} différents.",
+      "failuresNotice": "Des cas de référence échouent. Expliquez pourquoi vous publiez malgré tout.",
+      "justificationError": "Saisissez une justification de 10 à 1 000 caractères.",
+      "gateErrors": "La publication a été refusée",
+      "notVerifiedRule": "{rule} : {message}",
+      "done": "Publié."
+    }
+  }
+}

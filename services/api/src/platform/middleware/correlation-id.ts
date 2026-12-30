@@ -80,9 +80,10 @@ const isStructured = (response: unknown): response is APIGatewayProxyStructuredR
 export const decorateResponse = (
   response: HttpResult | null | undefined,
   correlationId: string | undefined,
+  publicRoute = false,
 ): HttpResult | null | undefined => {
   if (response === undefined || response === null) return response;
-  if (isStructured(response)) return withStandardHeaders(response, correlationId);
+  if (isStructured(response)) return withStandardHeaders(response, correlationId, { publicRoute });
   return ok(response, { correlationId });
 };
 
@@ -100,10 +101,18 @@ export const correlationId = ({ logger }: CorrelationIdOptions): PlatformMiddlew
     if (resolved.rejected) logger.debug('Ignored malformed x-correlation-id header');
   },
   after: (request) => {
-    request.response = decorateResponse(request.response, request.context.correlationId);
+    request.response = decorateResponse(
+      request.response,
+      request.context.correlationId,
+      request.context.publicRoute === true,
+    );
   },
   // onError runs in reverse order, after the error handler: adds the header to error responses too.
   onError: (request) => {
-    request.response = decorateResponse(request.response, request.context.correlationId);
+    request.response = decorateResponse(
+      request.response,
+      request.context.correlationId,
+      request.context.publicRoute === true,
+    );
   },
 });

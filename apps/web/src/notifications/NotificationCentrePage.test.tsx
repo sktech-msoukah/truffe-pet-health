@@ -147,3 +147,48 @@ describe('NotificationCentrePage', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('NotificationCentrePage rules_stale (009)', () => {
+  const staleItem = (count: number, rules: string): unknown =>
+    item(ID1, false, {
+      type: 'rules_stale',
+      titleKey: 'notifications.rulesStale.title',
+      params: { count, rules, version: '2026.1' },
+      link: '/admin/rules',
+    });
+
+  it('[US-069] [FR-205] shows the plural title, the rules with their version and a link to the rules', async () => {
+    api.apiRequest.mockResolvedValue({
+      items: [staleItem(2, 'RULE-ECH-1, RULE-NB-1')],
+      nextCursor: null,
+      unread: 1,
+    });
+    const { container } = await renderApp(<NotificationCentrePage />);
+    expect(await screen.findByText('2 rules to re-verify')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'These rules have not been verified for 6 months or more (version 2026.1): RULE-ECH-1, RULE-NB-1',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the rules' })).toHaveAttribute(
+      'href',
+      '/admin/rules',
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[US-069] [FR-205] uses the singular forms for one stale rule', async () => {
+    api.apiRequest.mockResolvedValue({
+      items: [staleItem(1, 'RULE-ECH-1')],
+      nextCursor: null,
+      unread: 1,
+    });
+    await renderApp(<NotificationCentrePage />);
+    expect(await screen.findByText('1 rule to re-verify')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This rule has not been verified for 6 months or more (version 2026.1): RULE-ECH-1',
+      ),
+    ).toBeInTheDocument();
+  });
+});

@@ -1,0 +1,32 @@
+{
+  "caseId": "ver-2027-07-10-uses-2027.1",
+  "title": "US-055 rabies status for 2027-07-10 uses version 2027.1",
+  "requirements": ["US-055", "FR-169", "CL-08"],
+  "kind": "rabies",
+  "catalog": "two-versions",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2027-07-10"
+  },
+  "expected": {
+    "status": "expired",
+    "rules": {
+      "version": "2027.1",
+      "selection": "effective"
+    }
+  }
+}

@@ -37,6 +37,10 @@ describe('[FR-062] valence lists', () => {
     expect(defaultBoosterLeadDays(['rabies', 'other'])).toEqual([60, 30, 7]);
     expect(defaultBoosterLeadDays(['distemper'])).toEqual([30, 7]);
   });
+  it('[FR-156] the rabies default is 60/30/7 whatever the order of the valences', () => {
+    expect(defaultBoosterLeadDays(['other', 'rabies'])).toEqual([60, 30, 7]);
+    expect(defaultBoosterLeadDays(['rabies', 'other'])).toEqual([60, 30, 7]);
+  });
 });
 
 describe('[FR-062] record limits (CL-02, CL-20)', () => {

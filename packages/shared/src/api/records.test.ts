@@ -385,7 +385,7 @@ describe('[FR-063] [FR-078] [FR-080] responses', () => {
       }).success,
     ).toBe(true);
   });
-  it('[FR-078] health status with the reserved rabies slot', () => {
+  it('[FR-078] health status with the rabies slot (widened by 009)', () => {
     expect(
       HealthStatusSchema.safeParse({
         today: '2026-03-01',
@@ -403,7 +403,7 @@ describe('[FR-063] [FR-078] [FR-080] responses', () => {
         courses: [],
         rabies: { status: 'valid' },
       }).success,
-    ).toBe(false);
+    ).toBe(true); // 009 widens the slot (CL-11)
   });
 });
 
@@ -590,5 +590,42 @@ describe('[FR-143] 007 origin additions (optional)', () => {
       }).success,
     ).toBe(true);
     expect(OriginSchema.safeParse({ type: 'ai-import', sourcePage: 21 }).success).toBe(false);
+  });
+});
+
+describe('[FR-154] [FR-042] 009 widened rabies slot (CL-11)', () => {
+  const health = (rabies: unknown) =>
+    HealthStatusSchema.safeParse({
+      today: '2026-03-01',
+      vaccinations: [],
+      conditions: [],
+      courses: [],
+      rabies,
+    });
+  it('[FR-154] the 005 payload { status: unknown } still parses', () => {
+    expect(health({ status: 'unknown' }).success).toBe(true);
+  });
+  it('[FR-154] the five statuses and the new optional fields parse', () => {
+    for (const status of ['valid', 'not_yet_valid', 'expired', 'invalid', 'unknown'])
+      expect(health({ status }).success, status).toBe(true);
+    expect(
+      health({
+        status: 'valid',
+        validFrom: '2026-03-22',
+        validUntil: '2027-02-28',
+        daysLeft: 92,
+        endedOn: '2026-01-01',
+        failedRule: 'RULE-RAB-3',
+        missing: ['valid_until'],
+        rulesVersion: '2026.1',
+        stale: false,
+      }).success,
+    ).toBe(true);
+  });
+  it('[FR-154] an unknown status or a bad field is refused', () => {
+    expect(health({ status: 'maybe' }).success).toBe(false);
+    expect(health({ status: 'valid', daysLeft: -1 }).success).toBe(false);
+    expect(health({ status: 'valid', failedRule: 'RULE-X' }).success).toBe(false);
+    expect(health({ status: 'unknown', missing: ['rules_unavailable'] }).success).toBe(true);
   });
 });

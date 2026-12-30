@@ -78,6 +78,27 @@ describe('form-model', () => {
     expect(buildCreateBody(v, ctx, { hideSeries: true })).not.toHaveProperty('booster');
   });
 
+  it('[FU9-01] [FR-065] [FR-154] save-time default: the rabies booster is on, due on the future valid-until, leads 60/30/7', () => {
+    const v = base({
+      category: 'vaccination',
+      valences: ['rabies'],
+      date: '2026-05-01',
+      validUntil: '2027-05-01',
+    });
+    expect(boosterOf(v, ctx)).toMatchObject({
+      available: true,
+      enabled: true,
+      passed: false,
+      dueDate: '2027-05-01',
+      leadDays: [60, 30, 7],
+    });
+    expect(buildCreateBody(v, ctx, { hideSeries: false }).booster).toEqual({
+      title: 'Booster',
+      dueDate: '2027-05-01',
+      leadDays: [60, 30, 7],
+    });
+  });
+
   it('[FR-213] a patch carries only the changed fields and clears emptied texts', () => {
     const initial = base({
       category: 'vaccination',

@@ -965,3 +965,59 @@ describe('008: feedback purge, AiConfig stays global [FR-212] [FR-024] [NFR-020]
     expect(store.has(idOf('CONFIG#ai', 'HIST#2026-12-28T09:00:00.000Z#000003'))).toBe(true);
   });
 });
+
+describe('009: RULES# global items survive, rules_stale notifications purged [FR-205] [NFR-020]', () => {
+  const NOTIF_STALE = '01JH4K6Q2W9V7R5T4N3M2P1CCC';
+  const RUN_AT = '2026-12-28T09:00:00.000Z';
+
+  const seed009 = (): void => {
+    seed(0, 0, 0, 0, 0);
+    put({
+      PK: `USER#${SUB}`,
+      SK: `NOTIF#${NOTIF_STALE}`,
+      entityType: 'Notification',
+      type: 'rules_stale',
+    });
+    put({
+      PK: 'USER#other',
+      SK: `NOTIF#${NOTIF_STALE}`,
+      entityType: 'Notification',
+      type: 'rules_stale',
+    });
+    put({ PK: 'RULES#eu-internal', SK: 'CATALOG', entityType: 'RulesCatalog', version: 2 });
+    put({ PK: 'RULES#eu-internal', SK: 'VER#2026.0001', entityType: 'RulesVersion' });
+    put({
+      PK: 'RULES#eu-internal',
+      SK: 'VERIFY#2026.0001#RULE-RAB-1#2026-11-10T14:00:00Z',
+      entityType: 'RulesVerification',
+      verifiedBy: SUB,
+    });
+    put({
+      PK: 'RULES#eu-internal',
+      SK: `RUN#2026.0001#${RUN_AT}`,
+      entityType: 'ReferenceCaseRun',
+    });
+  };
+
+  it('[FR-205] [NFR-020] the user-partition unit deletes the user rules_stale notification and keeps another account', async () => {
+    seed009();
+    await run('user-partition');
+    expect(store.has(idOf(`USER#${SUB}`, `NOTIF#${NOTIF_STALE}`))).toBe(false);
+    expect(log).toContain(`del:USER#${SUB}|NOTIF#${NOTIF_STALE}`);
+    expect(store.has(idOf('USER#other', `NOTIF#${NOTIF_STALE}`))).toBe(true);
+  });
+
+  it('[FR-205] [NFR-020] every purge unit leaves the RULES# global items untouched, including the staff identifier of a verification', async () => {
+    seed009();
+    for (const unit of ['pets', 'imports', 'grants', 'lookups', 'user-partition'] as const)
+      await run(unit);
+    expect(store.has(idOf('RULES#eu-internal', 'CATALOG'))).toBe(true);
+    expect(store.has(idOf('RULES#eu-internal', 'VER#2026.0001'))).toBe(true);
+    expect(
+      store.get(idOf('RULES#eu-internal', 'VERIFY#2026.0001#RULE-RAB-1#2026-11-10T14:00:00Z'))
+        ?.verifiedBy,
+    ).toBe(SUB);
+    expect(store.has(idOf('RULES#eu-internal', `RUN#2026.0001#${RUN_AT}`))).toBe(true);
+    expect(log.some((l) => l.includes('RULES#'))).toBe(false);
+  });
+});

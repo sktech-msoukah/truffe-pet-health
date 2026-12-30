@@ -1,0 +1,61 @@
+{
+  "caseId": "psp-legacy-2028-02-01-fail",
+  "title": "RULE-PSP-1 legacy passport not accepted for an entry on 2028-02-01",
+  "requirements": ["NFR-028", "FR-169"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-11-01",
+            "validUntil": "2027-10-31"
+          },
+          {
+            "recordId": "rec-2",
+            "date": "2027-10-20",
+            "validUntil": "2028-10-19"
+          }
+        ],
+        "passport": {
+          "model": "legacy-577-2013",
+          "issuedOn": "2025-06-01"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2028-02-01T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "fail",
+    "pets": {
+      "p1": {
+        "rabies": "valid",
+        "checks": {
+          "RULE-PSP-1": "fail",
+          "RULE-TRV-2": "pass"
+        },
+        "params": {
+          "RULE-PSP-1": {
+            "legacyAcceptedUntil": "2028-01-01"
+          }
+        }
+      }
+    }
+  }
+}

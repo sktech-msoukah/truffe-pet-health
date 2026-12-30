@@ -1,0 +1,50 @@
+/*
+ * Rabies panel [US-051] [NFR-022]: status line, checks per vaccination, DISC-4 box.
+ * The body reserves its height so the profile does not shift when the answer arrives (CLS).
+ */
+.rules-panel__body {
+  min-height: 160px;
+}
+
+.rules-panel__status {
+  margin: 0 0 var(--space-3);
+  font-size: 1.125rem;
+}
+
+.rules-panel__badge {
+  font-weight: 700;
+}
+
+.rules-panel__dates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
+.rules-panel__dates dd {
+  margin: 0;
+}
+
+.rules-panel__actions {
+  padding-left: var(--space-4);
+}
+
+.rules-checks__group {
+  margin-bottom: var(--space-3);
+}
+
+.rules-checks__title {
+  margin: 0 0 var(--space-2);
+}
+
+.rules-checks__nocount {
+  font-weight: 700;
+}
+
+/* Stand-alone links (a link that is the whole line) reach the 44 px target of the app [NFR-022] [NFR-024]. */
+.rules-target {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}

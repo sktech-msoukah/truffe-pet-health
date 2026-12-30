@@ -4,6 +4,7 @@
       "url": [
         "http://127.0.0.1:4173/",
         "http://127.0.0.1:4173/sign-in",
+        "http://127.0.0.1:4173/rules",
         "http://127.0.0.1:4173/app",
         "http://127.0.0.1:4173/app/pets",
         "http://127.0.0.1:4173/app/pets/new",
@@ -24,17 +25,60 @@
       }
     },
     "assert": {
-      "assertions": {
-        "largest-contentful-paint": [
-          "error",
-          { "maxNumericValue": 2500, "aggregationMethod": "median" }
-        ],
-        "cumulative-layout-shift": [
-          "error",
-          { "maxNumericValue": 0.1, "aggregationMethod": "median" }
-        ],
-        "total-blocking-time": ["error", { "maxNumericValue": 200, "aggregationMethod": "median" }]
-      }
+      "assertMatrix": [
+        {
+          "matchingUrlPattern": "^http://127.0.0.1:4173/(?!rules$).*$",
+          "assertions": {
+            "largest-contentful-paint": [
+              "error",
+              {
+                "maxNumericValue": 2500,
+                "aggregationMethod": "median"
+              }
+            ],
+            "cumulative-layout-shift": [
+              "error",
+              {
+                "maxNumericValue": 0.1,
+                "aggregationMethod": "median"
+              }
+            ],
+            "total-blocking-time": [
+              "error",
+              {
+                "maxNumericValue": 200,
+                "aggregationMethod": "median"
+              }
+            ]
+          }
+        },
+        {
+          "matchingUrlPattern": "^http://127.0.0.1:4173/rules$",
+          "assertions": {
+            "largest-contentful-paint": [
+              "error",
+              {
+                "maxNumericValue": 4000,
+                "aggregationMethod": "median"
+              }
+            ],
+            "cumulative-layout-shift": [
+              "error",
+              {
+                "maxNumericValue": 0.1,
+                "aggregationMethod": "median"
+              }
+            ],
+            "total-blocking-time": [
+              "error",
+              {
+                "maxNumericValue": 200,
+                "aggregationMethod": "median"
+              }
+            ]
+          }
+        }
+      ]
     },
     "upload": {
       "target": "filesystem",

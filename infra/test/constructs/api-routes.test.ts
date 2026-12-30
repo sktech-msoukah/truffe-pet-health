@@ -40,12 +40,13 @@ function routeByKey(template: Template, key: string): Record<string, unknown> {
 }
 
 describe('ApiRoutes (T014)', () => {
-  it('[PLT-04] [PFR-013] [FR-001] PUBLIC_ROUTES lists exactly the 4 public routes', () => {
+  it('[PLT-04] [PFR-013] [FR-001] PUBLIC_ROUTES lists exactly the 5 public routes', () => {
     expect(PUBLIC_ROUTES).toEqual([
       'GET /v1/health',
       'POST /v1/auth/sign-up',
       'POST /v1/auth/resend-code',
       'POST /v1/email/unsubscribe',
+      'GET /v1/public/rules',
     ]);
     expect(isPublicRouteKey('POST /v1/email/unsubscribe')).toBe(true);
     expect(isPublicRouteKey('GET /v1/email/unsubscribe')).toBe(false);

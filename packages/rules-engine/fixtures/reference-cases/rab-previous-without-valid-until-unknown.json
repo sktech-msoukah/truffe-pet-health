@@ -1,0 +1,39 @@
+{
+  "caseId": "rab-previous-without-valid-until-unknown",
+  "title": "CL-07 previous vaccination without valid until: continuity unknown, valid until of the previous missing",
+  "requirements": ["FR-155", "CL-07"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01"
+      },
+      {
+        "recordId": "rec-2",
+        "date": "2027-02-20",
+        "validUntil": "2028-02-20"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2027-03-01"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["previous_valid_until"],
+    "vaccinations": {
+      "rec-2": {
+        "classification": {
+          "value": "unknown"
+        }
+      }
+    }
+  }
+}

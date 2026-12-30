@@ -44,4 +44,25 @@ describe('AdminLayout', () => {
     expect(within(nav).queryByRole('link', { name: 'AI configuration' })).not.toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: 'Feedback' })).not.toBeInTheDocument();
   });
+
+  it('[FR-200] the Rules entry follows capabilities.rulesCatalog (support only: no entry)', async () => {
+    const { unmount } = await renderWithApp(
+      <AdminLayout roles={['rules-editor']} capabilities={{ rulesCatalog: true }}>
+        <p>Content</p>
+      </AdminLayout>,
+    );
+    const nav = await screen.findByRole('navigation', { name: 'Administration' });
+    expect(within(nav).getByRole('link', { name: 'Rules' })).toHaveAttribute(
+      'href',
+      '/admin/rules',
+    );
+    unmount();
+    await renderWithApp(
+      <AdminLayout roles={['support']}>
+        <p>Content</p>
+      </AdminLayout>,
+    );
+    const other = await screen.findByRole('navigation', { name: 'Administration' });
+    expect(within(other).queryByRole('link', { name: 'Rules' })).not.toBeInTheDocument();
+  });
 });

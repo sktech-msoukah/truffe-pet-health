@@ -95,6 +95,25 @@ describe('registry 003 entries (CL-21)', () => {
   });
 });
 
+describe('registry 009 entries [FR-205]', () => {
+  const GLOBAL_RULES = ['RulesCatalog', 'RulesVersion', 'RulesVerification', 'ReferenceCaseRun'];
+
+  it('[FR-205] [NFR-019] RULES# global entries are never in the export plan', () => {
+    const exported = exportPlan().map((e) => e.entityType);
+    for (const t of GLOBAL_RULES) expect(exported).not.toContain(t);
+  });
+
+  it('[FR-205] [NFR-020] RULES# global entries are in no purge unit (never purged)', () => {
+    const all = Object.values(purgePlan()).flat();
+    for (const t of GLOBAL_RULES) expect(all).not.toContain(t);
+  });
+
+  it('[FR-205] rules_stale notifications are Notification items: exported and purged with the user partition', () => {
+    expect(exportPlan().map((e) => e.entityType)).toContain('Notification');
+    expect(purgePlan()['user-partition']).toContain('Notification');
+  });
+});
+
 describe('registry hooks', () => {
   it('[FR-017] onNotifyPreferencesChanged calls registered listeners and is a no-op without any', async () => {
     await expect(

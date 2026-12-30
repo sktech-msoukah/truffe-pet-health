@@ -9,6 +9,7 @@ import {
   foreignReferenceRegistry,
   listIsolationRegistry,
   staffRoutes008,
+  staffRoutes009,
   type OwnerIds,
 } from './registry.ts';
 
@@ -227,6 +228,47 @@ describe.skipIf(!hasTokens)('[NFR-010] 008 allowance and staff routes', () => {
       it(`[NFR-013] ${entry.routeKey} as a rules editor returns 404`, async () => {
         const res = await call(rulesEditorToken, entry.buildRequest(owner));
         expect(res.status).toBe(404);
+      });
+    }
+  });
+});
+
+/**
+ * [NFR-013] [FR-200] 009: the 8 rules administration routes answer 404 to non-staff user B and, with
+ * `ACCEPTANCE_SUPPORT_TOKEN` (a staff member whose only role is `support`), to a support-only caller too (CL-25).
+ */
+const supportToken = process.env.ACCEPTANCE_SUPPORT_TOKEN?.trim();
+
+describe.skipIf(!hasTokens)('[NFR-013] 009 rules administration routes', () => {
+  const { apiUrl } = loadAcceptanceEnv();
+  const owner: OwnerIds = {
+    ownerId: userAId ?? '',
+    resourceIds: JSON.parse(process.env.ACCEPTANCE_RESOURCE_IDS ?? '{}') as Record<string, string>,
+  };
+  const call = (
+    token: string | undefined,
+    req: ReturnType<(typeof staffRoutes009)[number]['buildRequest']>,
+  ) =>
+    fetch(`${apiUrl}${req.path}`, {
+      method: req.method,
+      headers: {
+        authorization: `Bearer ${token ?? ''}`,
+        ...(req.headers ?? {}),
+        ...(req.body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),
+    });
+
+  for (const entry of staffRoutes009) {
+    it(`[NFR-013] ${entry.routeKey} as non-staff user B returns 404`, async () => {
+      expect((await call(userBToken, entry.buildRequest(owner))).status).toBe(404);
+    });
+  }
+
+  describe.skipIf(!supportToken)('support-only staff', () => {
+    for (const entry of staffRoutes009) {
+      it(`[NFR-013] ${entry.routeKey} as a support-only member returns 404`, async () => {
+        expect((await call(supportToken, entry.buildRequest(owner))).status).toBe(404);
       });
     }
   });

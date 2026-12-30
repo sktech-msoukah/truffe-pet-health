@@ -40,6 +40,7 @@ import {
   IMPORT_CREATE_ROUTE_KEY,
   IMPORT_CREATE_THROTTLE,
 } from '../constructs/imports.ts';
+import { PUBLIC_RULES_ROUTE_KEY, Rules } from '../constructs/rules.ts';
 import { logGroupName, resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
@@ -201,7 +202,7 @@ export const DASHBOARD_ROUTE: { method: HttpMethod; path: string } = {
   path: '/v1/dashboard',
 };
 
-/** The 10 routes of `api-records` (contracts/openapi.yaml of 005), all on the JWT authorizer. */
+/** The 11 routes of `api-records` (contracts/openapi.yaml of 005 and 009), all on the JWT authorizer. */
 export const RECORDS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.GET, path: '/v1/pets/{petId}/records' },
   { method: HttpMethod.POST, path: '/v1/pets/{petId}/records' },
@@ -213,6 +214,8 @@ export const RECORDS_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.POST, path: '/v1/pets/{petId}/records/{recordId}/complete' },
   { method: HttpMethod.POST, path: '/v1/pets/{petId}/records/{recordId}/cancel' },
   { method: HttpMethod.GET, path: '/v1/pets/{petId}/health-status' },
+  // 009 (T018): rabies status computed on read; same function, same grants (pet partition, RULES# items).
+  { method: HttpMethod.GET, path: '/v1/pets/{petId}/rabies-status' },
 ];
 
 /** Main table actions of `api-reminders` (plan 004, D17); no Scan, no PartiQL. `TransactWriteItems` has no IAM action of its own. */
@@ -379,6 +382,10 @@ export class ApiStack extends AppStack {
   /** AI import and review: upload, submit, review, confirm, reminder proposals (007). */
   public readonly importsFunction: AppFunction;
   public readonly feedbackFunction: AppFunction;
+  /** Rules back office and public rules page (009). */
+  public readonly rulesFunction: AppFunction;
+  /** Daily staleness check of the rules (009, CD-1). */
+  public readonly rulesJob: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -495,6 +502,11 @@ export class ApiStack extends AppStack {
       [IMPORT_CREATE_ROUTE_KEY]: {
         ThrottlingRateLimit: IMPORT_CREATE_THROTTLE.rateLimit,
         ThrottlingBurstLimit: IMPORT_CREATE_THROTTLE.burstLimit,
+      },
+      // 009 (CL-15): the public rules page, rate 5 / burst 10 from config `api.publicRulesThrottle`.
+      [PUBLIC_RULES_ROUTE_KEY]: {
+        ThrottlingRateLimit: config.api.publicRulesThrottle.rateLimit,
+        ThrottlingBurstLimit: config.api.publicRulesThrottle.burstLimit,
       },
       ...Object.fromEntries(
         ADMIN_ROUTES.map(({ method, path }) => [
@@ -1004,6 +1016,7 @@ export class ApiStack extends AppStack {
       environment: {
         MAIN_TABLE_NAME: mainTable.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
+        RULES_PACK_ID: config.rules.packId,
       },
     });
     const remindersFn = this.remindersFunction.fn;
@@ -1012,7 +1025,12 @@ export class ApiStack extends AppStack {
       new PolicyStatement({
         effect: Effect.ALLOW,
         actions: [...REMINDERS_TABLE_ACTIONS],
-        resources: [mainTable.tableArn, `${mainTable.tableArn}/index/${MAIN_INDEX.GSI1}`],
+        // 009 (iam-precheck F-3): LSI2 for the dashboard rabies slots (computeRabiesSlots runs AP-12 per pet).
+        resources: [
+          mainTable.tableArn,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.GSI1}`,
+          `${mainTable.tableArn}/index/${MAIN_INDEX.LSI2}`,
+        ],
       }),
     );
     // Audit table: append only (unsubscribe), the table ARN itself.
@@ -1047,9 +1065,11 @@ export class ApiStack extends AppStack {
       entry: 'services/api/src/records/handler.ts',
       memorySize: 512,
       timeout: Duration.seconds(10),
-      description: 'Health records, courses, dose chain, appointments, health status (005).',
+      description:
+        'Health records, courses, dose chain, appointments, health status, rabies status (005, 009).',
       environment: {
         MAIN_TABLE_NAME: mainTable.tableName,
+        RULES_PACK_ID: config.rules.packId,
       },
     });
     const recordsFn = this.recordsFunction.fn;
@@ -1213,6 +1233,19 @@ export class ApiStack extends AppStack {
       userPool: props.auth.userPool,
     });
     this.feedbackFunction = feedback.function;
+
+    // --- api-rules + rules-staleness-job (009): 9 routes, the CD-1 schedule behind a flag --------------
+    const rules = new Rules(this, 'Rules', {
+      config,
+      routes: this.routes,
+      mainTable,
+      auditTable,
+      userPool: props.auth.userPool,
+    });
+    this.rulesFunction = rules.function;
+    this.rulesJob = rules.job;
+    // RouteSettings name the throttled public route by key only: order the stage after the rules routes.
+    for (const route of rules.routes) this.httpApi.defaultStage?.node.addDependency(route);
 
     // --- Alias record (domain mode) ----------------------------------------------------------
     if (this.domainName && zone && apiHost) {

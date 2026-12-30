@@ -1,0 +1,55 @@
+{
+  "caseId": "stale-ech-1-13-months-travel",
+  "title": "US-055 RULE-ECH-1 last verified 13 months ago: travel result is stale",
+  "requirements": ["US-055", "FR-170"],
+  "kind": "travel",
+  "lastVerified": {
+    "default": "2026-12-01",
+    "RULE-ECH-1": "2025-11-20"
+  },
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": [
+          {
+            "administeredAt": "2026-12-19T10:00:00Z",
+            "byVet": true
+          }
+        ]
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "IE",
+      "entryLocal": "2026-12-20T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "rules": {
+      "stale": true,
+      "lastVerifiedOn": "2025-11-20"
+    }
+  }
+}

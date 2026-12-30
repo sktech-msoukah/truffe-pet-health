@@ -1,0 +1,47 @@
+{
+  "caseId": "rab-two-same-date-by-id",
+  "title": "NFR-028 two vaccinations on the same date are ordered by record id",
+  "requirements": ["NFR-028", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-b",
+        "date": "2026-03-01",
+        "validUntil": "2027-03-01"
+      },
+      {
+        "recordId": "rec-a",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "vaccinationId": "rec-b",
+    "validUntil": "2027-03-01",
+    "daysLeft": 93,
+    "vaccinations": {
+      "rec-a": {
+        "classification": {
+          "value": "primary"
+        }
+      },
+      "rec-b": {
+        "classification": {
+          "value": "booster"
+        }
+      }
+    }
+  }
+}

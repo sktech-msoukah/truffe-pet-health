@@ -1,0 +1,50 @@
+{
+  "caseId": "rab-user-booster-after-expiry-primary",
+  "title": "CL-07 booster set by you after the validity ended is counted as a new primary",
+  "requirements": ["FR-153", "CL-07"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      },
+      {
+        "recordId": "rec-2",
+        "date": "2027-04-01",
+        "validUntil": "2028-03-31",
+        "rabiesClassification": "booster"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2027-04-10"
+  },
+  "expected": {
+    "status": "not_yet_valid",
+    "validFrom": "2027-04-22",
+    "vaccinationId": "rec-2",
+    "checks": {
+      "RULE-RAB-4": "not_applicable"
+    },
+    "params": {
+      "RULE-RAB-4": {
+        "previousValidUntil": "2027-02-28"
+      }
+    },
+    "vaccinations": {
+      "rec-2": {
+        "classification": {
+          "value": "primary"
+        }
+      }
+    }
+  }
+}

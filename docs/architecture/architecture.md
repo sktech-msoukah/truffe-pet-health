@@ -238,6 +238,8 @@ Default Lambda settings: Node.js 22.x, arm64, 512 MB for API handlers (1,024 MB 
 - **`import-worker`** (new, 512 MB / 900 s, asynchronous invoke only): replaces the planned `import-prepare`, `extract-page`, `import-aggregate` and `import-finalize` functions and the `import-pipeline` state machine. It is the only Bedrock caller.
 - **`doc-processor`** gains the **imports** branch (scan reaction on `uploads/*/imports/*`, page rendering under `imports/`) and the **import-originals** branch (kept originals into the vault at confirm).
 
+**Amendment (2026-12-29, spec 009, plan "Lambda functions").** The rules row of the table above changes as follows: **`api-rules`** (new, 512 MB / 10 s) serves the public `GET /v1/public/rules` (no authorizer, route throttle rate 5 / burst 10) **and** the 8 back office routes `/v1/admin/rules*` (staff guard roles `rules-editor`, `admin`); there is no `api-public` function (the 004 unsubscribe already lives in `api-reminders`). **`rules-staleness-job`** (new, 256 MB / 60 s) runs daily at 06:00 Europe/Paris through EventBridge Scheduler, behind the deploy flag `rules.stalenessSchedule.enabled` (owner cost decision CD-1 of spec 009, pay-per-use, default on). The rabies status is served by **`api-records`** (`GET /v1/pets/{petId}/rabies-status`, health status) and **`api-reminders`** (dashboard slot) through the shared module `services/api/src/rules/` and the pure package `packages/rules-engine`.
+
 ## 6. Identity, roles and authorisation
 
 ### 6.1 Cognito configuration (ADR-0010)
@@ -590,6 +592,8 @@ Backups: PITR (35 days) and S3 noncurrent versions (30 days) age out on their ow
 - **Staleness**: results show the warning when a rule used was last verified more than 12 months ago (FR-170). A daily job notifies the rules editors at 6 months (FR-205).
 - **Initial content**: version `2026.1` is seeded as a **draft** from the values in the product definition. A rules editor must verify them against EUR-Lex and publish them (A-05) before the public launch. The 011 launch-readiness slice checks this.
 
+**Amendment (2026-12-29, spec 009, plan D2, D3, ADR-0007 amendment).** (1) The rabies status is **computed on read** and never stored (no `Pet.rabiesSnapshot`), so FR-157 and the rabies half of FR-204 need no fan-out: a publication reaches every read within the 10 s catalogue cache. (2) The "effective at D" lookup reads one `RULES#<pack>/CATALOG` read-model item (published versions with checksums, open draft, verification overlay), not an LSI1 query; content is cached per container by checksum. (3) Engine compatibility is an integer `engineMajor`. (4) Reference cases are repository fixtures only in the MVP (64 at 009), run synchronously by `POST /v1/admin/rules/drafts/{version}/runs`. (5) The travel rule kinds are implemented in the engine by 009 (cases and editor need them); travel plans, checks and their API stay 010, whose `trip-reevaluator` consumes the `RulesCatalog` stream change as the publication signal. (6) The initial `2026.1` is the bundled seed, created as a draft by the first `POST /v1/admin/rules/drafts`; it cannot be published until every rule has a verification date and source (A-05, spec 009 OQ-2); prod shows "Rules being verified" until then.
+
 ---
 
 ## 14. Cost estimate (monthly, USD, eu-west-1 list prices, to verify)
@@ -644,6 +648,8 @@ Removed compared with version 1.0: GuardDuty Malware Protection (≈ $3-5 at mon
 - **CD-4**: one owner-gated real-Bedrock dev run after a model switch. About USD 0.015 per run. Not run.
 
 **As built (2026-12-28, spec 008, T042).** No standing cost was added. The resource types of the dev stacks are identical before and after the T038 run, and no 008 alarm, schedule, state machine or metric filter is deployed. The one 008 dashboard item is a Logs Insights widget (query charges only). CD-1 and CD-2 are off.
+
+**Amendment (2026-12-29, spec 009, plan "Cost impact").** Spec 009 adds no standing cost: `api-rules` and `rules-staleness-job` (no reserved concurrency, 30-day log groups), 10 routes, a few rules items, and one daily schedule (CD-1, < USD 0.001/month per env). No alarm, custom metric or metric filter (CD-2, a job-failure alarm at ≈ USD 0.10/month, default OFF). Prod month 12 + ≈ USD 0.09.
 
 ## 15. CDK stacks, environments and configuration
 
@@ -829,6 +835,8 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 **`api-admin`** gains the `AISPEND#*` key prefix in `ADMIN_LEADING_KEYS` (read for the spend gauge; `CONFIG#*` was already allowed), and one transaction across `main` (`CONFIG#ai`) and the audit table. The audit-table explicit deny of `UpdateItem`, `DeleteItem` and `BatchWriteItem` is unchanged. The CFN execution policy and the maintainer policies are expected unchanged.
 
 **As built (2026-12-28, spec 008, T042).** The sentence "No `LeadingKeys` restriction is possible" above is superseded. `api-feedback` has a `dynamodb:LeadingKeys` allow-list on `main` (`infra/lib/constructs/feedback.ts`, with a `Null` guard): reads (`GetItem`, `BatchGetItem`, `Query`) on `USER#*`, `IMPORT#*` and `RATE#*`; writes (`PutItem`, `UpdateItem`) on `USER#*` and `RATE#*` only. The table ARN is the resource, plus `index/GSI2` for `Query`. `api-admin` reads `AISPEND#*`. `SYS#*` is deliberately absent from its allow-list (DM-8).
+
+**Amendment (2026-12-29, spec 009, plan "IAM impact").** New role **`api-rules`**: DynamoDB item actions (`GetItem`, `PutItem`, `UpdateItem`, `DeleteItem` for draft discard) and `Query` on `main` with `LeadingKeys` `RULES#*`, `RATE#*`, plus `GetItem` only with `LeadingKeys` `USER#*` (the editor's display name); audit `PutItem` (also in transactions); Cognito staff-guard reads; SSM rate-limit key; no index, S3, KMS, Bedrock or SES. New role **`rules-staleness-job`**: `GetItem`/`Query` on `RULES#*`, `PutItem`/`UpdateItem` on `USER#*` (in-app notifications), **`cognito-idp:ListUsersInGroup`** on the user pool (new to the app roles: the boundary may need it, spec 009 T008). `api-records` and `api-reminders` read `RULES#*` with their existing table statements. One Scheduler execution role (CD-1).
 
 ## 18. Native mobile readiness (v2-mobile, ADR-0008)
 

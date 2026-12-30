@@ -127,7 +127,7 @@ export async function updateRecord(
       op: 'update',
       outcome: 'updated',
     });
-    return await loadRecordView(updated, { today, course });
+    return await loadRecordView(updated, { today, course, pet });
   } catch (err) {
     if (err instanceof RecordVersionConflict) throw await recordConflict(err.current, today);
     throw err;

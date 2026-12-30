@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { initI18n } from '../i18n/index.ts';
+import { status } from '../rules/fixtures.ts';
 
 // The health sections (005, CL-19) read their own routes: they are answered here so the older tests keep their
 // call order on `api.apiRequest` (pet detail and writes only). `health` and `timeline` can be replaced per test.
@@ -19,6 +20,8 @@ const api = vi.hoisted(() => ({
   contacts: { current: { items: [] } },
   // 006 documents section: answered here too.
   documents: { current: { items: [] } },
+  // 009 rabies panel: answered here too.
+  rabies: { current: undefined as object | undefined },
 }));
 vi.mock('../api/client.ts', async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -29,6 +32,7 @@ vi.mock('../api/client.ts', async (importActual) => ({
         ? Promise.reject(api.health.current)
         : Promise.resolve(api.health.current);
     }
+    if (path.includes('/rabies-status')) return Promise.resolve(api.rabies.current);
     if (path === '/v1/contacts') return Promise.resolve(api.contacts.current);
     if (path.startsWith('/v1/documents')) return Promise.resolve(api.documents.current);
     if (path.includes('/records')) {
@@ -119,6 +123,13 @@ async function show(lng: 'en' | 'fr' = 'en', state?: unknown) {
   );
 }
 
+const RABIES_UNAVAILABLE = status({
+  status: 'unknown',
+  missing: ['rules_unavailable'],
+  checks: [],
+  rules: null,
+});
+
 const EMPTY_HEALTH = {
   today: '2026-12-25',
   vaccinations: [],
@@ -135,11 +146,29 @@ beforeEach(() => {
   api.recordCalls.current = [];
   api.contacts.current = { items: [] };
   api.documents.current = { items: [] };
+  api.rabies.current = RABIES_UNAVAILABLE;
 });
 afterEach(() => {
   vi.restoreAllMocks();
   // An offline test leaves TanStack's onlineManager offline, which pauses later queries.
   window.dispatchEvent(new Event('online'));
+});
+
+describe('PetProfilePage rabies panel', () => {
+  it('[US-051] [FR-154] mounts the rabies panel with the computed status and DISC-4', async () => {
+    api.apiRequest.mockResolvedValue(detail());
+    api.rabies.current = status();
+    await show();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Rabies' })).toBeInTheDocument();
+    expect(await screen.findByText(/Valid until 28 Feb 2027, 92 days left/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Important information' })).toBeInTheDocument();
+  });
+
+  it('[FR-152] shows "Rules being verified" while the rules are not published', async () => {
+    api.apiRequest.mockResolvedValue(detail());
+    await show();
+    expect(await screen.findByText('Rules being verified')).toBeInTheDocument();
+  });
 });
 
 describe('PetProfilePage', () => {
@@ -375,7 +404,7 @@ describe('PetProfilePage', () => {
       expect(
         await screen.findByRole('heading', { name: 'Vaccination status' }),
       ).toBeInTheDocument();
-      expect(await screen.findByText('Rabies')).toBeInTheDocument();
+      expect((await screen.findAllByText('Rabies')).length).toBeGreaterThan(0);
       expect(await screen.findByText('Amoxicillin')).toBeInTheDocument();
       expect(await screen.findByRole('heading', { name: 'Health record' })).toBeInTheDocument();
       expect(await screen.findByText('Check-up')).toBeInTheDocument();

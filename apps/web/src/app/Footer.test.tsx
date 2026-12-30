@@ -32,6 +32,7 @@ describe('Footer', () => {
       '/legal/ai-disclaimer',
       '/legal/legal-notice',
       '/legal/accessibility',
+      '/rules',
     ]);
   });
 

@@ -1,0 +1,35 @@
+{
+  "caseId": "rab-future-record-ignored",
+  "title": "FR-152 a vaccination dated after the evaluated date is ignored",
+  "requirements": ["NFR-028", "FR-152"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      },
+      {
+        "recordId": "rec-2",
+        "date": "2027-02-20",
+        "validUntil": "2028-02-20"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "vaccinationId": "rec-1",
+    "validUntil": "2027-02-28",
+    "daysLeft": 92
+  }
+}

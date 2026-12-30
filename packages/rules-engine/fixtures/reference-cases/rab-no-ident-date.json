@@ -1,0 +1,31 @@
+{
+  "caseId": "rab-no-ident-date",
+  "title": "CL-05 microchip without date: unknown, identification date missing",
+  "requirements": ["FR-153", "CL-05"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": null
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["identification_date"],
+    "checks": {
+      "RULE-RAB-1": "unknown"
+    }
+  }
+}

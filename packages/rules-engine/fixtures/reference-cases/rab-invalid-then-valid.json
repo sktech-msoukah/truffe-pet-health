@@ -1,0 +1,46 @@
+{
+  "caseId": "rab-invalid-then-valid",
+  "title": "US-051 vaccination before the chip does not count, the later valid one gives the status",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-0",
+        "date": "2026-01-05",
+        "validUntil": "2027-01-04"
+      },
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "validUntil": "2027-02-28",
+    "daysLeft": 92,
+    "vaccinationId": "rec-1",
+    "vaccinations": {
+      "rec-0": {
+        "counts": false,
+        "checks": {
+          "RULE-RAB-1": "fail"
+        }
+      },
+      "rec-1": {
+        "counts": true
+      }
+    }
+  }
+}

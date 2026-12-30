@@ -1,0 +1,52 @@
+{
+  "caseId": "rab-late-booster-not-yet-valid-2027-03-25",
+  "title": "US-051 booster given 2027-03-05 after expiry restarts the wait: valid from 26/03/2027",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      },
+      {
+        "recordId": "rec-2",
+        "date": "2027-03-05",
+        "validUntil": "2028-03-04"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2027-03-25"
+  },
+  "expected": {
+    "status": "not_yet_valid",
+    "validFrom": "2027-03-26",
+    "computedValidFrom": "2027-03-26",
+    "vaccinationId": "rec-2",
+    "checks": {
+      "RULE-RAB-4": "not_applicable"
+    },
+    "params": {
+      "RULE-RAB-3": {
+        "waitingDays": 21,
+        "computedValidFrom": "2027-03-26"
+      }
+    },
+    "vaccinations": {
+      "rec-2": {
+        "classification": {
+          "value": "primary",
+          "source": "computed"
+        }
+      }
+    }
+  }
+}

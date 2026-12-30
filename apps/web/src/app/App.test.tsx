@@ -524,6 +524,20 @@ describe('001 auth routes and shell integration (T044)', () => {
     });
   });
 
+  it('[US-055] [FR-168] /rules is public and renders the rules page without signing in', async () => {
+    await renderAt('/rules', 'en');
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Rules and sources' },
+        { timeout: 10000 },
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.title).toBe(title('en', 'Rules and sources'));
+    });
+  });
+
   it('[FR-039] [FR-041] the offline banner is mounted in the shell and appears when the browser goes offline', async () => {
     await renderAt('/', 'en');
     await screen.findByRole('heading', { level: 1 });

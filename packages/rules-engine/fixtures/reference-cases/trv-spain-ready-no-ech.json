@@ -1,0 +1,57 @@
+{
+  "caseId": "trv-spain-ready-no-ech",
+  "title": "RULE-TRV-1 dog FR to ES with valid rabies and passport: pass, no echinococcus treatment",
+  "requirements": ["NFR-028", "FR-169"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2026-11-28T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "tripChecks": {
+      "RULE-TRV-1": "pass",
+      "RULE-NB-1": "pass"
+    },
+    "pets": {
+      "p1": {
+        "rabies": "valid",
+        "checks": {
+          "RULE-TRV-2": "pass",
+          "RULE-PSP-1": "pass",
+          "RULE-ECH-1": "not_applicable",
+          "RULE-YNG-1": "not_applicable"
+        }
+      }
+    }
+  }
+}

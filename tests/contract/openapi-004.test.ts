@@ -437,16 +437,18 @@ describe('openapi 004 routes vs router, API stack and PUBLIC_ROUTES [NFR-032] [N
     }
   });
 
-  it('[NFR-010] PUBLIC_ROUTES holds exactly the 4 public routes', () => {
+  it('[NFR-010] PUBLIC_ROUTES holds exactly the 5 public routes', () => {
     expect([...PUBLIC_ROUTES].sort()).toEqual(
       [
         'GET /v1/health',
+        // 009 (CL-15): the public rules page; checked by openapi-009.test.ts.
+        'GET /v1/public/rules',
         'POST /v1/auth/resend-code',
         'POST /v1/auth/sign-up',
         'POST /v1/email/unsubscribe',
       ].sort(),
     );
-    expect(PUBLIC_ROUTES).toHaveLength(4);
+    expect(PUBLIC_ROUTES).toHaveLength(5);
     expect(PUBLIC_ROUTES as readonly string[]).toContain(PUBLIC_004);
   });
 

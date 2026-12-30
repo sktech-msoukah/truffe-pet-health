@@ -1,0 +1,28 @@
+{
+  "caseId": "rab-day-after-valid-until-expired",
+  "title": "NFR-028 the day after valid until is expired on 28/02/2027",
+  "requirements": ["NFR-028", "FR-152"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2027-03-01"
+  },
+  "expected": {
+    "status": "expired",
+    "endedOn": "2027-02-28"
+  }
+}

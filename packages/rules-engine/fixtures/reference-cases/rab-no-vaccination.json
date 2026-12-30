@@ -1,0 +1,23 @@
+{
+  "caseId": "rab-no-vaccination",
+  "title": "US-051 no rabies vaccination: unknown, add a vaccination or import a passport",
+  "requirements": ["US-051", "FR-152"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": []
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "unknown",
+    "missing": ["rabies_vaccination"],
+    "actions": ["add_vaccination", "import_passport"]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "caseId": "rab-chosen-date-2027-03-10-expired",
+  "title": "US-051 status for chosen date 2027-03-10: expired on 28/02/2027, version used shown",
+  "requirements": ["US-051", "FR-152", "FR-169"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2027-03-10"
+  },
+  "expected": {
+    "status": "expired",
+    "endedOn": "2027-02-28",
+    "rules": {
+      "version": "2026.1"
+    }
+  }
+}

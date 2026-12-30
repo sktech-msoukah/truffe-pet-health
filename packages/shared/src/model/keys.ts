@@ -123,10 +123,11 @@ export const ENTITY_TYPES = [
   'CalendarFeedLookup', // v1.1
   'ShareInvite', // v1.1
   // global / staff-managed partitions (legal documents are repository content, ADR-0018)
+  'RulesCatalog', // 009: RULES#<packId>/CATALOG read model (data-model 009 section 2.1)
   'RulesVersion',
-  'RulesVerificationState',
+  'RulesVerificationState', // 009: never written (replaced by RulesCatalog.verification)
   'RulesVerification',
-  'ReferenceCase',
+  'ReferenceCase', // 009: never written in the MVP (cases are repository fixtures)
   'ReferenceCaseRun',
   'AiConfig',
   'AiConfigHistory',
@@ -882,10 +883,13 @@ export const keys = {
   shareInvite: (tokenHash: string): PrimaryKey => ({ PK: pk.shareInvite(tokenHash), SK: 'INVITE' }),
 
   // ----- global -----
+  /** 009: catalogue read model of a pack (published versions, open draft, verification overlay). */
+  rulesCatalog: (packId: string): PrimaryKey => ({ PK: pk.rules(packId), SK: 'CATALOG' }),
   rulesVersion: (packId: string, version: string): PrimaryKey => ({
     PK: pk.rules(packId),
     SK: `VER#${rulesVersionSortKey(version)}`,
   }),
+  /** Deprecated (009): never written, replaced by `RulesCatalog.verification`. */
   rulesVerificationState: (packId: string, version: string): PrimaryKey => ({
     PK: pk.rules(packId),
     SK: `VERIFYSTATE#${rulesVersionSortKey(version)}`,
@@ -899,13 +903,20 @@ export const keys = {
     PK: pk.rules(packId),
     SK: `VERIFY#${rulesVersionSortKey(version)}#${seg(ruleCode, 'ruleCode')}#${seg(verifiedAtIso, 'verifiedAt')}`,
   }),
+  /** Deprecated (009): never written, reference cases are repository fixtures (OQ-9). */
   referenceCase: (packId: string, caseId: string): PrimaryKey => ({
     PK: pk.rules(packId),
     SK: `CASE#${seg(caseId, 'caseId')}`,
   }),
-  referenceCaseRun: (packId: string, version: string, runAtIso: string): PrimaryKey => ({
+  /** `RUN#<yyyy.nnnn>#<runAt>[#<runId>]`: with the run id two runs of the same instant never collide (009 BUG-T038-2). */
+  referenceCaseRun: (
+    packId: string,
+    version: string,
+    runAtIso: string,
+    runId?: string,
+  ): PrimaryKey => ({
     PK: pk.rules(packId),
-    SK: `RUN#${rulesVersionSortKey(version)}#${seg(runAtIso, 'runAt')}`,
+    SK: `RUN#${rulesVersionSortKey(version)}#${seg(runAtIso, 'runAt')}${runId === undefined ? '' : `#${seg(runId, 'runId')}`}`,
   }),
   aiConfig: (): PrimaryKey => ({ PK: pk.config('ai'), SK: 'CURRENT' }),
   /** `HIST#<changedAt>#<version6>`: two saves in the same millisecond cannot collide (008 data-model 2.2). */
@@ -1115,7 +1126,7 @@ export const lsi1 = {
   tripByLastDay: (lastDay: string, tripId: string): Lsi1Key => ({
     LSI1SK: `TRIP#${dateSeg(lastDay, 'lastDay')}#${seg(tripId, 'tripId')}`,
   }),
-  /** Only on published or superseded rules versions (sparse). */
+  /** Deprecated (009): not written, the "effective at D" lookup reads `RulesCatalog`. */
   rulesEffective: (effectiveFrom: string, publishedAtIso: string): Lsi1Key => ({
     LSI1SK: `PUB#${dateSeg(effectiveFrom, 'effectiveFrom')}#${seg(publishedAtIso, 'publishedAt')}`,
   }),
@@ -1371,6 +1382,7 @@ export const DATA_REGISTRY: Record<EntityType, RegistryEntry> = {
     exported: false,
     purge: 'DeleteItem from ShareGrant.inviteTokenHash (TTL as backstop)',
   },
+  RulesCatalog: { location: 'global', exported: false, purge: 'none' },
   RulesVersion: { location: 'global', exported: false, purge: 'none' },
   RulesVerificationState: { location: 'global', exported: false, purge: 'none' },
   RulesVerification: {

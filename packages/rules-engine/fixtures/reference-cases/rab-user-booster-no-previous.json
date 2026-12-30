@@ -1,0 +1,35 @@
+{
+  "caseId": "rab-user-booster-no-previous",
+  "title": "OQ-4 booster with no earlier vaccination recorded: window from its date, continuity to verify",
+  "requirements": ["FR-153", "OQ-4", "CL-07"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28",
+        "rabiesClassification": "booster"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-03-02"
+  },
+  "expected": {
+    "status": "valid",
+    "validFrom": "2026-03-01",
+    "validUntil": "2027-02-28",
+    "daysLeft": 363,
+    "toVerify": ["RULE-RAB-4"],
+    "checks": {
+      "RULE-RAB-4": "to_verify"
+    }
+  }
+}

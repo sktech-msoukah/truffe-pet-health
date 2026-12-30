@@ -1,0 +1,44 @@
+{
+  "caseId": "rab-booster-during-wait",
+  "title": "OQ-11 booster during the 21-day wait keeps the primary valid from date",
+  "requirements": ["FR-153", "OQ-11"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      },
+      {
+        "recordId": "rec-2",
+        "date": "2026-03-10",
+        "validUntil": "2027-03-09"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-03-30"
+  },
+  "expected": {
+    "status": "valid",
+    "validFrom": "2026-03-22",
+    "validUntil": "2027-03-09",
+    "daysLeft": 344,
+    "vaccinationId": "rec-2",
+    "vaccinations": {
+      "rec-2": {
+        "classification": {
+          "value": "booster",
+          "source": "computed"
+        }
+      }
+    }
+  }
+}

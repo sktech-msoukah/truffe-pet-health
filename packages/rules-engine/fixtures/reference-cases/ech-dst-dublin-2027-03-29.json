@@ -1,0 +1,66 @@
+{
+  "caseId": "ech-dst-dublin-2027-03-29",
+  "title": "NFR-023 DST: entry Dublin 2027-03-29 09:00 (UTC+1), treatment 119.5 real hours before passes",
+  "requirements": ["NFR-028", "NFR-023"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-11-01",
+            "validUntil": "2027-10-31"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": [
+          {
+            "administeredAt": "2027-03-24T08:30:00Z",
+            "byVet": true
+          }
+        ]
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "IE",
+      "entryLocal": "2027-03-29T09:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "pets": {
+      "p1": {
+        "checks": {
+          "RULE-ECH-1": "pass"
+        },
+        "deadlines": [
+          {
+            "ruleCode": "RULE-ECH-1",
+            "kind": "window_start",
+            "at": "2027-03-24T08:00:00Z"
+          },
+          {
+            "ruleCode": "RULE-ECH-1",
+            "kind": "window_end",
+            "at": "2027-03-28T08:00:00Z"
+          }
+        ]
+      }
+    }
+  }
+}

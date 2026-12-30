@@ -1,9 +1,16 @@
 // Tests of the health status (005-C, CL-06, CL-11, CL-19, A10) [FR-066] [FR-078] [FR-080] [US-029] [NFR-001].
-import { BatchGetCommand, DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  BatchGetCommand,
+  DynamoDBDocumentClient,
+  GetCommand,
+  QueryCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { HealthStatusSchema } from '@truffe-pet-health/shared/api/records';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PlainItem } from '../platform/ddb-errors.ts';
+import { resetRulesCaches, setCatalogClock } from '../rules/catalog.ts';
+import { catalogItem, makeVersion } from '../rules/test-helpers.ts';
 import { buildSeriesItem } from '../reminders/series.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import { getHealthStatus } from './health-status.ts';
@@ -201,7 +208,7 @@ describe('active conditions (CL-11)', () => {
       vaccinations: [],
       conditions: [],
       courses: [],
-      rabies: { status: 'unknown' },
+      rabies: { status: 'unknown', missing: ['rules_unavailable'] },
     });
   });
 });
@@ -320,5 +327,111 @@ describe('courses in progress (A10)', () => {
       'medication',
       'recordId',
     ]);
+  });
+});
+
+describe('rabies slot (009 CL-11, AP-49)', () => {
+  const versionOf = makeVersion('2026.1', '2026-01-01');
+  const rabies = (n: number, date: string, validUntil: string, extra = {}) =>
+    rec(n, 'vaccination', date, {
+      valences: ['rabies'],
+      product: 'Rabisin',
+      isRabies: true,
+      validUntil,
+      ...extra,
+    });
+
+  beforeEach(() => {
+    resetRulesCaches();
+    setCatalogClock(() => 5_000_000);
+    ddb.on(GetCommand, { Key: { SK: 'CATALOG' } }).resolves({ Item: catalogItem([versionOf]) });
+    ddb.on(GetCommand, { Key: { SK: 'VER#2026.0001' } }).resolves({ Item: versionOf.item });
+  });
+
+  const withIdent = (ident: Record<string, unknown> | undefined) =>
+    ddb
+      .on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'IDENT' } })
+      .resolves(ident === undefined ? {} : { Item: ident });
+  const withBirth = (birthDate: string) =>
+    ddb.on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'META' } }).resolves({
+      Item: {
+        PK: `PET#${PET}`,
+        SK: 'META',
+        ownerId: SUB,
+        species: 'dog',
+        status: 'active',
+        birthDate,
+      },
+    });
+
+  it('[FR-152] [FR-154] the slot comes from the engine for today, with the rules version and no extra vaccination query', async () => {
+    withIdent({ type: 'microchip', date: '2026-01-10' });
+    table.push(rabies(1, '2026-11-01', '2027-11-01'));
+    const status = await getHealthStatus({
+      sub: SUB,
+      petId: PET,
+      species: 'dog',
+      pet: {
+        PK: `PET#${PET}`,
+        SK: 'META',
+        ownerId: SUB,
+        status: 'active',
+        species: 'dog',
+        birthDate: '2025-10-01',
+      },
+      now: NOW,
+    });
+    expect(HealthStatusSchema.safeParse(status).success).toBe(true);
+    expect(status.rabies).toMatchObject({
+      status: 'valid',
+      validUntil: '2027-11-01',
+      rulesVersion: '2026.1',
+    });
+    expect(typeof status.rabies.stale).toBe('boolean');
+    const vaccinationQueries = queries().filter(
+      (q) => q.ExpressionAttributeValues?.[':prefix'] === 'REC#vaccination#',
+    );
+    expect(vaccinationQueries).toHaveLength(1);
+    const projected = Object.values(vaccinationQueries[0]?.ExpressionAttributeNames ?? {});
+    expect(projected).toEqual(
+      expect.arrayContaining(['validFrom', 'rabiesClassification', 'isRabies']),
+    );
+  });
+
+  it('[FR-153] a vaccination before the chip shows invalid with the failed rule', async () => {
+    withIdent({ type: 'microchip', date: '2026-11-15' });
+    table.push(rabies(1, '2026-11-01', '2027-11-01'));
+    const { rabies: slot } = await getHealthStatus({
+      sub: SUB,
+      petId: PET,
+      species: 'dog',
+      pet: {
+        PK: `PET#${PET}`,
+        SK: 'META',
+        ownerId: SUB,
+        status: 'active',
+        species: 'dog',
+        birthDate: '2025-10-01',
+      },
+      now: NOW,
+    });
+    expect(slot).toMatchObject({ status: 'invalid', failedRule: 'RULE-RAB-1' });
+  });
+
+  it('[FR-152] without identification the slot is unknown and says what is missing', async () => {
+    withIdent(undefined);
+    withBirth('2025-10-01');
+    table.push(rabies(1, '2026-11-01', '2027-11-01'));
+    const { rabies: slot } = await run();
+    expect(slot.status).toBe('unknown');
+    expect(slot.missing).toContain('identification');
+  });
+
+  it('[CL-11] a failing evaluation is isolated: unknown slot, the rest of the status is served', async () => {
+    ddb.on(GetCommand, { Key: { SK: 'CATALOG' } }).rejects(new Error('boom'));
+    table.push(rabies(1, '2026-11-01', '2027-11-01'));
+    const status = await run();
+    expect(status.rabies).toEqual({ status: 'unknown', missing: ['rules_unavailable'] });
+    expect(status.vaccinations).toHaveLength(1);
   });
 });

@@ -62,7 +62,7 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'My pets' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Rex' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Mina' })).toBeInTheDocument();
-    expect(screen.getAllByText('Rabies validity: not computed yet')).toHaveLength(2);
+    expect(screen.getAllByText('Rabies: unknown')).toHaveLength(2);
     expect(await axe(container)).toHaveNoViolations();
   });
 

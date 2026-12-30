@@ -40,8 +40,37 @@ export const LimitReachedDetailsSchema = z.object({
 });
 export type LimitReachedDetails = z.infer<typeof LimitReachedDetailsSchema>;
 
-/** Every `details.reason` valid for the 007 and 008 routes. */
+/** `RESOURCE_READ_ONLY` `details.reason` values added by 009 (rules administration, CL-17 to CL-22). */
+export const RULES_ERROR_REASONS = [
+  'draft_exists',
+  'draft_not_found',
+  'version_published',
+  'run_required',
+  'engine_incompatible',
+  'not_in_force',
+] as const;
+export const RulesErrorReasonSchema = z.enum(RULES_ERROR_REASONS);
+
+/** `ValidationIssue.code` values added by 009 (`out_of_bounds` and `no_changes` are 008 codes, reused). */
+export const RULES_ISSUE_CODES = [
+  'out_of_range',
+  'out_of_bounds',
+  'unknown_rule',
+  'missing_rule',
+  'unknown_country',
+  'missing_zone',
+  'invalid_zone',
+  'missing_translation',
+  'invalid_characters',
+  'invalid_link',
+  'date_order',
+  'not_verified',
+  'justification_required',
+  'no_changes',
+] as const;
+export type RulesIssueCode = (typeof RULES_ISSUE_CODES)[number];
+
+/** Every `details.reason` valid for the 007, 008 and 009 routes. */
 export const ApiErrorReasonSchema = z.enum([
-  ...IMPORT_READ_ONLY_REASONS,
-  ...GOVERNANCE_ERROR_REASONS,
-]);
+  ...new Set([...IMPORT_READ_ONLY_REASONS, ...GOVERNANCE_ERROR_REASONS, ...RULES_ERROR_REASONS]),
+] as [string, ...string[]]);

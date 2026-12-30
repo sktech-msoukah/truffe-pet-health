@@ -581,6 +581,29 @@ export class ObservabilityStack extends AppStack {
       }),
     );
 
+    // Rules engine (009, CD-2 OFF): one free Logs Insights widget over the structured log events (no alarm, no custom
+    // metric, no metric filter). Ids, rule codes and counts only.
+    this.dashboard.addWidgets(
+      new LogQueryWidget({
+        title:
+          'Rules (RulesStalenessChecked, RulesStaleNoRecipient, RabiesEvaluationFailed, RulesContentInvalid)',
+        logGroupNames: [
+          this.api.rulesJob.logGroup.logGroupName,
+          this.api.rulesFunction.logGroup.logGroupName,
+          this.api.recordsFunction.logGroup.logGroupName,
+          this.api.remindersFunction.logGroup.logGroupName,
+        ],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "RulesStalenessChecked" or message = "RulesStaleNoRecipient" or message = "RabiesEvaluationFailed" or message = "RulesContentInvalid"',
+          'stats count(*) as events by message, bin(1d)',
+        ],
+        view: LogQueryVisualizationType.TABLE,
+        width: 12,
+        height: 6,
+      }),
+    );
+
     // --- Budgets (NFR-031) -------------------------------------------------------------------
     const subscribers: CfnBudget.SubscriberProperty[] = [
       { subscriptionType: 'SNS', address: topic.topicArn },

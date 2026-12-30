@@ -198,7 +198,8 @@
         "cognito-idp:AdminUpdateUserAttributes",
         "cognito-idp:Admin*ableUser",
         "cognito-idp:AdminDeleteUser",
-        "cognito-idp:Admin*Group*"
+        "cognito-idp:Admin*Group*",
+        "cognito-idp:ListUsersInGroup"
       ],
       "Resource": "arn:aws:cognito-idp:eu-west-1:<AWS_ACCOUNT_ID>:userpool/*",
       "Condition": {

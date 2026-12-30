@@ -1,0 +1,41 @@
+{
+  "caseId": "rab-age-84-days-pass",
+  "title": "NFR-028 vaccinated at 84 days of age passes RULE-RAB-2",
+  "requirements": ["NFR-028", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2026-01-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-26",
+        "validUntil": "2027-03-25"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "validFrom": "2026-04-16",
+    "validUntil": "2027-03-25",
+    "daysLeft": 117,
+    "checks": {
+      "RULE-RAB-2": "pass"
+    },
+    "params": {
+      "RULE-RAB-2": {
+        "vaccinationDate": "2026-03-26",
+        "ageDays": 84,
+        "ageWeeks": 12,
+        "minAgeDays": 84
+      }
+    }
+  }
+}

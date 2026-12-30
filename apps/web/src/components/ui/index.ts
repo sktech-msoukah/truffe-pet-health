@@ -91,3 +91,16 @@ export {
   type TextAreaWithCounterProps,
 } from './TextAreaWithCounter.tsx';
 export { UsageGauge, type UsageGaugeProps } from './UsageGauge.tsx';
+export {
+  CHECK_STATUSES,
+  CheckList,
+  type CheckListItem,
+  type CheckListProps,
+  type CheckStatus,
+} from './CheckList.tsx';
+export {
+  DisclaimerBox,
+  type DisclaimerBoxProps,
+  type DisclaimerHeadingLevel,
+} from './DisclaimerBox.tsx';
+export { DiffBadge, type DiffBadgeProps, type DiffResult } from './DiffBadge.tsx';

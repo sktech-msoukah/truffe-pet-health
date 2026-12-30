@@ -1,0 +1,55 @@
+{
+  "caseId": "rab-booster-on-time",
+  "title": "US-051 booster 2027-02-20 within validity: valid on 2027-02-21 with no waiting period",
+  "requirements": ["US-051", "FR-153"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-03-01",
+        "validUntil": "2027-02-28"
+      },
+      {
+        "recordId": "rec-2",
+        "date": "2027-02-20",
+        "validUntil": "2028-02-20"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2027-02-21"
+  },
+  "expected": {
+    "status": "valid",
+    "validFrom": "2026-03-22",
+    "validUntil": "2028-02-20",
+    "daysLeft": 364,
+    "vaccinationId": "rec-2",
+    "checks": {
+      "RULE-RAB-3": "not_applicable",
+      "RULE-RAB-4": "pass"
+    },
+    "params": {
+      "RULE-RAB-4": {
+        "vaccinationDate": "2027-02-20",
+        "previousValidUntil": "2027-02-28"
+      }
+    },
+    "vaccinations": {
+      "rec-2": {
+        "counts": true,
+        "classification": {
+          "value": "booster",
+          "source": "computed"
+        }
+      }
+    }
+  }
+}

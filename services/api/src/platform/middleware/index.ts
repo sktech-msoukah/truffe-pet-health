@@ -39,7 +39,13 @@ import {
 import { authContext } from './auth-context.ts';
 import { correlationId } from './correlation-id.ts';
 import { errorHandler } from './error-handler.ts';
-import type { AuthContext, HttpEvent, HttpResult, PlatformContext } from './types.ts';
+import type {
+  AuthContext,
+  HttpEvent,
+  HttpResult,
+  PlatformContext,
+  PlatformRequest,
+} from './types.ts';
 import { rateLimit, type RateLimitOptions } from './rate-limit.ts';
 import { sessionGuard, type SessionGuardOptions } from './session-guard.ts';
 import { staffGuard, type StaffGuardOptions } from './staff-guard.ts';
@@ -164,14 +170,22 @@ const routeChain = (
   handler: PlatformHandler,
   options: RouteOptions<unknown, unknown, unknown, boolean>,
 ): PlatformHandler => {
-  handler.use(authContext({ public: options.public === true })).use(
-    sessionGuard({
-      ...options.session,
-      public: options.public === true,
-      allowWithoutProfile: options.allowWithoutProfile === true,
-      allowPendingAcceptances: options.allowPendingAcceptances === true,
-    }),
-  );
+  handler
+    .use({
+      name: 'platform-route-kind',
+      before: (request: PlatformRequest) => {
+        request.context.publicRoute = options.public === true;
+      },
+    })
+    .use(authContext({ public: options.public === true }))
+    .use(
+      sessionGuard({
+        ...options.session,
+        public: options.public === true,
+        allowWithoutProfile: options.allowWithoutProfile === true,
+        allowPendingAcceptances: options.allowPendingAcceptances === true,
+      }),
+    );
   if (options.staff !== undefined) handler.use(staffGuard(options.staff));
   const chained = handler.use(validate(options.schemas ?? {}));
   const limits = options.rateLimit ?? [];

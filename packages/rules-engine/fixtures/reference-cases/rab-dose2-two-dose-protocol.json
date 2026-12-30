@@ -1,0 +1,46 @@
+{
+  "caseId": "rab-dose2-two-dose-protocol",
+  "title": "RULE-RAB-3 two-dose protocol: the wait counts from the second dose",
+  "requirements": ["FR-153", "FR-063"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2025-10-01",
+    "identification": {
+      "type": "microchip",
+      "date": "2026-01-10"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2026-02-01",
+        "rabiesClassification": "primary_dose_1"
+      },
+      {
+        "recordId": "rec-2",
+        "date": "2026-02-22",
+        "validUntil": "2027-02-21",
+        "rabiesClassification": "primary_dose_2"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2026-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "validFrom": "2026-03-15",
+    "computedValidFrom": "2026-03-15",
+    "validUntil": "2027-02-21",
+    "daysLeft": 85,
+    "vaccinationId": "rec-2",
+    "vaccinations": {
+      "rec-2": {
+        "classification": {
+          "value": "primary",
+          "source": "user"
+        }
+      }
+    }
+  }
+}

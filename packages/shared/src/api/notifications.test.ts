@@ -135,3 +135,23 @@ describe('[FR-126] import notification types (007)', () => {
     ).toBe(true);
   });
 });
+
+describe('[FR-205] rules_stale notification type (009)', () => {
+  it('[FR-205] is a known type and the link may open the back office', async () => {
+    const { NOTIFICATION_TYPES } = await import('./notifications.ts');
+    expect(NOTIFICATION_TYPES).toContain('rules_stale');
+    const n = {
+      notificationId: '01JDX5K8Q2N3V4W5X6Y7Z8A9BC',
+      type: 'rules_stale',
+      titleKey: 'notifications.rulesStale.title',
+      params: { count: 2, rules: 'RULE-ECH-1, RULE-NB-1', version: '2026.1' },
+      link: '/admin/rules',
+      read: false,
+      createdAt: '2027-04-23T04:00:01.000Z',
+    };
+    expect(NotificationSchema.safeParse(n).success).toBe(true);
+    expect(NotificationSchema.safeParse({ ...n, link: '/app/pets' }).success).toBe(true);
+    expect(NotificationSchema.safeParse({ ...n, link: '/other/x' }).success).toBe(false);
+    expect(NotificationSchema.safeParse({ ...n, link: '//admin/x' }).success).toBe(false);
+  });
+});

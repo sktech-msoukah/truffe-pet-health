@@ -1,0 +1,57 @@
+{
+  "caseId": "trv-rabies-expires-during-stay",
+  "title": "RULE-TRV-2 rabies valid on entry but ending during the stay: pass with a note",
+  "requirements": ["NFR-028", "FR-152"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2026-11-28T10:00",
+      "directMovementFrom": null,
+      "exitDate": "2027-03-15"
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "pets": {
+      "p1": {
+        "rabies": "valid",
+        "checks": {
+          "RULE-TRV-2": "pass"
+        },
+        "notes": ["rabies_expires_during_stay"],
+        "params": {
+          "RULE-TRV-2": {
+            "validUntil": "2027-02-28"
+          }
+        }
+      }
+    }
+  }
+}

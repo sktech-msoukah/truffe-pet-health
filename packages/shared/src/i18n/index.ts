@@ -29,6 +29,7 @@ import enPets from './en/pets.json';
 import enPwa from './en/pwa.json';
 import enReference from './en/reference.json';
 import enSettings from './en/settings.json';
+import enRules from './en/rules.json';
 import frAccount from './fr/account.json';
 import frAdmin from './fr/admin.json';
 import frAuth from './fr/auth.json';
@@ -49,6 +50,7 @@ import frPets from './fr/pets.json';
 import frPwa from './fr/pwa.json';
 import frReference from './fr/reference.json';
 import frSettings from './fr/settings.json';
+import frRules from './fr/rules.json';
 
 /** Supported languages, default first. */
 export const SUPPORTED_LANGS = ['fr', 'en'] as const;
@@ -79,6 +81,7 @@ export const NAMESPACES = [
   'contacts',
   'imports',
   'feedback',
+  'rules',
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
@@ -108,6 +111,7 @@ export interface NamespaceMessages {
   contacts: typeof frContacts;
   imports: typeof frImports;
   feedback: typeof frFeedback;
+  rules: typeof frRules;
 }
 
 /** Messages of every namespace for one language. */
@@ -141,6 +145,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     contacts: frContacts,
     imports: frImports,
     feedback: frFeedback,
+    rules: frRules,
   },
   en: {
     common: enCommon,
@@ -162,6 +167,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     contacts: enContacts,
     imports: enImports,
     feedback: enFeedback,
+    rules: enRules,
   },
 };
 
