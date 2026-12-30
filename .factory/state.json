@@ -259,10 +259,23 @@
     {
       "id": "009-rabies-rules-engine",
       "release": "MVP",
-      "status": "pending",
-      "reviewIteration": 0,
-      "pr": null,
-      "reports": []
+      "status": "done",
+      "reviewIteration": 2,
+      "pr": 63,
+      "reports": [
+        "docs/quality/009-rabies-rules-engine/orchestrator-notes.md",
+        "docs/quality/009-rabies-rules-engine/iam-precheck.md",
+        "docs/quality/009-rabies-rules-engine/iam-reconciliation.md",
+        "docs/quality/009-rabies-rules-engine/code-review.md",
+        "docs/quality/009-rabies-rules-engine/spec-compliance.md",
+        "docs/quality/009-rabies-rules-engine/security-review.md",
+        "docs/quality/009-rabies-rules-engine/e2e-full-run.md",
+        "docs/quality/009-rabies-rules-engine/visual/README.md",
+        "docs/quality/009-rabies-rules-engine/dev-verification.md",
+        "docs/quality/009-rabies-rules-engine/qa-report.md"
+      ],
+      "branch": "009-close-out",
+      "progress": "2026-12-30: done. PR #63 merged 188d943, deployed to dev. Reviews APPROVED round 2 (code, spec 35/37, security). Owner: CD-1 ON, CD-2 OFF; /rules Lighthouse LCP budget 4 s (FU9-06, 011). T048 dev run: rules 45/46 (1 test bug fixed, re-run deferred with 005 us-018/us-025, 2 sign-ups), smoke 67/67, p95 107/303 ms, 1 new schedule, 0 Bedrock/SES. QA ACCEPTED WITH FOLLOW-UPS. End of project: apply-iam.sh --envs prod, OQ-2 EUR-Lex verification, record of processing (staff names)."
     },
     {
       "id": "010-travel-readiness",
