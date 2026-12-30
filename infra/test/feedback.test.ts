@@ -466,7 +466,11 @@ describe('008 owner cost rules: no new alarm, metric filter, schedule, state mac
         stateMachines: count('AWS::StepFunctions::StateMachine'),
         mappings: count('AWS::Lambda::EventSourceMapping'),
       };
-      expect(counts).toEqual(BASELINE_007[mode]);
+      // 009 adds exactly one schedule (CD-1, `rules-staleness`, asserted in rules.test.ts); nothing else of these types.
+      expect(counts).toEqual({
+        ...BASELINE_007[mode],
+        schedules: BASELINE_007[mode].schedules + 1,
+      });
       for (const t of all) {
         for (const type of [
           'AWS::CloudWatch::Alarm',

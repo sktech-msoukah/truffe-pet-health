@@ -24,8 +24,15 @@ describe('check-bundles REQUIRED_MARKERS (006)', () => {
     expect(markers['-pet-purge-worker']).toEqual(['documents.pet-purge-unit']);
   });
 
+  it('asserts the 009 rules registrations and the rabies evaluator marker (T036)', () => {
+    expect(markers['-api-rules']).toEqual(['rules.routes-registered']);
+    expect(markers['-rules-staleness-job']).toEqual(['rules.staleness-registered']);
+    expect(markers['-api-records']).toContain('rules-engine.evaluate-rabies');
+    expect(markers['-api-reminders']).toEqual(['rules-engine.evaluate-rabies']);
+  });
+
   it('keeps the 003/004/005 markers', () => {
-    expect(markers['-api-records']).toEqual(['records.hooks-registered']);
+    expect(markers['-api-records']).toContain('records.hooks-registered');
     expect(markers['-api-account']).toEqual(['reminders.preferences-listener']);
     expect(markers['-notification-sweep']).toEqual(['notifications.dose-chain-hook']);
   });

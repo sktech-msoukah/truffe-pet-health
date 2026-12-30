@@ -16,6 +16,7 @@ import {
   SIGN_UP_ROUTE_KEY,
   UNSUBSCRIBE_ROUTE_KEY,
 } from '../lib/stacks/api-stack.ts';
+import { PUBLIC_RULES_ROUTE_KEY } from '../lib/constructs/rules.ts';
 import { synth, type SynthOptions, type SynthResult } from './helpers/synth.ts';
 
 const ACCOUNT = '000000000000';
@@ -433,12 +434,13 @@ describe.each(MODES)('invariants: $name', ({ name, env, options }) => {
     expect(wcu).toBeLessThanOrEqual(25);
   });
 
-  it('[NFR-009] [PFR-013] public route allow-list: only the 4 listed routes have AuthorizationType NONE, dev has exactly those', () => {
+  it('[NFR-009] [PFR-013] public route allow-list: only the 5 listed routes have AuthorizationType NONE, dev has exactly those', () => {
     const publicKeys = [
       HEALTH_ROUTE_KEY,
       SIGN_UP_ROUTE_KEY,
       RESEND_CODE_ROUTE_KEY,
       UNSUBSCRIBE_ROUTE_KEY,
+      PUBLIC_RULES_ROUTE_KEY,
     ].sort();
     const routes = ofType(entries, 'AWS::ApiGatewayV2::Route');
     const publicRoutes = routes

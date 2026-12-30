@@ -29,6 +29,7 @@ import { loadContent, readCatalog, selectForDate, verificationDates } from './ca
 
 export const STALENESS_REGISTERED_MARKER = 'rules.staleness-registered';
 export const registerStalenessJob = (): string => STALENESS_REGISTERED_MARKER;
+registerStalenessJob();
 
 export const STALE_NOTIFICATION_TYPE = 'rules_stale';
 export const STALE_TITLE_KEY = 'notifications.rulesStale.title';

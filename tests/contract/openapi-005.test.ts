@@ -339,6 +339,22 @@ const DIFFS_ADDED_BY_007: ReadonlySet<string> = new Set([
   'DashboardResponse: properties differ; only in contract=[] only in zod=[pendingImports,pendingImportsTotal]',
 ]);
 
+/**
+ * The rabies slot widened by 009 (status from `unknown` to the 5 values, new optional fields): superseded by spec 009
+ * CL-11 / FR-154. The source of truth is specs/009-rabies-rules-engine/contracts/openapi.yaml (`RabiesSlot`), checked by
+ * tests/contract/openapi-009.test.ts. Exact diff strings: anything else still fails the 005 comparison.
+ */
+const DIFFS_ADDED_BY_009: ReadonlySet<string> = new Set([
+  'RabiesSlot: properties differ; only in contract=[] only in zod=[daysLeft,endedOn,failedRule,missing,rulesVersion,stale,validFrom,validUntil]',
+  'RabiesSlot.status: enum contract=["unknown"] zod=["expired","invalid","not_yet_valid","unknown","valid"]',
+  'HealthStatus.rabies: properties differ; only in contract=[] only in zod=[daysLeft,endedOn,failedRule,missing,rulesVersion,stale,validFrom,validUntil]',
+  'HealthStatus.rabies.status: enum contract=["unknown"] zod=["expired","invalid","not_yet_valid","unknown","valid"]',
+  'DashboardPet.rabies: properties differ; only in contract=[] only in zod=[daysLeft,endedOn,failedRule,missing,rulesVersion,stale,validFrom,validUntil]',
+  'DashboardPet.rabies.status: enum contract=["unknown"] zod=["expired","invalid","not_yet_valid","unknown","valid"]',
+  'DashboardResponse.pets[].rabies: properties differ; only in contract=[] only in zod=[daysLeft,endedOn,failedRule,missing,rulesVersion,stale,validFrom,validUntil]',
+  'DashboardResponse.pets[].rabies.status: enum contract=["unknown"] zod=["expired","invalid","not_yet_valid","unknown","valid"]',
+]);
+
 // ---------------------------------------------------------------------------------------------------------------
 // Inventory of the component schemas
 // ---------------------------------------------------------------------------------------------------------------
@@ -468,7 +484,8 @@ describe('openapi 005 component schemas vs Zod [NFR-032]', () => {
     (name) => {
       expect(
         diffsOf(name, MIRRORS[name]!, name !== 'RecordCreate' && name !== 'RecordPatch').filter(
-          (d) => !DIFFS_ADDED_BY_006.has(d) && !DIFFS_ADDED_BY_007.has(d),
+          (d) =>
+            !DIFFS_ADDED_BY_006.has(d) && !DIFFS_ADDED_BY_007.has(d) && !DIFFS_ADDED_BY_009.has(d),
         ),
       ).toEqual([]);
     },
@@ -1411,6 +1428,8 @@ describe('openapi 005 additions to the 004 schemas [NFR-032] [FR-071] [FR-077]',
 describe('openapi 005 routes vs routers, API stack and PUBLIC_ROUTES [NFR-032] [NFR-010]', () => {
   const DASHBOARD = 'GET /v1/dashboard';
   const recordOps = contractOps.filter((k) => k !== DASHBOARD);
+  // Superseded by spec 009 CL-11 / FR-154: api-records also serves the rabies status route (checked by openapi-009.test.ts).
+  const recordsRouterOps = [...recordOps, 'GET /v1/pets/{petId}/rabies-status'].sort();
   const mutating = [
     'PATCH /v1/pets/{petId}/records/{recordId}',
     'DELETE /v1/pets/{petId}/records/{recordId}',
@@ -1426,7 +1445,7 @@ describe('openapi 005 routes vs routers, API stack and PUBLIC_ROUTES [NFR-032] [
   });
 
   it('[NFR-032] the api-records router serves exactly the 10 records routes of the contract', () => {
-    expect(recordsRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(recordOps);
+    expect(recordsRoutes.map((r) => `${r.method} ${r.path}`).sort()).toEqual(recordsRouterOps);
   });
 
   it('[NFR-032] GET /v1/dashboard is served by the api-reminders router, once', () => {
@@ -1437,7 +1456,9 @@ describe('openapi 005 routes vs routers, API stack and PUBLIC_ROUTES [NFR-032] [
   });
 
   it('[NFR-032] the API stack route tables equal the contract', () => {
-    expect(RECORDS_ROUTES.map((r) => `${String(r.method)} ${r.path}`).sort()).toEqual(recordOps);
+    expect(RECORDS_ROUTES.map((r) => `${String(r.method)} ${r.path}`).sort()).toEqual(
+      recordsRouterOps,
+    );
     expect(`${String(DASHBOARD_ROUTE.method)} ${DASHBOARD_ROUTE.path}`).toBe(DASHBOARD);
   });
 

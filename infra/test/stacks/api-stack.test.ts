@@ -38,6 +38,7 @@ import {
 } from '../../lib/stacks/api-stack.ts';
 import { FEEDBACK_ROUTES } from '../../lib/constructs/feedback.ts';
 import { IMPORTS_ROUTES } from '../../lib/constructs/imports.ts';
+import { PUBLIC_RULES_ROUTE_KEY, RULES_ROUTES } from '../../lib/constructs/rules.ts';
 import { synth, TEST_DOMAIN } from '../helpers/synth.ts';
 
 type Env = 'dev' | 'prod';
@@ -123,6 +124,7 @@ function commonSuite(template: Template, env: Env): void {
         ...CONTACTS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...IMPORTS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...FEEDBACK_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...RULES_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [
@@ -130,8 +132,9 @@ function commonSuite(template: Template, env: Env): void {
       SIGN_UP_ROUTE_KEY,
       RESEND_CODE_ROUTE_KEY,
       UNSUBSCRIBE_ROUTE_KEY,
+      PUBLIC_RULES_ROUTE_KEY,
     ];
-    expect(entries.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(4);
+    expect(entries.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(5);
     for (const route of entries) {
       if (publicKeys.includes(route.RouteKey as string)) {
         expect(route.AuthorizationType).toBe('NONE');
@@ -303,7 +306,8 @@ function commonSuite(template: Template, env: Env): void {
     );
     expect(invoke).toHaveLength(1);
     // + api-pets (doc-processor crop, 003) + api-imports (import-worker and doc-processor, 007).
-    expect(withAction('lambda:InvokeFunction')).toHaveLength(4);
+    // + the Scheduler role of rules-staleness-job (009, CD-1).
+    expect(withAction('lambda:InvokeFunction')).toHaveLength(5);
     expect(JSON.stringify(invoke[0])).toContain('IdentityFunction');
     const stmt = statementsOf(invoke[0]!).find((s) =>
       [s.Action].flat().includes('lambda:InvokeFunction'),
@@ -315,7 +319,7 @@ function commonSuite(template: Template, env: Env): void {
     expect(JSON.stringify(del[0])).toContain('SignupReplayFunction');
     expect(JSON.stringify(del[0])).not.toContain('IdentityFunction');
     expect(IDENTITY_COGNITO_ACTIONS).not.toContain('cognito-idp:AdminDeleteUser');
-    expect(withAction('cognito-idp:AdminGetUser')).toHaveLength(5); // replay, identity, account, admin, feedback (008 staff guard)
+    expect(withAction('cognito-idp:AdminGetUser')).toHaveLength(6); // replay, identity, account, admin, feedback (008 staff guard), rules (009 staff guard)
     template.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: `truffe-pet-health-${env}-api-identity`,
       Environment: {
@@ -486,11 +490,11 @@ function commonSuite(template: Template, env: Env): void {
     expect(resourcesOf('ssm:GetParameter')).toContain('email-hmac-key');
   });
 
-  it('[NFR-013] [NFR-009] every route of the app is on the JWT authorizer except the 4 public ones (004 adds the unsubscribe)', () => {
+  it('[NFR-013] [NFR-009] every route of the app is on the JWT authorizer except the 5 public ones (004 adds the unsubscribe, 009 the public rules page)', () => {
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as Json,
     );
-    expect(routes.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(4);
+    expect(routes.filter((r) => r.AuthorizationType === 'NONE')).toHaveLength(5);
   });
 
   it('[NFR-013] api-account and api-admin: arm64, Node 22, env, Cognito actions, never AdminDeleteUser', () => {
@@ -668,6 +672,7 @@ function commonSuite(template: Template, env: Env): void {
       SIGN_UP_ROUTE_KEY,
       RESEND_CODE_ROUTE_KEY,
       UNSUBSCRIBE_ROUTE_KEY,
+      PUBLIC_RULES_ROUTE_KEY,
     ];
     const secured = routes.filter((r) => !publicKeys.includes(r.RouteKey as string));
     expect(secured.length).toBeGreaterThan(0);
@@ -767,7 +772,7 @@ function commonSuite(template: Template, env: Env): void {
     });
   });
 
-  it('[NFR-013] api-reminders grants exact: table + GSI1 only, audit PutItem, both HMAC keys; no Scan, no GSI2/LSI, no S3, no KMS', () => {
+  it('[NFR-013] api-reminders grants exact: table + GSI1 + LSI2 (009 dashboard rabies slots) only, audit PutItem, both HMAC keys; no Scan, no GSI2/LSI1, no S3, no KMS', () => {
     const statements = statementsOfFunction('RemindersFunction');
     const json = JSON.stringify(statements);
     const byAction = (action: string): typeof statements =>
@@ -775,12 +780,13 @@ function commonSuite(template: Template, env: Env): void {
     expect(byAction('dynamodb:GetItem')).toHaveLength(1);
     const main = byAction('dynamodb:GetItem')[0]!;
     expect([main.Action].flat().sort()).toEqual([...REMINDERS_TABLE_ACTIONS].sort());
-    expect((main.Resource as unknown[]).length).toBe(2);
+    expect((main.Resource as unknown[]).length).toBe(3);
     const mainJson = JSON.stringify(main.Resource);
     expect(mainJson).toContain('/index/GSI1');
+    expect(mainJson).toContain('/index/LSI2');
     expect(mainJson).not.toContain('/index/*');
     expect(mainJson).not.toContain('GSI2');
-    expect(mainJson).not.toContain('LSI');
+    expect(mainJson).not.toContain('LSI1');
     expect(json).not.toMatch(/dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*/);
     const auditOnly = byAction('dynamodb:PutItem').filter((st) => [st.Action].flat().length === 1);
     expect(auditOnly).toHaveLength(1);
@@ -791,11 +797,11 @@ function commonSuite(template: Template, env: Env): void {
     expect(json).not.toMatch(/s3:|kms:|ses:|cognito-idp:|lambda:InvokeFunction|states:/);
   });
 
-  it('[NFR-001] [NFR-013] 005: GET /v1/dashboard on api-reminders (JWT), 10 api-records routes on the JWT authorizer', () => {
+  it('[NFR-001] [NFR-013] 005: GET /v1/dashboard on api-reminders (JWT), 11 api-records routes on the JWT authorizer', () => {
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as Json,
     );
-    expect(RECORDS_ROUTES).toHaveLength(10);
+    expect(RECORDS_ROUTES).toHaveLength(11); // 10 of 005 + the rabies status of 009
     for (const key of [
       'GET /v1/dashboard',
       ...RECORDS_ROUTES.map((r) => r.method + ' ' + r.path),
@@ -813,6 +819,7 @@ function commonSuite(template: Template, env: Env): void {
           SIGN_UP_ROUTE_KEY,
           RESEND_CODE_ROUTE_KEY,
           UNSUBSCRIBE_ROUTE_KEY,
+          PUBLIC_RULES_ROUTE_KEY,
         ].includes(r.RouteKey as string)
       )
         continue;
@@ -863,9 +870,9 @@ function commonSuite(template: Template, env: Env): void {
     expect(json).not.toMatch(
       /dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*|TransactWriteItems|s3:|kms:|ses:|cognito-idp:|lambda:InvokeFunction|states:/,
     );
-    // api-reminders: unchanged (table + GSI1 only, no S3/KMS).
+    // api-reminders: table + GSI1 + LSI2 (009 F-3), no S3/KMS, no LSI1.
     const rem = JSON.stringify(statementsOfFunction('RemindersFunction'));
-    expect(rem).not.toMatch(/s3:|kms:|LSI2/);
+    expect(rem).not.toMatch(/s3:|kms:|LSI1/);
   });
 
   it('[NFR-009] [NFR-013] 006: api-documents (10) and api-contacts (6) routes equal the contract, every one on the JWT authorizer', () => {

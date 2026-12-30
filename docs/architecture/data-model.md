@@ -156,7 +156,7 @@ Notation: `<sub>` Cognito sub (UUID); other ids are ULIDs unless stated. **Deter
 | RulesVerificationState | `RULES#<packId>` | `VERIFYSTATE#<yyyy.nnnn>` | (1.12) **never written** (replaced by `CATALOG.verification`) | | `keys.rulesVerificationState` (deprecated) |
 | RulesVerification ((1.12) first writer 009, permanent history of FR-203) | `RULES#<packId>` | `VERIFY#<yyyy.nnnn>#<ruleCode>#<verifiedAt>` | | | `keys.rulesVerification` |
 | ReferenceCase | `RULES#<packId>` | `CASE#<caseId>` | (1.12) **never written** in the MVP (cases are repository fixtures, 009 OQ-9) | | `keys.referenceCase` (deprecated) |
-| ReferenceCaseRun ((1.12) first writer 009, in the run transaction) | `RULES#<packId>` | `RUN#<yyyy.nnnn>#<runAt>` | | | `keys.referenceCaseRun` |
+| ReferenceCaseRun ((1.12) first writer 009, in the run transaction) | `RULES#<packId>` | `RUN#<yyyy.nnnn>#<runAt>#<runId>` | | | `keys.referenceCaseRun` |
 | AiConfig ((1.11) first writer 008 `api-admin` PUT, single writer; absent = deploy defaults, `version 0`; no seed) | `CONFIG#ai` | `CURRENT` | | | `keys.aiConfig` |
 | AiConfigHistory ((1.11) written in the config change transaction, §9) | `CONFIG#ai` | (1.11) `HIST#<changedAt>#<version6>` (`changedAt` = `toISOString()`; `CURRENT` sorts before `HIST#`) | | `changedAt` + 365 days | `keys.aiConfigHistory(changedAt, version)` |
 | AppConfig (limits: pets, storage, files, quotas) | `CONFIG#app` | `CURRENT` | | | `keys.appConfig` |
@@ -636,7 +636,7 @@ Legal document versions are **not** table items (ADR-0018, v1.4): they live in `
   "verifiedAt": "2027-03-01T08:12:00.000Z", "requestId": "<sha256(sub + Idempotency-Key)>" }
 ```
 ```json
-{ "PK": "RULES#eu-internal", "SK": "RUN#2027.0001#2027-03-02T10:00:00.000Z", "entityType": "ReferenceCaseRun",
+{ "PK": "RULES#eu-internal", "SK": "RUN#2027.0001#2027-03-02T10:00:00.000Z#01JM…", "entityType": "ReferenceCaseRun",
   "packId": "eu-internal", "runId": "01JJ...", "draftVersion": "2027.1", "contentSha256": "41ab...", "engineVersion": "1.0.0",
   "comparedWith": "2026.1", "total": 64, "passed": 63, "failed": 1, "differs": 2,
   "resultsGz": "<Binary: gzip of [{ caseId, status, differs, expected, actual }]>", "by": "<staff sub>", "runAt": "2027-03-02T10:00:00.000Z" }

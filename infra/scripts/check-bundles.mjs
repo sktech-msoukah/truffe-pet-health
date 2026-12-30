@@ -49,7 +49,9 @@ export const IMPORT_WORKER_FIXTURE_MARKERS = [
 export const REQUIRED_MARKERS = {
   '-api-account': ['reminders.preferences-listener'],
   '-api-pets': ['reminders.pet-status-listener'],
-  '-api-records': ['records.hooks-registered'],
+  // 009 (T036): the rabies evaluator module (packages/rules-engine/src/rabies/evaluate.ts) registers its marker at load.
+  '-api-records': ['records.hooks-registered', 'rules-engine.evaluate-rabies'],
+  '-api-reminders': ['rules-engine.evaluate-rabies'],
   '-api-documents': ['documents.hooks-registered'],
   '-api-contacts': ['contacts.hooks-registered'],
   '-pet-purge-worker': ['documents.pet-purge-unit'],
@@ -63,6 +65,10 @@ export const REQUIRED_MARKERS = {
   // 008 (T026): the 2 routes GET and PUT /v1/admin/ai-config share one path literal in the route table
   // (admin/handler.ts AI_CONFIG_PATH); method literals are not checked because minification may quote them differently.
   '-api-admin': ['/v1/admin/ai-config'],
+  // 009 (T035/T036): explicit registrations returned at module load by registerRulesRoutes() and registerStalenessJob().
+  // The 68 bundled reference cases make `-api-rules` ~3.3 MB: check-bundles has no size limit (it only imports the entry).
+  '-api-rules': ['rules.routes-registered'],
+  '-rules-staleness-job': ['rules.staleness-registered'],
 };
 
 // 006 doc-processor (R-5, plan D5): pdf.js (legacy build, loaded by path) and the arm64 canvas addon are native or

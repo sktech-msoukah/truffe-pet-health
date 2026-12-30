@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RulesVersionContentSchema } from '@truffe-pet-health/shared/rules/version';
-import { evaluateRabies } from './evaluate.ts';
+import { EVALUATE_RABIES_MARKER, evaluateRabies, registerRabiesEvaluator } from './evaluate.ts';
 import type { EngineVersion, RabiesFacts } from '../types.ts';
 
 const content = RulesVersionContentSchema.parse(
@@ -22,6 +22,11 @@ const facts: RabiesFacts = {
 };
 
 describe('evaluateRabies', () => {
+  it('[NFR-032] registers the init-time marker checked by the bundle check (T036)', () => {
+    expect(EVALUATE_RABIES_MARKER).toBe('rules-engine.evaluate-rabies');
+    expect(registerRabiesEvaluator()).toBe(EVALUATE_RABIES_MARKER);
+  });
+
   it('[FR-152] answers valid with the dates and the rules used', () => {
     const r = evaluateRabies(facts, version, { date: '2026-11-28', today: '2026-11-28' });
     expect(r).toMatchObject({

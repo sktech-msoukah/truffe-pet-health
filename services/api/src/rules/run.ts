@@ -1,7 +1,7 @@
 // Reference case run transaction (009 data-model section 3 "Run", AP-66; CL-20, CL-26; F-05) [FR-201] [FR-194]
-// [NFR-014]. ONE `TransactWriteItems` of 3 items: Put `RUN#<sortKey>#<runAt>` (the stored results), Update `VER#`
+// [NFR-014]. ONE `TransactWriteItems` of 3 items: Put `RUN#<sortKey>#<runAt>#<runId>` (the stored results; the run id keeps two runs of one instant apart), Update `VER#`
 // `SET latestRun` (condition: still a draft with the same checksum; no `version` bump, so the editor's `If-Match` stays
-// valid), Put the `rules.cases_run` audit entry. Built once per attempt; a same-millisecond `RUN#` key is rebuilt once.
+// valid), Put the `rules.cases_run` audit entry. Built once.
 import { gzipSync } from 'node:zlib';
 import { ENGINE_VERSION, type RunSummary } from '@truffe-pet-health/rules-engine';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
@@ -27,7 +27,7 @@ export interface RunWriteInput {
   staffSub: string;
   actorRoles: readonly string[];
   correlationId: string;
-  /** The instant of the run (`runAt`); the same-millisecond retry adds 1 ms. */
+  /** The instant of the run (`runAt`). */
   at: Date;
 }
 
@@ -106,7 +106,7 @@ export function buildRunItems(
       Put: {
         TableName: main,
         Item: {
-          ...keys.referenceCaseRun(input.packId, input.versionId, runAt),
+          ...keys.referenceCaseRun(input.packId, input.versionId, runAt, input.runId),
           entityType: 'ReferenceCaseRun',
           packId: input.packId,
           runId: input.runId,
@@ -156,31 +156,24 @@ export function buildRunItems(
  * current view when the content changed meanwhile (nothing stored), or `ServiceUnavailableError`.
  */
 export async function writeRun(input: RunWriteInput): Promise<LatestRun> {
-  let at = input.at;
-  for (let attempt = 0; ; attempt += 1) {
-    const { items, run } = buildRunItems(input, at);
-    try {
-      await sendTransaction(items);
-      return run;
-    } catch (err) {
-      const reasons = cancellationReasons(err);
-      if (reasons[1]?.code === 'ConditionalCheckFailed') {
-        const old = reasons[1].item;
-        if (old === undefined) {
-          throw new ResourceReadOnlyError({ details: { reason: 'draft_not_found' } });
-        }
-        if (old.status === 'published') {
-          throw new ResourceReadOnlyError({ details: { reason: 'version_published' } });
-        }
-        throw await conflictWithCurrent(input.versionId);
+  const { items, run } = buildRunItems(input, input.at);
+  try {
+    await sendTransaction(items);
+    return run;
+  } catch (err) {
+    const reasons = cancellationReasons(err);
+    if (reasons[1]?.code === 'ConditionalCheckFailed') {
+      const old = reasons[1].item;
+      if (old === undefined) {
+        throw new ResourceReadOnlyError({ details: { reason: 'draft_not_found' } });
       }
-      if (reasons[0]?.code === 'ConditionalCheckFailed' && attempt === 0) {
-        at = new Date(at.getTime() + 1);
-        continue;
+      if (old.status === 'published') {
+        throw new ResourceReadOnlyError({ details: { reason: 'version_published' } });
       }
-      if (err instanceof ServiceUnavailableError) throw err;
-      if (reasons.length > 0) throw new ServiceUnavailableError({ cause: err });
-      throw err;
+      throw await conflictWithCurrent(input.versionId);
     }
+    if (err instanceof ServiceUnavailableError) throw err;
+    if (reasons.length > 0) throw new ServiceUnavailableError({ cause: err });
+    throw err;
   }
 }

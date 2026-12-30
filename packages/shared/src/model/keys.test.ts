@@ -536,6 +536,14 @@ describe('[PFR-021] builders produce the formats of data-model section 4', () =>
     expect(keys.referenceCaseRun('eu-internal', '2026.2', '2027-03-01T10:00:00Z').SK).toBe(
       'RUN#2026.0002#2027-03-01T10:00:00Z',
     );
+    expect(
+      keys.referenceCaseRun(
+        'eu-internal',
+        '2026.2',
+        '2027-03-01T10:00:00Z',
+        '01JH8Z3K6Q2W9V7R5T4N3M2P1R',
+      ).SK,
+    ).toBe('RUN#2026.0002#2027-03-01T10:00:00Z#01JH8Z3K6Q2W9V7R5T4N3M2P1R');
     expect(keys.aiConfig()).toEqual({ PK: 'CONFIG#ai', SK: 'CURRENT' });
     expect(keys.aiConfigHistory('2026-11-28T08:00:00Z', 5)).toEqual({
       PK: 'CONFIG#ai',

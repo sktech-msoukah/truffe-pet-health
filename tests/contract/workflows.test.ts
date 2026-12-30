@@ -497,6 +497,8 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
     expect(collect.url.map((u) => new URL(u).pathname)).toEqual([
       '/',
       '/sign-in',
+      // 009: the public "Rules and sources" page
+      '/rules',
       '/app',
       '/app/pets',
       '/app/pets/new',

@@ -349,6 +349,8 @@ Scenario: Rabies statuses re-evaluated on publication [FR-204] [FR-157] (CL-24)
   When a version effective 2099-12-31 is published
   Then Rex's next status read for 2099-12-31 uses the new version, within 10 seconds
 
+Dev notes (2026-12-30, BUG-T038-1): the status date stays capped at today + 5 years (CL-10), so `?date=2099-12-31` answers 400 on dev today. This scenario is proved by the depth test with an injected clock in 2095 (`services/api/src/scenarios/`); the dev acceptance (CL-32) proves the publication of the 2099-12-31 version through the back-office overview (`scheduled`) and the public page (`upcoming`), and the 10 s refresh through the depth test.
+
 Scenario: Admin may edit rules, support may not [FR-200] (CL-25)
   Given I hold the admin role only
   Then I can open, draft and publish rules
@@ -362,7 +364,7 @@ Scenario: Every rules staff action is audited [FR-201] [FR-194] [NFR-014] (CL-26
 
 "Re-evaluation" (trips) note: travel plans and their notifications are 010 (FR-164). 009 delivers the rabies half of FR-204 (statuses are computed on read, CL-24) and the publication signal that 010's `trip-reevaluator` consumes (the `RulesCatalog` stream change, CL-24). The trip half of the scenario is **re-run by 010** (handed off, recorded in the traceability matrix).
 
-Dev notes: "48 passed, 2 failed and 3 differ" depends on the case set: on dev the suite changes the echinococcus territory list of a draft (removes `MT`), runs the cases and asserts the response counts are those of the same run computed locally by the engine in the test (`passed + failed = total`, `failed ≥ 1`, `differs ≥ 1`), and that the failing cases are the Malta ones. The literal counts are a unit test of the runner with a fixture set of 50 cases built for that purpose (CL-20). The publication with failures is done with `effectiveFrom = 2099-12-31` so that it never changes today's results on dev (CL-32). "Immutable" tries a `PUT` on the published dev `2026.1`. Nadia is the acceptance staff user (one sign-up per run) whose groups are switched between steps (008 pattern).
+Dev notes: "48 passed, 2 failed and 3 differ" depends on the case set: on dev the suite changes the echinococcus territory list of a draft (removes `MT` and `IE`; no bundled case covers Malta, Ireland gives failing and differing cases — T042 as built), runs the cases and asserts the response counts are those of the same run computed locally by the engine in the test (`passed + failed = total`, `failed ≥ 1`, `differs ≥ 1`), and that the failing cases are the Malta ones. The literal counts are a unit test of the runner with a fixture set of 50 cases built for that purpose (CL-20). The publication with failures is done with `effectiveFrom = 2099-12-31` so that it never changes today's results on dev (CL-32). "Immutable" tries a `PUT` on the published dev `2026.1`. Nadia is the acceptance staff user (one sign-up per run) whose groups are switched between steps (008 pattern).
 
 ---
 

@@ -277,6 +277,10 @@ paths:
       tags: [admin-rules]
       operationId: runReferenceCases
       summary: Run the reference cases on the draft and compare with the version in force (FR-201; CL-20). Lambda api-rules.
+      description: |
+        No open draft has this id (never created, or discarded): 409 `RESOURCE_READ_ONLY` `draft_not_found`; 404 only comes
+        from the staff guard or a non-canonical id. A draft whose `engineMajor` or rule kinds the deployed engine does not
+        support: 409 `engine_incompatible`.
       x-staff-roles: [rules-editor, admin]
       parameters:
         - $ref: '#/components/parameters/RulesVersionId'
@@ -301,7 +305,8 @@ paths:
         Gates (each refuses with nothing written): `runId` is the draft's latest run on its current content
         (else 409 `run_required`); `engineMajor` and the rule kinds are supported (else 409 `engine_incompatible`);
         every rule has `lastVerified` (else 400 `not_verified` per rule); `failed > 0` requires `justification`
-        (else 400 `justification_required`). One transaction writes the version, the catalogue and the audit entry.
+        (else 400 `justification_required`). No open draft has this id (never created, or discarded): 409 `RESOURCE_READ_ONLY` `draft_not_found`;
+        404 only comes from the staff guard or a non-canonical id. One transaction writes the version, the catalogue and the audit entry.
       x-staff-roles: [rules-editor, admin]
       parameters:
         - $ref: '#/components/parameters/RulesVersionId'
@@ -455,7 +460,7 @@ components:
       properties:
         date: { $ref: '#/components/schemas/LocalDate' }
         source: { type: string, minLength: 3, maxLength: 200 }
-        by: { type: string, description: 'Set by the server (staff sub); ignored on input.' }
+        by: { type: string, description: 'Set by the server (staff sub), stored with the content, ignored on input and never returned in any view.' }
         byName: { type: string, description: 'Set by the server; back office only.' }
     RuleParams:
       type: object
@@ -909,7 +914,8 @@ components:
             Zod issue codes plus the 009 codes: out_of_range (`date` query), out_of_bounds (`params.min`,
             `params.max`), unknown_rule, missing_rule, unknown_country, missing_zone, invalid_zone,
             missing_translation, invalid_characters, invalid_link, date_order, not_verified, justification_required,
-            no_changes. A missing or malformed `If-Match` is `required` or `invalid_format` on `header.If-Match`.
+            no_changes, invalid_date (a date that is not a calendar date), duplicate_id (a repeated rule code in
+            `ruleCodes`). A missing or malformed `If-Match` is `required` or `invalid_format` on `header.If-Match`.
         params:
           type: object
           additionalProperties: true

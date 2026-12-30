@@ -1109,6 +1109,10 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
   ];
   const DASHBOARD_DIFF =
     'DashboardResponse: properties differ; only in contract=[] only in zod=[pendingImports,pendingImportsTotal]';
+  const DIFFS_ADDED_BY_009 = [
+    'DashboardResponse.pets[].rabies: properties differ; only in contract=[] only in zod=[daysLeft,endedOn,failedRule,missing,rulesVersion,stale,validFrom,validUntil]',
+    'DashboardResponse.pets[].rabies.status: enum contract=["unknown"] zod=["expired","invalid","not_yet_valid","unknown","valid"]',
+  ];
   const opts005 = { contract: schemas005, resolver: resolver005 };
 
   it('[NFR-032] the 005 allow-list is exactly the set of differences with the 005 contract (none stale, none missing)', () => {
@@ -1119,7 +1123,8 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
       ),
       ...diffsOf('DashboardResponse', DashboardResponseSchema, opts005),
     ].sort();
-    expect(observed).toEqual([...ORIGIN_DIFFS, DASHBOARD_DIFF].sort());
+    // The rabies slot of the dashboard pets was widened by spec 009 CL-11 / FR-154 (checked by openapi-009.test.ts).
+    expect(observed).toEqual([...ORIGIN_DIFFS, DASHBOARD_DIFF, ...DIFFS_ADDED_BY_009].sort());
     // the 005 test file carries the same strings (the two lists cannot drift apart)
     const source005 = readFileSync(join(here, 'openapi-005.test.ts'), 'utf8');
     const block = /DIFFS_ADDED_BY_007[^=]*= new Set\(\[([\s\S]*?)\]\);/.exec(source005)?.[1] ?? '';

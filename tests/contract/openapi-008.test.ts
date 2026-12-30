@@ -1164,10 +1164,11 @@ describe('openapi 008 additions to the 002 and 007 schemas [NFR-032] [FR-148] [F
     expect(props).toEqual(['capabilities', 'roles']);
     expect(asObj(z1.node, 'n').required).toEqual(['roles']);
     const caps = norm(asObj(asObj(z1.node, 'n').properties, 'p').capabilities, z1.res);
-    expect(Object.keys(caps.props!).sort()).toEqual(['aiConfig', 'feedbackInbox']);
+    // `rulesCatalog` is added by spec 009 (capabilities.rulesCatalog), checked by openapi-009.test.ts.
+    expect(Object.keys(caps.props!).sort()).toEqual(['aiConfig', 'feedbackInbox', 'rulesCatalog']);
     expect(caps.required).toEqual([]);
     expect(caps.closed).toBe(true);
-    for (const k of ['aiConfig', 'feedbackInbox']) {
+    for (const k of ['aiConfig', 'feedbackInbox', 'rulesCatalog']) {
       expect(norm(caps.props![k], caps.res).types).toEqual(['boolean']);
     }
     expect(AdminMeSchema.safeParse({ roles: ['support'] }).success).toBe(true);

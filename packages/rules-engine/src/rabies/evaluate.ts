@@ -27,6 +27,15 @@ export const RABIES_RULE_CODES = [
   'RULE-RAB-5',
 ] as const satisfies readonly RuleCode[];
 
+/**
+ * Init-time marker of this module (009 T036). `sideEffects: false` lets esbuild drop an unused export, so the
+ * bundle check (infra/scripts/check-bundles.mjs) asserts this string in every function that evaluates rabies
+ * (`-api-records`, `-api-reminders`). The call below runs when the module loads, as the other 009 registrations do.
+ */
+export const EVALUATE_RABIES_MARKER = 'rules-engine.evaluate-rabies';
+export const registerRabiesEvaluator = (): string => EVALUATE_RABIES_MARKER;
+registerRabiesEvaluator();
+
 function unique<T>(items: readonly T[]): T[] {
   return [...new Set(items)];
 }

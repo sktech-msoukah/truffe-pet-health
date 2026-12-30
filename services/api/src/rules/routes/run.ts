@@ -3,7 +3,11 @@
 // stores the run in ONE transaction (RUN item, `latestRun` conditioned on the checksum, audit `rules.cases_run`).
 // Roles `rules-editor`, `admin`. Nothing is stored when the content changed meanwhile (409 with the current view).
 import { randomUUID } from 'node:crypto';
-import { ENGINE_VERSION, runReferenceCases } from '@truffe-pet-health/rules-engine';
+import {
+  ENGINE_VERSION,
+  runReferenceCases,
+  supportsContent,
+} from '@truffe-pet-health/rules-engine';
 import {
   RulesVersionParamsSchema,
   RunResultSchema,
@@ -57,6 +61,10 @@ export const runReferenceCasesRoute = route<{ version: string }>(
         throw new ResourceReadOnlyError({ details: { reason: 'version_published' } });
       }
       const content = decodeContent(stored);
+      // Same refusal as the publication gate 2: a content this engine cannot evaluate is never run.
+      if (!supportsContent(content)) {
+        throw new ResourceReadOnlyError({ details: { reason: 'engine_incompatible' } });
+      }
       const compared = await comparedVersion(catalog, rulesToday(at));
       const summary = runReferenceCases(content, bundledReferenceCases(), compared?.content);
       const runId = ulid(at.getTime());

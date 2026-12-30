@@ -133,7 +133,7 @@ describe('POST /v1/admin/rules/drafts/{version}/runs', () => {
     expect(run.Put.TableName).toBe('main');
     expect(run.Put.Item).toMatchObject({
       PK: 'RULES#eu-internal',
-      SK: `RUN#2027.0002#${NOW.toISOString()}`,
+      SK: `RUN#2027.0002#${NOW.toISOString()}#${body.runId}`,
       entityType: 'ReferenceCaseRun',
       runId: body.runId,
       draftVersion: '2027.2',
@@ -243,17 +243,28 @@ describe('POST /v1/admin/rules/drafts/{version}/runs', () => {
     expect((bodyOf(res) as any).details.reason).toBe('version_published');
   });
 
-  it('[F-07] a same-millisecond RUN key is rebuilt once with a new runAt and token', async () => {
+  it('[BUG-T038-2] two runs of the same instant both succeed: the run id is part of the RUN key', async () => {
     seed();
-    tx.failures.push(
-      canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }, { code: 'None' }]),
-    );
+    const first = await call('POST', at('2027.2'));
+    const second = await call('POST', at('2027.2'));
+    expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+    expect(tx.runs).toHaveLength(2);
+    expect(new Set(tx.runs.map((r) => r.SK)).size).toBe(2);
+    expect(tx.runs.every((r) => String(r.SK).startsWith('RUN#2027.0002#'))).toBe(true);
+  });
+
+  it('[BUG-T038-2] [CL-21] an engine major the deploy does not know: 409 engine_incompatible, nothing written', async () => {
+    const c = structuredClone(verified) as any;
+    c.engineMajor = 2;
+    seed(c as Record<string, unknown>);
     const res = await call('POST', at('2027.2'));
-    expect(res.statusCode).toBe(201);
-    expect(tx.commands).toHaveLength(2);
-    const [a, b] = tx.commands;
-    expect(a!.token).not.toBe(b!.token);
-    expect((b!.items[0] as any).Put.Item.runAt).toBe(new Date(NOW.getTime() + 1).toISOString());
+    expect(res.statusCode).toBe(409);
+    expect(bodyOf(res)).toMatchObject({
+      code: 'RESOURCE_READ_ONLY',
+      details: { reason: 'engine_incompatible' },
+    });
+    expect(tx.commands).toHaveLength(0);
+    expect(db.versions.get('VER#2027.0002')!.latestRun).toBeUndefined();
   });
 
   it('[F-10] a throttled transaction is retried with the same token, then 503', async () => {

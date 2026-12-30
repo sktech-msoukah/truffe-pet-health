@@ -908,9 +908,15 @@ export const keys = {
     PK: pk.rules(packId),
     SK: `CASE#${seg(caseId, 'caseId')}`,
   }),
-  referenceCaseRun: (packId: string, version: string, runAtIso: string): PrimaryKey => ({
+  /** `RUN#<yyyy.nnnn>#<runAt>[#<runId>]`: with the run id two runs of the same instant never collide (009 BUG-T038-2). */
+  referenceCaseRun: (
+    packId: string,
+    version: string,
+    runAtIso: string,
+    runId?: string,
+  ): PrimaryKey => ({
     PK: pk.rules(packId),
-    SK: `RUN#${rulesVersionSortKey(version)}#${seg(runAtIso, 'runAt')}`,
+    SK: `RUN#${rulesVersionSortKey(version)}#${seg(runAtIso, 'runAt')}${runId === undefined ? '' : `#${seg(runId, 'runId')}`}`,
   }),
   aiConfig: (): PrimaryKey => ({ PK: pk.config('ai'), SK: 'CURRENT' }),
   /** `HIST#<changedAt>#<version6>`: two saves in the same millisecond cannot collide (008 data-model 2.2). */
