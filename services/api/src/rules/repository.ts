@@ -14,12 +14,9 @@ import {
   type RulesVersionContent,
 } from '@truffe-pet-health/shared/rules/version';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
-import { RulesContentInvalid } from './catalog.ts';
+import { MAX_INFLATED_BYTES, RulesContentInvalid } from './catalog.ts';
 
 export { readCatalog } from './catalog.ts';
-
-/** Upper bound of the inflated content (the stored gzip is <= 300 KB; a bomb must not exhaust the container). */
-const MAX_INFLATED_BYTES = 8 * 1024 * 1024;
 
 export interface StoredRun {
   runId: string;

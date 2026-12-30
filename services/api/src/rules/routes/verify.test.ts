@@ -20,7 +20,7 @@ import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
 import { readCatalog, verificationDates } from '../catalog.ts';
 import { setRulesClock } from '../common.ts';
 import { handler } from '../handler.ts';
-import { setVerifySleep } from '../verify.ts';
+import { TRANSACTION_ATTEMPTS, setTransactSleep } from '../../pets/common.ts';
 import {
   NOW,
   SECRET_SUB,
@@ -123,7 +123,7 @@ beforeEach(() => {
   ddb.reset();
   setupRulesTest(['rules-editor']);
   process.env.AUDIT_TABLE_NAME = 'audit';
-  setVerifySleep(() => Promise.resolve());
+  setTransactSleep(() => Promise.resolve());
   db = newDb();
   installDb(ddb, db);
   verifyItems = [];
@@ -136,7 +136,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   expectAllCommandsSafe(ddb);
-  setVerifySleep(undefined);
   teardownRulesTest();
 });
 
@@ -405,14 +404,14 @@ describe('POST /v1/admin/rules/versions/{version}/verifications', () => {
     expect(tokens[0]).toBe(tokens[1]);
   });
 
-  it('[FR-203] conflicts that persist: 503 with Retry-After', async () => {
+  it('[FR-203] conflicts that persist: 503 with Retry-After after the shared attempt limit (CR-04)', async () => {
     beforeTx = () => {
       throw cancelled(['None', 'TransactionConflict', 'None']);
     };
     const res = await post('2026.1', one);
     expect(res.statusCode).toBe(503);
     expect(res.headers['retry-after']).toBeDefined();
-    expect(txCount).toBe(4);
+    expect(txCount).toBe(TRANSACTION_ATTEMPTS);
   });
 
   it('[FR-203] a catalogue that keeps moving: 503 after 3 retries', async () => {

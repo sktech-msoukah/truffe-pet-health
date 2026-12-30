@@ -25,7 +25,13 @@ import { route } from '../../platform/middleware/index.ts';
 import { validationFailed, type ValidationIssue } from '../../platform/middleware/validate.ts';
 import { toVersionView } from '../admin-view.ts';
 import { readCatalog } from '../catalog.ts';
-import { RULES_STAFF_ROLES, guarded, rulesNow, rulesToday } from '../common.ts';
+import {
+  RULES_STAFF_ROLES,
+  assertCanonicalVersionId,
+  guarded,
+  rulesNow,
+  rulesToday,
+} from '../common.ts';
 import { conflictWithCurrent } from '../current-conflict.ts';
 import { editorDisplayName } from '../editor-name.ts';
 import { RULES_ADMIN_WRITE_RATE_LIMIT } from '../rate-limits.ts';
@@ -54,6 +60,7 @@ export const publishRulesDraft = route<{ version: string }, undefined, PublishRe
   },
   ({ path, body, auth, context, event, correlationId }) =>
     guarded(correlationId, async () => {
+      assertCanonicalVersionId(path.version);
       const version = expectedVersion(event.headers ?? {});
       const now = rulesNow();
       const [stored, catalog] = await Promise.all([

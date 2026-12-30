@@ -41,3 +41,10 @@
 .rules-checks__nocount {
   font-weight: 700;
 }
+
+/* Stand-alone links (a link that is the whole line) reach the 44 px target of the app [NFR-022] [NFR-024]. */
+.rules-target {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}

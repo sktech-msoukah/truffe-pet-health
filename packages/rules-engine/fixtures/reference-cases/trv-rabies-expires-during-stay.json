@@ -1,7 +1,7 @@
 {
   "caseId": "trv-rabies-expires-during-stay",
   "title": "RULE-TRV-2 rabies valid on entry but ending during the stay: pass with a note",
-  "requirements": ["NFR-28", "FR-152"],
+  "requirements": ["NFR-028", "FR-152"],
   "kind": "travel",
   "facts": {
     "pets": [

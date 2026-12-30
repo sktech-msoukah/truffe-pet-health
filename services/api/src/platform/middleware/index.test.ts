@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import httpRouterHandler from '@middy/http-router';
 import { ApiErrorSchema } from '@truffe-pet-health/shared/errors';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
@@ -247,5 +250,65 @@ describe('withPlatform + route (http-router)', () => {
     expect(bodyOf(result)).toEqual({ code: 'NOT_FOUND', message: 'errors.notFound' });
     expect(result.headers['x-correlation-id']).toBe('JKJaXmPLvHcESHA');
     expect(logs.lines().some((line) => line.errorCode === 'NOT_FOUND')).toBe(true);
+  });
+});
+
+describe('public cache policy (CR-08, security I-1)', () => {
+  const cached = (value: string) => ({
+    statusCode: 200,
+    body: '{}',
+    headers: { 'cache-control': value },
+  });
+  const run = async (publicRoute: boolean, value: string) => {
+    const handler = httpHandler(
+      { logger: createLogger(), ...(publicRoute ? { public: true as const } : {}) },
+      () => cached(value),
+    );
+    const event = publicRoute ? publicEvent() : jwtEvent();
+    return asStructured(await handler(event, lambdaContext()));
+  };
+
+  it('[NFR-013] a route declared public keeps public, max-age=N up to 3600', async () => {
+    expect((await run(true, 'public, max-age=300')).headers['cache-control']).toBe(
+      'public, max-age=300',
+    );
+    expect((await run(true, 'public, max-age=3600')).headers['cache-control']).toBe(
+      'public, max-age=3600',
+    );
+  });
+
+  it('[NFR-013] a public route cannot exceed one hour or use another policy', async () => {
+    for (const value of [
+      'public, max-age=3601',
+      'public, max-age=99999',
+      'public, max-age=300, immutable',
+      'public',
+    ]) {
+      expect((await run(true, value)).headers['cache-control']).toBe('no-store');
+    }
+  });
+
+  it('[NFR-013] an authenticated route that sets public, max-age=300 gets no-store', async () => {
+    expect((await run(false, 'public, max-age=300')).headers['cache-control']).toBe('no-store');
+  });
+
+  it('[NFR-013] over the code base only the public rules route sets a public cache-control', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const found: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.ts') && !/\.test(-helpers)?\.ts$/.test(entry.name)) {
+          if (readFileSync(full, 'utf8').includes('public, max-age')) {
+            found.push(relative(root, full).split(sep).join('/'));
+          }
+        }
+      }
+    };
+    walk(root);
+    // the platform helper documents the policy; the public rules route is the one setter, and it is `public: true`
+    expect(found.sort()).toEqual(['platform/http.ts', 'rules/routes/public.ts']);
+    expect(readFileSync(join(root, 'rules/routes/public.ts'), 'utf8')).toMatch(/public: true/);
   });
 });

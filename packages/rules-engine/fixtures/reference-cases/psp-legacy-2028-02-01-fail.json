@@ -1,7 +1,7 @@
 {
   "caseId": "psp-legacy-2028-02-01-fail",
   "title": "RULE-PSP-1 legacy passport not accepted for an entry on 2028-02-01",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

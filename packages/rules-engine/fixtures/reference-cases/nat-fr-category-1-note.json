@@ -1,7 +1,7 @@
 {
   "caseId": "nat-fr-category-1-note",
   "title": "RULE-NAT-x national note of France returned as information",
-  "requirements": ["NFR-28", "FR-168"],
+  "requirements": ["NFR-028", "FR-168"],
   "kind": "travel",
   "facts": {
     "pets": [

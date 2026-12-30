@@ -1,7 +1,7 @@
 {
   "caseId": "ech-24h-exact-pass",
   "title": "RULE-ECH-1 treatment exactly 24 hours before entry passes",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

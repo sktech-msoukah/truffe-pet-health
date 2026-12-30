@@ -1,7 +1,7 @@
 {
   "caseId": "rab-two-same-date-by-id",
   "title": "NFR-028 two vaccinations on the same date are ordered by record id",
-  "requirements": ["NFR-28", "FR-153"],
+  "requirements": ["NFR-028", "FR-153"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

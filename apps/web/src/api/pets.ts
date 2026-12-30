@@ -40,6 +40,7 @@ import {
 import { useCallback, useRef } from 'react';
 import { type z } from 'zod';
 import { rabiesKeys } from '../rules/api.ts';
+import { dashboardKeys } from './dashboard.ts';
 import { ApiClientError, apiRequest } from './client.ts';
 
 type PetPage = z.infer<typeof PetPageSchema>;
@@ -145,6 +146,12 @@ function refetchLimitsOnDeny(queryClient: QueryClient, error: unknown): void {
   if (petErrorState(error).kind === 'limit_reached') {
     void queryClient.invalidateQueries({ queryKey: ['pets', 'list'] });
   }
+}
+
+/** Identification feeds the rabies engine (009, FR-157): the pet's status and the dashboard slot are refreshed. */
+function invalidateRabies(queryClient: QueryClient, petId: string): void {
+  void queryClient.invalidateQueries({ queryKey: rabiesKeys.forPet(petId) });
+  void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
 }
 
 function invalidateDetail(queryClient: QueryClient, petId: string): void {
@@ -303,6 +310,7 @@ export function usePutIdentification(
       }),
     onSuccess: () => {
       invalidateDetail(queryClient, petId);
+      invalidateRabies(queryClient, petId);
     },
   });
 }
@@ -319,6 +327,7 @@ export function useDeleteIdentification(
       }),
     onSuccess: () => {
       invalidateDetail(queryClient, petId);
+      invalidateRabies(queryClient, petId);
     },
   });
 }

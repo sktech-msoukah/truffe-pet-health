@@ -7,7 +7,11 @@ import { resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
 import type { HealthRecordCategory } from '@truffe-pet-health/shared/model/keys';
 import type { CourseStatus, RecordView } from '@truffe-pet-health/shared/api/records';
 import { echinococcusCountsForTravel } from '@truffe-pet-health/shared/records/echinococcus';
-import { classifyRabies } from '@truffe-pet-health/rules-engine';
+import {
+  classifyRabies,
+  type RabiesClassificationContext,
+  type RabiesVaccinationLike,
+} from '@truffe-pet-health/rules-engine';
 import {
   recordSubtitle,
   recordTitle,
@@ -18,7 +22,7 @@ import { getContactItem } from '../contacts/repository.ts';
 import { batchGetDocuments, queryRecordLinks } from '../documents/repository.ts';
 import type { PlainItem } from '../platform/ddb-errors.ts';
 import { describeLinkedReminders, type LinkedReminderRow } from './linked-series.ts';
-import { listRabiesVaccinations, type RabiesVaccinationRow } from './repository.ts';
+import { loadRecordClassificationInputs } from '../rules/rabies-status.ts';
 
 /** Attributes of the item that never reach the client (keys, owner, derived search text, 007 internals). */
 const HIDDEN_ATTRIBUTES = new Set([
@@ -49,7 +53,12 @@ export interface ViewContext {
   today: string;
   linkedReminders: readonly LinkedReminderRow[];
   /** Rabies vaccinations of the pet (computed classification of a rabies vaccination without an owner value). */
-  rabiesHistory?: readonly RabiesVaccinationRow[] | undefined;
+  rabiesHistory?: readonly RabiesVaccinationLike[] | undefined;
+  /**
+   * Facts and parameters of RULE-RAB-1/2/3 for the chain (CL-07). `null`: the rules are unavailable, the computed value
+   * is `unknown`. Absent: the rules are not applied (every vaccination counts).
+   */
+  rabiesContext?: RabiesClassificationContext | null | undefined;
   /** Full course status of a medication (T014 `courses.ts`: next dose, recorded doses); else a derived one. */
   course?: CourseStatus | undefined;
   /** Linked documents (006-T), in link order; `[]` when none. */
@@ -102,18 +111,25 @@ function originOf(item: PlainItem): RecordView['origin'] {
 
 function rabiesViewOf(
   item: PlainItem,
-  history: readonly RabiesVaccinationRow[] | undefined,
+  history: readonly RabiesVaccinationLike[] | undefined,
+  context: RabiesClassificationContext | null | undefined,
 ): RecordView['rabiesClassification'] {
   if (item.category !== 'vaccination' || item.isRabies !== true) return undefined;
   const owner = str(item.rabiesClassification);
   if (owner !== undefined) {
     return { value: owner as 'booster', source: 'user', provisional: false };
   }
-  const value = classifyRabies(history ?? [], {
-    recordId: String(item.recordId),
-    date: String(item.date),
-    validUntil: str(item.validUntil),
-  });
+  if (context === null) return { value: 'unknown', source: 'computed', provisional: false };
+  const value = classifyRabies(
+    history ?? [],
+    {
+      recordId: String(item.recordId),
+      date: String(item.date),
+      validFrom: str(item.validFrom),
+      validUntil: str(item.validUntil),
+    },
+    context,
+  );
   return { value, source: 'computed', provisional: false };
 }
 
@@ -136,7 +152,7 @@ export function toRecordView(item: PlainItem, ctx: ViewContext): RecordView {
     item.administeredBy === 'owner'
       ? ['echinococcus_owner_not_counted']
       : [];
-  const rabies = rabiesViewOf(item, ctx.rabiesHistory);
+  const rabies = rabiesViewOf(item, ctx.rabiesHistory, ctx.rabiesContext);
   if (rabies !== undefined) view.rabiesClassification = rabies;
   if (item.category === 'antiparasitic' && item.type === 'echinococcus') {
     view.countsForTravel = echinococcusCountsForTravel({
@@ -153,7 +169,7 @@ export function toRecordView(item: PlainItem, ctx: ViewContext): RecordView {
 
 /**
  * The view with its reads: the linked series (GetItem each, <= 3 rows) and, for a rabies vaccination without an
- * owner value, the rabies history (LSI2). `knownLinked` skips the series reads (create response).
+ * owner value, the engine inputs (META, IDENT, rabies history, rules in force). `knownLinked` skips the series reads (create response).
  */
 export async function loadRecordView(
   item: PlainItem,
@@ -169,7 +185,9 @@ export async function loadRecordView(
     item.category === 'vaccination' &&
     item.isRabies === true &&
     str(item.rabiesClassification) === undefined;
-  const rabiesHistory = needsHistory ? await listRabiesVaccinations(petId) : undefined;
+  const rabiesInputs = needsHistory
+    ? await loadRecordClassificationInputs(String(item.ownerId), petId, options.today)
+    : undefined;
   const [documents, vetContact] = await Promise.all([
     loadRecordDocuments(item),
     loadRecordVetContact(item),
@@ -177,7 +195,8 @@ export async function loadRecordView(
   return toRecordView(item, {
     today: options.today,
     linkedReminders,
-    rabiesHistory,
+    rabiesHistory: rabiesInputs?.history,
+    rabiesContext: rabiesInputs?.context,
     course: options.course,
     documents,
     vetContact,

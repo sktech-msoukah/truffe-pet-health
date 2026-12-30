@@ -1,7 +1,7 @@
 {
   "caseId": "rab-month-end-31",
   "title": "NFR-023 vaccination on 31 December: valid from 21 January, month end arithmetic",
-  "requirements": ["NFR-28", "NFR-23"],
+  "requirements": ["NFR-028", "NFR-023"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

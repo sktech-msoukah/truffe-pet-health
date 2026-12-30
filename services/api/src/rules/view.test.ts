@@ -145,7 +145,8 @@ describe('toRabiesSlot', () => {
         }),
       ),
     ).toEqual({ status: 'unknown', missing: ['rules_unavailable'] });
-    expect(unknownSlot()).toEqual({ status: 'unknown' });
+    expect(unknownSlot()).toEqual({ status: 'unknown', missing: ['rules_unavailable'] });
+    expect(RabiesSlotSchema.safeParse(unknownSlot()).success).toBe(true);
     expect(unknownSlot()).not.toBe(unknownSlot());
   });
 

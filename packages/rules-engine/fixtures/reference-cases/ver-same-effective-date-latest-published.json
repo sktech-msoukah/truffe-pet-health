@@ -1,7 +1,7 @@
 {
   "caseId": "ver-same-effective-date-latest-published",
   "title": "CL-08 two versions with the same effective date: the latest published wins",
-  "requirements": ["FR-169", "CL-8"],
+  "requirements": ["FR-169", "CL-08"],
   "kind": "rabies",
   "catalog": "same-effective-date",
   "facts": {

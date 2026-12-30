@@ -1,7 +1,7 @@
 {
   "caseId": "ech-direct-fi-to-no-exempt",
   "title": "RULE-ECH-1 dog coming directly from Finland to Norway: not required",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

@@ -1,7 +1,7 @@
 {
   "caseId": "rab-leap-year-valid-from-0229",
   "title": "NFR-023 leap year: vaccination 2028-02-08 is valid from 2028-02-29",
-  "requirements": ["NFR-28", "NFR-23"],
+  "requirements": ["NFR-028", "NFR-023"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

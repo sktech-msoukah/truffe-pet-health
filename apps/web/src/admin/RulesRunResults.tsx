@@ -7,7 +7,13 @@ import { useTranslation } from 'react-i18next';
 import { useUserFormat } from '../account/useUserFormat.ts';
 import { Alert, Button, DiffBadge, FilterChips, type DiffResult } from '../components/ui/index.ts';
 import '../styles/admin-governance.css';
-import { useRulesOverview, useRunRules, type RulesVersionView } from './api-rules.ts';
+import {
+  rulesErrorReason,
+  useRulesOverview,
+  useRunRules,
+  type RulesVersionView,
+} from './api-rules.ts';
+import { reasonKey } from './rules-editor-model.ts';
 import { PublishDialog } from './PublishDialog.tsx';
 
 type Filter = 'all' | 'failed' | 'differs';
@@ -94,7 +100,7 @@ export interface RulesRunPanelProps {
 }
 
 export function RulesRunPanel({ view, unsaved, onPublished }: RulesRunPanelProps): ReactElement {
-  const { t } = useTranslation('rules');
+  const { t } = useTranslation(['rules', 'errors']);
   const format = useUserFormat();
   const runRules = useRunRules();
   const overview = useRulesOverview();
@@ -112,6 +118,13 @@ export function RulesRunPanel({ view, unsaved, onPublished }: RulesRunPanelProps
     run.engineVersion !== overview.data.engine.version;
   const publishable = onContent && !unsaved && !engineChanged;
   const detail = run?.runId === latest?.runId ? run : undefined;
+
+  // 409 `engine_incompatible` (SC-M1): the version needs a software update, so there is nothing to retry.
+  const runReason = runRules.isError ? rulesErrorReason(runRules.error) : undefined;
+  const runErrorText =
+    runReason === 'engine_incompatible'
+      ? t(`errors:reason.${reasonKey(runReason)}`, { defaultValue: t('admin.run.error') })
+      : t('admin.run.error');
 
   function start(): void {
     runRules.mutate({ version: view.version }, { onSuccess: setRun });
@@ -141,7 +154,7 @@ export function RulesRunPanel({ view, unsaved, onPublished }: RulesRunPanelProps
         </Button>
       </div>
       <div aria-live="polite">
-        {runRules.isError ? <Alert tone="danger">{t('admin.run.error')}</Alert> : null}
+        {runRules.isError ? <Alert tone="danger">{runErrorText}</Alert> : null}
       </div>
       {latest !== undefined ? (
         <p>

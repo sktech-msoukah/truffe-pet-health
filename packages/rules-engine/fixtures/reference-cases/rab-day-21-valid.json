@@ -1,7 +1,7 @@
 {
   "caseId": "rab-day-21-valid",
   "title": "NFR-028 day 21 after the vaccination is the first valid day",
-  "requirements": ["NFR-28", "FR-153"],
+  "requirements": ["NFR-028", "FR-153"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

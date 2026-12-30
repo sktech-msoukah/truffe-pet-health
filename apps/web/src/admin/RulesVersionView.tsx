@@ -18,6 +18,7 @@ import {
 } from '../components/ui/index.ts';
 import { ApiClientError } from '../api/client.ts';
 import '../styles/admin-governance.css';
+import '../styles/rules.css';
 import { useRulesVersion, type RulesVersionView as View } from './api-rules.ts';
 import { RULES_BASE, rulesDraftPath } from './rules-paths.ts';
 import { VerifyDialog } from './VerifyDialog.tsx';
@@ -74,7 +75,7 @@ function RuleContent({ code, view }: { code: RuleCode; view: View }): ReactEleme
               <ul>
                 {rule.links.map((link) => (
                   <li key={link.url}>
-                    <a href={link.url} rel="noopener noreferrer">
+                    <a className="rules-target" href={link.url} rel="noopener noreferrer">
                       {link.label.en}
                     </a>
                   </li>
@@ -142,7 +143,9 @@ function VersionBody({ view }: { view: View }): ReactElement {
       </p>
       {isDraft ? (
         <p>
-          <Link to={rulesDraftPath(view.version)}>{t('admin.overview.draft.open')}</Link>
+          <Link className="rules-target" to={rulesDraftPath(view.version)}>
+            {t('admin.overview.draft.open')}
+          </Link>
         </p>
       ) : (
         <Alert tone="info">{t('admin.version.readOnly')}</Alert>

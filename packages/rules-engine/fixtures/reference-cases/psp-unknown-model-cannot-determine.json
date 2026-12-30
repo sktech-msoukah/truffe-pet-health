@@ -1,7 +1,7 @@
 {
   "caseId": "psp-unknown-model-cannot-determine",
   "title": "RULE-PSP-1 unknown passport model: cannot determine, check with your vet",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

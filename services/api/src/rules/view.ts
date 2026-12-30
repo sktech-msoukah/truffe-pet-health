@@ -109,4 +109,7 @@ export function toRabiesSlot(evaluation: RabiesEvaluation): RabiesSlot {
 }
 
 /** Slot of a pet whose evaluation failed (isolated failure, CL-11): the 005 shape. */
-export const unknownSlot = (): RabiesSlot => ({ status: 'unknown' });
+export const unknownSlot = (): RabiesSlot => ({
+  status: 'unknown',
+  missing: ['rules_unavailable'],
+});

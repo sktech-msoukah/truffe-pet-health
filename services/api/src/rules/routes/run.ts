@@ -20,7 +20,13 @@ import { created, parseResponseBody } from '../../platform/http.ts';
 import { logger } from '../../platform/logger.ts';
 import { route } from '../../platform/middleware/index.ts';
 import { loadContent, readCatalog, selectForDate, type Catalog } from '../catalog.ts';
-import { RULES_STAFF_ROLES, guarded, rulesNow, rulesToday } from '../common.ts';
+import {
+  RULES_STAFF_ROLES,
+  assertCanonicalVersionId,
+  guarded,
+  rulesNow,
+  rulesToday,
+} from '../common.ts';
 import { RULES_RUN_RATE_LIMIT } from '../rate-limits.ts';
 import { bundledReferenceCases } from '../reference-cases.ts';
 import { decodeContent, getVersion } from '../repository.ts';
@@ -49,6 +55,7 @@ export const runReferenceCasesRoute = route<{ version: string }>(
   },
   ({ path, auth, context, correlationId }) =>
     guarded(correlationId, async () => {
+      assertCanonicalVersionId(path.version);
       const at = rulesNow();
       const [stored, catalog] = await Promise.all([
         getVersion(path.version, { withContent: true }),

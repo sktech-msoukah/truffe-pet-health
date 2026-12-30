@@ -1,9 +1,9 @@
 // "Mark verified" dialog [US-069] [FR-203] [NFR-022] (CL-29): rules checked, source (3 to 200 characters), optional note.
-// Today's date and the staff name are set by the server. One `Idempotency-Key` per submission (renewed on success).
+// Today's date and the staff name are set by the server. One `Idempotency-Key` per submission (renewed whenever the request changes).
 import { RULES_LIMITS } from '@truffe-pet-health/shared/rules/limits';
 import { RULE_CODES } from '@truffe-pet-health/shared/rules/version';
 import { VerificationRequestSchema } from '@truffe-pet-health/shared/api/rules';
-import { useRef, useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useIdempotencyKey } from '../api/reminders.ts';
 import {
@@ -34,6 +34,12 @@ export function VerifyDialog({ open, onClose, view, onVerified }: VerifyDialogPr
   const [source, setSource] = useState('');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<{ rules?: string; source?: string; note?: string }>({});
+
+  // Any change of the request (rules, source, note) makes the next submission a new request (new key).
+  useEffect(() => {
+    key.renew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, source, note]);
 
   const toggle = (code: string): void =>
     setSelected((current) =>

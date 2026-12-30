@@ -3,13 +3,22 @@
 import { PARIS_ZONE, todayInZone } from '@truffe-pet-health/rules-engine';
 import type { StaffGroup } from '@truffe-pet-health/shared/api/whoami';
 import { unavailableResponse } from '../imports/routes/common.ts';
-import { ServiceUnavailableError } from '../platform/errors.ts';
+import { NotFoundError, ServiceUnavailableError } from '../platform/errors.ts';
 import type { HttpResponse } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
 import { RulesContentInvalid } from './catalog.ts';
 
 /** Staff roles of every rules administration route (matrix: rules-editor and admin; support gets 404). */
 export const RULES_STAFF_ROLES: readonly StaffGroup[] = ['rules-editor', 'admin'];
+
+/**
+ * `2027.2` is canonical, `2027.02` is not (it shares the sort key of `2027.2`): data-model F-20, a non-canonical id is
+ * a 404 on every route that takes a version, never a lookup of another version.
+ */
+export function assertCanonicalVersionId(versionId: string): void {
+  const [year, n] = versionId.split('.');
+  if (year === undefined || n === undefined || String(Number(n)) !== n) throw new NotFoundError();
+}
 
 let clock: () => Date = () => new Date();
 

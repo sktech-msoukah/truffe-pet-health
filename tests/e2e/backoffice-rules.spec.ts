@@ -415,6 +415,29 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
       await expect(page.getByText(r('admin.publish.unsaved'))).toBeVisible();
     });
 
+    test(`SC-M1: a run refused with engine_incompatible says a software update is needed, without "try again"`, async ({
+      page,
+      backend,
+    }) => {
+      const s = await rulesStaff(page, backend, ['rules-editor'], lang, {
+        withDraft: true,
+        run: failingRun(),
+      });
+      await page.goto(draftUrl);
+      s.rules.nextAnswer = {
+        status: 409,
+        body: {
+          code: 'RESOURCE_READ_ONLY',
+          message: 'errors.resourceReadOnly',
+          details: { reason: 'engine_incompatible' },
+        },
+      };
+      await page.getByRole('button', { name: r('admin.run.start') }).click();
+      await expect(page.getByText(tr(lang, 'errors', 'reason.engineIncompatible'))).toBeVisible();
+      await expect(page.getByText(r('admin.run.error'))).toHaveCount(0);
+      await expect(publishOpen(page)).toBeDisabled();
+    });
+
     test(`failing cases: refused without a justification, refused by the server for an unverified rule, then accepted with the justification`, async ({
       page,
       backend,

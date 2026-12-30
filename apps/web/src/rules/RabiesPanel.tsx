@@ -184,7 +184,13 @@ function Missing({ status, petId }: { status: RabiesStatus; petId: string }): Re
             const to = actionTarget(action, petId);
             return (
               <li key={action}>
-                {to ? <Link to={to}>{t(`actions.${action}`)}</Link> : t(`actions.${action}`)}
+                {to ? (
+                  <Link className="rules-target" to={to}>
+                    {t(`actions.${action}`)}
+                  </Link>
+                ) : (
+                  t(`actions.${action}`)
+                )}
               </li>
             );
           })}

@@ -1,7 +1,7 @@
 {
   "caseId": "stale-12-months-exact-boundary",
   "title": "CL-09 exactly 12 months is not stale (strictly before today minus 12 months)",
-  "requirements": ["US-055", "FR-170", "CL-9"],
+  "requirements": ["US-055", "FR-170", "CL-09"],
   "kind": "rabies",
   "lastVerified": {
     "default": "2027-04-01",

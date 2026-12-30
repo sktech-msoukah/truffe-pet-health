@@ -27,6 +27,7 @@ export { classifyRabiesStatus, type StatusOutcome } from './rabies/classify.ts';
 export { classifyRabies } from './records-classification.ts';
 export type {
   ComputedRabiesClassification,
+  RabiesClassificationContext,
   RabiesVaccinationLike,
 } from './records-classification.ts';
 export { supportsContent, type SupportsContentInput } from './supports.ts';

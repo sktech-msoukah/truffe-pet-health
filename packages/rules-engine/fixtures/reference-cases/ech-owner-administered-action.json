@@ -1,7 +1,7 @@
 {
   "caseId": "ech-owner-administered-action",
   "title": "RULE-ECH-1 treatment given by the owner does not count: a vet must give and record it",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

@@ -353,7 +353,7 @@ const baseShape = {
   caseId: z.string().regex(CASE_ID_PATTERN).max(80),
   title: z.string().min(5).max(200),
   /** Requirement IDs the case proves (FR, US, NFR, CL). */
-  requirements: z.array(z.string().regex(/^(FR|US|NFR|CL|OQ)-\d{1,3}$/)).min(1),
+  requirements: z.array(z.string().regex(/^((FR|US|NFR)-\d{3}|CL-\d{2}|OQ-\d{1,2})$/)).min(1),
   catalog: CatalogNameSchema.optional(),
   lastVerified: LastVerifiedOverridesSchema.optional(),
 };

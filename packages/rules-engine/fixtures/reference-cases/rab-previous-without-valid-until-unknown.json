@@ -1,7 +1,7 @@
 {
   "caseId": "rab-previous-without-valid-until-unknown",
   "title": "CL-07 previous vaccination without valid until: continuity unknown, valid until of the previous missing",
-  "requirements": ["FR-155", "CL-7"],
+  "requirements": ["FR-155", "CL-07"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

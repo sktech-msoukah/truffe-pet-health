@@ -144,7 +144,7 @@ describe('imports hooks, writes', () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: dashboardKeys.all });
   });
 
-  it('[FR-143] confirm resolves on 200 and refreshes imports, records, documents and reminders', async () => {
+  it('[FR-143] confirm resolves on 200 and refreshes imports, records, documents, reminders and the rabies status [FR-157]', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     client.apiRequest
       .mockResolvedValueOnce({ status: 'confirming' })
@@ -162,7 +162,7 @@ describe('imports hooks, writes', () => {
     const keys = spy.mock.calls.map((c) =>
       JSON.stringify((c[0] as { queryKey: unknown }).queryKey),
     );
-    for (const root of ['"imports"', '"dashboard"', '"records"', '"reminders"']) {
+    for (const root of ['"imports"', '"dashboard"', '"records"', '"reminders"', '"rabies"']) {
       expect(
         keys.some((k) => k.startsWith(`[${root}`)),
         root,

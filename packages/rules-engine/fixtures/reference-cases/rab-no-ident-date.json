@@ -1,7 +1,7 @@
 {
   "caseId": "rab-no-ident-date",
   "title": "CL-05 microchip without date: unknown, identification date missing",
-  "requirements": ["FR-153", "CL-5"],
+  "requirements": ["FR-153", "CL-05"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

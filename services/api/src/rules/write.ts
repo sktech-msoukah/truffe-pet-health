@@ -5,23 +5,15 @@
 // draft is conditioned on `status = draft`; `ReturnValuesOnConditionCheckFailure: ALL_OLD` feeds the error mapping, read
 // only through `platform/ddb-errors.ts`. Never stores `draft = NULL` (REMOVE). T022 and T023 add their own builders in
 // their own files.
-import { createHash } from 'node:crypto';
-import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import type { TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { RulesAuditAction } from '@truffe-pet-health/shared/governance/audit-actions';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { RULES_PACK_ID } from '@truffe-pet-health/shared/rules/limits';
 import type { RulesVersionContent } from '@truffe-pet-health/shared/rules/version';
-import { isTransactionCanceled, retryBackoff } from '../pets/common.ts';
 import { AuditWriteError, buildAuditItem, type AuditItem } from '../platform/audit.ts';
 import { auditTableName, getDocClient, mainTableName } from '../platform/ddb.ts';
-import {
-  cancellationReasons,
-  hasRetryableCancellation,
-  toPlainItem,
-  type CancellationReason,
-  type PlainItem,
-} from '../platform/ddb-errors.ts';
+import { toPlainItem, type CancellationReason, type PlainItem } from '../platform/ddb-errors.ts';
 import { ResourceReadOnlyError, ServiceUnavailableError } from '../platform/errors.ts';
 import { logger } from '../platform/logger.ts';
 import { FALLBACK_EDITOR_NAME } from './admin-view.ts';
@@ -33,11 +25,10 @@ import {
   type PackedContent,
 } from './draft-content.ts';
 import { toStoredVersion, type StoredVersion } from './repository.ts';
+import { trySendTransaction } from './transact.ts';
 
 /** Re-reads of a stale catalogue before the answer is 503 (data-model section 3). */
 export const MAX_STALE_RETRIES = 3;
-/** Sends of one request (conflict / throttle reasons are retried with the same token). */
-const SEND_ATTEMPTS = 3;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -59,42 +50,6 @@ export async function readEditorName(sub: string): Promise<string> {
       : FALLBACK_EDITOR_NAME;
   } catch {
     return FALLBACK_EDITOR_NAME;
-  }
-}
-
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
-
-/** Digest of the built request, 36 hex characters (the API limit). `parts` hold everything that varies per build. */
-export const requestToken = (...parts: unknown[]): string =>
-  sha256(JSON.stringify(parts)).slice(0, 36);
-
-type Reasons = CancellationReason[];
-type SendOutcome = { ok: true } | { ok: false; reasons: Reasons };
-
-/** Sends one built request; conflict and throttle reasons are retried (bounded, same token), then 503. */
-async function sendTransaction(
-  items: NonNullable<TransactWriteCommandInput['TransactItems']>,
-  token: string,
-): Promise<SendOutcome> {
-  const command = new TransactWriteCommand({ ClientRequestToken: token, TransactItems: items });
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      await getDocClient().send(command);
-      return { ok: true };
-    } catch (err) {
-      if ((err as { name?: string } | null)?.name === 'IdempotentParameterMismatchException') {
-        throw new ServiceUnavailableError({ details: { retryAfter: 2 }, cause: err });
-      }
-      if (!isTransactionCanceled(err)) throw err;
-      if (hasRetryableCancellation(err)) {
-        if (attempt >= SEND_ATTEMPTS) {
-          throw new ServiceUnavailableError({ details: { retryAfter: 2 }, cause: err });
-        }
-        await retryBackoff(attempt);
-        continue;
-      }
-      return { ok: false, reasons: cancellationReasons(err) };
-    }
   }
 }
 
@@ -272,28 +227,18 @@ export async function writeDraftCreate(input: CreateDraftInput): Promise<Created
             ReturnValuesOnConditionCheckFailure: 'ALL_OLD' as const,
           },
         };
-    const token = requestToken(
-      'draft-create',
-      versionId,
-      packed.sha,
-      catalog.catalogVersion,
-      audit.auditId,
-    );
-    const outcome = await sendTransaction(
-      [
-        {
-          Put: {
-            TableName: main,
-            Item: verItem,
-            ConditionExpression: 'attribute_not_exists(PK)',
-            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
-          },
+    const outcome = await trySendTransaction([
+      {
+        Put: {
+          TableName: main,
+          Item: verItem,
+          ConditionExpression: 'attribute_not_exists(PK)',
+          ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         },
-        catalogItem,
-        auditPut(audit),
-      ],
-      token,
-    );
+      },
+      catalogItem,
+      auditPut(audit),
+    ]);
     if (outcome.ok) {
       const stored = toStoredVersion(verItem);
       if (stored === undefined) throw new Error('draft item is not readable');
@@ -363,55 +308,45 @@ export async function writeDraftUpdate(input: UpdateDraftInput): Promise<UpdateD
     },
     input.reason,
   );
-  const token = requestToken(
-    'draft-update',
-    stored.versionId,
-    input.expectedVersion,
-    packed.sha,
-    audit.auditId,
-  );
-  const outcome = await sendTransaction(
-    [
-      {
-        Update: {
-          TableName: mainTableName(),
-          Key: keys.rulesVersion(RULES_PACK_ID, stored.versionId),
-          UpdateExpression:
-            'SET #gz = :gz, #sha = :sha, #bytes = :bytes, #ef = :ef, #em = :em, #ua = :now, #ub = :sub, #ubn = :name REMOVE #latestRun ADD #version :one',
-          ConditionExpression: '#status = :draft AND #version = :v',
-          ExpressionAttributeNames: {
-            '#gz': 'contentGz',
-            '#sha': 'contentSha256',
-            '#bytes': 'contentBytes',
-            '#ef': 'effectiveFrom',
-            '#em': 'engineMajor',
-            '#ua': 'updatedAt',
-            '#ub': 'updatedBy',
-            '#ubn': 'updatedByName',
-            '#latestRun': 'latestRun',
-            '#version': 'version',
-            '#status': 'status',
-          },
-          ExpressionAttributeValues: {
-            ':gz': packed.gz,
-            ':sha': packed.sha,
-            ':bytes': packed.bytes,
-            ':ef': packed.content.effectiveFrom,
-            ':em': packed.content.engineMajor,
-            ':now': ts,
-            ':sub': actor.sub,
-            ':name': actor.name,
-            ':one': 1,
-            ':draft': 'draft',
-            ':v': input.expectedVersion,
-          },
-          ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+  const outcome = await trySendTransaction([
+    {
+      Update: {
+        TableName: mainTableName(),
+        Key: keys.rulesVersion(RULES_PACK_ID, stored.versionId),
+        UpdateExpression:
+          'SET #gz = :gz, #sha = :sha, #bytes = :bytes, #ef = :ef, #em = :em, #ua = :now, #ub = :sub, #ubn = :name REMOVE #latestRun ADD #version :one',
+        ConditionExpression: '#status = :draft AND #version = :v',
+        ExpressionAttributeNames: {
+          '#gz': 'contentGz',
+          '#sha': 'contentSha256',
+          '#bytes': 'contentBytes',
+          '#ef': 'effectiveFrom',
+          '#em': 'engineMajor',
+          '#ua': 'updatedAt',
+          '#ub': 'updatedBy',
+          '#ubn': 'updatedByName',
+          '#latestRun': 'latestRun',
+          '#version': 'version',
+          '#status': 'status',
         },
+        ExpressionAttributeValues: {
+          ':gz': packed.gz,
+          ':sha': packed.sha,
+          ':bytes': packed.bytes,
+          ':ef': packed.content.effectiveFrom,
+          ':em': packed.content.engineMajor,
+          ':now': ts,
+          ':sub': actor.sub,
+          ':name': actor.name,
+          ':one': 1,
+          ':draft': 'draft',
+          ':v': input.expectedVersion,
+        },
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       },
-      auditPut(audit),
-    ],
-    token,
-  );
+    },
+    auditPut(audit),
+  ]);
   if (outcome.ok) {
     const { latestRun: _cleared, ...rest } = stored;
     return {
@@ -467,50 +402,40 @@ export async function writeDraftDiscard(input: DiscardDraftInput): Promise<Disca
       fromVersion: String(input.expectedVersion),
     });
     const main = mainTableName();
-    const token = requestToken(
-      'draft-discard',
-      versionId,
-      input.expectedVersion,
-      catalog.catalogVersion,
-      audit.auditId,
-    );
-    const outcome = await sendTransaction(
-      [
-        {
-          Delete: {
-            TableName: main,
-            Key: keys.rulesVersion(RULES_PACK_ID, versionId),
-            ConditionExpression: '#status = :draft AND #version = :v',
-            ExpressionAttributeNames: { '#status': 'status', '#version': 'version' },
-            ExpressionAttributeValues: { ':draft': 'draft', ':v': input.expectedVersion },
-            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
-          },
+    const outcome = await trySendTransaction([
+      {
+        Delete: {
+          TableName: main,
+          Key: keys.rulesVersion(RULES_PACK_ID, versionId),
+          ConditionExpression: '#status = :draft AND #version = :v',
+          ExpressionAttributeNames: { '#status': 'status', '#version': 'version' },
+          ExpressionAttributeValues: { ':draft': 'draft', ':v': input.expectedVersion },
+          ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         },
-        {
-          Update: {
-            TableName: main,
-            Key: keys.rulesCatalog(RULES_PACK_ID),
-            UpdateExpression: 'REMOVE #draft SET #cv = #cv + :one, #ua = :now',
-            ConditionExpression: '#cv = :cv AND #draft.#vid = :id',
-            ExpressionAttributeNames: {
-              '#draft': 'draft',
-              '#cv': 'catalogVersion',
-              '#ua': 'updatedAt',
-              '#vid': 'versionId',
-            },
-            ExpressionAttributeValues: {
-              ':one': 1,
-              ':now': ts,
-              ':cv': catalog.catalogVersion,
-              ':id': versionId,
-            },
-            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+      },
+      {
+        Update: {
+          TableName: main,
+          Key: keys.rulesCatalog(RULES_PACK_ID),
+          UpdateExpression: 'REMOVE #draft SET #cv = #cv + :one, #ua = :now',
+          ConditionExpression: '#cv = :cv AND #draft.#vid = :id',
+          ExpressionAttributeNames: {
+            '#draft': 'draft',
+            '#cv': 'catalogVersion',
+            '#ua': 'updatedAt',
+            '#vid': 'versionId',
           },
+          ExpressionAttributeValues: {
+            ':one': 1,
+            ':now': ts,
+            ':cv': catalog.catalogVersion,
+            ':id': versionId,
+          },
+          ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
         },
-        auditPut(audit),
-      ],
-      token,
-    );
+      },
+      auditPut(audit),
+    ]);
     if (outcome.ok) return { outcome: 'discarded' };
     const [versionReason, catalogReason] = outcome.reasons;
     if (failed(versionReason)) return mapVersionFailure(versionReason);

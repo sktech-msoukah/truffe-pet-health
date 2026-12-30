@@ -30,6 +30,9 @@ import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
 
 /** The stored content of a version cannot be trusted (checksum, gzip, JSON, schema or engine major). Fail safe. */
+/** Largest inflated content the repository and the catalogue loader accept (the stored gzip is capped at 300 KB). */
+export const MAX_INFLATED_BYTES = 8 * 1024 * 1024;
+
 export class RulesContentInvalid extends Error {
   readonly versionId: string;
   readonly reason: string;
@@ -263,7 +266,9 @@ async function attempt(entry: CatalogEntry, packId: string, consistent: boolean)
   if (!(item.contentGz instanceof Uint8Array)) return { ok: false, reason: 'missing_content' };
   let raw: unknown;
   try {
-    raw = JSON.parse(gunzipSync(item.contentGz).toString('utf8'));
+    raw = JSON.parse(
+      gunzipSync(item.contentGz, { maxOutputLength: MAX_INFLATED_BYTES }).toString('utf8'),
+    );
   } catch {
     return { ok: false, reason: 'unreadable_content' };
   }

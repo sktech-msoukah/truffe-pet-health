@@ -30,7 +30,7 @@ export function Disc4({ rules, headingLevel = 3, className }: Disc4Props): React
       </p>
       {rules.selection === 'current_fallback' ? <p>{t('fallback')}</p> : null}
       <p>
-        <RulesLink />
+        <RulesLink className="rules-target" />
       </p>
     </DisclaimerBox>
   );

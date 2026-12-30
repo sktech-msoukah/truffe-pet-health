@@ -6,8 +6,10 @@ import {
   evaluateRabies,
   type EngineVersion,
   type IdentificationFact,
+  type RabiesClassificationContext,
   type RabiesEvaluation,
   type RabiesFacts,
+  type VaccinationFact,
 } from '@truffe-pet-health/rules-engine';
 import type { RabiesSlot } from '@truffe-pet-health/shared/api/records';
 import type { RabiesStatus } from '@truffe-pet-health/shared/api/rules';
@@ -101,6 +103,48 @@ export async function computeRabiesStatus(
   const [facts, catalog] = await Promise.all([loadRabiesFacts(petId, pet), readCatalog()]);
   const { evaluation, content } = await evaluateFacts(facts, on, options, catalog);
   return toRabiesStatus(petId, evaluation, content, options.lang ?? 'fr', now.toISOString());
+}
+
+/** What the 005 record view needs to classify a rabies record with the engine chain (CL-07). */
+export interface RecordClassificationInputs {
+  /** The rabies vaccinations of the pet (the record itself included). */
+  history: readonly VaccinationFact[];
+  /** The facts and parameters of RULE-RAB-1/2/3; null when the rules are unavailable (the view says `unknown`). */
+  context: RabiesClassificationContext | null;
+}
+
+/**
+ * The facts (META, IDENT, rabies vaccinations: SC) and the rules in force on `today` for the record view. A catalogue
+ * or content that cannot be used gives `context: null`, never a guess (CL-11); the failure is logged by the loader.
+ */
+export async function loadRecordClassificationInputs(
+  sub: string,
+  petId: string,
+  today: string,
+  options: RabiesOptions = {},
+): Promise<RecordClassificationInputs> {
+  const pet = await loadOwnedPet(sub, petId);
+  const facts = await loadRabiesFacts(petId, pet);
+  let version: EngineVersion | null = null;
+  try {
+    const catalog = await readCatalog();
+    version = await versionOrNull(catalog, today, todayInZone(RULES_TIME_ZONE, clock(options)));
+  } catch (err) {
+    logger.error('RabiesEvaluationFailed', {
+      scope: 'record_classification',
+      error: errorName(err),
+    });
+  }
+  if (version === null) return { history: facts.vaccinations, context: null };
+  return {
+    history: facts.vaccinations,
+    context: {
+      identification: facts.identification,
+      birthDate: facts.birthDate,
+      minAgeDays: version.content.rules['RULE-RAB-2'].params.minAgeDays,
+      waitingDays: version.content.rules['RULE-RAB-3'].params.waitingDays,
+    },
+  };
 }
 
 /** A pet of the dashboard: its id and the `META` attributes of the (EC) GSI1 pets list. */

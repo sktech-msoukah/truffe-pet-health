@@ -48,8 +48,8 @@ import { defaultBoosterLeadDays } from '@truffe-pet-health/shared/records/valenc
  * Every status date is passed explicitly with `?date=` (never beyond today + 5 years) so that the literal dates of the
  * Gherkin hold whatever the real today. Dates after today cannot be recorded (`date_in_future`), so the 2027 booster
  * scenarios are the engine's reference cases (CL-20), not this suite.
- * Budget: sign-ups 0 to 2 (the reused main user + the staff user; target 1), pets created and deleted here: 3 (A, B, C),
- * records: 6, one booster reminder (deleted), rules writes: 0 (1 publication only when dev has no baseline yet).
+ * Budget: sign-ups 0 to 2 (the reused main user + the staff user; target 1), pets created and deleted here: 5 (A, B, C, D, E),
+ * records: 10, one booster reminder (deleted), rules writes: 0 (1 publication only when dev has no baseline yet).
  */
 const enabled = isAcceptanceEnabled();
 const bootstrapped = staffBootstrapEnabled();
@@ -252,6 +252,49 @@ describe.skipIf(!enabled || !bootstrapped)(
         b1Version = res.body.version;
         const st = await readRabies(s, b.petId, '2026-11-28');
         expect(st.classification).toMatchObject({ value: 'primary_single', source: 'user' });
+      });
+    });
+
+    describe('[FR-153] booster chain (past dates only: the 2027 dates of the Gherkin shifted one year back)', () => {
+      const seedChain = async (
+        name: string,
+        runIndex: number,
+        boosterDate: string,
+        validUntil: string,
+      ) => {
+        const pet = await createFactsPet(s, {
+          name,
+          birthDate: { date: '2024-06-01' },
+          identification: {
+            type: 'microchip',
+            number: chipNumber(s.runId, runIndex),
+            date: '2025-01-10',
+          },
+        });
+        pets.push(pet);
+        await t.createOk(pet.petId, rabiesRecord('2025-03-01', '2026-02-28'));
+        await t.createOk(pet.petId, rabiesRecord(boosterDate, validUntil));
+        return pet;
+      };
+
+      it('Booster on time keeps validity: booster on 2026-02-20 valid until 2027-02-20, "valid" on 2026-02-21 with no waiting period', async () => {
+        const d = await seedChain('Acc9D', 4, '2026-02-20', '2027-02-20');
+        const st = await readRabies(s, d.petId, '2026-02-21');
+        expect(st.status).toBe('valid');
+        expect(st.validUntil).toBe('2027-02-20');
+      });
+
+      it('Late booster restarts the wait: booster on 2026-03-05 instead, "expired" on 2026-03-01 to 2026-03-04 then "not yet valid, valid from 26/03/2026"', async () => {
+        const e = await seedChain('Acc9E', 5, '2026-03-05', '2027-03-04');
+        for (const date of ['2026-03-01', '2026-03-04']) {
+          const st = await readRabies(s, e.petId, date);
+          expect(st.status, date).toBe('expired');
+        }
+        for (const date of ['2026-03-05', '2026-03-25']) {
+          const st = await readRabies(s, e.petId, date);
+          expect(st.status, date).toBe('not_yet_valid');
+          expect(st.validFrom, date).toBe('2026-03-26');
+        }
       });
     });
 

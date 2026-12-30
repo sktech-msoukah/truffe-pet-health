@@ -23,6 +23,7 @@ describe('[FR-200] rules limits', () => {
     expect(RULES_LIMITS.justificationMax).toBe(1000);
     expect(RULES_LIMITS.sourceMin).toBe(3);
     expect(RULES_LIMITS.sourceMax).toBe(200);
+    expect(RULES_LIMITS.countryZonesMax).toBe(300);
     expect(RULES_LIMITS.noteMax).toBe(500);
     expect(RULES_LIMITS.linkUrlMax).toBe(500);
     expect(RULES_LIMITS.contentMaxCompressedBytes).toBe(300 * 1024);

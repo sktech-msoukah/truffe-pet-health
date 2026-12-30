@@ -1,7 +1,7 @@
 {
   "caseId": "ver-2027-01-10-uses-2026.1",
   "title": "US-055 rabies status for 2027-01-10 uses version 2026.1",
-  "requirements": ["US-055", "FR-169", "CL-8"],
+  "requirements": ["US-055", "FR-169", "CL-08"],
   "kind": "rabies",
   "catalog": "two-versions",
   "facts": {

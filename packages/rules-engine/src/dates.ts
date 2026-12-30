@@ -48,16 +48,30 @@ export function wholeWeeks(days: number): number {
   return Math.max(0, Math.floor(days / 7));
 }
 
+const INSTANT_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+/**
+ * Parses an ISO 8601 instant that carries `Z` or an offset. A string without one would be read in the host's zone
+ * (the Lambda or CI `TZ`), which breaks purity (NFR-023): it is rejected with a `RangeError`.
+ */
+export function parseInstant(instant: string): DateTime {
+  if (!INSTANT_PATTERN.test(instant)) {
+    throw new RangeError(`instant without Z or offset: ${instant}`);
+  }
+  const dt = DateTime.fromISO(instant, { setZone: true });
+  if (!dt.isValid) throw new RangeError(`invalid instant: ${instant}`);
+  return dt;
+}
+
 /** Real elapsed hours between two instants (ISO 8601, `Z` or offset): DST changes count as they happened. */
 export function elapsedHours(fromInstant: string, toInstant: string): number {
-  const a = DateTime.fromISO(fromInstant, { setZone: true });
-  const b = DateTime.fromISO(toInstant, { setZone: true });
-  return (b.toMillis() - a.toMillis()) / 3_600_000;
+  return (parseInstant(toInstant).toMillis() - parseInstant(fromInstant).toMillis()) / 3_600_000;
 }
 
 /** Local date (`YYYY-MM-DD`) of an instant seen in a zone. */
 export function localDateOfInstant(instant: string, zone: string): string {
-  const d = DateTime.fromISO(instant, { setZone: true }).setZone(zone).toISODate();
+  const d = parseInstant(instant).setZone(zone).toISODate();
   if (d === null) throw new RangeError(`invalid instant: ${instant}`);
   return d;
 }

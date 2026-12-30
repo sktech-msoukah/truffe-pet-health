@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ apiRequest: vi.fn() }));
@@ -108,5 +109,34 @@ describe('pets data layer', () => {
       uploadPetPhoto(PET, new File(['x'], 'a.pdf', { type: 'application/pdf' })),
     ).resolves.toEqual({ outcome: 'rejected', reason: 'unsupported_type' });
     expect(api.apiRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe('identification writes refresh the rabies status (CR-02)', () => {
+  it('[FR-157] PUT and DELETE invalidate the pet rabies status and the dashboard', async () => {
+    const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+    const { renderHook, act } = await import('@testing-library/react');
+    const { createElement } = await import('react');
+    const { usePutIdentification, useDeleteIdentification } = await import('./pets.ts');
+    const { rabiesKeys } = await import('../rules/api.ts');
+    const { dashboardKeys } = await import('./dashboard.ts');
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrap = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    api.apiRequest.mockResolvedValue(undefined);
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    const put = renderHook(() => usePutIdentification(PET), { wrapper: wrap });
+    await act(() =>
+      put.result.current.mutateAsync({ identification: {} as never }).catch(() => undefined),
+    );
+    const del = renderHook(() => useDeleteIdentification(PET), { wrapper: wrap });
+    await act(() => del.result.current.mutateAsync({ version: 1 }));
+    const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
+    expect(
+      keys.filter((k) => JSON.stringify(k) === JSON.stringify(rabiesKeys.forPet(PET))),
+    ).toHaveLength(2);
+    expect(
+      keys.filter((k) => JSON.stringify(k) === JSON.stringify(dashboardKeys.all)),
+    ).toHaveLength(2);
   });
 });

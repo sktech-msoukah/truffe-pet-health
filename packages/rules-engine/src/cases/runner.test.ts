@@ -20,11 +20,11 @@ function changed(edit: (c: RulesVersionContent) => void): RulesVersionContent {
 }
 
 describe('runReferenceCases', () => {
-  it('[FR-201] [NFR-028] passes every fixture case against the bundled seed (48 rabies + 20 travel)', () => {
+  it('[FR-201] [NFR-028] passes every fixture case against the bundled seed (49 rabies + 20 travel)', () => {
     const r = runReferenceCases(content, all);
-    expect(r.total).toBe(68);
+    expect(r.total).toBe(69);
     expect(r.results.filter((x) => x.status === 'failed').map((x) => x.caseId)).toEqual([]);
-    expect(r.passed).toBe(68);
+    expect(r.passed).toBe(69);
     expect(r.failed).toBe(0);
     expect(r.differs).toBe(0);
   });
@@ -32,7 +32,9 @@ describe('runReferenceCases', () => {
   describe('the 50-case set of CL-20', () => {
     // 48 rabies cases and 2 travel cases; two expectations are wrong on purpose, and the compared version differs
     // by two parameters (minimum age 85 days: two boundary cases; at most 4 animals: the 5-animal case).
-    const rabies = all.filter((c) => c.kind === 'rabies');
+    const rabies = all.filter(
+      (c) => c.kind === 'rabies' && c.caseId !== 'rab-leap-birth-2024-0229-age-84',
+    );
     const travel = all.filter(
       (c) => c.caseId === 'nb-5-animals-ok' || c.caseId === 'nb-6-animals-warning',
     );

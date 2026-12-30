@@ -221,7 +221,7 @@ describe('computeRabiesSlots', () => {
       { now },
     );
     expect(slots.size).toBe(20);
-    expect(slots.get(ids[7]!)).toEqual({ status: 'unknown' });
+    expect(slots.get(ids[7]!)).toEqual({ status: 'unknown', missing: ['rules_unavailable'] });
     expect([...slots.values()].filter((s) => s.status === 'valid')).toHaveLength(19);
     expect(slots.get(ids[0]!)).toMatchObject({
       status: 'valid',
@@ -269,7 +269,7 @@ describe('computeRabiesSlots', () => {
     const slots = await computeRabiesSlots(owner, [{ petId: 'a', species: 'dog' }], '2026-06-01', {
       now,
     });
-    expect(slots.get('a')).toEqual({ status: 'unknown' });
+    expect(slots.get('a')).toEqual({ status: 'unknown', missing: ['rules_unavailable'] });
   });
 
   it('[FR-154] evaluates at most 5 pets at a time', async () => {

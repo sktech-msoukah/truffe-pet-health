@@ -7,6 +7,7 @@ import { PageHeading } from '../app/PageHeading.tsx';
 import { Alert, Button, DescriptionList, Skeleton } from '../components/ui/index.ts';
 import { useUserFormat } from '../account/useUserFormat.ts';
 import { usePublicRules, type PublicRules, type PublicRulesLang } from './api.ts';
+import '../styles/rules.css';
 
 type Version = Extract<PublicRules, { status: 'published' }>['current'];
 type Rule = Version['rules'][number];
@@ -24,7 +25,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function ExternalLink({ url, label }: { url: string; label: string }): ReactElement {
   const { t } = useTranslation('rules');
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer">
+    <a className="rules-target" href={url} target="_blank" rel="noopener noreferrer">
       {label} <span className="rules-page__external">({t('public.externalSite')})</span>
     </a>
   );

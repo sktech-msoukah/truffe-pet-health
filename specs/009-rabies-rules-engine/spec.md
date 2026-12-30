@@ -265,7 +265,7 @@ Scenario: Page in both languages and on a phone [FR-168] [NFR-022] [NFR-023] (CL
   Then every rule text, parameter label and note is in English, and the page works at 320 px with the keyboard
 ```
 
-Dev notes: "Version by date" for **trips** is a reference case of the engine (CL-20) in 009 and is re-run with real trips by 010 (FR-169 "recorded with the result" applies to saved travel results, owned by 010 FR-164). On dev, the rabies form of the scenario uses the dev baseline `2026.1` and one later dev version published by the US-068 suite with `effectiveFrom = 2099-12-31` (CL-32): the status for 2099-12-31 must name that version, today's must name `2026.1`. The literal 2027.1 / 2027-06-01 dates run in the engine and depth tests. "Stale rules warning" runs in engine and depth tests with an injected clock (13 and 11 months); on dev the stored last-verified dates are asserted on the public page.
+Dev notes: "Version by date" for **trips** is a reference case of the engine (CL-20) in 009 and is re-run with real trips by 010 (FR-169 "recorded with the result" applies to saved travel results, owned by 010 FR-164). On dev, the rabies form of the scenario uses the dev baseline `2026.1` and one later dev version published by the US-068 suite with `effectiveFrom = 2099-12-31` (CL-32): that version is listed `scheduled` in the back office and `upcoming` on the public page, and today's status names `2026.1` (the 2099-12-31 status read is not possible on dev, BUG-T038-1; it is proved by the depth test with a 2095 clock). The literal 2027.1 / 2027-06-01 dates run in the engine and depth tests. "Stale rules warning" runs in engine and depth tests with an injected clock (13 and 11 months); on dev the stored last-verified dates are asserted on the public page.
 
 ---
 
@@ -427,7 +427,7 @@ Dev notes: "Mark verified" runs on the dev `2026.1` with the source "DEV ACCEPTA
 | 005 US-025 | "Classification computed and shown", "User override" (FR-063) | the provisional classifier is replaced by the engine; "classification set by you" now appears in the FR-154 explanation (CL-07) |
 | 005 US-024 | "Record a vaccination" booster proposal (FR-065) | FR-156 relies on it for rabies (60, 30, 7 days) (CL-13) |
 | 007 US-049 | "Booster proposal" (FR-146) | FR-156 relies on it for imported rabies vaccinations (CL-13) |
-| 002 US-066 | "Every staff action is audited" (FR-194) | 009 adds 7 staff actions (CL-26) |
+| 002 US-066 | "Every staff action is audited" (FR-194) | 009 adds 6 staff actions (CL-26) |
 
 ### Edge Cases
 

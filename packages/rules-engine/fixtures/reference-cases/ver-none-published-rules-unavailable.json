@@ -1,7 +1,7 @@
 {
   "caseId": "ver-none-published-rules-unavailable",
   "title": "US-051 no rules version published: unknown, rules being verified, no validity computed",
-  "requirements": ["US-051", "FR-152", "FR-169", "CL-8"],
+  "requirements": ["US-051", "FR-152", "FR-169", "CL-08"],
   "kind": "rabies",
   "catalog": "none",
   "facts": {

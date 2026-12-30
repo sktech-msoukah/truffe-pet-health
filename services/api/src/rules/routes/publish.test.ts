@@ -1,7 +1,7 @@
 // `POST /v1/admin/rules/drafts/{version}/publish` (009 CL-21, CL-24, CL-26; D9, D11) [US-068] [FR-201] [FR-202] [FR-204]
 // [FR-194] [NFR-011] [NFR-013]. A run through the route and a publication through the route share the fake table.
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument -- untyped mock bodies */
-import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ENGINE_VERSION } from '@truffe-pet-health/rules-engine';
 import { RulesVersionViewSchema } from '@truffe-pet-health/shared/api/rules';
 import { mockClient } from 'aws-sdk-client-mock';
@@ -100,6 +100,59 @@ const reason = (res: { body?: string | undefined }): unknown =>
   (JSON.parse(res.body ?? '{}') as { details?: { reason?: unknown } }).details?.reason;
 
 describe('POST /v1/admin/rules/drafts/{version}/publish', () => {
+  it('[NFR-011] [SC-m6] over 60 writes per hour per account: 429 RATE_LIMITED with Retry-After, nothing published', async () => {
+    seed();
+    ddb.on(UpdateCommand).callsFake((input: { Key: { PK: string } }) => ({
+      Attributes: { count: input.Key.PK.includes('rules-admin-write-sub') ? 61 : 1 },
+    }));
+    const res = await publish();
+    expect(res.statusCode).toBe(429);
+    expect(bodyOf(res)).toMatchObject({ code: 'RATE_LIMITED' });
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    expect(tx.commands).toHaveLength(0);
+  });
+
+  it('[FR-202] [CR-03] a non-canonical id (2027.02) is 404, never 409 draft_not_found; nothing read or written', async () => {
+    seed();
+    const res = await publish({ runId: RUN_ID }, IF_MATCH, publishPath('2027.02'));
+    expect(res.statusCode).toBe(404);
+    expect(tx.commands).toHaveLength(0);
+    expect((await publish({ runId: RUN_ID }, IF_MATCH, publishPath('2027.9'))).statusCode).toBe(
+      409,
+    );
+  });
+
+  it('[FR-201] RulesInvariantBroken: a draft item that the catalogue does not name is 503 with the log, nothing written', async () => {
+    seed();
+    delete db.catalog!.draft;
+    const error = vi.spyOn(logger, 'error');
+    const res = await publish();
+    expect(res.statusCode).toBe(503);
+    expect(tx.commands).toHaveLength(0);
+    const logged = error.mock.calls.find(([msg]) => msg === 'RulesInvariantBroken');
+    expect(logged?.[1]).toMatchObject({
+      event: 'RulesInvariantBroken',
+      packId: 'eu-internal',
+      versionId: '2027.2',
+    });
+  });
+
+  it('[FR-201] RulesCatalogTooLarge: a catalogue over 200 KB after pruning is 503 with the log, nothing written', async () => {
+    seed();
+    const filler: Record<string, unknown> = {};
+    for (let i = 0; i < 1500; i += 1) {
+      filler[`RULE-X-${String(i)}`] = { date: '2026-10-01', source: 'x'.repeat(200) };
+    }
+    // the version in force is never pruned: its overlay alone exceeds the hard limit
+    db.catalog = { ...db.catalog!, verification: { '2026.1': filler } };
+    const error = vi.spyOn(logger, 'error');
+    const res = await publish();
+    expect(res.statusCode).toBe(503);
+    expect(tx.commands).toHaveLength(0);
+    const logged = error.mock.calls.find(([msg]) => msg === 'RulesCatalogTooLarge');
+    expect(logged?.[1]).toMatchObject({ event: 'RulesCatalogTooLarge', packId: 'eu-internal' });
+  });
+
   it('[FR-201] [FR-204] publishes: ONE transaction, the version immutable, the catalogue appended, the draft removed', async () => {
     seed();
     const res = await publish();

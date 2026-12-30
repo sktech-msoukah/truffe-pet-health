@@ -154,6 +154,28 @@ describe('RulesRunPanel', () => {
     expect(post?.[0]).toBe('/v1/admin/rules/drafts/2026.2/runs');
   });
 
+  it('[US-068] [FR-201] (SC-M1) a 409 engine_incompatible run says a software update is needed, not "try again"', async () => {
+    const user = userEvent.setup();
+    api.apiRequest.mockImplementation((path: string) => {
+      if (path === '/v1/admin/rules')
+        return Promise.resolve({ engine: { version: '1.0.0', major: 1 } });
+      return Promise.reject(
+        new ApiClientError({
+          status: 409,
+          code: 'RESOURCE_READ_ONLY',
+          messageKey: 'resourceReadOnly',
+          details: { reason: 'engine_incompatible' },
+        }),
+      );
+    });
+    await panel(draftView());
+    await user.click(screen.getByRole('button', { name: 'Run the reference cases' }));
+    expect(
+      await screen.findByText('This rules version needs a software update.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('The run failed. Try again.')).not.toBeInTheDocument();
+  });
+
   it('[US-068] [FR-201] the engine changed since the run: publish is disabled and "run again" is advised', async () => {
     const user = userEvent.setup();
     api.apiRequest.mockImplementation((path: string, o?: { method?: string }) => {

@@ -1,7 +1,7 @@
 {
   "caseId": "ech-22h-before-fail",
   "title": "RULE-ECH-1 treatment 22 hours before entry is too late",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

@@ -1,0 +1,38 @@
+{
+  "caseId": "rab-leap-birth-2024-0229-age-84",
+  "title": "NFR-023 spec literal: leap day birth 2024-02-29 vaccinated on 2024-05-23 (84 days) at 84 days passes RULE-RAB-2",
+  "requirements": ["NFR-028", "NFR-023"],
+  "kind": "rabies",
+  "facts": {
+    "species": "dog",
+    "birthDate": "2024-02-29",
+    "identification": {
+      "type": "microchip",
+      "date": "2024-03-05"
+    },
+    "vaccinations": [
+      {
+        "recordId": "rec-1",
+        "date": "2024-05-23",
+        "validUntil": "2025-05-22"
+      }
+    ]
+  },
+  "evaluate": {
+    "date": "2024-11-28"
+  },
+  "expected": {
+    "status": "valid",
+    "checks": {
+      "RULE-RAB-2": "pass"
+    },
+    "params": {
+      "RULE-RAB-2": {
+        "vaccinationDate": "2024-05-23",
+        "ageDays": 84,
+        "ageWeeks": 12,
+        "minAgeDays": 84
+      }
+    }
+  }
+}

@@ -155,6 +155,24 @@ describe('GET /v1/pets/{petId}/rabies-status', () => {
     expect(JSON.stringify(bodyOf(res))).not.toContain('2027-02-28');
   });
 
+  it('[SC-m7] [FR-152] an archived pet (rehomed or deceased) is still answered', async () => {
+    for (const status of ['rehomed', 'deceased']) {
+      seedRex();
+      db.pets.set(PET, { ...db.pets.get(PET)!, status });
+      const res = await call({ date: '2026-11-28' });
+      expect(res.statusCode).toBe(200);
+      expect(bodyOf(res)).toMatchObject({ petId: PET, status: 'valid' });
+    }
+  });
+
+  it('[SC-m7] [CL-10] a pet being deleted is 404, with no other detail', async () => {
+    seedRex();
+    db.pets.set(PET, { ...db.pets.get(PET)!, status: 'deleting' });
+    const res = await call({ date: '2026-11-28' });
+    expect(res.statusCode).toBe(404);
+    expect(JSON.stringify(bodyOf(res))).not.toContain('2027-02-28');
+  });
+
   it('[CL-10] an unknown pet is 404', async () => {
     seedRex();
     expect(

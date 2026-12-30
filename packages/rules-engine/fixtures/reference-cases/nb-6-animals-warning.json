@@ -1,7 +1,7 @@
 {
   "caseId": "nb-6-animals-warning",
   "title": "RULE-NB-1 six animals exceed the maximum of five: action needed",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

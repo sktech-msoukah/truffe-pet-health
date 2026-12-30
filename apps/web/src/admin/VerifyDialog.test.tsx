@@ -57,4 +57,33 @@ describe('VerifyDialog', () => {
     );
     expect(keys[0]).toBe(keys[1]);
   });
+
+  it('[US-069] [FR-203] (CR-07) any change of the request renews the idempotency key', async () => {
+    const user = userEvent.setup();
+    api.apiRequest.mockRejectedValue(
+      new ApiClientError({ status: 500, code: 'UNKNOWN', messageKey: 'unknown' }),
+    );
+    await render();
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox', { name: /RULE-RAB-1/ }));
+    await user.type(within(dialog).getByLabelText('Source consulted'), 'EUR-Lex');
+    const submit = within(dialog).getByRole('button', { name: 'Record the verification' });
+    await user.click(submit);
+    await within(dialog).findByRole('alert');
+    await user.click(submit);
+    await vi.waitFor(() => expect(api.apiRequest).toHaveBeenCalledTimes(2));
+    await user.click(within(dialog).getByRole('checkbox', { name: /RULE-RAB-2/ }));
+    await user.click(submit);
+    await vi.waitFor(() => expect(api.apiRequest).toHaveBeenCalledTimes(3));
+    await user.type(within(dialog).getByLabelText('Source consulted'), ' 2');
+    await user.click(submit);
+    await vi.waitFor(() => expect(api.apiRequest).toHaveBeenCalledTimes(4));
+    const keys = api.apiRequest.mock.calls.map(
+      (c) =>
+        ((c[1] as Record<string, unknown>).headers as Record<string, string>)['idempotency-key'],
+    );
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[1]);
+    expect(keys[3]).not.toBe(keys[2]);
+  });
 });

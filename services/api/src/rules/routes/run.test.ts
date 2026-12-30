@@ -291,6 +291,13 @@ describe('POST /v1/admin/rules/drafts/{version}/runs', () => {
     expect(tx.commands).toHaveLength(0);
   });
 
+  it('[FR-202] [CR-03] a non-canonical id (2027.02) is 404, not 409 draft_not_found; a canonical unknown id stays 409', async () => {
+    seed();
+    expect((await call('POST', at('2027.02'))).statusCode).toBe(404);
+    expect(tx.commands).toHaveLength(0);
+    expect((await call('POST', at('2027.9'))).statusCode).toBe(409);
+  });
+
   it('[NFR-011] over 30 runs per hour per account: 429 with Retry-After, nothing run', async () => {
     seed();
     ddb.on(UpdateCommand).callsFake((input: { Key: { PK: string } }) => ({

@@ -234,8 +234,8 @@ describe('getDashboard (AP-18)', () => {
     const result = await getDashboard({ sub: SUB, now: NOW });
     expect(DashboardResponseSchema.safeParse(result).success).toBe(true);
     expect(result.pets.map((p) => [p.petId, p.rabies, p.overdueCount])).toEqual([
-      [PET, { status: 'unknown' }, 1],
-      [PET2, { status: 'unknown' }, 0],
+      [PET, { status: 'unknown', missing: ['rules_unavailable'] }, 1],
+      [PET2, { status: 'unknown', missing: ['rules_unavailable'] }, 0],
     ]);
     expect(result.hasArchivedPets).toBe(true);
     expect(result.needsAttention.map((i) => i.petId)).toEqual([PET]);

@@ -152,9 +152,24 @@ export interface Link {
   url: string;
 }
 
+/**
+ * Where a verification comes from (staff text, 3 to 200 code points): the same sanitising as every other staff text
+ * (control, bidi and zero-width characters removed, lone surrogates replaced, trimmed), then the length in code points.
+ */
+export const SourceSchema = z
+  .string()
+  .transform(sanitiseFeedbackText)
+  .pipe(
+    z.string().superRefine((v, ctx) => {
+      const n = countCodePoints(v);
+      if (n < L.sourceMin) fail(ctx, 'too_small', { minimum: L.sourceMin });
+      else if (n > L.sourceMax) fail(ctx, 'too_big', { maximum: L.sourceMax });
+    }),
+  );
+
 export const LastVerifiedSchema = z.strictObject({
   date: RulesDateSchema,
-  source: z.string().trim().min(L.sourceMin).max(L.sourceMax),
+  source: SourceSchema,
   /** Set by the server (staff sub); ignored on input. */
   by: z.string().max(100).optional(),
   /** Set by the server; back office only. */
@@ -310,7 +325,13 @@ export const RulesVersionContentSchema = z
       destinations: z.array(CountryOrTerritorySchema).min(1).max(300),
       notCoveredLink: LinkSchema,
     }),
-    countryZones: z.record(z.string(), z.string().max(L.zoneMax)),
+    countryZones: z.record(z.string(), z.string().max(L.zoneMax)).superRefine((zones, ctx) => {
+      const keys = Object.keys(zones);
+      if (keys.length > L.countryZonesMax) fail(ctx, 'too_big', { maximum: L.countryZonesMax });
+      for (const key of keys) {
+        if (!isCountryOrTerritory(key)) fail(ctx, 'unknown_country', {}, [key]);
+      }
+    }),
     rules: RulesMapSchema,
     nationalNotes: z.array(NationalNoteSchema).max(L.nationalNotesMax),
   })

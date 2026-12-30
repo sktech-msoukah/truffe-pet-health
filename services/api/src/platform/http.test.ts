@@ -90,15 +90,30 @@ describe('http helpers', () => {
     const kept = withStandardHeaders(
       { statusCode: 200, body: '{}', headers: { 'Cache-Control': 'public, max-age=300' } },
       CID,
+      { publicRoute: true },
     );
     expect(kept.headers['cache-control']).toBe('public, max-age=300');
     for (const value of ['public', 'public, max-age=300, immutable', 'max-age=300', 'private']) {
       const res = withStandardHeaders(
         { statusCode: 200, headers: { 'cache-control': value } },
         CID,
+        { publicRoute: true },
       );
       expect(res.headers['cache-control']).toBe('no-store');
     }
+  });
+
+  it('[NFR-013] public cache is refused off a public route and above one hour', () => {
+    const res = (value: string, publicRoute?: boolean) =>
+      withStandardHeaders(
+        { statusCode: 200, headers: { 'cache-control': value } },
+        CID,
+        publicRoute === undefined ? {} : { publicRoute },
+      ).headers['cache-control'];
+    expect(res('public, max-age=300')).toBe('no-store');
+    expect(res('public, max-age=300', false)).toBe('no-store');
+    expect(res('public, max-age=3601', true)).toBe('no-store');
+    expect(res('public, max-age=3600', true)).toBe('public, max-age=3600');
   });
 });
 

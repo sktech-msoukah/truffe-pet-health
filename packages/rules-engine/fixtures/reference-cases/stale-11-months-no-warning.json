@@ -1,7 +1,7 @@
 {
   "caseId": "stale-11-months-no-warning",
   "title": "US-055 rule verified 11 months ago: no warning",
-  "requirements": ["US-055", "FR-170", "CL-9"],
+  "requirements": ["US-055", "FR-170", "CL-09"],
   "kind": "rabies",
   "lastVerified": {
     "default": "2027-04-01",

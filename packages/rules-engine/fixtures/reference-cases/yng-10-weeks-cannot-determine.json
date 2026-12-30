@@ -1,7 +1,7 @@
 {
   "caseId": "yng-10-weeks-cannot-determine",
   "title": "RULE-YNG-1 unvaccinated animal of 10 weeks: cannot determine, check the destination rules",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

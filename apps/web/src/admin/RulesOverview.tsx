@@ -15,6 +15,7 @@ import {
   type DataTableColumn,
 } from '../components/ui/index.ts';
 import '../styles/admin-governance.css';
+import '../styles/rules.css';
 import {
   rulesErrorReason,
   useCreateRulesDraft,
@@ -216,7 +217,9 @@ export function RulesOverview(): ReactElement {
                 : t('rules:admin.overview.draft.noRun')}
             </p>
             <p>
-              <Link to={rulesDraftPath(draft.version)}>{t('rules:admin.overview.draft.open')}</Link>
+              <Link className="rules-target" to={rulesDraftPath(draft.version)}>
+                {t('rules:admin.overview.draft.open')}
+              </Link>
             </p>
           </>
         ) : (
@@ -268,7 +271,9 @@ export function RulesOverview(): ReactElement {
       </section>
 
       <p>
-        <Link to={RULE_ERRORS_INBOX_PATH}>{t('rules:admin.overview.ruleErrors')}</Link>
+        <Link className="rules-target" to={RULE_ERRORS_INBOX_PATH}>
+          {t('rules:admin.overview.ruleErrors')}
+        </Link>
       </p>
     </section>
   );

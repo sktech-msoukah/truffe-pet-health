@@ -295,6 +295,16 @@ describe('[FR-200] [FR-201] [FR-203] request bodies', () => {
       PublishRequestSchema.safeParse({ runId: RUN, justification: 'x'.repeat(1000) }).success,
     ).toBe(true);
   });
+  it('[FR-203] [L-1] verification source goes through the staff text transform', () => {
+    const parse = (source: string) =>
+      VerificationRequestSchema.safeParse({ ruleCodes: ['RULE-RAB-3'], source });
+    const dirty = parse('EUR\u0000-Lex\u202E 2026\u200B/133\u2067');
+    expect(dirty.success && dirty.data.source).toBe('EUR-Lex 2026/133');
+    expect(parse('\u0000a\u202Eb\u200B').success).toBe(false);
+    expect(parse('\u{1F415}'.repeat(200)).success).toBe(true);
+    expect(wire(parse('\u{1F415}'.repeat(201)))).toEqual(['source:too_big']);
+    expect(wire(parse('ab'))).toEqual(['source:too_small']);
+  });
   it('[FR-203] verification: 1-12 unique rule codes, source 3-200', () => {
     const ok = { ruleCodes: ['RULE-RAB-3'], source: 'EUR-Lex 2026/133' };
     expect(VerificationRequestSchema.safeParse(ok).success).toBe(true);

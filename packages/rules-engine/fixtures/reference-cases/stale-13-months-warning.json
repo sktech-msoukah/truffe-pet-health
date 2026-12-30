@@ -1,7 +1,7 @@
 {
   "caseId": "stale-13-months-warning",
   "title": "US-055 rule last verified 13 months ago: result is stale",
-  "requirements": ["US-055", "FR-170", "CL-9"],
+  "requirements": ["US-055", "FR-170", "CL-09"],
   "kind": "rabies",
   "lastVerified": {
     "default": "2027-04-01",

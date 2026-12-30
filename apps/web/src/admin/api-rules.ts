@@ -224,6 +224,10 @@ export function useRunRules(): UseMutationResult<RunResult, Error, { version: st
       void queryClient.invalidateQueries({ queryKey: rulesAdminKeys.version(version) });
       refreshOverview(queryClient);
     },
+    // The engine of this deployment may have moved on: the overview carries its version.
+    onError: (error) => {
+      if (rulesErrorReason(error) === 'engine_incompatible') refreshOverview(queryClient);
+    },
   });
 }
 

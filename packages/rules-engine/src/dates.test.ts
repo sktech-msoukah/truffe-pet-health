@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { Settings } from 'luxon';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   addDays,
   addMonths,
@@ -8,6 +9,7 @@ import {
   localDateOfInstant,
   maxDate,
   minDate,
+  parseInstant,
   wholeWeeks,
 } from './dates.ts';
 
@@ -41,5 +43,42 @@ describe('dates', () => {
     expect(firstDayOfMonth('2026-02')).toBe('2026-02-01');
     expect(maxDate('2026-01-01', '2026-02-01')).toBe('2026-02-01');
     expect(minDate('2026-01-01', '2026-02-01')).toBe('2026-01-01');
+  });
+});
+
+describe('instants carry Z or an offset (CR-10, NFR-023)', () => {
+  const zone = Settings.defaultZone;
+  afterEach(() => {
+    Settings.defaultZone = zone;
+  });
+
+  it('[NFR-023] rejects an instant without Z or an offset, whatever the host zone', () => {
+    for (const host of ['UTC', 'America/New_York', 'Pacific/Auckland']) {
+      Settings.defaultZone = host;
+      expect(() => parseInstant('2027-03-28T10:00')).toThrow(RangeError);
+      expect(() => parseInstant('2027-03-28T10:00:00')).toThrow(RangeError);
+      expect(() => elapsedHours('2027-03-28T10:00', '2027-03-28T12:00Z')).toThrow(RangeError);
+      expect(() => elapsedHours('2027-03-28T10:00Z', '2027-03-28T12:00:00')).toThrow(RangeError);
+      expect(() => localDateOfInstant('2027-03-28T10:00:00', 'Europe/Paris')).toThrow(RangeError);
+    }
+  });
+
+  it('[NFR-023] rejects a bare date, free text and an impossible instant', () => {
+    for (const bad of ['2027-03-28', 'tomorrow', '', '2027-02-30T10:00:00Z', '2027-03-28T25:00Z']) {
+      expect(() => parseInstant(bad)).toThrow(RangeError);
+    }
+  });
+
+  it('[NFR-023] the same instants give the same hours under any host zone', () => {
+    const out = ['UTC', 'America/New_York', 'Asia/Tokyo'].map((host) => {
+      Settings.defaultZone = host;
+      return [
+        elapsedHours('2027-03-27T23:30:00Z', '2027-03-28T10:30:00+01:00'),
+        elapsedHours('2027-03-28T00:30:00.250+01:00', '2027-03-28T10:30:00-0500'),
+        localDateOfInstant('2026-12-31T23:30:00Z', 'Europe/Paris'),
+      ];
+    });
+    expect(out[1]).toEqual(out[0]);
+    expect(out[2]).toEqual(out[0]);
   });
 });

@@ -203,6 +203,44 @@ describe('rules-staleness-job', () => {
     expect(JSON.stringify(h.log)).not.toContain('example.test');
   });
 
+  it('[CR-11] the editors group is looked up by name when RULES_EDITOR_GROUP is unset', async () => {
+    delete process.env.RULES_EDITOR_GROUP;
+    seed({ '*': '2026-01-01' });
+    await runStalenessJob({}, at('2026-12-29T09:00:00Z'));
+    expect(cog.commandCalls(ListUsersInGroupCommand)[0]!.args[0].input.GroupName).toBe(
+      'rules-editor',
+    );
+  });
+
+  it('[CL-23] [CR-11] RulesStalenessChecked is logged once, after the notifications, with written and failed', async () => {
+    seed({ '*': '2026-01-01' });
+    const order: string[] = [];
+    h.write.mockImplementation(() => {
+      order.push('write');
+      return Promise.resolve({ notificationId: 'n', created: true });
+    });
+    await runStalenessJob({}, at('2026-12-29T09:00:00Z'));
+    const checked = h.log.filter((l) => l.msg === 'RulesStalenessChecked');
+    expect(checked).toHaveLength(1);
+    expect(checked[0]!.ctx).toMatchObject({
+      versionId: '2026.1',
+      stale: 12,
+      recipients: 2,
+      written: 2,
+      failed: 0,
+    });
+    expect(order).toEqual(['write', 'write']);
+    expect(h.log.map((l) => l.msg).indexOf('RulesStalenessChecked')).toBe(h.log.length - 1);
+  });
+
+  it('[CL-23] RulesStalenessChecked also reports written 0 without a recipient', async () => {
+    seed({ '*': '2026-01-01' });
+    cog.on(ListUsersInGroupCommand).resolves({ Users: [] });
+    await runStalenessJob({}, at('2026-12-29T09:00:00Z'));
+    const checked = h.log.find((l) => l.msg === 'RulesStalenessChecked');
+    expect(checked?.ctx).toMatchObject({ recipients: 0, written: 0 });
+  });
+
   it('[FR-205] a failed write is retried by failing the run after the other members are served', async () => {
     seed({ '*': '2026-01-01' });
     h.write.mockRejectedValueOnce(new Error('ddb down'));

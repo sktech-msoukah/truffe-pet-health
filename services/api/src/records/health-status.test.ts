@@ -431,7 +431,7 @@ describe('rabies slot (009 CL-11, AP-49)', () => {
     ddb.on(GetCommand, { Key: { SK: 'CATALOG' } }).rejects(new Error('boom'));
     table.push(rabies(1, '2026-11-01', '2027-11-01'));
     const status = await run();
-    expect(status.rabies).toEqual({ status: 'unknown' });
+    expect(status.rabies).toEqual({ status: 'unknown', missing: ['rules_unavailable'] });
     expect(status.vaccinations).toHaveLength(1);
   });
 });

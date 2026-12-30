@@ -157,4 +157,13 @@ describe('loadRabiesFacts / buildRabiesFacts', () => {
     ]);
     expect(facts.vaccinations.map((v) => v.recordId)).toEqual(['a']);
   });
+
+  it('[FR-152] [CR-06] an item without isRabies is not a rabies vaccination, as on the route and the dashboard', () => {
+    const facts = buildRabiesFacts({ species: 'dog' }, { type: 'microchip', date: '2025-02-01' }, [
+      { recordId: 'a', date: '2026-01-01', isRabies: true },
+      { recordId: 'b', date: '2026-01-02' },
+      { recordId: 'c', date: '2026-01-03', isRabies: null },
+    ]);
+    expect(facts.vaccinations.map((v) => v.recordId)).toEqual(['a']);
+  });
 });

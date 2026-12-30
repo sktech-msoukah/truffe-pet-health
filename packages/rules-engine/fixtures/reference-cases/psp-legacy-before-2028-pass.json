@@ -1,7 +1,7 @@
 {
   "caseId": "psp-legacy-before-2028-pass",
   "title": "RULE-PSP-1 legacy passport issued before 2026-04-22 accepted for entry before 2028-01-01",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

@@ -1,7 +1,7 @@
 {
   "caseId": "rab-valid-until-inclusive",
   "title": "NFR-028 valid until date is inclusive: valid, 0 days left on 2027-02-28",
-  "requirements": ["NFR-28", "FR-152", "OQ-5"],
+  "requirements": ["NFR-028", "FR-152", "OQ-5"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

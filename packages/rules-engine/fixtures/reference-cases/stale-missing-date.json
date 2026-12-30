@@ -1,7 +1,7 @@
 {
   "caseId": "stale-missing-date",
   "title": "CL-09 a rule without last verified date counts as stale",
-  "requirements": ["US-055", "FR-170", "CL-9"],
+  "requirements": ["US-055", "FR-170", "CL-09"],
   "kind": "rabies",
   "lastVerified": {
     "default": "2027-04-01",

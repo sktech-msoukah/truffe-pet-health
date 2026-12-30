@@ -1,5 +1,5 @@
 // Tests of the record views (CL-04, CL-13, FR-069, R-4) [FR-063] [FR-069] [FR-081] [FR-079].
-import { DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { RecordViewSchema } from '@truffe-pet-health/shared/api/records';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +8,6 @@ import { PET, SUB, makeRecord, setupDb } from './test-helpers.ts';
 import { buildRecordItem } from './repository.ts';
 import {
   deriveCourse,
-  loadRecordView,
   recordSubtitleText,
   recordTitleText,
   renderTextRef,
@@ -184,6 +183,39 @@ describe('rabies classification (CL-04, 009 engine)', () => {
     expect(unknown.rabiesClassification?.value).toBe('unknown');
   });
 
+  it('[FR-063] [CL-07] with the engine context: unavailable rules say unknown, a vaccination before the chip does not count', () => {
+    const history = [{ recordId: 'A', date: '2026-02-01', validUntil: '2029-02-01' }];
+    const unavailable = toRecordView(
+      item('vaccination', '2026-06-01', { valences: ['rabies'], isRabies: true }),
+      {
+        today: TODAY,
+        linkedReminders: [],
+        rabiesHistory: history,
+        rabiesContext: null,
+      },
+    );
+    expect(unavailable.rabiesClassification).toEqual({
+      value: 'unknown',
+      source: 'computed',
+      provisional: false,
+    });
+    const view = toRecordView(
+      item('vaccination', '2026-06-01', { valences: ['rabies'], isRabies: true }),
+      {
+        today: TODAY,
+        linkedReminders: [],
+        rabiesHistory: history,
+        rabiesContext: {
+          identification: { type: 'microchip', date: '2026-03-01' },
+          birthDate: '2025-01-01',
+          minAgeDays: 84,
+          waitingDays: 21,
+        },
+      },
+    );
+    expect(view.rabiesClassification?.value).toBe('primary');
+  });
+
   it('[FR-063] a vaccination without rabies has no classification, and none is stored', () => {
     const view = toRecordView(
       item('vaccination', '2026-03-01', { valences: ['distemper'], isRabies: false }),
@@ -193,27 +225,6 @@ describe('rabies classification (CL-04, 009 engine)', () => {
       },
     );
     expect(view).not.toHaveProperty('rabiesClassification');
-  });
-
-  it('[FR-063] loadRecordView reads the rabies history only for a rabies vaccination without an owner value', async () => {
-    ddb
-      .on(QueryCommand)
-      .resolves({ Items: [{ recordId: 'A', date: '2025-03-01', validUntil: '2026-03-01' }] });
-    const view = await loadRecordView(rabies(), { today: TODAY, knownLinked: [] });
-    expect(view.rabiesClassification?.value).toBe('booster');
-    expect(ddb.commandCalls(QueryCommand)).toHaveLength(1);
-    await loadRecordView(rabies({ rabiesClassification: 'booster' }), {
-      today: TODAY,
-      knownLinked: [],
-    });
-    await loadRecordView(
-      item('antiparasitic', '2026-03-01', { type: 'internal', administeredBy: 'owner' }),
-      {
-        today: TODAY,
-        knownLinked: [],
-      },
-    );
-    expect(ddb.commandCalls(QueryCommand)).toHaveLength(1);
   });
 });
 

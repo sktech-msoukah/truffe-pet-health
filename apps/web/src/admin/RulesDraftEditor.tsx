@@ -29,6 +29,7 @@ import {
   TextField,
 } from '../components/ui/index.ts';
 import '../styles/admin-governance.css';
+import '../styles/rules.css';
 import {
   rulesDraftConflict,
   useDiscardRulesDraft,
@@ -664,7 +665,7 @@ export function RulesDraftEditor(): ReactElement {
           <Alert tone="success">{t('admin.publish.success', { version: published.version })}</Alert>
         </div>
         <p>
-          <Link to={rulesVersionPath(published.version)}>
+          <Link className="rules-target" to={rulesVersionPath(published.version)}>
             {t('admin.version.title', { version: published.version })}
           </Link>
         </p>
@@ -698,7 +699,7 @@ export function RulesDraftEditor(): ReactElement {
         <PageHeading>{t('admin.editor.title', { version: query.data.version })}</PageHeading>
         <Alert tone="info">{t('admin.editor.published')}</Alert>
         <p>
-          <Link to={rulesVersionPath(query.data.version)}>
+          <Link className="rules-target" to={rulesVersionPath(query.data.version)}>
             {t('admin.version.title', { version: query.data.version })}
           </Link>
         </p>

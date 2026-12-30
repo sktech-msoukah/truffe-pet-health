@@ -19,7 +19,7 @@ import { handler as remindersHandler } from '../reminders/handler.ts';
 import { resetRulesCaches } from '../rules/catalog.ts';
 import { setRulesClock } from '../rules/common.ts';
 import { handler as rulesHandler } from '../rules/handler.ts';
-import { setVerifySleep } from '../rules/verify.ts';
+import { setTransactSleep } from '../pets/common.ts';
 import {
   accessClaims,
   asStructured,
@@ -162,7 +162,7 @@ export function createRulesWorld(
   resetCursorKeyCache();
   resetRulesCaches();
   setRulesClock(() => world.clock.now);
-  setVerifySleep(() => Promise.resolve());
+  setTransactSleep(() => Promise.resolve());
   // The staff accounts have a profile (display name, zone) like a real back office account.
   for (const [sub, name] of [
     [EDITOR, EDITOR_NAME],
@@ -182,7 +182,6 @@ export function createRulesWorld(
 
 export function disposeRulesWorld(): void {
   setRulesClock(undefined);
-  setVerifySleep(undefined);
   resetRulesCaches();
   W.disposeWorld();
 }

@@ -5,8 +5,9 @@ import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { RulesVersionViewSchema } from '@truffe-pet-health/shared/api/rules';
 import { mockClient } from 'aws-sdk-client-mock';
 import { gunzipSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUB } from '../../imports/routes/test-helpers.ts';
+import { logger } from '../../platform/logger.ts';
 import { bodyOf } from '../../platform/middleware/fixtures.test-helpers.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
 import { handler } from '../handler.ts';
@@ -45,6 +46,7 @@ beforeEach(() => {
   tx = installTransactions(ddb, db);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   expectAllCommandsSafe(ddb);
   teardownRulesTest();
 });
@@ -243,8 +245,9 @@ describe('POST /v1/admin/rules/drafts', () => {
     expect(tx.audits).toHaveLength(0);
   });
 
-  it('[FR-200] an item that already exists outside usedVersions is an invariant breach: 503', async () => {
+  it('[FR-200] an item that already exists outside usedVersions is an invariant breach: 503 and RulesInvariantBroken', async () => {
     addVersions(db, [published()]);
+    const error = vi.spyOn(logger, 'error');
     tx.failNext(
       cancelWith(
         { code: 'ConditionalCheckFailed', item: { versionId: '2026.2' } },
@@ -254,6 +257,13 @@ describe('POST /v1/admin/rules/drafts', () => {
     );
     expect((await call('POST', PATH)).statusCode).toBe(503);
     expect(tx.sent).toHaveLength(1);
+    const logged = error.mock.calls.find(([msg]) => msg === 'RulesInvariantBroken');
+    expect(logged?.[1]).toMatchObject({
+      event: 'RulesInvariantBroken',
+      versionId: '2026.2',
+      operation: 'draft_create',
+    });
+    expect(JSON.stringify(error.mock.calls)).not.toContain(SUB);
   });
 
   it('[NFR-013] a transaction conflict is retried with the same token, never mapped to 404 or 409', async () => {

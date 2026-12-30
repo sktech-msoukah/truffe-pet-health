@@ -6,7 +6,7 @@
 // `ClientRequestToken` is a digest of the built request (new timestamps give a new token) and only covers the in-request
 // retries of a transient cancellation. `by` / `byName` are set here, from the token and the `PROFILE`, never from the body.
 import { createHash } from 'node:crypto';
-import { GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { PARIS_ZONE, todayInZone } from '@truffe-pet-health/rules-engine';
 import type { RulesVersionView, VerificationRequest } from '@truffe-pet-health/shared/api/rules';
 import { AuditAction } from '@truffe-pet-health/shared/identity/audit-actions';
@@ -14,7 +14,6 @@ import { keys, rulesVersionSortKey } from '@truffe-pet-health/shared/model/keys'
 import { RULES_PACK_ID } from '@truffe-pet-health/shared/rules/limits';
 import { buildAuditItem } from '../platform/audit.ts';
 import { auditTableName, getDocClient, mainTableName } from '../platform/ddb.ts';
-import { cancellationReasons, hasRetryableCancellation } from '../platform/ddb-errors.ts';
 import {
   NotFoundError,
   ResourceReadOnlyError,
@@ -25,15 +24,10 @@ import { FALLBACK_EDITOR_NAME, stateOf, toVersionView } from './admin-view.ts';
 import { readCatalog, type Catalog, type CatalogVerification } from './catalog.ts';
 import { rulesNow, rulesToday } from './common.ts';
 import { decodeContent, getVersion } from './repository.ts';
+import { trySendTransaction } from './transact.ts';
 
-/** Stale-catalogue re-reads and transient retries are each bounded by this many retries. */
+/** Stale-catalogue re-reads are bounded by this many retries (transient retries: `transact.ts`). */
 export const MAX_VERIFY_RETRIES = 3;
-
-let sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
-/** Tests only: pass `undefined` to restore the real delay. */
-export const setVerifySleep = (fn: ((ms: number) => Promise<void>) | undefined): void => {
-  sleep = fn ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-};
 
 export interface VerifyInput {
   /** Staff `sub`, from the token. */
@@ -132,7 +126,6 @@ export async function markVerified(input: VerifyInput): Promise<VerifyResult> {
   const firstCode = codes[0]!;
   const requestId = sha256(`${input.sub}${input.idempotencyKey}`);
   const editor = await readEditor(input.sub);
-  const client = getDocClient();
 
   for (let stale = 0; ; stale += 1) {
     const now = rulesNow();
@@ -245,32 +238,12 @@ export async function markVerified(input: VerifyInput): Promise<VerifyResult> {
         },
       },
     ];
-    // F-07: a digest of the built request (the API limit is 36 characters), never of the Idempotency-Key alone.
-    const token = sha256(JSON.stringify(items)).slice(0, 36);
-    const command = new TransactWriteCommand({ ClientRequestToken: token, TransactItems: items });
-
-    let outcome: 'written' | 'stale' = 'written';
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        await client.send(command);
-        break;
-      } catch (err) {
-        if ((err as { name?: string } | null)?.name === 'IdempotentParameterMismatchException') {
-          throw new ServiceUnavailableError({ cause: err });
-        }
-        const reasons = cancellationReasons(err);
-        if (hasRetryableCancellation(err)) {
-          if (attempt >= MAX_VERIFY_RETRIES) throw new ServiceUnavailableError({ cause: err });
-          await sleep(25 * 2 ** attempt);
-          continue;
-        }
-        // The catalogue moved (or a history key collided): re-read, check the replay again, rebuild.
-        if (reasons.some((r) => r.code === 'ConditionalCheckFailed')) {
-          outcome = 'stale';
-          break;
-        }
-        throw new ServiceUnavailableError({ cause: err });
-      }
+    // F-07: the shared sender digests the built request into the `ClientRequestToken` (never the Idempotency-Key alone).
+    const sent = await trySendTransaction(items);
+    // The catalogue moved (or a history key collided): re-read, check the replay again, rebuild.
+    const outcome: 'written' | 'stale' = sent.ok ? 'written' : 'stale';
+    if (!sent.ok && !sent.reasons.some((r) => r.code === 'ConditionalCheckFailed')) {
+      throw new ServiceUnavailableError({ details: { retryAfter: 2 }, cause: sent.error });
     }
     if (outcome === 'written') {
       logger.info('RulesVerified', {

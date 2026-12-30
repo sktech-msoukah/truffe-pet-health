@@ -1,7 +1,7 @@
 {
   "caseId": "rab-vet-valid-from-earlier-ignored",
   "title": "FR-153 a vet valid from earlier than the computed date is ignored (later date used)",
-  "requirements": ["NFR-28", "FR-153"],
+  "requirements": ["NFR-028", "FR-153"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

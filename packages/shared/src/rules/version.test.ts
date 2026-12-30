@@ -115,6 +115,38 @@ describe('[FR-200] RulesVersionContentSchema', () => {
     expect(codes(RulesVersionContentSchema.safeParse(c))).toContain('countryZones.IE:invalid_zone');
   });
 
+  it('[FR-200] [L-2] countryZones keys must be countries or territories, at most 300 entries', () => {
+    const c = content();
+    c.countryZones.ZZ = 'Europe/Paris';
+    c.countryZones['not a country'] = 'Europe/Paris';
+    const r = codes(RulesVersionContentSchema.safeParse(c));
+    expect(r).toContain('countryZones.ZZ:unknown_country');
+    expect(r).toContain('countryZones.not a country:unknown_country');
+    expect(RulesVersionContentSchema.safeParse(content()).success).toBe(true);
+    const big = content();
+    for (let i = 0; i < 300; i += 1) big.countryZones[`X${String(i)}`] = 'Europe/Paris';
+    expect(codes(RulesVersionContentSchema.safeParse(big))).toContain('countryZones:too_big');
+  });
+
+  it('[FR-203] [L-1] lastVerified.source drops control, bidi and zero-width characters and counts code points', () => {
+    const c = content();
+    const parse = (source: string) => {
+      c.rules['RULE-ID-1'].lastVerified = { date: '2026-12-10', source };
+      const res = RulesVersionContentSchema.safeParse(c);
+      return res.success ? res.data.rules['RULE-ID-1'].lastVerified?.source : codes(res);
+    };
+    expect(parse('  EUR-Lex 2026/133  ')).toBe('EUR-Lex 2026/133');
+    // NUL, bidi override (U+202E), zero-width space (U+200B) and a bidi isolate (U+2067) are removed
+    expect(parse('EUR\u0000-Lex\u202E 2026\u200B/133\u2067')).toBe('EUR-Lex 2026/133');
+    // the length counts what is stored: three controls around "ab" leave 2 code points
+    expect(parse('\u0000a\u202Eb\u200B')).toEqual([
+      'rules.RULE-ID-1.lastVerified.source:too_small',
+    ]);
+    // 200 emoji are 200 code points (400 UTF-16 units): accepted; 201 are too big
+    expect(parse('\u{1F415}'.repeat(200))).toBe('\u{1F415}'.repeat(200));
+    expect(parse('\u{1F415}'.repeat(201))).toEqual(['rules.RULE-ID-1.lastVerified.source:too_big']);
+  });
+
   it('[FR-200] a missing rule is missing_rule, an extra one unknown_rule', () => {
     const c = content();
     delete c.rules['RULE-YNG-1'];

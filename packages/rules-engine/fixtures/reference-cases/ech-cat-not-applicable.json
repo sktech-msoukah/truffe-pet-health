@@ -1,7 +1,7 @@
 {
   "caseId": "ech-cat-not-applicable",
   "title": "RULE-ECH-1 not applicable to cats",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

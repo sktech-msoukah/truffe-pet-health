@@ -1,7 +1,7 @@
 {
   "caseId": "rab-user-booster-after-expiry-primary",
   "title": "CL-07 booster set by you after the validity ended is counted as a new primary",
-  "requirements": ["FR-153", "CL-7"],
+  "requirements": ["FR-153", "CL-07"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

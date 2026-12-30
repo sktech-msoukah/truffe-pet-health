@@ -1,10 +1,12 @@
 // Tests of the rules catalogue and content loader (009 D3 to D5, CL-08, CL-14, data-model 009 F-12, AP-36) [FR-152]
 // [FR-169] [NFR-004].
+import { gzipSync } from 'node:zlib';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
+  MAX_INFLATED_BYTES,
   RulesContentInvalid,
   loadContent,
   parseCatalogItem,
@@ -142,6 +144,16 @@ describe('loadContent', () => {
     addVersions(db, [v]);
     await expect(loadContent(entryOf(v))).rejects.toBeInstanceOf(RulesContentInvalid);
     expect(db.versionReads.map((r) => r.consistent)).toEqual([false, true]);
+  });
+
+  it('[NFR-013] [CR-09] a gzip that inflates beyond the 8 MB cap is unreadable_content, not inflated', async () => {
+    // valid JSON of 9 MB that compresses to a few KB: without the cap it would inflate and fail later on the checksum
+    const bomb = gzipSync(Buffer.from(`{"a":"${'x'.repeat(9 * 1024 * 1024)}"}`));
+    expect(bomb.length).toBeLessThan(300 * 1024);
+    const v = makeVersion('2026.1', '2026-04-22', SEED, { gz: bomb });
+    addVersions(db, [v]);
+    await expect(loadContent(entryOf(v))).rejects.toMatchObject({ reason: 'unreadable_content' });
+    expect(MAX_INFLATED_BYTES).toBe(8 * 1024 * 1024);
   });
 
   it('rejects content that is not gzip, not valid for the schema, or from a newer engine major', async () => {

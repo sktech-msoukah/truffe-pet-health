@@ -1,7 +1,7 @@
 {
   "caseId": "rab-age-83-days-fail",
   "title": "NFR-028 vaccinated at 83 days of age fails RULE-RAB-2",
-  "requirements": ["NFR-28", "FR-153"],
+  "requirements": ["NFR-028", "FR-153"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

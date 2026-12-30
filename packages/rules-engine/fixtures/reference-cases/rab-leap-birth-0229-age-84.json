@@ -1,7 +1,7 @@
 {
   "caseId": "rab-leap-birth-0229-age-84",
   "title": "NFR-023 leap day birth 2028-02-29 vaccinated at 84 days passes RULE-RAB-2",
-  "requirements": ["NFR-28", "NFR-23"],
+  "requirements": ["NFR-028", "NFR-023"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

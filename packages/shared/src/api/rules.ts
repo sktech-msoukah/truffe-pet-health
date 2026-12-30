@@ -8,6 +8,7 @@ import {
   RuleCodeSchema,
   RulesVersionContentSchema,
   RulesVersionIdSchema,
+  SourceSchema,
 } from '../rules/version.ts';
 import { shiftDate } from '../time/zone.ts';
 import { Id26Schema, InstantSchema, LocalDateSchema } from './pets.ts';
@@ -357,7 +358,7 @@ export const VerificationRequestSchema = z.strictObject({
         ctx.addIssue({ code: 'custom', message: 'duplicate_id', params: { code: 'duplicate_id' } });
       }
     }),
-  source: z.string().trim().min(L.sourceMin).max(L.sourceMax),
+  source: SourceSchema,
   note: staffText(0, L.noteMax).optional(),
 });
 export type VerificationRequest = z.infer<typeof VerificationRequestSchema>;

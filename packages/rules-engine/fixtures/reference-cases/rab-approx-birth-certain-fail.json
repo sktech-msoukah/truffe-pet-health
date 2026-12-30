@@ -1,7 +1,7 @@
 {
   "caseId": "rab-approx-birth-certain-fail",
   "title": "FR-153 approximate birth month with even the earliest day too young fails RULE-RAB-2",
-  "requirements": ["NFR-28", "FR-153"],
+  "requirements": ["NFR-028", "FR-153"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

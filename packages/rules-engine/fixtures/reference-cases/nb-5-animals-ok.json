@@ -1,7 +1,7 @@
 {
   "caseId": "nb-5-animals-ok",
   "title": "RULE-NB-1 five animals are within the maximum",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

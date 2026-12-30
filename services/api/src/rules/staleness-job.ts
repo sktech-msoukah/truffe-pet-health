@@ -20,7 +20,7 @@ import {
   todayInZone,
   type RuleCode,
 } from '@truffe-pet-health/rules-engine';
-import { STAFF_GROUPS } from '@truffe-pet-health/shared/api/whoami';
+import type { STAFF_GROUPS } from '@truffe-pet-health/shared/api/whoami';
 import { RULES_PACK_ID } from '@truffe-pet-health/shared/rules/limits';
 import { localToUtc } from '@truffe-pet-health/shared/time/zone';
 import { logger } from '../platform/logger.ts';
@@ -34,7 +34,8 @@ registerStalenessJob();
 export const STALE_NOTIFICATION_TYPE = 'rules_stale';
 export const STALE_TITLE_KEY = 'notifications.rulesStale.title';
 export const STALE_LINK = '/admin/rules';
-const DEFAULT_GROUP = STAFF_GROUPS[2];
+/** The notified group, by name (never by its index in `STAFF_GROUPS`). */
+const DEFAULT_GROUP = 'rules-editor' satisfies (typeof STAFF_GROUPS)[number];
 const MISSING = 'missing';
 
 export interface StalenessEvent {
@@ -167,15 +168,16 @@ export async function runStalenessJob(
     requireEnv('USER_POOL_ID'),
     envOr('RULES_EDITOR_GROUP', DEFAULT_GROUP),
   );
-  logger.info('RulesStalenessChecked', {
-    packId,
-    versionId,
-    published: true,
-    stale: stale.length,
-    recipients: subs.length,
-  });
   if (subs.length === 0) {
     logger.warn('RulesStaleNoRecipient', { packId, versionId, stale: stale.length });
+    logger.info('RulesStalenessChecked', {
+      packId,
+      versionId,
+      published: true,
+      stale: stale.length,
+      recipients: 0,
+      written: 0,
+    });
     return { published: true, versionId, stale: stale.length, recipients: 0, written: 0 };
   }
 
@@ -200,6 +202,16 @@ export async function runStalenessJob(
       });
     }
   }
+  // CL-23: one line after the notifications, so the runbook reads "notified N editors" from it.
+  logger.info('RulesStalenessChecked', {
+    packId,
+    versionId,
+    published: true,
+    stale: stale.length,
+    recipients: subs.length,
+    written,
+    failed,
+  });
   // Writes are idempotent: failing the run lets the scheduler retry the members that were missed.
   if (failed > 0) throw new Error(`rules staleness: ${failed} notification(s) not written`);
   return { published: true, versionId, stale: stale.length, recipients: subs.length, written };

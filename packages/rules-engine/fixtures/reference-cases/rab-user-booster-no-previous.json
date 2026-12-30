@@ -1,7 +1,7 @@
 {
   "caseId": "rab-user-booster-no-previous",
   "title": "OQ-4 booster with no earlier vaccination recorded: window from its date, continuity to verify",
-  "requirements": ["FR-153", "OQ-4", "CL-7"],
+  "requirements": ["FR-153", "OQ-4", "CL-07"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

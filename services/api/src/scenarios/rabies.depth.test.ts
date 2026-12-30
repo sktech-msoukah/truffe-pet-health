@@ -12,6 +12,7 @@ import { DashboardResponseSchema } from '@truffe-pet-health/shared/api/dashboard
 import { HealthStatusSchema } from '@truffe-pet-health/shared/api/records';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resetRulesCaches } from '../rules/catalog.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import * as R from './rules-world.ts';
 
@@ -377,6 +378,7 @@ describe('[FR-154] [CL-11] the dashboard card and the health status', () => {
     at('2026-11-28T12:00:00.000Z');
     await withChip();
     await R.addRabies(R.PET, '2026-03-01', { validUntil: '2027-02-28' });
+    resetRulesCaches(); // the record write above read (and cached) the rules for its classification
     world.table.put({
       ...world.table.get('RULES#eu-internal', 'VER#2026.0001')!,
       contentSha256: 'e'.repeat(64),
@@ -432,6 +434,7 @@ describe('[FR-154] [CL-11] the dashboard card and the health status', () => {
       await withChip();
       await R.addRabies(R.PET, '2026-03-01', { validUntil: '2027-02-28' });
       const ids = twenty();
+      resetRulesCaches(); // creating the record above read (and cached) the rules for its classification
       const from = world.log.length;
       const t0 = performance.now();
       const res = await R.reminders('GET', '/v1/dashboard');
@@ -472,7 +475,7 @@ describe('[FR-154] [CL-11] the dashboard card and the health status', () => {
       const res = await R.reminders('GET', '/v1/dashboard');
       expect(res.statusCode).toBe(200);
       const slots = new Map(res.body.pets.map((p: any) => [p.petId, p.rabies]));
-      expect(slots.get(failing)).toEqual({ status: 'unknown' });
+      expect(slots.get(failing)).toEqual({ status: 'unknown', missing: ['rules_unavailable'] });
       for (const id of ids.filter((i) => i !== failing)) {
         expect(slots.get(id)).toMatchObject({ status: 'valid', daysLeft: 92 });
       }

@@ -1,7 +1,7 @@
 {
   "caseId": "rab-no-identification",
   "title": "CL-05 no identification: unknown, add the identification",
-  "requirements": ["US-051", "FR-152", "CL-5"],
+  "requirements": ["US-051", "FR-152", "CL-05"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

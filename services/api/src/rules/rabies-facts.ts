@@ -80,7 +80,7 @@ export function buildRabiesFacts(
     birthDate: birthDateFact(meta),
     identification: identificationFact(ident),
     vaccinations: vaccinations
-      .filter((v) => v.isRabies === undefined || v.isRabies === true)
+      .filter((v) => v.isRabies === true)
       .map(vaccinationFact)
       .filter((v): v is VaccinationFact => v !== null),
   };

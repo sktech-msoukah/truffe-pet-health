@@ -30,8 +30,8 @@ function statuses(checks: RabiesEvaluation['checks'], vaccinationId: string | un
 }
 
 describe('rabies reference cases', () => {
-  it('runs 48 cases', () => {
-    expect(cases).toHaveLength(48);
+  it('runs 49 cases', () => {
+    expect(cases).toHaveLength(49);
   });
 
   it.each(cases.map((c) => [c.caseId, c] as const))('[NFR-028] %s', (_id, c) => {

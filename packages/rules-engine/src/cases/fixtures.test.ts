@@ -181,7 +181,7 @@ describe('reference case fixtures [NFR-028] [FR-201]', () => {
 
   it('counts the cases by group', () => {
     const count = (p: string) => cases.filter((c) => c.caseId.startsWith(p)).length;
-    expect(cases.filter((c) => c.kind === 'rabies').length).toBe(48);
+    expect(cases.filter((c) => c.kind === 'rabies').length).toBe(49);
     expect(cases.filter((c) => c.kind === 'travel').length).toBe(20);
     expect(count('ver-')).toBe(5);
     expect(count('stale-')).toBe(5);

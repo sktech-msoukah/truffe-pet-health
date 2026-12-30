@@ -1,7 +1,7 @@
 {
   "caseId": "trv-not-covered-us",
   "title": "RULE-TRV-1 destination outside the rules pack (US) is not covered",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [

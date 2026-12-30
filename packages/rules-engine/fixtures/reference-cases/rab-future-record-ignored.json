@@ -1,7 +1,7 @@
 {
   "caseId": "rab-future-record-ignored",
   "title": "FR-152 a vaccination dated after the evaluated date is ignored",
-  "requirements": ["NFR-28", "FR-152"],
+  "requirements": ["NFR-028", "FR-152"],
   "kind": "rabies",
   "facts": {
     "species": "dog",

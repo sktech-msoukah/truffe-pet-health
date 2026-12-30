@@ -26,6 +26,8 @@ export const RULES_LIMITS = {
   noteMax: 500,
   reasonMax: 500,
   zoneMax: 64,
+  /** Entries of `countryZones` (like `coverage`: at most 300 countries). */
+  countryZonesMax: 300,
   verificationRulesMax: 12,
   /** Content stored as gzip: 413 `PAYLOAD_TOO_LARGE` above (data-model 2.2). */
   contentMaxCompressedBytes: 300 * 1024,

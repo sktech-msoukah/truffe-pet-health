@@ -1,6 +1,7 @@
 // Zone-aware time helpers of the travel kinds (Luxon). Elapsed hours are real hours: the DST change of the
 // destination zone never shifts a window [NFR-023].
 import { DateTime } from 'luxon';
+import { parseInstant } from '../dates.ts';
 
 const HOUR_MS = 3_600_000;
 
@@ -15,9 +16,7 @@ export function toInstant(ms: number): string {
 }
 
 export function instantMs(iso: string): number {
-  const dt = DateTime.fromISO(iso, { setZone: true });
-  if (!dt.isValid) throw new Error(`invalid instant ${iso}`);
-  return dt.toMillis();
+  return parseInstant(iso).toMillis();
 }
 
 export function hoursBetween(fromMs: number, toMs: number): number {

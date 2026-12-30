@@ -1,7 +1,7 @@
 {
   "caseId": "trv-spain-ready-no-ech",
   "title": "RULE-TRV-1 dog FR to ES with valid rabies and passport: pass, no echinococcus treatment",
-  "requirements": ["NFR-28", "FR-169"],
+  "requirements": ["NFR-028", "FR-169"],
   "kind": "travel",
   "facts": {
     "pets": [
