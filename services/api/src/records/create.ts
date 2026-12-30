@@ -206,6 +206,7 @@ export async function createRecord(
     today: ctx.today,
     knownLinked: outcome.linked,
     course: outcome.course,
+    pet,
   });
   return { record, replay: outcome.replay };
 }

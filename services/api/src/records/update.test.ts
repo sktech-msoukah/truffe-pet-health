@@ -1,6 +1,6 @@
 // Tests of the record edit (AP-13 refined; CL-02, CL-11, CL-14, CL-15) [FR-062] [FR-078] [FR-082] [FR-213]
 // [NFR-019] [NFR-034].
-import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { RecordPatchSchema, type RecordPatch } from '@truffe-pet-health/shared/api/records';
 import { vaccinationStatus } from '@truffe-pet-health/shared/records/vaccination-status';
 import { mockClient } from 'aws-sdk-client-mock';
@@ -169,6 +169,13 @@ describe('fields and search text (CL-14)', () => {
     expect(removes()).toEqual(expect.arrayContaining(['time', 'zone']));
     expect(sets()).not.toHaveProperty('time');
     expect(view).not.toHaveProperty('time');
+  });
+
+  it('[FR-063] [NFR-004] an update does not 5xx when only the classification inputs fail', async () => {
+    install(makeRecord({ attributes: { valences: ['other'], isRabies: false } }));
+    ddb.on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'IDENT' } }).rejects(new TypeError('down'));
+    const view = await run(patch({ category: 'vaccination', valences: ['rabies'] }));
+    expect(view.rabiesClassification?.value).toBe('unknown');
   });
 
   it('[FR-062] changing the valences rewrites isRabies and drops otherLabel without "other"', async () => {

@@ -29,10 +29,10 @@ import {
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
 
-/** The stored content of a version cannot be trusted (checksum, gzip, JSON, schema or engine major). Fail safe. */
 /** Largest inflated content the repository and the catalogue loader accept (the stored gzip is capped at 300 KB). */
 export const MAX_INFLATED_BYTES = 8 * 1024 * 1024;
 
+/** The stored content of a version cannot be trusted (checksum, gzip, JSON, schema or engine major). Fail safe. */
 export class RulesContentInvalid extends Error {
   readonly versionId: string;
   readonly reason: string;

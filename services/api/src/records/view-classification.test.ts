@@ -1,8 +1,10 @@
 // The rabies classification of a record view, read through the engine chain (009 CL-07, review CR-01) [FR-063] [FR-152]
 // [FR-153]: the record view and the rabies panel of the same pet always agree.
-import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../platform/logger.ts';
+import type { PetMetaItem } from '../platform/ownership.ts';
 import { resetRulesCaches } from '../rules/catalog.ts';
 import { computeRabiesStatus } from '../rules/rabies-status.ts';
 import {
@@ -120,5 +122,49 @@ describe('record view classification over the engine chain (CR-01)', () => {
     );
     expect(other).not.toHaveProperty('rabiesClassification');
     expect(db.catalogReads).toBe(0);
+  });
+});
+
+describe('record view classification fails safe (R2-01)', () => {
+  const metaReads = () =>
+    ddb.commandCalls(GetCommand).filter((c) => c.args[0].input.Key?.SK === 'META');
+
+  it('[FR-063] [NFR-004] an identification read that throws gives a 200 view, classification unknown, and the log', async () => {
+    seed();
+    const b = vaccination('B', '2026-06-01');
+    ddb
+      .on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'IDENT' } })
+      .rejects(new TypeError('ident down'));
+    const error = vi.spyOn(logger, 'error');
+    const view = await viewOf(b);
+    expect(view.rabiesClassification?.value).toBe('unknown');
+    expect(error).toHaveBeenCalledWith('RabiesEvaluationFailed', {
+      scope: 'record_classification',
+      error: 'TypeError',
+    });
+    error.mockRestore();
+  });
+
+  it('[FR-063] a failing LSI2 history read also gives unknown, not a throw', async () => {
+    seed();
+    const b = vaccination('B', '2026-06-01');
+    db.failQueryFor.add(PET);
+    const error = vi.spyOn(logger, 'error');
+    expect((await viewOf(b)).rabiesClassification?.value).toBe('unknown');
+    expect(error).toHaveBeenCalledWith('RabiesEvaluationFailed', {
+      scope: 'record_classification',
+      error: 'Error',
+    });
+    error.mockRestore();
+  });
+
+  it('[FR-063] the pet record passed in is not read again; without one META is read once', async () => {
+    seed();
+    const b = vaccination('B', '2026-06-01');
+    const pet = db.pets.get(PET) as unknown as PetMetaItem;
+    await loadRecordView(b, { today: TODAY, knownLinked: [], pet });
+    expect(metaReads()).toHaveLength(0);
+    await viewOf(b);
+    expect(metaReads()).toHaveLength(1);
   });
 });

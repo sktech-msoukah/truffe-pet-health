@@ -53,6 +53,21 @@ beforeEach(() => {
   db = setupDb(ddb);
 });
 
+describe('classification inputs fail safe (R2-01)', () => {
+  it('[FR-063] [NFR-004] a rabies creation does not 5xx when only the identification read fails', async () => {
+    ddb.on(GetCommand, { Key: { PK: `PET#${PET}`, SK: 'IDENT' } }).rejects(new TypeError('down'));
+    const { record, replay } = await create({ ...VACCINATION, valences: ['rabies'] });
+    expect(replay).toBe(false);
+    expect(record.rabiesClassification?.value).toBe('unknown');
+  });
+
+  it('[FR-063] the pet loaded by the creation is not read again by the view', async () => {
+    await create({ ...VACCINATION, valences: ['rabies'] });
+    const metaGets = ddb.commandCalls(GetCommand).filter((c) => c.args[0].input.Key?.SK === 'META');
+    expect(metaGets).toHaveLength(1);
+  });
+});
+
 describe('vaccination (US-024)', () => {
   it('[FR-062] puts the record with its table and LSI keys, the derived isRabies and the search text', async () => {
     const { record, replay } = await create({ ...VACCINATION, valences: ['rabies', 'distemper'] });

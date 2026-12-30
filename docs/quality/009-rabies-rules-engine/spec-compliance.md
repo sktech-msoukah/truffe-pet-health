@@ -202,3 +202,72 @@ Format: `[SEV] [REQ] what is wrong → expected → file:line → owner`.
 - aws-iam-security-engineer: none (prod `apply-iam.sh` is an owner action, I-2)
 - test-writer: SC-m1, SC-m3, SC-m5, SC-m6, SC-m7
 - se-architect (spec text): SC-m4
+
+---
+
+## Iteration 2 (commit `4094ed9`, diff `220eb56..4094ed9`)
+
+Reviewer: spec-compliance-reviewer · Date: 2026-12-30. Read-only: no application code changed, no commit.
+
+### Verdict
+
+**APPROVED.** 0 blockers, 0 majors, 1 new minor (SC-m8, spec text only). Both majors and all 7 minors of iteration 1 are closed. The code-review fixes CR-01, CR-03, CR-05 and CR-11 agree with the spec.
+
+### Checks
+
+| Check | Source | Result |
+|---|---|---|
+| lint, typecheck, format | orchestrator full run on `4094ed9` | **pass** |
+| tests: full | orchestrator on `4094ed9`: shared 1010, rules-engine 163, api 4124 (+1 timing flake that passes alone), web 1230, contract 825 | **pass** |
+| tests: rules-engine | reviewer: `packages/rules-engine` `npx vitest run` | **pass**: 15 files, 163 tests (69 reference cases) |
+| tests: API (009 scope + CR-01) | reviewer: `services/api` `src/rules`, `records/routes/rabies-status`, `records/view`, `records/view-classification`, `records/health-status`, `reminders/dashboard`, both depth suites | **pass**: 25 files, 364 tests |
+| tests: web (fixed areas) | reviewer: `apps/web` `admin/RulesRunResults`, `api/pets`, `admin/VerifyDialog`, `src/rules` | **pass**: 8 files, 50 tests |
+| synth | not re-run by the reviewer; there is no infra change in the diff | n/a (iteration 1 clean) |
+
+### Iteration 1 findings
+
+| Finding | Fix in `4094ed9` | Status |
+|---|---|---|
+| SC-M1 engine compatibility message | `RulesRunResults.tsx`: a run error with `reason = engine_incompatible` shows `errors:reason.engineIncompatible` ("This rules version needs a software update."), not the generic retry text. `api-rules.ts` `useRunRules` refreshes the overview (engine version) on that error. New component test in `RulesRunResults.test.tsx`; new e2e step in `backoffice-rules.spec.ts` ("SC-M1 … without "try again"", with publish still disabled); screenshots `admin-run-engine-incompatible-en-{320,1280}.png` | **closed** |
+| SC-M2 T039 visual pass | T039 `[X]`. `tests/e2e/rules-visual.a11y.spec.ts` checks every screen in the task at 320, 768, 1,024 and 1,280 px: no horizontal scroll, 0 axe violations, targets ≥ 44 px, reduced motion, CLS ≤ 0.1. `visual/README.md` lists 10 rows. 21 px link targets were fixed with `.rules-target`, and `rules.css` is now loaded on the lazy public and admin chunks. 36 EN screenshots at 320 and 1,280 px are committed. FR, 768 and 1,024 px were checked by the same assertions without committed shots. Firefox and WebKit stay covered by the 4-project Playwright run | **closed** (the committed subset is a documented choice) |
+| SC-m1 booster scenarios on dev | `us-051.acceptance.test.ts:258-298`: "Booster on time keeps validity" and "Late booster restarts the wait", including the transition day (expired on 03-01 and 03-04, `not_yet_valid` with `validFrom` 26/03 on 03-05 and 03-25). The 2027 dates are shifted one year back because the 005 API refuses future dates (`date_in_future`) | **closed** (see SC-m8 for the spec note) |
+| SC-m2 identification invalidation | `api/pets.ts`: `usePutIdentification` and `useDeleteIdentification` invalidate `rabiesKeys.forPet(petId)` and `dashboardKeys.all` (hook tests in `pets.test.ts`) | **closed** |
+| SC-m3 requirement tags | `cases/schema.ts:356` now allows only `^((FR\|US\|NFR)-\d{3}\|CL-\d{2}\|OQ-\d{1,2})$`. 0 non-canonical tags remain in the 69 fixtures. `reference-cases.generated.ts` was regenerated | **closed** |
+| SC-m4 spec text | `spec.md:268` (US-055 dev note: `scheduled` / `upcoming`, 2095 depth clock), `spec.md:430` (6 actions), `checklists/requirements.md` CHK-FR-169 and CHK-FR-204 | **closed** |
+| SC-m5 leap literal | `rab-leap-birth-2024-0229-age-84.json` (birth 2024-02-29, chip 2024-03-05, vaccination 2024-05-23 → RAB-2 pass, ageDays 84). 69 cases | **closed** |
+| SC-m6 publish 429 | `publish.test.ts` "[NFR-011] [SC-m6] over 60 writes per hour … 429 RATE_LIMITED with Retry-After, nothing published" | **closed** |
+| SC-m7 archived and deleting pet | `rabies-status.test.ts` "[SC-m7] … archived pet … still answered", "[SC-m7] [CL-10] a pet being deleted is 404" | **closed** |
+
+### Code-review fixes checked against the spec
+
+- **CR-01** (record classification through the engine, FR-063, FR-153, CL-07): `classifyRabies(history, record, context?)` keeps the 005 signature (the context argument is optional) and `provisional: false`. It is now a thin adapter over `classifyRabiesChain`, which is what CL-07 asks for. A vaccination that fails RAB-1 or RAB-2 is `unknown` and is ignored as a predecessor (CL-05 "does not count"). A `primary_dose_1` predecessor and the waiting period are taken into account. The owner's value still wins (`source: 'user'`). `records/view.ts` loads the engine inputs (`loadRecordClassificationInputs`: META, IDENT, rabies history, rules in force today). When the rules cannot be used, it answers `unknown`, never a guess (CL-08, CL-11). This matches the spec. Consequence for QA: in prod, until the first publication (OQ-14), a rabies record without an owner value shows the computed classification "unknown". The 005 us-025 re-run on dev (T048) passes because dev has `2026.1` published. T049 should note this (I-6).
+- **CR-05** (CL-11): `unknownSlot()` is now `{ status: 'unknown', missing: ['rules_unavailable'] }`, as CL-11 states for an isolated evaluation failure. It still parses as the 005 payload, because every new field is optional. Dashboard and health-status tests were updated.
+- **CR-03** (data-model F-20, contract): `assertCanonicalVersionId` on run and publish gives 404 for a non-canonical id such as `2027.02`. 409 `draft_not_found` stays for a canonical id with no open draft. This is exactly the contract text from T040 ("404 only comes from the staff guard or a non-canonical id"). Covered by `publish.test.ts` "[FR-202] [CR-03]" and `run.test.ts`.
+- **CR-11** (CL-23): `RulesStalenessChecked` is logged once after the writes, with `packId`, `versionId`, `stale`, `recipients`, `written` (and `failed`). With no recipient it is logged after `RulesStaleNoRecipient`, with `written: 0`. These are the CL-23 fields (`version`, `staleCount`, `recipients`, `written`, under the code's names) and contain no personal data (CL-30). The group is referenced by name (`'rules-editor'`), not by its index. A partial failure still throws so the scheduler retries, which is safe because the writes are idempotent (deterministic ids).
+- Other changes in the diff: the transaction helper consolidation (`transact.ts`, `write.ts`, `verify.ts`), the security-review L-1/L-2 hardening (`version.ts` and `limits.ts`: source sanitising and `countryZones` keys and size), and the date and time helpers (`dates.ts`, `travel/time.ts`). These change no specified behaviour, and the contract test stays green (825).
+
+### New finding
+
+- **SC-m8** `[SEV: minor] [US-051] [CL-32] [spec text]` The dev acceptance runs the two booster scenarios one year earlier than the Gherkin: boosters on 2026-02-20 and 2026-03-05, "valid from 26/03/2026", on a pet born 2024-06-01 with a chip on 2025-01-10 and a primary on 2025-03-01. The 005 API refuses future vaccination dates (`date_in_future`). The test says so (`us-051.acceptance.test.ts:49,258`), but the US-051 dev note still says "the literal dates of the Gherkin are asserted on dev". The literal 2027 values are proven in CI (`rab-booster-on-time`, `rab-late-booster-*`, depth). → Add one sentence to the US-051 dev note recording the one-year shift and why. → `specs/009-rabies-rules-engine/spec.md:209` → owner: **se-architect** (spec text)
+
+### Informational
+
+- I-6: the CR-01 consequence above, for T049 and the 011 launch check. Before the first prod publication, a computed rabies classification in the record view is "unknown". This is consistent with OQ-14 and CL-08.
+- I-7: the "Classification set by you" dev test patches the record to `primary_single`, not "primary, dose 1 of 2" on 2026-02-20 as in the Gherkin. The literal is proven by `rab-dose1-without-dose2`, and the assertion (source `user`) is the one the scenario needs. No action.
+- I-1 to I-5 of iteration 1 are unchanged. Prod `apply-iam.sh --envs prod` is still an owner action.
+
+### Coverage (iteration 2)
+
+- Requirements: **35/37 IMPLEMENTED+TESTED.** FR-201, US-068, NFR-022 and NFR-024 are now IMPLEMENTED+TESTED. NFR-001 (T048) and NFR-032 (T050) remain pending by plan and are not counted as defects. There are no PARTIAL, MISSING, IMPLEMENTED-UNTESTED or DEVIATES items.
+- Reference cases: 69, all passing, every Gherkin and edge-case value included.
+- Success criteria: 6/8 met offline (001, 003, 004, 005, 007, 008). SC-009-002 and the deployed part of SC-009-006 are pending (T048).
+
+### FINDINGS_BY_OWNER (iteration 2)
+
+- backend-developer: none
+- frontend-developer: none
+- nextjs-ui-designer: none
+- aws-infrastructure-engineer: none
+- aws-iam-security-engineer: none
+- test-writer: none
+- se-architect (spec text): SC-m8 (minor, may be deferred)

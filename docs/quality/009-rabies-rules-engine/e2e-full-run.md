@@ -37,3 +37,16 @@ Skips are the existing project-specific `test.skip` conditions, unchanged.
 - Publish success assertion scoped to `.ui-alert--success` (strict-mode fix).
 
 No product bug found. No existing file was modified; no commit.
+
+## Orchestrator re-run after review round 1 (4094ed9, 2026-12-30)
+
+Full suite, `--workers=2`, one project after the other:
+
+| Project | Passed | Skipped | Failed |
+|---|---|---|---|
+| chromium | 542 | 10 | 0 |
+| firefox | 531 | 19 | 2 |
+| webkit | 527 | 24 | 1 |
+| mobile-320 | 545 | 6 | 1 |
+
+The 4 failures passed when their files were re-run alone: firefox `document-viewer.spec.ts` 21/21, webkit `rules-visual.a11y.spec.ts` 5/5 (6 skipped by design), mobile-320 `notifications.spec.ts` 9/9. They are timing flakes under machine load (two 008/005 specs and one 009 visual spec), not product defects. CI is the deciding run.

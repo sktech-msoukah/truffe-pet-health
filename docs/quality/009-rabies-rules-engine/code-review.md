@@ -112,3 +112,70 @@ The orchestrator's full run on 220eb56 is the reference for lint, typecheck and 
 | technical-writer | none (I-2 wording in the orchestrator notes; I-3 and I-4 sentences in spec/data model if the owner agrees) |
 
 Merge rule: fix CR-01 and CR-02 before T047. The low findings may be fixed in the same pass or carried in the PR body with an explicit note. CR-10 must be fixed before 010 uses the travel kinds with API data.
+
+---
+
+# Round 2 (2026-12-30)
+
+Scope: `git diff 220eb56..4094ed9` (1 commit, "review round 1", 166 files, +2,422 / -434), checked against CR-01 to CR-12 above and the security review's L-1, L-2, I-1 and I-5, plus the new code those fixes added. The rules are the same as round 1: read-only, no AWS call, no commit, nothing left running.
+
+## Verdict
+
+**APPROVED.** All 12 findings and the four security items are fixed, each with a test. The new code has one new low finding (R2-01) and two info notes. None of them blocks T047; R2-01 can be fixed in the same pass or carried in the PR body.
+
+## Gates re-run by the reviewer (foreground, on 4094ed9)
+
+| Gate | Command | Result |
+|---|---|---|
+| Engine | `packages/rules-engine`: `npx vitest run` | 15 files, 163 tests passed |
+| API | `services/api`: `npx vitest run src/rules src/records/view.test.ts src/records/view-classification.test.ts src/records/health-status.test.ts src/records/routes/rabies-status.test.ts src/platform/http.test.ts src/platform/middleware/index.test.ts src/reminders/dashboard.test.ts` | 25 files, 348 tests passed |
+| Web | `npm test -w @truffe-pet-health/web -- src/admin/VerifyDialog.test.tsx src/admin/RulesRunResults.test.tsx src/api/pets.test.ts src/rules/format.test.ts src/features/imports/hooks.test.ts --testTimeout=40000 --maxWorkers=2` | 5 files, 38 tests passed |
+
+The orchestrator's full run on 4094ed9 is the reference for lint, typecheck, format and the whole suites. Its single timing flake (`records/scenarios/doses-dst.test.ts` under load, 8/8 when run alone) is not in code this slice changed.
+
+## Fix verification
+
+| Id | Status | Evidence |
+|---|---|---|
+| CR-01 | Fixed | `records-classification.ts` is now a thin adapter: earlier vaccinations are filtered by `checkEligibility(...).counts`, then `classifyRabiesChain` runs over them plus the record, with the owner's values of earlier records, `validFrom` and `waitingDays`. A record that does not count itself gives `unknown`. `records/view.ts` gets the inputs from `loadRecordClassificationInputs` (META, IDENT, the LSI2 rabies history, and the rules in force today). When the rules are unavailable, `context: null` gives `{ value: 'unknown', source: 'computed' }`. `view-classification.test.ts` covers the round-1 example (a vaccination before the chip does not make the next one a booster), a `primary_dose_1` predecessor, and rules unavailable. See R2-01 |
+| CR-02 | Fixed | `api/pets.ts` `invalidateRabies` (`rabiesKeys.forPet(petId)` + `dashboardKeys.all`) runs on identification PUT and DELETE. `invalidateAfterConfirm` adds `rabiesKeys.all`. Tested in `pets.test.ts` and `hooks.test.ts` |
+| CR-03 | Fixed | `common.ts` `assertCanonicalVersionId` (`String(Number(n)) !== n` → 404) is called first in `run.ts` and `publish.ts`. Tested with `2027.02` in `run.test.ts` and `publish.test.ts` |
+| CR-04 | Fixed | `transact.ts` is the single sender (`trySendTransaction` returns `{ ok } \| { ok: false, reasons, error }`; `sendTransaction` rethrows). There is one attempt constant (`TRANSACTION_ATTEMPTS`), one jittered backoff, and every 503 carries `retryAfter: 2`; `IdempotentParameterMismatchException` → 503. `write.ts` and `verify.ts` lost their local senders, `setVerifySleep` and the second `requestToken`. `plain()` turns every `Uint8Array`/`Buffer` into base64 before `JSON.stringify`, so the token hashes binaries as base64. `transact.test.ts` (114 lines) covers the token stability per build, a new token on rebuild, Buffer/Uint8Array equivalence, retries and the 503 shape. F-07 still holds. Residual: Info R2-I-2 |
+| CR-05 | Fixed | `unknownSlot()` is `{ status: 'unknown', missing: ['rules_unavailable'] }`; the dashboard and health-status tests are updated |
+| CR-06 | Fixed | `buildRabiesFacts` keeps `isRabies === true` only; tested |
+| CR-07 | Fixed | `VerifyDialog.tsx` renews the key in an effect on `[selected, source, note]`, so a plain resend keeps the key and any change gets a new one. Tested |
+| CR-08 / security I-1 | Fixed | The route chain sets `context.publicRoute` (`platform-route-kind` middleware). `decorateResponse` passes it to `withStandardHeaders`, which keeps `public, max-age=N` only when `publicRoute === true` and N ≤ 3600 (`PUBLIC_CACHE_MAX_SECONDS`), and uses `no-store` otherwise. The success path and `onError` both use the flag. `middleware/index.test.ts`: an authenticated route that sets `public, max-age=300` answers `no-store`; a public route over 3600 s answers `no-store` |
+| CR-09 / security I-5 | Fixed | `MAX_INFLATED_BYTES` (8 MB) is shared from `catalog.ts`; `loadContent` uses `maxOutputLength`, so an oversized gzip → `unreadable_content`. Tested |
+| CR-10 | Fixed | `dates.ts` `parseInstant` requires `Z` or an offset (`RangeError` otherwise) and is used by `elapsedHours`, `localDateOfInstant` and `travel/time.ts` `instantMs`. Tests in `dates.test.ts` and `time.test.ts`. All stored instants (`toISOString`) and the fixtures carry an offset |
+| CR-11 | Fixed | `DEFAULT_GROUP = 'rules-editor' satisfies (typeof STAFF_GROUPS)[number]`. `RulesStalenessChecked` is logged once after the loop with `stale`, `recipients`, `written` and `failed` (and on the no-recipient path with `written: 0`). Tested |
+| CR-12 | Fixed | `format.ts` formats `YYYY-MM` with `Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric', timeZone: 'UTC' })` and a no-break space; tested FR/EN |
+| Security L-1 | Fixed | `SourceSchema` (`sanitiseFeedbackText`, trims, then counts 3-200 code points) is used by `LastVerifiedSchema.source` and `VerificationRequest.source`. Tests: bidi override, NUL, emoji length |
+| Security L-2 | Fixed | `countryZones` refines keys with `isCountryOrTerritory` (`unknown_country` on the key path) and caps entries at `countryZonesMax` 300. Tested. The seed and the dev `2026.1` only use valid codes, so `loadContent` of the published version is unaffected |
+| `tests` follow-up (RulesInvariantBroken, RulesCatalogTooLarge) | Fixed | `publish.test.ts` (+55) and `create-draft.test.ts` cover both 503 paths and their log lines |
+
+## New code checked
+
+- **Visual pass.** `.rules-target` (`inline-flex`, `min-height: var(--target-min)` = 44 px) is on the stand-alone links of the panel actions, DISC-4, the public page, the overview, the version view and the editor. `rules.css` is now imported by every screen that uses the class (`RulesDraftEditor`, `RulesOverview`, `RulesVersionView`, `PublicRulesPage`; the panel already had it). `RulesLink` passes `className` through. The new `rules-visual.a11y.spec.ts` covers the targets and the axe pass [NFR-022] [NFR-024].
+- **`RulesRunResults` and `engine_incompatible`.** A 409 `engine_incompatible` shows `errors:reason.engineIncompatible` ("needs a software update", FR/EN present), and the other errors keep `admin.run.error`. `useRunRules` refreshes the overview on that reason, so the engine version shown is current. Tested.
+- **Spec, tasks and acceptance edits.** The US-068 dev note now matches BUG-T038-1, and "7 → 6 staff actions" matches CL-26. `us-051.acceptance.test.ts` adds the booster-chain scenarios with past dates; `rabies-status.test.ts` adds archived pets (200) and a pet being deleted (404, no detail).
+
+## Findings (round 2)
+
+| Id | Severity | File:line | Owner | Finding | Fix |
+|---|---|---|---|---|---|
+| R2-01 | Low | `services/api/src/rules/rabies-status.ts` `loadRecordClassificationInputs`; `services/api/src/records/view.ts:184-190` | backend-developer | Only the rules part of the classification inputs fails safe. A failure of `loadOwnedPet` (META) or `loadRabiesFacts` (IDENT GetItem, LSI2 query) propagates and fails the whole record view. Before round 2 only the LSI2 query could fail here; META and IDENT are new failure points. This matters most on the create and update responses, where the write is already done when the view is built: the client gets a 5xx after a successful write and must replay. The route handlers also already ran `loadOwnedPet(auth.sub, path.petId)` (`records/handler.ts:126`, `:168`), so the META read is a second SC `GetItem` on every rabies record view without an owner value (2 extra reads with IDENT) [FR-063] (CL-07, CL-11) | Wrap the facts read in the same try/catch and return `context: null` (→ `unknown`, logged `RabiesEvaluationFailed { scope: 'record_classification' }`). Let the caller pass the `META` it already holds (`options.pet`, as `computeRabiesStatus` does) so only IDENT is read. Add a test where IDENT throws: the record view answers 200 with `rabiesClassification.value = 'unknown'` |
+
+## Info (round 2, no action required)
+
+- **R2-I-1.** The record classification uses the rules version in force **today** (its `minAgeDays`, `waitingDays`), not the version in force on the record's date, while the panel uses the version for the status date. Both are 84 and 21 in every version so far. If a later version changes them, the record view and a historical status could differ; note it for 010/011.
+- **R2-I-2 (CR-04 residual).** `buildAuditItem` input errors (`AuditWriteError`) still map to 503 in `write.ts` (`auditOf`) and to 500 in `verify.ts`, `run.ts` and `publish.ts`. They are programmer errors (unknown action, empty correlation id), unreachable with valid routes. Align them when one of those files is next touched.
+- **R2-I-3.** `records/view.ts` now imports `rules/rabies-status.ts` (catalogue, engine). `documents/view.ts` imports `records/view.ts` for title helpers only, so the `api-documents` bundle may now carry the engine module and its load-time marker. This is a size question only. T051 can compare the asset sizes after the next synth.
+
+## Routing summary (round 2)
+
+| Owner | Findings |
+|---|---|
+| backend-developer | R2-01 (low) |
+| frontend-developer, aws-infrastructure-engineer, test-writer, technical-writer | none |
+
+Merge rule: no blocker for T047. Fix R2-01 in this pass or list it in the PR body as a carried low finding.

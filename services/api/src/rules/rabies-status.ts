@@ -121,10 +121,20 @@ export async function loadRecordClassificationInputs(
   sub: string,
   petId: string,
   today: string,
-  options: RabiesOptions = {},
+  options: StatusOptions = {},
 ): Promise<RecordClassificationInputs> {
-  const pet = await loadOwnedPet(sub, petId);
-  const facts = await loadRabiesFacts(petId, pet);
+  let facts: RabiesFacts;
+  try {
+    const pet = options.pet ?? (await loadOwnedPet(sub, petId));
+    facts = await loadRabiesFacts(petId, pet);
+  } catch (err) {
+    // Fail safe (R2-01): a facts read that fails must not turn a record read or write into a 5xx.
+    logger.error('RabiesEvaluationFailed', {
+      scope: 'record_classification',
+      error: errorName(err),
+    });
+    return { history: [], context: null };
+  }
   let version: EngineVersion | null = null;
   try {
     const catalog = await readCatalog();

@@ -22,6 +22,7 @@ import { getContactItem } from '../contacts/repository.ts';
 import { batchGetDocuments, queryRecordLinks } from '../documents/repository.ts';
 import type { PlainItem } from '../platform/ddb-errors.ts';
 import { describeLinkedReminders, type LinkedReminderRow } from './linked-series.ts';
+import type { PetMetaItem } from '../platform/ownership.ts';
 import { loadRecordClassificationInputs } from '../rules/rabies-status.ts';
 
 /** Attributes of the item that never reach the client (keys, owner, derived search text, 007 internals). */
@@ -177,6 +178,8 @@ export async function loadRecordView(
     today: string;
     knownLinked?: readonly LinkedReminderRow[] | undefined;
     course?: CourseStatus | undefined;
+    /** An owner-checked `META` the caller already holds (saves the second read of the classification inputs). */
+    pet?: PetMetaItem | undefined;
   },
 ): Promise<RecordView> {
   const petId = String(item.petId);
@@ -186,7 +189,12 @@ export async function loadRecordView(
     item.isRabies === true &&
     str(item.rabiesClassification) === undefined;
   const rabiesInputs = needsHistory
-    ? await loadRecordClassificationInputs(String(item.ownerId), petId, options.today)
+    ? await loadRecordClassificationInputs(
+        String(item.ownerId),
+        petId,
+        options.today,
+        options.pet === undefined ? {} : { pet: options.pet },
+      )
     : undefined;
   const [documents, vetContact] = await Promise.all([
     loadRecordDocuments(item),

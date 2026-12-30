@@ -149,3 +149,46 @@ Result: **cannot cache an authenticated response as built.** PASS.
 1. **Prod (open since T008):** `bash iam/apply-iam.sh --profile <admin-profile> --envs prod` before the first 009 prod deploy (`ListUsersInGroup` in the prod boundary). List it in the T047 PR body.
 2. Optional, once the SSO session is renewed (`aws sso login --profile AdministratorAccess-704031302855`): the read-only Access Analyzer and v7 read-back commands in [iam-reconciliation.md](iam-reconciliation.md) section 6.
 3. Carried from 008: `archiver` moderate advisories (major bump) for the deps health workflow.
+
+## Round 2 (re-check on 4094ed9)
+
+Date: 2026-12-30 · Scope: `git diff 220eb56..4094ed9` (review round 1 fixes). Read-only and offline (SSO token still expired). No commit, nothing left running.
+
+Tests run (foreground): `services/api` `vitest run src/rules src/platform/http.test.ts src/platform/middleware/index.test.ts src/records/view.test.ts src/records/view-classification.test.ts src/records/routes`: **23 files, 304 tests passed**. `packages/shared` `vitest run src/rules src/api`: **21 files, 423 tests passed**.
+
+**Round 2 verdict: APPROVED.** L-1, L-2, I-1 and I-5 are fixed. The new record-view reads and the `transact.ts` consolidation add no IAM need and no log leak. One new cosmetic info (I-8).
+
+| Item | Fix | Evidence | Result |
+|---|---|---|---|
+| L-1 `source` | New `SourceSchema` = `sanitiseFeedbackText` then 3-200 **code points** (`too_small` / `too_big`), used by `LastVerifiedSchema.source` and `VerificationRequest.source` | `packages/shared/src/rules/version.ts` (`SourceSchema`), `packages/shared/src/api/rules.ts:361`; tests `version.test.ts:131` (NUL, U+202E, U+200B, U+2067 removed, code-point count) and `api/rules.test.ts:298` | **Fixed** |
+| L-2 `countryZones` | `superRefine`: more than `countryZonesMax = 300` entries gives `too_big`; each key must pass `isCountryOrTerritory` (`unknown_country` at the key path) | `version.ts` `countryZones`, `rules/limits.ts` `countryZonesMax`; test `version.test.ts:118` | **Fixed** |
+| I-1 public cache | `withStandardHeaders(..., { publicRoute })` keeps a handler `cache-control` only when `publicRoute === true` **and** it matches `^public, max-age=(\d{1,4})$` with N ≤ `PUBLIC_CACHE_MAX_SECONDS` 3600. `routeChain` sets `request.context.publicRoute = options.public === true` in its first middleware, and the correlation-id `after` / `onError` pass it on (same per-invocation context; the correlation-id middleware is in the same chain). A route that fails before the flag is set, or any non-public route, gets `no-store` | `platform/http.ts:74-101`, `platform/middleware/index.ts:173-188`, `correlation-id.ts:80-117`; tests `http.test.ts:89-115`, `middleware/index.test.ts:256` | **Fixed** |
+| I-5 gunzip bound | `gunzipSync(..., { maxOutputLength: MAX_INFLATED_BYTES })` with 8 MB, in both the catalogue loader and `repository.ts`; an oversize or corrupt gzip is `unreadable_content` (fail safe, 503) | `rules/catalog.ts:33,270`, `rules/repository.ts:168`; test in `catalog.test.ts` | **Fixed** |
+
+Compatibility: the stricter `source` rule cannot reject content stored before the fix (code points ≤ UTF-16 units, and the sanitiser only removes characters). The stricter `countryZones` keys would make a stored content with a non-country key unreadable (503, fail safe, no guess). The seed and the dev versions use country codes only, and nothing is published in prod.
+
+### New record-view reads (`records/view.ts` → `rules/rabies-status.ts`)
+
+`loadRecordView` now calls `loadRecordClassificationInputs(item.ownerId, petId, today)` for a rabies vaccination with no owner classification. That does `loadOwnedPet` (`GetItem PET#<id>/META`, SC), `loadRabiesFacts` (`GetItem` IDENT, `Query` on `index/LSI2`), `readCatalog` (`GetItem RULES#eu-internal/CATALOG`) and `loadContent` (`GetItem RULES#…/VER#…`). The sub is the stored `ownerId` of the record being viewed, so it reads only that owner's pet.
+
+Functions that can reach `loadRecordView`:
+
+| Function | Path | Main-table grant (synth / code) | Covers the new reads? |
+|---|---|---|---|
+| `api-records` | `records/handler.ts`, `create.ts`, `update.ts`, `courses.ts`, `appointments.ts` | `RECORDS_TABLE_ACTIONS` (Get, BatchGet, Query, …) on the table + `LSI1`, `LSI2`, `GSI1`, **no `LeadingKeys`** (`api-stack.ts:1076-1087`). T037 simulation: `GetItem RULES#eu-internal` Allowed, `Query LSI2` Allowed, `BatchGetItem PET#` Allowed | Yes |
+| `api-imports` (confirm: `imports/confirm/records.ts` and `merge.ts` call `createRecord`, `createCourse`, `planAppointment`, `updateRecord`) | `POST /v1/imports/{importId}/confirm` | `API_IMPORTS_TABLE_ACTIONS` (Get, BatchGet, Query, …) on the table + `GSI1`, `LSI1`, `LSI2`, **no conditions** (`constructs/imports.ts:91-103,287-290`) | Yes. `RULES_PACK_ID` is not in its env; `readCatalog` defaults to the shared constant `eu-internal`, the same value |
+| `api-documents` | `documents/view.ts` imports only `TITLED_ATTRIBUTES` and `recordTitleText` | Never calls `loadRecordView` | Not reached |
+
+No IAM change is needed and no `iam/*.json` change. The boundary already covers the main table and its indexes for these roles (T037). Logs: the only new line is `RabiesEvaluationFailed { scope: 'record_classification', error: <errorName> }`, with no ids beyond the scope, and no content or owner data. A rules outage gives `rabiesClassification.value = 'unknown'`, so nothing is guessed (CL-11).
+
+### `transact.ts` consolidation
+
+`write.ts` and `verify.ts` now send through the single `trySendTransaction` / `sendTransaction`. The `TransactItems` are unchanged and still include `auditPut(audit)` with `attribute_not_exists(PK)` in the same transaction, so the audit stays same-transaction and append-only. The token is SHA-256 of the items, with binary values turned into base64 by walking the value first (`plain()`); it uses no secret and holds no data. Retryable cancellations are retried, then 503; `IdempotentParameterMismatchException` is 503; condition failures go back to the caller with their reasons. There are no log lines in `transact.ts`. The DynamoDB actions are the same Put, Update and Delete entries, so there is no IAM delta.
+
+Other diff items checked: `assertCanonicalVersionId` (`2027.02` is 404, never a lookup of `2027.2`) in run and publish; the staleness job now logs `RulesStalenessChecked` after the writes, with counts only (`recipients`, `written`, `failed`); the default group is now named `'rules-editor'` instead of an array index (same value); `unknownSlot` adds `missing: ['rules_unavailable']`; `rabies-facts.ts` now counts only `isRabies === true`. No security impact.
+
+| Id | Severity | File:line | Owner | Finding |
+|---|---|---|---|---|
+| I-8 | Info | `services/api/src/rules/catalog.ts:32-35` | backend-developer (cosmetic) | The JSDoc of `RulesContentInvalid` now sits above the new `MAX_INFLATED_BYTES` constant, so the two comments are stacked on the constant and the class has none. Move the class comment back down |
+
+Open findings after round 2: none of L-1, L-2, I-1, I-5. I-2, I-3, I-4, I-6 and I-7 stay informational as above. The owner actions in section 13 are unchanged.

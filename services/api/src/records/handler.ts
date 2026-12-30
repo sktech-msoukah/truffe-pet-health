@@ -165,12 +165,12 @@ export const postRecord = route<PetPath, undefined, RecordCreate>(
 export const getRecord = route<RecordPath>(
   { schemas: { path: RecordIdParamsSchema } },
   async ({ auth, path, correlationId }) => {
-    await loadOwnedPet(auth.sub, path.petId);
+    const pet = await loadOwnedPet(auth.sub, path.petId);
     const item = await getOwnedRecordItem(auth.sub, path.petId, path.recordId);
     const owner = await readRecordOwnerContext(auth.sub);
     const today = todayInZone(owner.timeZone);
     const course = item.category === 'medication' ? await courseStatusFor(item, today) : undefined;
-    const view = await loadRecordView(item, { today, course });
+    const view = await loadRecordView(item, { today, course, pet });
     return json(200, view, { correlationId, headers: etagHeaders(view.version) });
   },
 );
