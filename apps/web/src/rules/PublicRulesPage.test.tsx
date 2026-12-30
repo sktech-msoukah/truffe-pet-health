@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { initI18n } from '../i18n/index.ts';
 
@@ -67,6 +67,11 @@ function renderPage() {
 const ok = (data: unknown) => ({ data, isPending: false, isError: false, refetch: vi.fn() });
 
 describe('PublicRulesPage', () => {
+  // The data part is a lazy chunk: warm it up so the first test does not pay the transform time.
+  beforeAll(async () => {
+    await import('./PublicRulesContent.tsx');
+  }, 30_000);
+
   beforeEach(async () => {
     hook.usePublicRules.mockReset();
     await initI18n({ lng: 'en' });
@@ -78,7 +83,7 @@ describe('PublicRulesPage', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Rules and sources' }),
     ).toBeInTheDocument();
-    const section = screen.getByRole('region', { name: 'Waiting period' });
+    const section = await screen.findByRole('region', { name: 'Waiting period' });
     expect(within(section).getByText('Waiting period (days)')).toBeInTheDocument();
     expect(within(section).getByText('21')).toBeInTheDocument();
     expect(within(section).getByText('dog, cat')).toBeInTheDocument();
