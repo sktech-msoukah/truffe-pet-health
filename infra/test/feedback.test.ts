@@ -470,6 +470,8 @@ describe('008 owner cost rules: no new alarm, metric filter, schedule, state mac
       expect(counts).toEqual({
         ...BASELINE_007[mode],
         schedules: BASELINE_007[mode].schedules + 1,
+        // 010 adds exactly one DynamoDB stream mapping (CD-1, trip-reevaluator; asserted in travel.test.ts).
+        mappings: BASELINE_007[mode].mappings + 1,
       });
       for (const t of all) {
         for (const type of [

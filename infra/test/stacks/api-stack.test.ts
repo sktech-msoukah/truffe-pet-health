@@ -39,6 +39,7 @@ import {
 import { FEEDBACK_ROUTES } from '../../lib/constructs/feedback.ts';
 import { IMPORTS_ROUTES } from '../../lib/constructs/imports.ts';
 import { PUBLIC_RULES_ROUTE_KEY, RULES_ROUTES } from '../../lib/constructs/rules.ts';
+import { TRAVEL_ROUTES } from '../../lib/constructs/travel.ts';
 import { synth, TEST_DOMAIN } from '../helpers/synth.ts';
 
 type Env = 'dev' | 'prod';
@@ -125,6 +126,7 @@ function commonSuite(template: Template, env: Env): void {
         ...IMPORTS_ROUTES.map((r) => r.method + ' ' + r.path),
         ...FEEDBACK_ROUTES.map((r) => r.method + ' ' + r.path),
         ...RULES_ROUTES.map((r) => r.method + ' ' + r.path),
+        ...TRAVEL_ROUTES.map((r) => r.method + ' ' + r.path),
       ].sort(),
     );
     const publicKeys = [
@@ -286,7 +288,10 @@ function commonSuite(template: Template, env: Env): void {
       MaximumRetryAttempts: 0,
       MaximumEventAgeInSeconds: 60,
     });
-    const cfgs = Object.values(template.findResources('AWS::Lambda::EventInvokeConfig'));
+    // The 010 trip-reevaluator config (retry 2, 6 h, queue destination) is asserted in travel.test.ts.
+    const cfgs = Object.values(template.findResources('AWS::Lambda::EventInvokeConfig')).filter(
+      (c) => (c.Properties as Json).MaximumRetryAttempts === 0,
+    );
     expect(cfgs).toHaveLength(1);
     expect((cfgs[0]!.Properties as Json).DestinationConfig).toBeUndefined();
   });
@@ -307,7 +312,8 @@ function commonSuite(template: Template, env: Env): void {
     expect(invoke).toHaveLength(1);
     // + api-pets (doc-processor crop, 003) + api-imports (import-worker and doc-processor, 007).
     // + the Scheduler role of rules-staleness-job (009, CD-1).
-    expect(withAction('lambda:InvokeFunction')).toHaveLength(5);
+    // + the trip-reevaluator self-invoke (010, SelfInvoke statement, travel.test.ts).
+    expect(withAction('lambda:InvokeFunction')).toHaveLength(6);
     expect(JSON.stringify(invoke[0])).toContain('IdentityFunction');
     const stmt = statementsOf(invoke[0]!).find((s) =>
       [s.Action].flat().includes('lambda:InvokeFunction'),
@@ -772,7 +778,7 @@ function commonSuite(template: Template, env: Env): void {
     });
   });
 
-  it('[NFR-013] api-reminders grants exact: table + GSI1 + LSI2 (009 dashboard rabies slots) only, audit PutItem, both HMAC keys; no Scan, no GSI2/LSI1, no S3, no KMS', () => {
+  it('[NFR-013] api-reminders grants exact: table + GSI1 + LSI2 (009 dashboard rabies slots) + LSI1 (010 trip ranges) only, audit PutItem, both HMAC keys; no Scan, no GSI2, no S3, no KMS', () => {
     const statements = statementsOfFunction('RemindersFunction');
     const json = JSON.stringify(statements);
     const byAction = (action: string): typeof statements =>
@@ -780,13 +786,13 @@ function commonSuite(template: Template, env: Env): void {
     expect(byAction('dynamodb:GetItem')).toHaveLength(1);
     const main = byAction('dynamodb:GetItem')[0]!;
     expect([main.Action].flat().sort()).toEqual([...REMINDERS_TABLE_ACTIONS].sort());
-    expect((main.Resource as unknown[]).length).toBe(3);
+    expect((main.Resource as unknown[]).length).toBe(4);
     const mainJson = JSON.stringify(main.Resource);
     expect(mainJson).toContain('/index/GSI1');
     expect(mainJson).toContain('/index/LSI2');
     expect(mainJson).not.toContain('/index/*');
     expect(mainJson).not.toContain('GSI2');
-    expect(mainJson).not.toContain('LSI1');
+    expect(mainJson).toContain('/index/LSI1');
     expect(json).not.toMatch(/dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*/);
     const auditOnly = byAction('dynamodb:PutItem').filter((st) => [st.Action].flat().length === 1);
     expect(auditOnly).toHaveLength(1);
@@ -870,9 +876,9 @@ function commonSuite(template: Template, env: Env): void {
     expect(json).not.toMatch(
       /dynamodb:Scan|dynamodb:PartiQL|dynamodb:\*|TransactWriteItems|s3:|kms:|ses:|cognito-idp:|lambda:InvokeFunction|states:/,
     );
-    // api-reminders: table + GSI1 + LSI2 (009 F-3), no S3/KMS, no LSI1.
+    // api-reminders: table + GSI1 + LSI2 (009 F-3) + LSI1 (010 F-1), no S3/KMS.
     const rem = JSON.stringify(statementsOfFunction('RemindersFunction'));
-    expect(rem).not.toMatch(/s3:|kms:|LSI1/);
+    expect(rem).not.toMatch(/s3:|kms:/);
   });
 
   it('[NFR-009] [NFR-013] 006: api-documents (10) and api-contacts (6) routes equal the contract, every one on the JWT authorizer', () => {

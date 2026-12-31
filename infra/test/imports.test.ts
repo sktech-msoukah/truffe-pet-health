@@ -561,8 +561,11 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
       expect(events[0]!.Action).toBe('sqs:SendMessage');
       expect(JSON.stringify(events[0]!.Condition)).toContain('ScanCompletedImportsRule');
       // No event source mapping consumes it (nor anything else in this stack or the Api stack).
+      // (010 adds one DynamoDB stream mapping to the Api stack: it never reads this queue.)
       for (const template of [workflows, api]) {
-        expect(entries(template, 'AWS::Lambda::EventSourceMapping')).toHaveLength(0);
+        for (const [, m] of entries(template, 'AWS::Lambda::EventSourceMapping')) {
+          expect(JSON.stringify(props(m).EventSourceArn)).not.toContain('ImportsFailed');
+        }
       }
     });
 
@@ -651,10 +654,11 @@ for (const mode of ['dev', 'prod', 'dev-domain'] as const) {
           expect(JSON.stringify(props(schedule))).not.toMatch(/import/i);
         }
       }
-      // Only the 000 scan queue feeds a function through an event source mapping (Data stack).
-      const mappings = allTemplates.flatMap(([, t]) =>
-        entries(t, 'AWS::Lambda::EventSourceMapping'),
-      );
+      // Only the 000 scan queue feeds a function through an SQS event source mapping (Data stack); 010 adds one
+      // DynamoDB stream mapping (travel.test.ts).
+      const mappings = allTemplates
+        .flatMap(([, t]) => entries(t, 'AWS::Lambda::EventSourceMapping'))
+        .filter(([, m]) => !JSON.stringify(props(m).EventSourceArn).includes('StreamArn'));
       expect(mappings).toHaveLength(1);
       expect(JSON.stringify(mappings[0])).toContain('ScannerSqsEventSource');
       // No custom metric (CD-4): the `Truffe/<env>/Imports` namespace is only an env variable, never read by an

@@ -41,6 +41,7 @@ import {
   IMPORT_CREATE_THROTTLE,
 } from '../constructs/imports.ts';
 import { PUBLIC_RULES_ROUTE_KEY, Rules } from '../constructs/rules.ts';
+import { Travel } from '../constructs/travel.ts';
 import { logGroupName, resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { AuthStack } from './auth-stack.ts';
@@ -386,6 +387,10 @@ export class ApiStack extends AppStack {
   public readonly rulesFunction: AppFunction;
   /** Daily staleness check of the rules (009, CD-1). */
   public readonly rulesJob: AppFunction;
+  /** Travel readiness API (010, 9 routes). */
+  public readonly travelFunction: AppFunction;
+  /** Stream and fan-out re-evaluator of the travel plans (010, CD-1). */
+  public readonly tripReevaluator: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -1020,7 +1025,8 @@ export class ApiStack extends AppStack {
       },
     });
     const remindersFn = this.remindersFunction.fn;
-    // Table and GSI1 (calendar and series reads): literal ARNs, never index/*. No GSI2, no LSI1.
+    // Table, GSI1 (calendar and series reads), LSI2 (rabies slots) and LSI1 (010 dashboard/calendar `TRIP#` ranges):
+    // literal ARNs, never index/*. No GSI2.
     remindersFn.addToRolePolicy(
       new PolicyStatement({
         effect: Effect.ALLOW,
@@ -1030,6 +1036,8 @@ export class ApiStack extends AppStack {
           mainTable.tableArn,
           `${mainTable.tableArn}/index/${MAIN_INDEX.GSI1}`,
           `${mainTable.tableArn}/index/${MAIN_INDEX.LSI2}`,
+          // 010 (iam-precheck F-1): AP-84 dashboard and AP-85 calendar read `USER#<sub>` LSI1 `TRIP#` ranges.
+          `${mainTable.tableArn}/index/${MAIN_INDEX.LSI1}`,
         ],
       }),
     );
@@ -1246,6 +1254,11 @@ export class ApiStack extends AppStack {
     this.rulesJob = rules.job;
     // RouteSettings name the throttled public route by key only: order the stage after the rules routes.
     for (const route of rules.routes) this.httpApi.defaultStage?.node.addDependency(route);
+
+    // --- api-travel + trip-reevaluator (010): 9 routes, the CD-1 stream mapping behind a flag -------------
+    const travel = new Travel(this, 'Travel', { config, routes: this.routes, mainTable });
+    this.travelFunction = travel.function;
+    this.tripReevaluator = travel.reevaluator;
 
     // --- Alias record (domain mode) ----------------------------------------------------------
     if (this.domainName && zone && apiHost) {

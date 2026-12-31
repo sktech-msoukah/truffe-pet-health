@@ -343,7 +343,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
 
 ## Wave 5: infrastructure, CI, IAM, depth and visual
 
-- [ ] T030 [NFR-004] [NFR-013] [NFR-020] [NFR-031] Infrastructure (plan "AWS Architecture Impact").
+- [X] T030 [NFR-004] [NFR-013] [NFR-020] [NFR-031] Infrastructure (plan "AWS Architecture Impact").
   - Construct `infra/lib/constructs/travel.ts`:
     - `api-travel` (512 MB / 10 s) with the 9 routes and the grants;
     - `trip-reevaluator` (512 MB / 300 s);

@@ -467,6 +467,18 @@ export const NAG_SUPPRESSIONS: readonly NagSuppressionEntry[] = [
     references: ['plan D19', 'FR-205', 'NFR-013'],
   },
 
+  {
+    key: 'api-trip-reevaluation-failed-queue-no-dlq',
+    stack: 'Api',
+    path: 'Travel/TripReevaluationFailedQueue/Resource',
+    cfnType: 'AWS::SQS::Queue',
+    rules: ['AwsSolutions-SQS3'],
+    reason:
+      'trip-reevaluation-failed IS the dead-letter queue (stream mapping on-failure destination and async on-failure ' +
+      'destination of trip-reevaluator); it has no consumer by design (no polling cost, CD-3), a DLQ of it adds nothing.',
+    references: ['plan D19', 'NFR-031', 'FR-164'],
+  },
+
   // --- Web (T054) ----------------------------------------------------------------------------
   {
     key: 'web-distribution-no-geo-restriction',
