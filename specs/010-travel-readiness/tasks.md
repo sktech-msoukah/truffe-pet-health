@@ -390,7 +390,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - Cross-account registry entries for the 9 operations: a foreign `tripId` gives 404; a foreign `petId` in the body gives 404.
   - (tests/contract/openapi-010.test.ts, tests/acceptance/cross-account/registry.ts) (deps: Wave 3) → executor: test-writer · model: sonnet · test: the files
 - [ ] T037 [P] [US-052] [US-053] [US-054] [US-056] [NFR-022] [NFR-024] Playwright specs `travel-wizard`, `travel-checklist`, `trips`, `trip-reminders` (mocked network). Then the **full suite on the 4 projects**, recorded in docs/quality/010-travel-readiness/e2e-full-run.md (SC-010-008) (tests/e2e/*.spec.ts) (deps: Wave 4) → executor: test-writer · model: sonnet · test: `npx playwright test`
-- [ ] T038 [P] [US-052] [US-053] [US-054] [US-056] [FR-046] Dev acceptance suites (CL-28).
+- [X] T038 [P] [US-052] [US-053] [US-054] [US-056] [FR-046] Dev acceptance suites (CL-28).
   - `tests/acceptance/travel/{helpers,us-052,us-053,us-054,us-056,us-018-trips}.acceptance.test.ts`.
   - Sign-ups 0 (reuse the main user and "Rex"), relative dates.
   - Results are compared with a local engine run on the same facts.
