@@ -68,11 +68,11 @@
       "directFromOriginHint": "Affiché quand la destination a une règle de traitement contre l’échinocoque.",
       "entryDate": "Date d’entrée",
       "entryTime": "Heure d’entrée",
-      "entryTimeHint": "Heure en {zone}",
+      "entryTimeHint": "Heure locale de destination : {zone}",
       "entryTimeRequired": "L’heure d’entrée est nécessaire pour cette destination, en heure locale de destination.",
       "returnDate": "Date de retour (facultatif)"
     },
-    "zoneLabel": "Heure de {city} ({zone})",
+    "zoneLabel": "heure de {city}, {zone}",
     "reviewSummary": "{pets, plural, one {# animal} other {# animaux}} : {origin} vers {destination}, entrée le {entryDate}"
   },
   "result": {

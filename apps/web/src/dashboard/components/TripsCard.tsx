@@ -8,7 +8,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useUserFormat } from '../../account/useUserFormat.ts';
 import { OverallBadge } from '../../components/ui/index.ts';
+import { regionName } from '../../travel/tripFormat.ts';
 import { useTravelWords } from '../../travel/useTravelWords.ts';
+import '../../styles/travel.css';
 
 export interface TripsCardProps {
   trips?: readonly DashboardTrip[] | undefined;
@@ -17,7 +19,7 @@ export interface TripsCardProps {
 }
 
 export function TripsCard({ trips, total }: TripsCardProps): ReactElement {
-  const { t } = useTranslation('dashboard');
+  const { t, i18n } = useTranslation('dashboard');
   const format = useUserFormat();
   const list = trips ?? [];
   const words = useTravelWords(list.length > 0);
@@ -38,11 +40,16 @@ export function TripsCard({ trips, total }: TripsCardProps): ReactElement {
           {list.map((trip) => (
             <li key={trip.tripId} className="dashboard-trips__item">
               <p className="dashboard-trips__name">
-                <Link to={`/app/trips/${encodeURIComponent(trip.tripId)}`}>{trip.name}</Link>
+                <Link
+                  className="travel-target"
+                  to={`/app/trips/${encodeURIComponent(trip.tripId)}`}
+                >
+                  {trip.name}
+                </Link>
               </p>
               <p className="dashboard-trips__meta">
                 {t('tripsCard.item', {
-                  destination: trip.destination,
+                  destination: regionName(trip.destination, i18n.language),
                   entryDate: format.formatDate(trip.entryDate),
                 })}
               </p>
@@ -72,7 +79,9 @@ export function TripsCard({ trips, total }: TripsCardProps): ReactElement {
         {count > list.length ? (
           <>
             {' '}
-            <Link to="/app/trips">{t('tripsCard.seeAll', { count })}</Link>
+            <Link className="travel-target" to="/app/trips">
+              {t('tripsCard.seeAll', { count })}
+            </Link>
           </>
         ) : null}
       </p>

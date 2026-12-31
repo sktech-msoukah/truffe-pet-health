@@ -14,7 +14,7 @@ export function regionName(code: string, lang: string): string {
 /** "30 days, 7 days" in the user's language (lead times of the default trip reminder). */
 export function leadsText(leads: readonly number[], lang: string): string {
   const unit = new Intl.NumberFormat(lang, { style: 'unit', unit: 'day', unitDisplay: 'long' });
-  return new Intl.ListFormat(lang, { style: 'narrow', type: 'unit' }).format(
+  return new Intl.ListFormat(lang, { style: 'short', type: 'unit' }).format(
     leads.map((n) => unit.format(n)),
   );
 }

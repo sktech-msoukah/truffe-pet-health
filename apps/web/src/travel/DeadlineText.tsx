@@ -14,7 +14,7 @@ const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 
 export interface TravelFormat {
   t: Translate;
-  /** "Dublin time (IST)". */
+  /** "Dublin time, IST". */
   zoneLabel: string;
   /** Formatted instant in the destination zone, e.g. "10 Dec 2026 10:00". */
   formatInstant: (iso: string) => string;

@@ -7,6 +7,7 @@ import { Alert, Button } from '../components/ui/index.ts';
 import { CreateRemindersDialog } from './CreateRemindersDialog.tsx';
 import type { TravelPlanView } from './api.ts';
 import type { Translate } from './DeadlineText.tsx';
+import '../styles/travel.css';
 
 export interface TripRemindersSectionProps {
   /** The trip view (`GET /v1/travel-plans/{tripId}`). */
@@ -38,7 +39,9 @@ export function TripRemindersSection({
         <>
           <p>{t('reminders.default', { leads: leadsLabel })}</p>
           {!def.matchesEntry ? <Alert tone="warning">{t('reminders.moved')}</Alert> : null}
-          <Link to={`/app/reminders/${def.seriesId}/edit`}>{t('reminders.edit')}</Link>
+          <Link className="travel-target" to={`/app/reminders/${def.seriesId}/edit`}>
+            {t('reminders.edit')}
+          </Link>
         </>
       ) : (
         <p>{t('reminders.none')}</p>

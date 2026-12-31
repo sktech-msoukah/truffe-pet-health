@@ -9,6 +9,7 @@ import { Alert } from '../components/ui/Alert.tsx';
 import { CheckList, type CheckListItem, type CheckStatus } from '../components/ui/CheckList.tsx';
 import { StaleWarning } from '../rules/StaleWarning.tsx';
 import { DeadlineText, useTravelFormat, type Translate } from './DeadlineText.tsx';
+import '../styles/travel.css';
 
 const STATUS_MAP: Record<ChecklistItem['status'], CheckStatus> = {
   pass: 'pass',
@@ -95,7 +96,13 @@ export function ChecklistItems({ items, label, petId, zone }: ChecklistItemsProp
                 const path = actionPath(action, petId);
                 return (
                   <li key={action}>
-                    {path ? <Link to={path}>{t(`action.${action}`)}</Link> : t(`action.${action}`)}
+                    {path ? (
+                      <Link className="travel-target" to={path}>
+                        {t(`action.${action}`)}
+                      </Link>
+                    ) : (
+                      t(`action.${action}`)
+                    )}
                   </li>
                 );
               })}
@@ -116,7 +123,12 @@ export function ChecklistItems({ items, label, petId, zone }: ChecklistItemsProp
               </p>
               {item.rule.links.map((link) => (
                 <p key={link.url}>
-                  <a href={link.url} target="_blank" rel="noopener noreferrer">
+                  <a
+                    className="travel-target"
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
                     {link.label || t('rules.officialLink')}
                   </a>
                 </p>

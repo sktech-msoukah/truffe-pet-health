@@ -381,7 +381,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - It is run through `facts → evaluate → buildChecklist → view`.
   - Assertions: equality with the expected per-rule statuses and checklist, the rules version recorded, the stale warning (`stale-ech-1-13-months-travel`), worst-item-wins, ECH-1 and NB-1.
   - (services/api/src/travel/reference-cases.service.test.ts) (deps: T013) → executor: test-writer · model: sonnet · test: the file
-- [ ] T035 [P] [NFR-022] [NFR-024] Visual and accessibility pass on the trip pages, the dashboard card, the calendar item and the dialog: 320 px and desktop, FR and EN, contrast, focus, reduced motion, CLS (docs/quality/010-travel-readiness/visual-a11y.md, fixes in the 010 components) (deps: Wave 4) → executor: nextjs-ui-designer · model: sonnet · test: the component tests (axe), a Playwright screenshot pass
+- [X] T035 [P] [NFR-022] [NFR-024] Visual and accessibility pass on the trip pages, the dashboard card, the calendar item and the dialog: 320 px and desktop, FR and EN, contrast, focus, reduced motion, CLS (docs/quality/010-travel-readiness/visual-a11y.md, fixes in the 010 components) (deps: Wave 4) → executor: nextjs-ui-designer · model: sonnet · test: the component tests (axe), a Playwright screenshot pass
 
 ## Wave 6: verification
 

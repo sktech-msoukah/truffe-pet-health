@@ -9,6 +9,7 @@ import { OverallBadge } from '../components/ui/OverallBadge.tsx';
 import { useTravelPlans, type TravelScope } from './api.ts';
 import type { Translate } from './DeadlineText.tsx';
 import { datesText, regionName } from './tripFormat.ts';
+import '../styles/travel.css';
 
 function TripsPage({ scope, cursor }: { scope: TravelScope; cursor?: string }): ReactElement {
   const { t: typedT, i18n } = useTranslation('travel');
@@ -45,7 +46,7 @@ function TripsPage({ scope, cursor }: { scope: TravelScope; cursor?: string }): 
       <ul className="trips-list__items">
         {items.map((trip) => (
           <li key={trip.tripId} className="trips-list__item">
-            <Link to={`/app/trips/${trip.tripId}`} className="trips-list__link">
+            <Link to={`/app/trips/${trip.tripId}`} className="travel-target trips-list__link">
               {trip.name}
             </Link>
             <p className="trips-list__meta">
@@ -91,8 +92,13 @@ export function TripsListPage(): ReactElement {
       <h1 id="trips-title">{t('list.title')}</h1>
       {deleted ? <Alert tone="success">{t('detail.deleted')}</Alert> : null}
       <p className="trips-list__actions">
-        <Link to="/app/trips/new">{t('list.plan')}</Link> ·{' '}
-        <Link to="/app/trips/check">{t('list.quickCheck')}</Link>
+        <Link className="travel-target" to="/app/trips/new">
+          {t('list.plan')}
+        </Link>{' '}
+        ·{' '}
+        <Link className="travel-target" to="/app/trips/check">
+          {t('list.quickCheck')}
+        </Link>
       </p>
       <div role="group" aria-label={t('list.title')} className="trips-list__tabs">
         {tabs.map((tab) => (

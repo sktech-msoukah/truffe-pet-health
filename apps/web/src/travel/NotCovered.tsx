@@ -2,6 +2,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../components/ui/index.ts';
+import '../styles/travel.css';
 
 export interface NotCoveredProps {
   link: { label: string; url: string } | null | undefined;
@@ -15,7 +16,7 @@ export function NotCovered({ link }: NotCoveredProps): ReactElement {
       <p>{t('travel:notCovered.body')}</p>
       {link ? (
         <p>
-          <a href={link.url} target="_blank" rel="noopener noreferrer">
+          <a className="travel-target" href={link.url} target="_blank" rel="noopener noreferrer">
             {t('travel:notCovered.link')}
           </a>
         </p>

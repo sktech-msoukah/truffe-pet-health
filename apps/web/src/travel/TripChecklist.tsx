@@ -1,6 +1,7 @@
 // Trip checklist [US-052] [US-053] [FR-160] [FR-161] [FR-162] [FR-163] [FR-166] [FR-170] [NFR-022]
 // (CL-05, CL-10, CL-13, CL-14): overall result with DISC-4, trip-level and per-pet items, national notes,
 // "not covered" and "rules unavailable" states.
+import '../styles/rules.css';
 import type { StoredCheckResult, TravelCheckResult } from '@truffe-pet-health/shared/api/travel';
 import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +12,7 @@ import { Disc4 } from '../rules/Disc4.tsx';
 import { ChecklistItems } from './ChecklistItem.tsx';
 import type { Translate } from './DeadlineText.tsx';
 import { NationalNotes } from './NationalNotes.tsx';
+import '../styles/travel.css';
 
 export interface TripChecklistProps {
   result: TravelCheckResult | StoredCheckResult;
@@ -68,7 +70,12 @@ export function TripChecklist({
         <Alert tone="info" title={t('notCovered.title')}>
           <p>{t('notCovered.body')}</p>
           {result.notCoveredLink ? (
-            <a href={result.notCoveredLink.url} target="_blank" rel="noopener noreferrer">
+            <a
+              className="travel-target"
+              href={result.notCoveredLink.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {t('notCovered.link')}
             </a>
           ) : null}

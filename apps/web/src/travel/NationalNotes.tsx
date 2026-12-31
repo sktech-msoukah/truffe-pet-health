@@ -4,6 +4,7 @@ import { type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../components/ui/Alert.tsx';
 import type { Translate } from './DeadlineText.tsx';
+import '../styles/travel.css';
 
 export type NationalNote = TravelCheckResult['nationalNotes'][number];
 
@@ -39,7 +40,12 @@ export function NationalNotes({
             ))}
             {note.link ? (
               <p>
-                <a href={note.link.url} target="_blank" rel="noopener noreferrer">
+                <a
+                  className="travel-target"
+                  href={note.link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   {t('notes.link')}
                 </a>
               </p>

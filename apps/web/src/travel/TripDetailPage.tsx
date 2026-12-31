@@ -13,6 +13,7 @@ import { datesText, leadsText, regionName } from './tripFormat.ts';
 import { TripChecklist } from './TripChecklist.tsx';
 import { TripHistory } from './TripHistory.tsx';
 import { TripRemindersSection } from './TripRemindersSection.tsx';
+import '../styles/travel.css';
 
 const DEFAULT_LEADS = [30, 7];
 
@@ -36,7 +37,11 @@ export function TripDetailPage(): ReactElement {
   const [confirming, setConfirming] = useState(false);
   const [conflict, setConflict] = useState(false);
 
-  const back = <Link to="/app/trips">{t('detail.back')}</Link>;
+  const back = (
+    <Link className="travel-target" to="/app/trips">
+      {t('detail.back')}
+    </Link>
+  );
   if (query.isPending)
     return (
       <section>
@@ -104,7 +109,7 @@ export function TripDetailPage(): ReactElement {
       {remove.isError && !conflict ? <Alert tone="danger">{t('errors.save')}</Alert> : null}
       {!past ? (
         <div className="trip-detail__actions">
-          <Link to="/app/trips/new" state={{ editTrip: plan }}>
+          <Link className="travel-target" to="/app/trips/new" state={{ editTrip: plan }}>
             {t('detail.edit')}
           </Link>
           <Button

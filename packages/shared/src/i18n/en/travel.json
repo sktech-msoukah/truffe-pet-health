@@ -68,11 +68,11 @@
       "directFromOriginHint": "Shown when the destination has an echinococcus treatment rule.",
       "entryDate": "Entry date",
       "entryTime": "Entry time",
-      "entryTimeHint": "Time in {zone}",
+      "entryTimeHint": "Destination local time: {zone}",
       "entryTimeRequired": "The entry time is needed for this destination, in the destination’s local time.",
       "returnDate": "Return date (optional)"
     },
-    "zoneLabel": "{city} time ({zone})",
+    "zoneLabel": "{city} time, {zone}",
     "reviewSummary": "{pets, plural, one {# pet} other {# pets}}: {origin} to {destination}, entry on {entryDate}"
   },
   "result": {

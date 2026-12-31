@@ -7,6 +7,12 @@ import { API_ORIGIN } from './mock-cognito.ts';
 export interface TravelApi {
   coverage: Record<string, unknown>;
   plans: Record<string, unknown>[];
+  /** Plan views by trip id (`GET /v1/travel-plans/:id`); unknown ids answer 404. */
+  views: Record<string, Record<string, unknown>>;
+  /** Stored results of `GET /v1/travel-plans/:id/results`. */
+  history: Record<string, unknown>[];
+  /** Answer of `POST /v1/travel-checks` (default: `pass`, nothing to list). */
+  checkResult: Record<string, unknown> | null;
   calls: { method: string; path: string }[];
 }
 
@@ -50,7 +56,14 @@ export function tripResultChangedNotification(
 
 /** Default handlers; registered later = runs first, so a spec overlay can still override. */
 export async function installTravelApi(page: Page): Promise<TravelApi> {
-  const state: TravelApi = { coverage: defaultCoverage(), plans: [], calls: [] };
+  const state: TravelApi = {
+    coverage: defaultCoverage(),
+    plans: [],
+    views: {},
+    history: [],
+    checkResult: null,
+    calls: [],
+  };
   const handle = async (route: Route): Promise<void> => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fallback();
@@ -72,6 +85,7 @@ export async function installTravelApi(page: Page): Promise<TravelApi> {
       return json(200, { items: state.plans, nextCursor: null });
     }
     if (request.method() === 'POST' && pathname === '/v1/travel-checks') {
+      if (state.checkResult) return json(200, state.checkResult);
       return json(200, {
         evaluatedAt: new Date().toISOString(),
         overall: 'pass',
@@ -83,6 +97,12 @@ export async function installTravelApi(page: Page): Promise<TravelApi> {
         nationalNotes: [],
         notCoveredLink: null,
       });
+    }
+    const plan = /^\/v1\/travel-plans\/([^/]+)(\/results)?$/.exec(pathname);
+    if (request.method() === 'GET' && plan) {
+      if (plan[2]) return json(200, { items: state.history });
+      const view = state.views[plan[1] ?? ''];
+      if (view) return json(200, view);
     }
     return json(404, { code: 'NOT_FOUND', message: 'errors.notFound' });
   };

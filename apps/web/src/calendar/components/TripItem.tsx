@@ -6,7 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useUserFormat } from '../../account/useUserFormat.ts';
 import { OverallBadge } from '../../components/ui/index.ts';
+import { regionName } from '../../travel/tripFormat.ts';
 import { type TravelWords } from '../../travel/useTravelWords.ts';
+import '../../styles/travel.css';
 
 export interface TripItemProps {
   trip: CalendarTrip;
@@ -14,7 +16,7 @@ export interface TripItemProps {
 }
 
 export function TripItem({ trip, words }: TripItemProps): ReactElement {
-  const { t } = useTranslation('calendar');
+  const { t, i18n } = useTranslation('calendar');
   const format = useUserFormat();
   const entry = format.formatDate(trip.entryDate);
   return (
@@ -27,7 +29,7 @@ export function TripItem({ trip, words }: TripItemProps): ReactElement {
           ? t('trip.span', { entryDate: entry, returnDate: format.formatDate(trip.returnDate) })
           : entry}
         {' · '}
-        {trip.destination}
+        {regionName(trip.destination, i18n.language)}
       </p>
       <p className="calendar-trip__status">
         {words.ready ? (
@@ -35,7 +37,9 @@ export function TripItem({ trip, words }: TripItemProps): ReactElement {
         ) : (
           <span aria-hidden="true">&nbsp;</span>
         )}{' '}
-        <Link to={`/app/trips/${encodeURIComponent(trip.tripId)}`}>{t('trip.openChecklist')}</Link>
+        <Link className="travel-target" to={`/app/trips/${encodeURIComponent(trip.tripId)}`}>
+          {t('trip.openChecklist')}
+        </Link>
       </p>
     </li>
   );

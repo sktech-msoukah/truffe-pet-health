@@ -44,6 +44,7 @@ import {
 } from './api.ts';
 import { NotCovered } from './NotCovered.tsx';
 import { TripChecklist } from './TripChecklist.tsx';
+import '../styles/travel.css';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 type Field =
@@ -377,7 +378,9 @@ export function TripWizard({ mode }: TripWizardProps): ReactElement {
       <section>
         <PageHeading>{title}</PageHeading>
         <Alert tone="info">
-          <Link to="/app/pets/new">{t('travel:errors.noPets')}</Link>
+          <Link className="travel-target" to="/app/pets/new">
+            {t('travel:errors.noPets')}
+          </Link>
         </Alert>
       </section>
     );
@@ -548,7 +551,7 @@ export function TripWizard({ mode }: TripWizardProps): ReactElement {
           <>
             <p>
               {t('travel:wizard.reviewSummary', {
-                count: petIds.length,
+                pets: petIds.length,
                 origin: regionName(origin, lang),
                 destination: regionName(destination, lang),
                 entryDate,
@@ -651,7 +654,10 @@ function ResultView({
       <h2 id="trip-result-title">{t('travel:result.title')}</h2>
       {saved ? (
         <Alert tone="success">
-          {t('travel:wizard.saved')} <Link to={`/app/trips/${saved.tripId}`}>{saved.name}</Link>
+          {t('travel:wizard.saved')}{' '}
+          <Link className="travel-target" to={`/app/trips/${saved.tripId}`}>
+            {saved.name}
+          </Link>
         </Alert>
       ) : null}
       {result.overall === 'not_covered' ? (
@@ -661,7 +667,10 @@ function ResultView({
       )}
       {showSaveHint ? (
         <p>
-          {t('travel:result.saveHint')} <Link to="/app/trips/new">{t('travel:wizard.title')}</Link>
+          {t('travel:result.saveHint')}{' '}
+          <Link className="travel-target" to="/app/trips/new">
+            {t('travel:wizard.title')}
+          </Link>
         </p>
       ) : null}
     </section>
