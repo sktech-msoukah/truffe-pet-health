@@ -15,6 +15,9 @@ export interface DashboardDoc {
   /** 007: imports waiting for review (default: none). Optional on the wire. */
   pendingImports?: unknown[];
   pendingImportsTotal?: number;
+  /** 010: upcoming trips (default: none). Optional on the wire. */
+  trips?: unknown[];
+  tripsTotal?: number;
 }
 
 export interface DashboardApi {
@@ -43,6 +46,8 @@ export function emptyDashboard(): DashboardDoc {
     upcoming: [],
     pendingImports: [],
     pendingImportsTotal: 0,
+    trips: [],
+    tripsTotal: 0,
   };
 }
 

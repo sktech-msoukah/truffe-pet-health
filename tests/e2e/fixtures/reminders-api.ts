@@ -248,6 +248,7 @@ export async function installRemindersApi(page: Page, pets: PetsApi): Promise<Re
           .filter((p) => p.status === 'active')
           .map((p, index) => ({ petId: p.petId, name: p.name, colour: index % 8 })),
         truncated: false,
+        trips: [],
       });
     }
     if (path === '/v1/calendar/filter') {

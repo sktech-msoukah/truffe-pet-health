@@ -482,6 +482,8 @@ export class MockBackend {
         hasArchivedPets: false,
         needsAttention: [],
         upcoming: [],
+        trips: [],
+        tripsTotal: 0,
       });
     }
 

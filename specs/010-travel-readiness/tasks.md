@@ -300,7 +300,7 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
   - Create and update accept an optional IANA `timeZone` (`invalid_zone`), defaulting to the profile zone for `type: echinococcus`.
   - The view returns it. 007 import writes nothing.
   - (services/api/src/records/{create,update,fields,view}.ts) (deps: T004) → executor: backend-developer · model: sonnet · test: services/api/src/records/{create,update,view}.test.ts (extended; 005 and 007 tests green) → Artifacts: [fields.ts](../../services/api/src/records/fields.ts), [view.ts](../../services/api/src/records/view.ts)
-- [ ] T022 [P] [FR-046] [FR-158] [FR-164] [FR-171] [FR-172] Web travel data layer and e2e fixtures.
+- [X] T022 [P] [FR-046] [FR-158] [FR-164] [FR-171] [FR-172] Web travel data layer and e2e fixtures.
   - `apps/web/src/travel/api.ts`: TanStack Query hooks for the 9 operations, with `If-Match` and `Idempotency-Key` (`crypto.randomUUID`-based keys kept per form submit), invalidation of the dashboard, calendar and reminders on writes, and 409 handling with `details.current`.
   - Default e2e handlers: coverage, empty trips, empty dashboard and calendar `trips`, the `trip_result_changed` notification sample.
   - (apps/web/src/travel/api.ts, tests/e2e/fixtures/*) (deps: T004) → executor: frontend-developer · model: sonnet · test: apps/web/src/travel/api.test.ts

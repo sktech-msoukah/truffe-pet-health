@@ -7,6 +7,7 @@ import { installDashboardApi } from './dashboard-api.ts';
 import { installDocumentsApi } from './documents-api.ts';
 import { installHealthApi } from './health-api.ts';
 import { installImportsApi } from './imports-api.ts';
+import { installTravelApi } from './travel-api.ts';
 import {
   analyzeAxe,
   expect,
@@ -71,6 +72,8 @@ export async function signInAs(
   await installContactsApi(page);
   // 007: no import by default (list empty, every id unknown); the dashboard answers no pending import.
   await installImportsApi(page);
+  // 010: coverage available, no trip (list empty), so the dashboard and calendar trip layers stay empty.
+  await installTravelApi(page);
   await signInViaUi(page, user.email);
   if (mfaEnabled !== undefined) user.mfaEnabled = mfaEnabled;
   return { api, user };
