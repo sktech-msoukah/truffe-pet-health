@@ -459,7 +459,8 @@ export async function listTripDeadlineSeries(input: {
         new QueryCommand({
           TableName: mainTableName(),
           KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-          ProjectionExpression: 'PK, SK, ownerId, sourceTripId, kind, #st, petId, anchorDate, dueTime',
+          ProjectionExpression:
+            'PK, SK, ownerId, sourceTripId, kind, #st, petId, anchorDate, dueTime',
           ExpressionAttributeNames: { '#st': 'state' },
           ExpressionAttributeValues: { ':pk': keys.pet(petId).PK, ':prefix': 'RSER#' },
           ...(startKey === undefined ? {} : { ExclusiveStartKey: startKey }),
