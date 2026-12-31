@@ -14,6 +14,7 @@ import {
   type CalendarFilter,
   type CalendarItem,
   type CalendarResponse,
+  type CalendarTrip,
   type OccurrenceView,
 } from '@truffe-pet-health/shared/api/reminders';
 import { GSI1_PREFIX, MAIN_INDEX, keys } from '@truffe-pet-health/shared/model/keys';
@@ -85,6 +86,55 @@ export const agendaRange = (
 
 export const prefixed = (sub: string, prefix: string): Promise<Paged> =>
   queryGsi1(sub, 'GSI1PK = :pk AND begins_with(GSI1SK, :prefix)', { ':prefix': prefix });
+
+/** AP-84 and AP-85: at most this many trips are read (one page, no continuation). */
+export const TRIPS_READ_LIMIT = 50;
+
+/**
+ * 010 (AP-84, AP-85): the owner's trips with `lastDay >= from`, read from LSI1 (`TRIP#<from>` to `TRIP#~`), eventually
+ * consistent, one page of at most 50, summary attributes only, sorted by entry instant. Never evaluates (D12).
+ * Trips without a stored result are dropped (nothing to show yet). Throws on a DynamoDB failure: callers degrade.
+ */
+export async function listTripsFrom(sub: string, from: string): Promise<PlainItem[]> {
+  const out = await getDocClient().send(
+    new QueryCommand({
+      TableName: mainTableName(),
+      IndexName: MAIN_INDEX.LSI1,
+      KeyConditionExpression: '#pk = :pk AND #sk BETWEEN :lo AND :hi',
+      ProjectionExpression:
+        '#tripId, #name, #destination, #entryDate, #entryTime, #returnDate, #entryAtUtc, #petIds, #latest',
+      ExpressionAttributeNames: {
+        '#pk': 'PK',
+        '#sk': 'LSI1SK',
+        '#tripId': 'tripId',
+        '#name': 'name',
+        '#destination': 'destination',
+        '#entryDate': 'entryDate',
+        '#entryTime': 'entryTime',
+        '#returnDate': 'returnDate',
+        '#entryAtUtc': 'entryAtUtc',
+        '#petIds': 'petIds',
+        '#latest': 'latest',
+      },
+      ExpressionAttributeValues: {
+        ':pk': keys.userProfile(sub).PK,
+        ':lo': `TRIP#${from}`,
+        ':hi': 'TRIP#~',
+      },
+      Limit: TRIPS_READ_LIMIT,
+    }),
+  );
+  return (out.Items ?? [])
+    .filter((t) => {
+      const latest = t.latest as { overall?: unknown } | undefined;
+      return typeof t.tripId === 'string' && typeof latest?.overall === 'string';
+    })
+    .sort(
+      (a, b) =>
+        text(a.entryAtUtc).localeCompare(text(b.entryAtUtc)) ||
+        text(a.tripId).localeCompare(text(b.tripId)),
+    );
+}
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
@@ -235,6 +285,7 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
     }
   }
 
+  const trips = await calendarTrips(sub, from, to);
   const sorted = [...byId.values()].sort(compareItems);
   const max = REMINDER_FIELD_LIMITS.calendarMaxItems;
   const truncated =
@@ -252,7 +303,29 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
     items: sorted.slice(0, max),
     pets: pets.map((p) => ({ petId: p.petId, name: p.name, colour: p.colour })),
     truncated,
+    ...(trips.length > 0 ? { trips } : {}),
   };
+}
+
+/** CL-22 (AP-85): trips with `lastDay >= from` and `entryDate <= to`; a failure logs and gives no layer. */
+async function calendarTrips(sub: string, from: string, to: string): Promise<CalendarTrip[]> {
+  try {
+    return (await listTripsFrom(sub, from))
+      .filter((t) => text(t.entryDate) <= to)
+      .map((t) => ({
+        tripId: String(t.tripId),
+        name: text(t.name),
+        destination: text(t.destination) as CalendarTrip['destination'],
+        entryDate: text(t.entryDate),
+        entryTime: typeof t.entryTime === 'string' ? t.entryTime : null,
+        returnDate: typeof t.returnDate === 'string' ? t.returnDate : null,
+        overall: (t.latest as { overall: CalendarTrip['overall'] }).overall,
+        petIds: asArray(t.petIds),
+      }));
+  } catch {
+    logger.warn('CalendarTripsFailed');
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------------------

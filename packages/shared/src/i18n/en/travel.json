@@ -1,0 +1,259 @@
+{
+  "title": "Trips",
+  "intro": "Check what your pets need before a trip, and keep your trips up to date.",
+  "loading": "Loading…",
+  "retry": "Try again",
+  "overall": {
+    "label": "Result",
+    "pass": "Appears ready",
+    "action_needed": "Action needed",
+    "fail": "Not ready",
+    "cannot_determine": "Cannot determine",
+    "not_covered": "Not covered by Truffe"
+  },
+  "status": {
+    "pass": "Appears ready",
+    "action_needed": "Action needed",
+    "fail": "Not ready",
+    "cannot_determine": "Cannot determine",
+    "not_required": "Not required"
+  },
+  "basedOn": "Based on the data you confirmed.",
+  "rulesUnavailable": {
+    "title": "Rules being verified",
+    "body": "No result is computed until they are published."
+  },
+  "notCovered": {
+    "title": "Not covered by Truffe",
+    "body": "This trip is outside the rules Truffe covers, so no readiness result is given. Check the official sources.",
+    "link": "Official EU page on travelling with pets",
+    "option": "Other destinations (not covered)",
+    "covered": "Covered destinations"
+  },
+  "rules": {
+    "version": "Rules version {version}",
+    "lastVerified": "Last verified on {date}",
+    "fallback": "Current rules version (no version was in force on that date)",
+    "stale": "These rules may be outdated: check the official source",
+    "legalBasis": "Legal basis",
+    "officialLink": "Official source"
+  },
+  "wizard": {
+    "title": "Plan a trip",
+    "quickTitle": "Quick check",
+    "quickIntro": "Nothing is saved. Save the trip afterwards to keep it up to date.",
+    "stepsLabel": "Steps",
+    "stepOf": "Step {current} of {total}: {name}",
+    "steps": {
+      "pets": "Pets",
+      "route": "Route",
+      "dates": "Dates",
+      "review": "Review"
+    },
+    "next": "Next",
+    "back": "Back",
+    "check": "Check this trip",
+    "save": "Save the trip",
+    "saving": "Saving…",
+    "saved": "Trip saved.",
+    "checking": "Checking…",
+    "fields": {
+      "name": "Trip name",
+      "nameHint": "For example, “Summer in Spain”.",
+      "pets": "Pets travelling",
+      "petsHint": "Choose between 1 and {max, number} pets.",
+      "origin": "Departure country",
+      "destination": "Destination country",
+      "directFromOrigin": "The animal travels directly from the departure country",
+      "directFromOriginHint": "Shown when the destination has an echinococcus treatment rule.",
+      "entryDate": "Entry date",
+      "entryTime": "Entry time",
+      "entryTimeHint": "Time in {zone}",
+      "entryTimeRequired": "The entry time is needed for this destination, in the destination’s local time.",
+      "returnDate": "Return date (optional)"
+    },
+    "zoneLabel": "{city} time ({zone})",
+    "reviewSummary": "{pets, plural, one {# pet} other {# pets}}: {origin} to {destination}, entry on {entryDate}"
+  },
+  "result": {
+    "title": "Result for this trip",
+    "pet": "Checklist for {name}",
+    "tripItems": "For the whole trip",
+    "items": "Checklist",
+    "evaluatedAt": "Evaluated on {date}",
+    "stale": "This result is older than the latest data.",
+    "reasonShown": "Why: {reason}",
+    "saveHint": "Save this trip to keep it up to date and get reminders.",
+    "announce": "Result: {overall}"
+  },
+  "item": {
+    "kind": {
+      "species": "Species",
+      "identification": "Identification",
+      "rabies_entry": "Rabies on the entry date",
+      "rabies_return": "Rabies on the return date",
+      "passport": "Passport",
+      "echinococcus": "Echinococcus treatment",
+      "young": "Young animals",
+      "count": "Number of animals"
+    },
+    "species": {
+      "pass": "Species covered.",
+      "not_covered": "Species not covered by Truffe: no result is given for it."
+    },
+    "identification": {
+      "pass": "Identification accepted.",
+      "identification": "Identification not accepted for travel: to discuss with your vet.",
+      "identification_to_verify": "Identification to verify (a tattoo’s legibility): to discuss with your vet.",
+      "identification_missing": "No identification recorded: add it to the pet’s profile."
+    },
+    "rabies_entry": {
+      "pass": "Rabies vaccination valid on the entry date.",
+      "rabies_unknown": "A rabies vaccination valid on the entry date is needed: a primary vaccination must be given on or before {vaccinateBy}, to discuss with your vet.",
+      "rabies_not_yet_valid": "The rabies vaccination is not valid yet on the entry date: it is valid from {validFrom}. To discuss with your vet.",
+      "rabies_expired": "The rabies validity ends before the entry date: a new vaccination is needed, to discuss with your vet.",
+      "rabies_invalid": "The rabies vaccination does not meet the rules (see the details): a new vaccination may be needed, to discuss with your vet.",
+      "rabies_young": "Cannot determine: check the destination’s rules for young animals."
+    },
+    "rabies_return": {
+      "pass": "Rabies vaccination still valid on the return date.",
+      "rabies_expires_during_stay": "Rabies validity ends on {validUntil} during your stay: discuss a booster with your vet before that date.",
+      "rabies_unknown": "The rabies validity on the return date cannot be determined: to discuss with your vet."
+    },
+    "passport": {
+      "pass": "Passport accepted.",
+      "missing": "No passport recorded: add the passport to the pet’s profile.",
+      "legacy_accepted": "Passport of the former model, accepted for entries before {legacyAcceptedUntil}: ask your vet for a new passport before that date.",
+      "legacy_expired": "A passport of the former model is not accepted from {legacyAcceptedUntil}: ask your vet for a new passport before {legacyAcceptedUntil}.",
+      "legacy_issue_date": "Cannot determine: the issue date of the former-model passport is missing or too recent. Check it with your vet.",
+      "unknown_model": "Cannot determine: the passport model is unknown. Choose the model in the pet’s profile."
+    },
+    "echinococcus": {
+      "pass": "Treatment by a vet given {hoursBefore, plural, one {# hour} other {# hours}} before entry, inside the window ({windowStart} to {windowEnd}, {zone}).",
+      "missing": "Echinococcus treatment by a vet between {windowStart} and {windowEnd} ({zone}), to discuss with your vet.",
+      "owner_administered": "The treatment you gave yourself is not counted. Echinococcus treatment by a vet between {windowStart} and {windowEnd} ({zone}), to discuss with your vet.",
+      "outside_window": "Given {hoursBefore, plural, one {# hour} other {# hours}} before entry, minimum {minHours, plural, one {# hour} other {# hours}}, maximum {maxHours, plural, one {# hour} other {# hours}}. A new treatment by a vet between {windowStart} and {windowEnd} ({zone}) is needed, to discuss with your vet.",
+      "direct_movement": "Not required for a direct movement between these territories."
+    },
+    "young": {
+      "within_wait": "Cannot determine: the rabies vaccination is valid from {validFrom} ({waitingDays, plural, one {# day} other {# days}} of waiting). Check the destination’s rules for young animals.",
+      "too_young": "Cannot determine: at {ageDays, plural, one {# day} other {# days}}, the animal is too young to have a valid rabies vaccination on entry ({minAgeDays, plural, one {# day} other {# days}} minimum, then {waitingDays, plural, one {# day} other {# days}} of waiting). Check the destination’s rules for young animals."
+    },
+    "count": {
+      "too_many": "This trip has {count, plural, one {# animal} other {# animals}}. At most {maxAnimals, plural, one {# animal} other {# animals}} per movement. Exceptions have conditions: check with the destination’s authorities."
+    }
+  },
+  "warning": {
+    "rabies_expires_during_stay": "Rabies validity ends on {validUntil} during your stay: discuss a booster with your vet before that date."
+  },
+  "action": {
+    "add_identification": "Add the identification",
+    "add_birth_date": "Add the birth date",
+    "add_vaccination": "Add a vaccination",
+    "import_passport": "Import the passport",
+    "enter_valid_until": "Enter the “valid until” date",
+    "add_passport": "Add the passport",
+    "record_treatment": "Record a treatment",
+    "discuss_with_vet": "To discuss with your vet"
+  },
+  "deadline": {
+    "title": "Deadlines",
+    "window_start": "The echinococcus treatment window opens on {at} ({zone}).",
+    "window_end": "The echinococcus treatment window closes on {at} ({zone}).",
+    "vaccinate_by": "A primary rabies vaccination must be given on or before {date}, to discuss with your vet.",
+    "passport_before": "Ask your vet for a new passport before {date}.",
+    "none": "No deadline for this item."
+  },
+  "notes": {
+    "title": "Information, not evaluated",
+    "body": "These national notes are given for information: they are not part of the result.",
+    "legalBasis": "Legal basis: {basis}",
+    "forPet": "Concerns {name}",
+    "link": "Official source"
+  },
+  "list": {
+    "title": "My trips",
+    "upcoming": "Upcoming trips",
+    "past": "Past trips",
+    "archived": "Archived pet",
+    "pastLabel": "Past",
+    "empty": "No trip yet. Plan a trip to see what your pets need.",
+    "emptyPast": "No past trip.",
+    "plan": "Plan a trip",
+    "quickCheck": "Quick check",
+    "loadMore": "Show more",
+    "error": "Your trips could not be loaded.",
+    "item": "{name}, {destination}, entry on {entryDate}, {overall}",
+    "dates": "{entryDate} to {returnDate}",
+    "entryOnly": "Entry on {entryDate}",
+    "limit": "You have reached the maximum number of trips ({max, number}). Delete a past trip to make room."
+  },
+  "detail": {
+    "title": "Trip to {destination}",
+    "back": "Back to trips",
+    "edit": "Edit the trip",
+    "delete": "Delete the trip",
+    "deleteConfirm": "Delete this trip? Its history and its trip reminders are removed.",
+    "deleteYes": "Delete",
+    "cancel": "Cancel",
+    "deleted": "Trip deleted.",
+    "updated": "Trip updated.",
+    "pastReadOnly": "This trip is over. It is kept as a record and is no longer re-evaluated.",
+    "archivedPets": "Includes an archived pet.",
+    "notFound": "This trip does not exist.",
+    "refresh": "Evaluated again just now with your current data and the current rules.",
+    "unchanged": "Nothing changed since the last evaluation."
+  },
+  "history": {
+    "title": "History",
+    "empty": "No earlier result.",
+    "entry": "{date}: {overall} (rules version {version})",
+    "trigger": {
+      "create": "Trip saved",
+      "update": "Trip edited",
+      "view": "Trip opened",
+      "pet_change": "Pet data changed",
+      "rules_published": "New rules version"
+    }
+  },
+  "reminders": {
+    "section": "Trip reminders",
+    "default": "Default reminder: {leads} before entry.",
+    "moved": "The trip moved: this reminder no longer matches the entry date. Edit it in the calendar.",
+    "edit": "Edit the reminder",
+    "none": "No trip reminder.",
+    "open": "Create reminders for the deadlines",
+    "dialogTitle": "Create reminders",
+    "dialogBody": "Choose the reminders to create. Nothing is created until you confirm.",
+    "confirm": "Create the selected reminders",
+    "cancel": "Cancel",
+    "created": "{count, plural, one {# reminder created.} other {# reminders created.}}",
+    "alreadyCreated": "Already created",
+    "due": "Due on {date} at {time}",
+    "dueDay": "Due on {date}",
+    "noneToPropose": "No deadline reminder to propose.",
+    "outdated": "The deadlines changed. Review the updated list.",
+    "proposal": {
+      "ech_window_opens": "Echinococcus treatment window opens: {pet}, {destination} trip",
+      "ech_window_closes_soon": "Echinococcus treatment window closes soon: {pet}, {destination} trip",
+      "vaccinate_by": "Rabies vaccination deadline: {pet}, {destination} trip",
+      "passport_before": "New passport needed: {pet}, {destination} trip"
+    },
+    "tripTitle": "Trip to {destination}: {entryDate}"
+  },
+  "errors": {
+    "load": "This trip could not be loaded.",
+    "save": "The trip could not be saved. Try again.",
+    "check": "The check could not be done. Try again.",
+    "conflict": "This trip was changed elsewhere. The latest version is shown: review it and save again.",
+    "trip_past": "This trip is over and cannot be changed.",
+    "proposal_outdated": "These deadlines changed. Review the updated list.",
+    "rateLimited": "Too many requests. Wait a little and try again.",
+    "noPets": "Add a pet first to plan a trip.",
+    "entry_time_required": "Enter the entry time.",
+    "nonexistent_local_time": "This time does not exist on that day in the destination (clock change). Choose another time.",
+    "date_in_past": "The entry date cannot be in the past.",
+    "out_of_range": "This date is too far away (24 months at most).",
+    "date_order": "The return date cannot be before the entry date."
+  }
+}

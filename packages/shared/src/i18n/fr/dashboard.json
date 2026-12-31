@@ -112,5 +112,16 @@
     "saving": "Enregistrement…",
     "loading": "Chargement de vos imports…",
     "error": "Vos imports n’ont pas pu être chargés."
+  },
+  "tripsCard": {
+    "title": "Voyages",
+    "plan": "Préparer un voyage",
+    "empty": "Aucun voyage à venir. Préparez-en un pour voir ce dont vos animaux ont besoin.",
+    "open": "Ouvrir le voyage",
+    "seeAll": "Tous les voyages ({count, number})",
+    "item": "{destination}, entrée le {entryDate}",
+    "stale": "À revérifier",
+    "loading": "Chargement de vos voyages…",
+    "error": "Vos voyages n’ont pas pu être chargés."
   }
 }

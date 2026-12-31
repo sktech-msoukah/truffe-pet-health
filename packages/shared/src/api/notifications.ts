@@ -6,6 +6,7 @@ import { REMINDER_FIELD_LIMITS as L } from '../reminders/limits.ts';
 import { Id26Schema, InstantSchema } from './pets.ts';
 
 export { ImportNotificationParamsSchema, type ImportNotificationParams } from './imports.ts';
+export { TripResultChangedParamsSchema, type TripResultChangedParams } from './travel.ts';
 export {
   DocumentRejectedNotificationParamsSchema,
   type DocumentRejectedNotificationParams,
@@ -26,6 +27,7 @@ export const NOTIFICATION_TYPES = [
   'import_partially_completed',
   'import_failed',
   'rules_stale',
+  'trip_result_changed',
 ] as const;
 export type KnownNotificationType = (typeof NOTIFICATION_TYPES)[number];
 export const NotificationTypeSchema = z.string().min(1).max(64);

@@ -62,5 +62,13 @@
     "title": "{count, plural, one {# règle à revérifier} other {# règles à revérifier}}",
     "body": "{count, plural, one {Cette règle n’a pas été vérifiée depuis 6 mois ou plus} other {Ces règles n’ont pas été vérifiées depuis 6 mois ou plus}} (version {version}) : {rules}",
     "open": "Ouvrir les règles"
+  },
+  "tripResultChanged": {
+    "title": "Voyage vers {destination} : le résultat a changé",
+    "body": "De « {from} » à « {to} ». {reason}",
+    "open": "Ouvrir le voyage"
+  },
+  "tripReminder": {
+    "readiness": "Résultat actuel pour ce voyage : {overall}."
   }
 }

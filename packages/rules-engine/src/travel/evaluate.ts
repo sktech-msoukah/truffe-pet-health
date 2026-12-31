@@ -5,7 +5,7 @@ import { echinococcusItem } from './echinococcus.ts';
 import { nationalNotesFor } from './notes.ts';
 import { passportItem } from './passport.ts';
 import { countItem, inScope, item, scopeItem } from './scope.ts';
-import { entryDateTime, toInstant } from './time.ts';
+import { entryDateTime, minusDays, toInstant } from './time.ts';
 import type {
   TravelContext,
   TravelFacts,
@@ -36,51 +36,73 @@ export function worstStatus(statuses: readonly TravelItemStatus[]): TravelItemSt
   return worst;
 }
 
-/** RULE-TRV-2: valid identification, valid rabies vaccination on the entry date, a passport. */
+interface Part {
+  status: TravelItemStatus;
+  reason: string;
+}
+
+/** Identification part of RULE-TRV-2 (verdict of RULE-ID-1). */
+export function identificationPart(id: TravelRabiesSummary['identification']): Part {
+  return id === 'fail'
+    ? { status: 'fail', reason: 'identification' }
+    : id === 'to_verify'
+      ? { status: 'cannot_determine', reason: 'identification_to_verify' }
+      : id === 'unknown' || id === 'not_applicable'
+        ? { status: 'action_needed', reason: 'identification_missing' }
+        : { status: 'pass', reason: 'pass' };
+}
+
+/** Rabies-on-the-entry-date part of RULE-TRV-2. Missing data (`unknown`) is `cannot_determine` (OQ-3, engine 1.1.0). */
+export function rabiesEntryPart(rabies: TravelRabiesSummary, youngApplies: boolean): Part {
+  switch (rabies.status) {
+    case 'valid':
+      return { status: 'pass', reason: 'pass' };
+    case 'expired':
+    case 'invalid':
+      return { status: 'fail', reason: `rabies_${rabies.status}` };
+    case 'not_yet_valid':
+      // Derogations for animals within the waiting period belong to RULE-YNG-1.
+      return { status: 'cannot_determine', reason: 'rabies_not_yet_valid' };
+    case 'unknown':
+      return {
+        status: 'cannot_determine',
+        reason: youngApplies ? 'rabies_young' : 'rabies_unknown',
+      };
+  }
+}
+
+/** FR-161 `vaccinate_by`: the entry date minus the waiting days of RULE-RAB-3. */
+export function vaccinateByDate(entryDate: string, waitingDays: number): string {
+  return minusDays(entryDate, waitingDays);
+}
+
+/**
+ * RULE-TRV-2: valid identification, valid rabies vaccination on the entry date, a passport. `vaccinateBy` (FR-161)
+ * is attached as a deadline when the rabies status is unknown and the animal is not a young one.
+ */
 export function generalConditionsItem(
   rabies: TravelRabiesSummary,
   passport: TravelPetFacts['passport'],
   youngApplies: boolean,
+  vaccinateBy?: string,
 ): TravelItem {
   const params = {
     ...(rabies.validFrom ? { validFrom: rabies.validFrom } : {}),
     ...(rabies.validUntil ? { validUntil: rabies.validUntil } : {}),
   };
-  const parts: { status: TravelItemStatus; reason: string }[] = [];
-  const id = rabies.identification;
-  parts.push(
-    id === 'fail'
-      ? { status: 'fail', reason: 'identification' }
-      : id === 'to_verify'
-        ? { status: 'cannot_determine', reason: 'identification_to_verify' }
-        : id === 'unknown' || id === 'not_applicable'
-          ? { status: 'action_needed', reason: 'identification_missing' }
-          : { status: 'pass', reason: 'pass' },
-  );
-  switch (rabies.status) {
-    case 'valid':
-      break;
-    case 'expired':
-    case 'invalid':
-      parts.push({ status: 'fail', reason: `rabies_${rabies.status}` });
-      break;
-    case 'not_yet_valid':
-      // Derogations for animals within the waiting period belong to RULE-YNG-1.
-      parts.push({ status: 'cannot_determine', reason: 'rabies_not_yet_valid' });
-      break;
-    case 'unknown':
-      parts.push(
-        youngApplies
-          ? { status: 'cannot_determine', reason: 'rabies_young' }
-          : { status: 'action_needed', reason: 'rabies_unknown' },
-      );
-      break;
-  }
+  const parts: Part[] = [
+    identificationPart(rabies.identification),
+    rabiesEntryPart(rabies, youngApplies),
+  ];
   if (passport === null) parts.push({ status: 'action_needed', reason: 'passport_missing' });
 
   const status = worstStatus(parts.map((p) => p.status));
   const reason = parts.find((p) => p.status === status && p.reason !== 'pass')?.reason ?? 'pass';
-  return item('RULE-TRV-2', status, reason, params);
+  const deadlines: TravelItem['deadlines'] =
+    rabies.status === 'unknown' && !youngApplies && vaccinateBy !== undefined
+      ? [{ ruleCode: 'RULE-TRV-2', kind: 'vaccinate_by', date: vaccinateBy }]
+      : [];
+  return item('RULE-TRV-2', status, reason, params, deadlines);
 }
 
 export function evaluateTravel(
@@ -114,7 +136,12 @@ export function evaluateTravel(
     const young = youngItem(pet, rabies, entryDate, minAgeDays, waitingDays);
     const youngApplies = young.status === 'cannot_determine';
     const items = [
-      generalConditionsItem(rabies, pet.passport, youngApplies),
+      generalConditionsItem(
+        rabies,
+        pet.passport,
+        youngApplies,
+        vaccinateByDate(entryDate, waitingDays),
+      ),
       passportItem(pet.passport, entryDate, rules['RULE-PSP-1'].params),
       echinococcusItem(pet, trip, entry, ctx.today, rules['RULE-ECH-1'].params),
       young,

@@ -244,6 +244,45 @@ export const apiConfigSchema = z.strictObject({
   }),
 });
 
+/**
+ * 010 travel settings (plan "Configuration", CD-1, CD-2, CD-3, CD-4). Literal `false` refuses `true` until the
+ * owner approves the cost item. `fanout.mode` accepts `self-invoke` only: `sqs` is refused in 010.
+ */
+export const travelConfigSchema = z.strictObject({
+  reevaluator: z.strictObject({
+    /** CD-1: `false` = no stream event source mapping synthesised for `trip-reevaluator`. */
+    enabled: z.boolean(),
+    batchSize: z.int().min(1).max(100, '[CD-1] travel.reevaluator.batchSize must be 1 to 100'),
+    batchWindowSeconds: z
+      .int()
+      .min(0)
+      .max(60, '[CD-1] travel.reevaluator.batchWindowSeconds must be 0 to 60'),
+  }),
+  fanout: z.strictObject({
+    /** CD-2: asynchronous self-invoked chain only; the SQS fan-out is not available in 010. */
+    mode: z.literal('self-invoke', {
+      error: '[CD-2] travel.fanout.mode must be self-invoke (sqs is refused in 010)',
+    }),
+    chunkTrips: z.int().min(10).max(500, '[CD-2] travel.fanout.chunkTrips must be 10 to 500'),
+    budgetSeconds: z
+      .int()
+      .min(30)
+      .max(270, '[CD-2] travel.fanout.budgetSeconds must be 30 to 270 (Lambda timeout margin)'),
+  }),
+  /** CD-3: no alarm is synthesised; `true` is refused until the owner approves the alarm cost. */
+  alarms: z.strictObject({
+    enabled: z.literal(false, {
+      error: '[CD-3] travel.alarms.enabled must be false (the alarm cost is not approved)',
+    }),
+  }),
+  /** CD-4: no daily refresh schedule; `true` is refused in 010. */
+  dailyRefresh: z.strictObject({
+    enabled: z.literal(false, {
+      error: '[CD-4] travel.dailyRefresh.enabled must be false (no schedule in 010)',
+    }),
+  }),
+});
+
 export const envConfigSchema = z
   .strictObject({
     envName: envNameSchema,
@@ -296,6 +335,8 @@ export const envConfigSchema = z
     rules: rulesConfigSchema,
     /** 009 API settings (CL-15). */
     api: apiConfigSchema,
+    /** 010 travel settings (CD-1 to CD-4). */
+    travel: travelConfigSchema,
     /** Reminder sweep pacing (004, plan "Configuration"): SES send rate and groups per second. */
     notifications: z
       .object({

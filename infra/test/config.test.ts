@@ -623,3 +623,85 @@ describe('009 rules engine and public rules deploy config (FR-205, NFR-031, CD-1
     expect(() => synth({ env: 'prod', allowNoDomain: true })).not.toThrow();
   });
 });
+
+describe('010 travel deploy config (NFR-031, CD-1, CD-2, CD-3, CD-4)', () => {
+  const withTravel = (base: typeof devConfig, travel: unknown) =>
+    envConfigSchema.safeParse({ ...base, travel });
+  const travelOf = (base: typeof devConfig) => structuredClone(base.travel);
+
+  it('[NFR-031] shipped values per env: re-evaluator on (CD-1), self-invoke fan-out, alarms and daily refresh off', () => {
+    for (const config of [devConfig, prodConfig]) {
+      expect(config.travel).toEqual({
+        reevaluator: { enabled: true, batchSize: 50, batchWindowSeconds: 5 },
+        fanout: { mode: 'self-invoke', chunkTrips: 100, budgetSeconds: 240 },
+        alarms: { enabled: false },
+        dailyRefresh: { enabled: false },
+      });
+    }
+    expect(envConfigSchema.safeParse(devConfig).success).toBe(true);
+    expect(envConfigSchema.safeParse(prodConfig).success).toBe(true);
+  });
+
+  it('[CD-1] accepts the re-evaluator switched off, and the batch bounds 1 and 100', () => {
+    const off = travelOf(devConfig);
+    off.reevaluator.enabled = false;
+    expect(withTravel(devConfig, off).success).toBe(true);
+    for (const batchSize of [1, 100]) {
+      const t = travelOf(devConfig);
+      t.reevaluator.batchSize = batchSize;
+      expect(withTravel(devConfig, t).success).toBe(true);
+    }
+  });
+
+  it('[CD-1] refuses a batch of 0 or 101 and a batch window of 61 s or -1 s', () => {
+    for (const batchSize of [0, 101]) {
+      const t = travelOf(devConfig);
+      t.reevaluator.batchSize = batchSize;
+      expect(withTravel(devConfig, t).success).toBe(false);
+    }
+    const window = travelOf(prodConfig);
+    window.reevaluator.batchWindowSeconds = 61;
+    expect(withTravel(prodConfig, window).success).toBe(false);
+    window.reevaluator.batchWindowSeconds = -1;
+    expect(withTravel(prodConfig, window).success).toBe(false);
+  });
+
+  it('[CD-2] refuses a budget of 280 s, and accepts the 30 and 270 s bounds', () => {
+    const over = travelOf(devConfig);
+    over.fanout.budgetSeconds = 280;
+    expect(withTravel(devConfig, over).success).toBe(false);
+    for (const budgetSeconds of [30, 270]) {
+      const t = travelOf(devConfig);
+      t.fanout.budgetSeconds = budgetSeconds;
+      expect(withTravel(devConfig, t).success).toBe(true);
+    }
+  });
+
+  it('[CD-2] refuses chunkTrips outside 10 to 500', () => {
+    for (const chunkTrips of [9, 501]) {
+      const t = travelOf(prodConfig);
+      t.fanout.chunkTrips = chunkTrips;
+      expect(withTravel(prodConfig, t).success).toBe(false);
+    }
+  });
+
+  it('[CD-2] refuses fanout.mode sqs (self-invoke only in 010)', () => {
+    const t = { ...travelOf(devConfig), fanout: { ...devConfig.travel.fanout, mode: 'sqs' } };
+    expect(withTravel(devConfig, t).success).toBe(false);
+  });
+
+  it('[CD-3] refuses alarms.enabled true', () => {
+    const t = { ...travelOf(devConfig), alarms: { enabled: true } };
+    expect(withTravel(devConfig, t).success).toBe(false);
+  });
+
+  it('[CD-4] refuses dailyRefresh.enabled true', () => {
+    const t = { ...travelOf(prodConfig), dailyRefresh: { enabled: true } };
+    expect(withTravel(prodConfig, t).success).toBe(false);
+  });
+
+  it('[NFR-031] dev and prod synth with the 010 travel keys', () => {
+    expect(() => synth({ env: 'dev' })).not.toThrow();
+    expect(() => synth({ env: 'prod', allowNoDomain: true })).not.toThrow();
+  });
+});

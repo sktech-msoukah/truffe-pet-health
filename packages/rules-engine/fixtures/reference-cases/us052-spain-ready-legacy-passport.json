@@ -1,0 +1,91 @@
+{
+  "caseId": "us052-spain-ready-legacy-passport",
+  "title": "US-052 Ready for Spain: legacy passport 2019, rabies valid at entry and at return, no echinococcus item",
+  "requirements": ["US-052", "FR-160", "NFR-028"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "rex",
+        "species": "dog",
+        "birthDate": "2018-03-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "legacy-577-2013",
+          "issuedOn": "2019-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2026-11-28",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2026-12-20T10:00",
+      "directMovementFrom": null,
+      "exitDate": "2027-01-05"
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "tripChecks": {
+      "RULE-TRV-1": "pass",
+      "RULE-NB-1": "pass"
+    },
+    "pets": {
+      "rex": {
+        "rabies": "valid",
+        "checks": {
+          "RULE-TRV-2": "pass",
+          "RULE-PSP-1": "pass",
+          "RULE-ECH-1": "not_applicable"
+        }
+      }
+    },
+    "checklist": {
+      "overall": "pass",
+      "trip": [],
+      "pets": {
+        "rex": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "rabies_return",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_return.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.legacy_accepted"
+          }
+        ]
+      }
+    }
+  }
+}

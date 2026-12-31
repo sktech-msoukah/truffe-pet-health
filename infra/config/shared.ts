@@ -93,3 +93,12 @@ export const RULES_CATALOG_CACHE_MS = 10_000;
 
 /** CL-15: route throttle of the public `GET /v1/public/rules` (rate 5 / burst 10), same in dev and prod. */
 export const PUBLIC_RULES_THROTTLE = { rateLimit: 5, burstLimit: 10 } as const;
+
+/**
+ * 010 travel tunables (plan "Configuration", CD-1, CD-2). Same in dev and prod. The per-env `travel` blocks own the
+ * `enabled` flags, so the owner can switch the re-evaluator off in one env only.
+ */
+export const TRAVEL_BATCH_SIZE = 50;
+export const TRAVEL_BATCH_WINDOW_SECONDS = 5;
+export const TRAVEL_FANOUT_CHUNK_TRIPS = 100;
+export const TRAVEL_FANOUT_BUDGET_SECONDS = 240;

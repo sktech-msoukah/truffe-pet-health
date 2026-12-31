@@ -87,7 +87,11 @@
     "invalid_link": "Saisissez une adresse https valide.",
     "date_order": "Les dates ne sont pas dans le bon ordre.",
     "not_verified": "Cette règle doit avoir une date et une source de vérification.",
-    "justification_required": "Une justification de 10 à 1 000 caractères est obligatoire."
+    "justification_required": "Une justification de 10 à 1 000 caractères est obligatoire.",
+    "entry_time_required": "Saisissez l’heure d’entrée.",
+    "nonexistent_local_time": "Cette heure n’existe pas ce jour-là à destination (changement d’heure). Choisissez une autre heure.",
+    "invalid_offset": "Cette heure doit comporter son décalage horaire.",
+    "duplicate_id": "Chaque élément ne peut être choisi qu’une fois."
   },
   "termsAcceptanceRequired": "Avant de continuer, vous devez accepter les conditions d’utilisation et la politique de confidentialité.",
   "rateLimited": "Trop de demandes. Réessayez dans quelques instants.",
@@ -158,7 +162,9 @@
     "versionPublished": "Une version publiée ne peut pas être modifiée. Créez un nouveau brouillon.",
     "runRequired": "Exécutez d’abord les cas de référence sur ce brouillon.",
     "engineIncompatible": "Cette version de règles nécessite une mise à jour du logiciel.",
-    "notInForce": "Seule la version en vigueur peut être marquée comme vérifiée."
+    "notInForce": "Seule la version en vigueur peut être marquée comme vérifiée.",
+    "trip_past": "Ce voyage est terminé et ne peut plus être modifié.",
+    "proposal_outdated": "Ces échéances ont changé. Consultez la liste mise à jour."
   },
   "limit": {
     "storageQuota": "Espace de stockage insuffisant : {used} utilisés sur {quota}, {requested} à ajouter.",
@@ -167,7 +173,8 @@
     "contacts": "Vous avez atteint le nombre maximal de contacts ({max, number}).",
     "monthlyImports": "Vous avez atteint votre limite mensuelle d’imports ({max, number}).",
     "activePets": "Vous avez atteint le nombre maximal d’animaux actifs ({max, number}).",
-    "aiSpendCap": "L’import par IA est en pause. Vous pouvez toujours saisir les entrées manuellement."
+    "aiSpendCap": "L’import par IA est en pause. Vous pouvez toujours saisir les entrées manuellement.",
+    "trips": "Vous avez atteint le nombre maximum de voyages ({max, number}). Supprimez un voyage passé pour faire de la place."
   },
   "acknowledgementRequired": "Lisez et confirmez l’information sur l’IA avant d’importer."
 }

@@ -14,6 +14,12 @@ import {
   type DoseSchedule as DoseScheduleType,
 } from '../time/doses.ts';
 import { Id26Schema, InstantSchema } from './pets.ts';
+import {
+  CountryOrTerritorySchema,
+  OverallSchema,
+  TripLocalDateSchema,
+  TripLocalTimeSchema,
+} from './travel.ts';
 
 /** Contract issue codes of 004 (ValidationIssue.code) plus the codes reused from 003. */
 export const REMINDER_ISSUE_CODES = [
@@ -105,7 +111,7 @@ export const OCCURRENCE_STATES = [
 ] as const;
 export const OccurrenceStateSchema = z.enum(OCCURRENCE_STATES);
 /** 004 emitted `reminder` only; 005 adds the managed kinds `dose` and `appointment`. */
-export const SERIES_KINDS = ['reminder', 'dose', 'appointment'] as const;
+export const SERIES_KINDS = ['reminder', 'dose', 'appointment', 'trip', 'trip_deadline'] as const;
 export const SERIES_STATES = ['active', 'ended', 'cancelled'] as const;
 export const SeriesStateSchema = z.enum(SERIES_STATES);
 
@@ -349,6 +355,8 @@ export const ReminderSeriesSchema = z.strictObject({
   channels: z.array(ReminderChannelSchema),
   notes: Nullable(z.string()).optional(),
   sourceRecordId: Nullable(Id26Schema).optional(),
+  /** 010: the trip a `trip` or `trip_deadline` series belongs to. */
+  sourceTripId: Nullable(Id26Schema).optional(),
   state: SeriesStateSchema,
   recurring: z.boolean(),
   splitFrom: z
@@ -595,11 +603,25 @@ export const CalendarItemSchema = z.strictObject({
   projected: z.boolean(),
   recurring: z.boolean(),
   sourceRecordId: Nullable(Id26Schema).optional(),
+  sourceTripId: Nullable(Id26Schema).optional(),
   recordId: Id26Schema.optional(),
   dosageText: z.string().optional(),
   version: z.number().int().min(0).optional(),
 });
 export type CalendarItem = z.infer<typeof CalendarItemSchema>;
+
+/** 010 trip layer item of `GET /v1/calendar` (FR-172, CL-22). */
+export const CalendarTripSchema = z.strictObject({
+  tripId: Id26Schema,
+  name: z.string(),
+  destination: CountryOrTerritorySchema,
+  entryDate: TripLocalDateSchema,
+  entryTime: Nullable(TripLocalTimeSchema),
+  returnDate: Nullable(TripLocalDateSchema),
+  overall: OverallSchema,
+  petIds: z.array(Id26Schema),
+});
+export type CalendarTrip = z.infer<typeof CalendarTripSchema>;
 
 export const CalendarPetSchema = z.strictObject({
   petId: Id26Schema,
@@ -619,6 +641,8 @@ export const CalendarResponseSchema = z.strictObject({
   items: z.array(CalendarItemSchema).max(L.calendarMaxItems),
   pets: z.array(CalendarPetSchema),
   truncated: z.boolean(),
+  /** 010 (FR-172, CL-22): trips of the range, from their latest stored result. */
+  trips: z.array(CalendarTripSchema).optional(),
 });
 export type CalendarResponse = z.infer<typeof CalendarResponseSchema>;
 

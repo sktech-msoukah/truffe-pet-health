@@ -23,6 +23,7 @@ export function rabiesEvaluatorFor(
       ...(r.validFrom !== undefined ? { validFrom: r.validFrom } : {}),
       ...(r.validUntil !== undefined ? { validUntil: r.validUntil } : {}),
       identification,
+      actions: r.actions,
     };
   };
 }

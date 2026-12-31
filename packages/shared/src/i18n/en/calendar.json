@@ -125,5 +125,14 @@
   "managed": {
     "dose": "Managed by a medication course",
     "appointment": "Managed by a vet visit"
+  },
+  "trip": {
+    "label": "Trip to {destination}, {overall}, from {entryDate}",
+    "kind": "Trip",
+    "span": "{entryDate} to {returnDate}",
+    "openChecklist": "Open the checklist",
+    "readiness": "Readiness",
+    "reminders": "Trip reminders",
+    "deadlineReminder": "Trip deadline"
   }
 }

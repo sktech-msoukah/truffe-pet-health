@@ -1,0 +1,259 @@
+{
+  "title": "Voyages",
+  "intro": "Vérifiez ce dont vos animaux ont besoin avant un voyage et gardez vos voyages à jour.",
+  "loading": "Chargement…",
+  "retry": "Réessayer",
+  "overall": {
+    "label": "Résultat",
+    "pass": "Semble prêt",
+    "action_needed": "Action nécessaire",
+    "fail": "Pas prêt",
+    "cannot_determine": "Impossible de déterminer",
+    "not_covered": "Non couvert par Truffe"
+  },
+  "status": {
+    "pass": "Semble prêt",
+    "action_needed": "Action nécessaire",
+    "fail": "Pas prêt",
+    "cannot_determine": "Impossible de déterminer",
+    "not_required": "Non requis"
+  },
+  "basedOn": "Établi à partir des données que vous avez confirmées.",
+  "rulesUnavailable": {
+    "title": "Règles en cours de vérification",
+    "body": "Aucun résultat n’est calculé tant qu’elles ne sont pas publiées."
+  },
+  "notCovered": {
+    "title": "Non couvert par Truffe",
+    "body": "Ce voyage sort du cadre des règles couvertes par Truffe : aucun résultat n’est donné. Consultez les sources officielles.",
+    "link": "Page officielle de l’UE sur le voyage avec un animal",
+    "option": "Autres destinations (non couvertes)",
+    "covered": "Destinations couvertes"
+  },
+  "rules": {
+    "version": "Version des règles {version}",
+    "lastVerified": "Dernière vérification le {date}",
+    "fallback": "Version actuelle des règles (aucune version n’était en vigueur à cette date)",
+    "stale": "Ces règles sont peut-être obsolètes : consultez la source officielle",
+    "legalBasis": "Base légale",
+    "officialLink": "Source officielle"
+  },
+  "wizard": {
+    "title": "Préparer un voyage",
+    "quickTitle": "Vérification rapide",
+    "quickIntro": "Rien n’est enregistré. Enregistrez ensuite le voyage pour le suivre.",
+    "stepsLabel": "Étapes",
+    "stepOf": "Étape {current} sur {total} : {name}",
+    "steps": {
+      "pets": "Animaux",
+      "route": "Trajet",
+      "dates": "Dates",
+      "review": "Récapitulatif"
+    },
+    "next": "Suivant",
+    "back": "Précédent",
+    "check": "Vérifier ce voyage",
+    "save": "Enregistrer le voyage",
+    "saving": "Enregistrement…",
+    "saved": "Voyage enregistré.",
+    "checking": "Vérification…",
+    "fields": {
+      "name": "Nom du voyage",
+      "nameHint": "Par exemple : « Été en Espagne ».",
+      "pets": "Animaux qui voyagent",
+      "petsHint": "Choisissez entre 1 et {max, number} animaux.",
+      "origin": "Pays de départ",
+      "destination": "Pays de destination",
+      "directFromOrigin": "L’animal voyage directement depuis le pays de départ",
+      "directFromOriginHint": "Affiché quand la destination a une règle de traitement contre l’échinocoque.",
+      "entryDate": "Date d’entrée",
+      "entryTime": "Heure d’entrée",
+      "entryTimeHint": "Heure en {zone}",
+      "entryTimeRequired": "L’heure d’entrée est nécessaire pour cette destination, en heure locale de destination.",
+      "returnDate": "Date de retour (facultatif)"
+    },
+    "zoneLabel": "Heure de {city} ({zone})",
+    "reviewSummary": "{pets, plural, one {# animal} other {# animaux}} : {origin} vers {destination}, entrée le {entryDate}"
+  },
+  "result": {
+    "title": "Résultat pour ce voyage",
+    "pet": "Liste pour {name}",
+    "tripItems": "Pour l’ensemble du voyage",
+    "items": "Liste de contrôle",
+    "evaluatedAt": "Évalué le {date}",
+    "stale": "Ce résultat est plus ancien que les dernières données.",
+    "reasonShown": "Pourquoi : {reason}",
+    "saveHint": "Enregistrez ce voyage pour le suivre et recevoir des rappels.",
+    "announce": "Résultat : {overall}"
+  },
+  "item": {
+    "kind": {
+      "species": "Espèce",
+      "identification": "Identification",
+      "rabies_entry": "Rage à la date d’entrée",
+      "rabies_return": "Rage à la date de retour",
+      "passport": "Passeport",
+      "echinococcus": "Traitement contre l’échinocoque",
+      "young": "Jeunes animaux",
+      "count": "Nombre d’animaux"
+    },
+    "species": {
+      "pass": "Espèce couverte.",
+      "not_covered": "Espèce non couverte par Truffe : aucun résultat n’est donné pour elle."
+    },
+    "identification": {
+      "pass": "Identification acceptée.",
+      "identification": "Identification non acceptée pour voyager : à discuter avec votre vétérinaire.",
+      "identification_to_verify": "Identification à vérifier (lisibilité d’un tatouage) : à discuter avec votre vétérinaire.",
+      "identification_missing": "Aucune identification enregistrée : ajoutez-la au profil de l’animal."
+    },
+    "rabies_entry": {
+      "pass": "Vaccination antirabique valide à la date d’entrée.",
+      "rabies_unknown": "Une vaccination antirabique valide à la date d’entrée est nécessaire : une primovaccination doit être faite au plus tard le {vaccinateBy}, à discuter avec votre vétérinaire.",
+      "rabies_not_yet_valid": "La vaccination antirabique n’est pas encore valide à la date d’entrée : elle l’est à partir du {validFrom}. À discuter avec votre vétérinaire.",
+      "rabies_expired": "La validité de la vaccination antirabique se termine avant la date d’entrée : une nouvelle vaccination est nécessaire, à discuter avec votre vétérinaire.",
+      "rabies_invalid": "La vaccination antirabique ne respecte pas les règles (voir le détail) : une nouvelle vaccination est peut-être nécessaire, à discuter avec votre vétérinaire.",
+      "rabies_young": "Impossible de déterminer : vérifiez les règles de la destination pour les jeunes animaux."
+    },
+    "rabies_return": {
+      "pass": "Vaccination antirabique encore valide à la date de retour.",
+      "rabies_expires_during_stay": "La validité de la vaccination antirabique se termine le {validUntil}, pendant votre séjour : parlez d’un rappel à votre vétérinaire avant cette date.",
+      "rabies_unknown": "La validité de la vaccination antirabique à la date de retour ne peut pas être déterminée : à discuter avec votre vétérinaire."
+    },
+    "passport": {
+      "pass": "Passeport accepté.",
+      "missing": "Aucun passeport enregistré : ajoutez le passeport au profil de l’animal.",
+      "legacy_accepted": "Passeport de l’ancien modèle, accepté pour les entrées avant le {legacyAcceptedUntil} : demandez un nouveau passeport à votre vétérinaire avant cette date.",
+      "legacy_expired": "Un passeport de l’ancien modèle n’est plus accepté à partir du {legacyAcceptedUntil} : demandez un nouveau passeport à votre vétérinaire avant le {legacyAcceptedUntil}.",
+      "legacy_issue_date": "Impossible de déterminer : la date de délivrance du passeport de l’ancien modèle est absente ou trop récente. Vérifiez-la avec votre vétérinaire.",
+      "unknown_model": "Impossible de déterminer : le modèle du passeport est inconnu. Choisissez le modèle dans le profil de l’animal."
+    },
+    "echinococcus": {
+      "pass": "Traitement par un vétérinaire fait {hoursBefore, plural, one {# heure} other {# heures}} avant l’entrée, dans la fenêtre ({windowStart} au {windowEnd}, {zone}).",
+      "missing": "Traitement contre l’échinocoque par un vétérinaire entre le {windowStart} et le {windowEnd} ({zone}), à discuter avec votre vétérinaire.",
+      "owner_administered": "Le traitement que vous avez donné vous-même n’est pas compté. Traitement contre l’échinocoque par un vétérinaire entre le {windowStart} et le {windowEnd} ({zone}), à discuter avec votre vétérinaire.",
+      "outside_window": "Fait {hoursBefore, plural, one {# heure} other {# heures}} avant l’entrée, minimum {minHours, plural, one {# heure} other {# heures}}, maximum {maxHours, plural, one {# heure} other {# heures}}. Un nouveau traitement par un vétérinaire entre le {windowStart} et le {windowEnd} ({zone}) est nécessaire, à discuter avec votre vétérinaire.",
+      "direct_movement": "Non requis pour un déplacement direct entre ces territoires."
+    },
+    "young": {
+      "within_wait": "Impossible de déterminer : la vaccination antirabique est valide à partir du {validFrom} ({waitingDays, plural, one {# jour} other {# jours}} d’attente). Vérifiez les règles de la destination pour les jeunes animaux.",
+      "too_young": "Impossible de déterminer : à {ageDays, plural, one {# jour} other {# jours}}, l’animal est trop jeune pour avoir une vaccination antirabique valide à l’entrée ({minAgeDays, plural, one {# jour} other {# jours}} minimum, puis {waitingDays, plural, one {# jour} other {# jours}} d’attente). Vérifiez les règles de la destination pour les jeunes animaux."
+    },
+    "count": {
+      "too_many": "Ce voyage compte {count, plural, one {# animal} other {# animaux}}. Au plus {maxAnimals, plural, one {# animal} other {# animaux}} par déplacement. Des exceptions existent sous conditions : renseignez-vous auprès des autorités de la destination."
+    }
+  },
+  "warning": {
+    "rabies_expires_during_stay": "La validité de la vaccination antirabique se termine le {validUntil}, pendant votre séjour : parlez d’un rappel à votre vétérinaire avant cette date."
+  },
+  "action": {
+    "add_identification": "Ajouter l’identification",
+    "add_birth_date": "Ajouter la date de naissance",
+    "add_vaccination": "Ajouter une vaccination",
+    "import_passport": "Importer le passeport",
+    "enter_valid_until": "Saisir la date « valable jusqu’au »",
+    "add_passport": "Ajouter le passeport",
+    "record_treatment": "Enregistrer un traitement",
+    "discuss_with_vet": "À discuter avec votre vétérinaire"
+  },
+  "deadline": {
+    "title": "Échéances",
+    "window_start": "La fenêtre du traitement contre l’échinocoque s’ouvre le {at} ({zone}).",
+    "window_end": "La fenêtre du traitement contre l’échinocoque se ferme le {at} ({zone}).",
+    "vaccinate_by": "Une primovaccination antirabique doit être faite au plus tard le {date}, à discuter avec votre vétérinaire.",
+    "passport_before": "Demandez un nouveau passeport à votre vétérinaire avant le {date}.",
+    "none": "Aucune échéance pour cet élément."
+  },
+  "notes": {
+    "title": "Informations, non évaluées",
+    "body": "Ces notes nationales sont données à titre d’information : elles ne font pas partie du résultat.",
+    "legalBasis": "Base légale : {basis}",
+    "forPet": "Concerne {name}",
+    "link": "Source officielle"
+  },
+  "list": {
+    "title": "Mes voyages",
+    "upcoming": "Voyages à venir",
+    "past": "Voyages passés",
+    "archived": "Animal archivé",
+    "pastLabel": "Passé",
+    "empty": "Aucun voyage pour l’instant. Préparez un voyage pour voir ce dont vos animaux ont besoin.",
+    "emptyPast": "Aucun voyage passé.",
+    "plan": "Préparer un voyage",
+    "quickCheck": "Vérification rapide",
+    "loadMore": "Afficher plus",
+    "error": "Vos voyages n’ont pas pu être chargés.",
+    "item": "{name}, {destination}, entrée le {entryDate}, {overall}",
+    "dates": "Du {entryDate} au {returnDate}",
+    "entryOnly": "Entrée le {entryDate}",
+    "limit": "Vous avez atteint le nombre maximum de voyages ({max, number}). Supprimez un voyage passé pour faire de la place."
+  },
+  "detail": {
+    "title": "Voyage vers {destination}",
+    "back": "Retour aux voyages",
+    "edit": "Modifier le voyage",
+    "delete": "Supprimer le voyage",
+    "deleteConfirm": "Supprimer ce voyage ? Son historique et ses rappels de voyage sont supprimés.",
+    "deleteYes": "Supprimer",
+    "cancel": "Annuler",
+    "deleted": "Voyage supprimé.",
+    "updated": "Voyage mis à jour.",
+    "pastReadOnly": "Ce voyage est terminé. Il est conservé comme historique et n’est plus réévalué.",
+    "archivedPets": "Inclut un animal archivé.",
+    "notFound": "Ce voyage n’existe pas.",
+    "refresh": "Réévalué à l’instant avec vos données actuelles et les règles en vigueur.",
+    "unchanged": "Rien n’a changé depuis la dernière évaluation."
+  },
+  "history": {
+    "title": "Historique",
+    "empty": "Aucun résultat antérieur.",
+    "entry": "{date} : {overall} (version des règles {version})",
+    "trigger": {
+      "create": "Voyage enregistré",
+      "update": "Voyage modifié",
+      "view": "Voyage ouvert",
+      "pet_change": "Données de l’animal modifiées",
+      "rules_published": "Nouvelle version des règles"
+    }
+  },
+  "reminders": {
+    "section": "Rappels du voyage",
+    "default": "Rappel par défaut : {leads} avant l’entrée.",
+    "moved": "Le voyage a changé de date : ce rappel ne correspond plus à la date d’entrée. Modifiez-le dans le calendrier.",
+    "edit": "Modifier le rappel",
+    "none": "Aucun rappel de voyage.",
+    "open": "Créer des rappels pour les échéances",
+    "dialogTitle": "Créer des rappels",
+    "dialogBody": "Choisissez les rappels à créer. Rien n’est créé tant que vous n’avez pas confirmé.",
+    "confirm": "Créer les rappels sélectionnés",
+    "cancel": "Annuler",
+    "created": "{count, plural, one {# rappel créé.} other {# rappels créés.}}",
+    "alreadyCreated": "Déjà créé",
+    "due": "Le {date} à {time}",
+    "dueDay": "Le {date}",
+    "noneToPropose": "Aucun rappel d’échéance à proposer.",
+    "outdated": "Les échéances ont changé. Consultez la liste mise à jour.",
+    "proposal": {
+      "ech_window_opens": "Ouverture de la fenêtre du traitement contre l’échinocoque : {pet}, voyage vers {destination}",
+      "ech_window_closes_soon": "Fermeture proche de la fenêtre du traitement contre l’échinocoque : {pet}, voyage vers {destination}",
+      "vaccinate_by": "Échéance de la vaccination antirabique : {pet}, voyage vers {destination}",
+      "passport_before": "Nouveau passeport nécessaire : {pet}, voyage vers {destination}"
+    },
+    "tripTitle": "Voyage vers {destination} : {entryDate}"
+  },
+  "errors": {
+    "load": "Ce voyage n’a pas pu être chargé.",
+    "save": "Le voyage n’a pas pu être enregistré. Réessayez.",
+    "check": "La vérification n’a pas pu être faite. Réessayez.",
+    "conflict": "Ce voyage a été modifié ailleurs. La dernière version est affichée : relisez-la puis enregistrez de nouveau.",
+    "trip_past": "Ce voyage est terminé et ne peut plus être modifié.",
+    "proposal_outdated": "Ces échéances ont changé. Consultez la liste mise à jour.",
+    "rateLimited": "Trop de demandes. Patientez un peu puis réessayez.",
+    "noPets": "Ajoutez d’abord un animal pour préparer un voyage.",
+    "entry_time_required": "Saisissez l’heure d’entrée.",
+    "nonexistent_local_time": "Cette heure n’existe pas ce jour-là à destination (changement d’heure). Choisissez une autre heure.",
+    "date_in_past": "La date d’entrée ne peut pas être dans le passé.",
+    "out_of_range": "Cette date est trop lointaine (24 mois au plus).",
+    "date_order": "La date de retour ne peut pas être avant la date d’entrée."
+  }
+}

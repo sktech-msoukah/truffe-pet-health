@@ -81,7 +81,7 @@ Any failure is re-delegated to the owning task's executor with the exact output.
 
 ## Wave 1: foundations (all [P])
 
-- [ ] T002 [P] [FR-158] [FR-164] [FR-171] [FR-172] [FR-046] [NFR-004] [NFR-034] Review data-model.md and write the global data model **v1.13**.
+- [X] T002 [P] [FR-158] [FR-164] [FR-171] [FR-172] [FR-046] [NFR-004] [NFR-034] Review data-model.md and write the global data model **v1.13**.
   - Review points:
     - the `TravelPlan`, `CheckResult` and `PetTripLink` attributes;
     - the 5 transactions of §3 with their conditions, item counts and `ALL_OLD` handling, including the nested `#latest.#hash <> :hash` condition;
@@ -96,12 +96,12 @@ Any failure is re-delegated to the owning task's executor with the exact output.
   - Fill §9 and mark the amendments **(T002)**.
   - Write v1.13 in docs/architecture/data-model.md: header, §4.1, §4.2, §5.1, §5.2, §6 AP-33 to AP-35 and AP-73 to AP-88, §9, §11, §12, §14, §17 point 4.
   - (deps: none) → executor: dynamodb-data-modeler · model: opus · test: none (review)
-- [ ] T003 [P] [FR-167] [NFR-023] Shared instant pattern (CL-07, CR-10, H-5).
+- [X] T003 [P] [FR-167] [NFR-023] Shared instant pattern (CL-07, CR-10, H-5).
   - Add `packages/shared/src/time/instant.ts`: `INSTANT_WITH_OFFSET_PATTERN`, `OffsetInstantSchema` (Zod, refine `params.code: 'invalid_offset'`) and `toUtcIso`.
   - `packages/rules-engine/src/dates.ts` `parseInstant` imports the pattern (behaviour unchanged for valid input).
   - Export `./time/*` in `packages/shared/package.json`.
   - (packages/shared/src/time/instant.ts, packages/shared/package.json, packages/rules-engine/src/dates.ts) (deps: none) → executor: backend-developer · model: sonnet · test: packages/shared/src/time/instant.test.ts. It runs under `TZ=UTC` and `TZ=Pacific/Kiritimati` through two Vitest projects or a `process.env.TZ` child run. Cases: `2026-12-20T10:00:00` refused, `…Z` and `…+01:00` accepted. Also packages/rules-engine/src/dates.test.ts (green)
-- [ ] T004 [P] [FR-046] [FR-158] [FR-159] [FR-160] [FR-161] [FR-162] [FR-163] [FR-164] [FR-165] [FR-166] [FR-171] [FR-172] Shared API schemas mirroring contracts/openapi.yaml.
+- [X] T004 [P] [FR-046] [FR-158] [FR-159] [FR-160] [FR-161] [FR-162] [FR-163] [FR-164] [FR-165] [FR-166] [FR-171] [FR-172] Shared API schemas mirroring contracts/openapi.yaml.
   - New `api/travel.ts`:
     - inputs: `TravelCheckInputSchema`, `TravelPlanInputSchema`;
     - checklist types: `ChecklistItemSchema`, `TravelCheckResultSchema`, `StoredCheckResultSchema`;
@@ -118,7 +118,7 @@ Any failure is re-delegated to the owning task's executor with the exact output.
     - `api/errors.ts`: reasons `trip_past`, `proposal_outdated`, `details.limit: trips`, and the new issue codes;
     - `model/keys.ts`: ID scope `trip`, `COUNTERS.tripCount`.
   - (packages/shared/src/api/{travel,dashboard,reminders,notifications,records,errors}.ts, packages/shared/src/travel/limits.ts, packages/shared/src/model/keys.ts, packages/shared/package.json) (deps: T003 for `OffsetInstantSchema`; can stub then reconcile) → executor: backend-developer · model: sonnet · test: packages/shared/src/api/travel.test.ts. Also packages/shared/src/api/{dashboard,reminders,notifications,records}.test.ts: the earlier 004 and 005 payloads still parse. Also packages/shared/src/api/refine-codes.test.ts (extended)
-- [ ] T005 [P] [US-052] [US-053] [US-054] [US-056] [FR-046] [FR-160] [FR-161] [FR-162] [FR-163] [FR-166] [FR-171] [FR-172] [NFR-023] i18n FR and EN (CL-24).
+- [X] T005 [P] [US-052] [US-053] [US-054] [US-056] [FR-046] [FR-160] [FR-161] [FR-162] [FR-163] [FR-166] [FR-171] [FR-172] [NFR-023] i18n FR and EN (CL-24).
   - New **lazy** namespaces `travel` and `rules-travel`, in packages/shared/src/i18n/{fr,en}/travel.json and rules-travel.json:
     - wizard steps and fields, quick check, checklist item labels per item kind;
     - sentences per item and `reasonKey` with params;
@@ -135,7 +135,7 @@ Any failure is re-delegated to the owning task's executor with the exact output.
   - `check.ts` includes the lazy files. Add a **forbidden-wording test**: no "compliant", "guaranteed", "conforme", "garanti", "valid for travel" in travel or rules-travel, FR or EN.
   - French typography with U+00A0.
   - (packages/shared/src/i18n/**) (deps: none) → executor: frontend-developer · model: sonnet · test: `npm run i18n:check -w @truffe-pet-health/shared`, packages/shared/src/i18n/travel-wording.test.ts
-- [ ] T006 [P] [NFR-013] [NFR-014] **IAM pre-check.**
+- [X] T006 [P] [NFR-013] [NFR-014] **IAM pre-check.**
   - (a) Design the `api-travel` and `trip-reevaluator` roles of plan "Lambda functions" and check them against the env boundary:
     - stream read actions, GSI2 query, `lambda:InvokeFunction` on its own ARN, `sqs:SendMessage` on the failure queue;
     - LeadingKeys `USER#*`, `PET#*`, `RULES#*`, `RATE#*`;
@@ -149,21 +149,21 @@ Any failure is re-delegated to the owning task's executor with the exact output.
     - denied: `Query` on GSI2 for `api-travel`;
     - denied: `lambda:InvokeFunction` on another function for `trip-reevaluator`;
     - denied: `Scan`.
-- [ ] T007 [P] [NFR-031] Deploy config: the `travel.*` keys of plan "Configuration".
+- [X] T007 [P] [NFR-031] Deploy config: the `travel.*` keys of plan "Configuration".
   - Keys: `reevaluator.enabled`, `batchSize`, `batchWindowSeconds`, `fanout.mode` (`self-invoke` only), `chunkTrips`, `budgetSeconds`, `alarms.enabled` (the schema refuses `true`), `dailyRefresh.enabled` (false).
   - Include the schema, types and validators.
   - (infra/config/{shared,dev,prod,schema,types}.ts) (deps: none) → executor: aws-infrastructure-engineer · model: haiku · test: infra/test/config.test.ts (extended). Refused: batch 0, budget 280, `fanout.mode: 'sqs'`, `alarms.enabled: true`. Dev and prod synth.
-- [ ] T008 [P] ADR amendments (2026-12-31, spec 010).
+- [X] T008 [P] ADR amendments (2026-12-31, spec 010).
   - ADR-0003: the publication fan-out uses an asynchronous self-invoked chain instead of the `trip-reevaluation` SQS queue (CD-2, cost and concurrency).
   - ADR-0007: engine 1.1.0, covering the checklist mapping in the engine, the deadline kinds `vaccinate_by` and `passport_before`, and RULE-TRV-2 `cannot_determine` on missing rabies data (OQ-3, with the reason: the US-052 "Missing data" scenario).
   - (docs/adr/0003-async-job-orchestration.md, docs/adr/0007-versioned-data-driven-rules-engine.md) (deps: none) → executor: technical-writer · model: haiku · test: none
-- [ ] T009 [P] [NFR-022] Design-system additions (props only, no inline styles):
+- [X] T009 [P] [NFR-022] Design-system additions (props only, no inline styles):
   - `Stepper` (wizard steps with `aria-current`, keyboard operable);
   - `ZoneLabel` (date and time with the zone name, e.g. "10:00 (Dublin time)");
   - an `OverallBadge` variant of `StatusBadge` for the 5 overall values, with an icon and text, never colour alone;
   - reuse `CheckList`, `DisclaimerBox` and `StaleWarning` from 009.
   - (apps/web/src/components/ui/{Stepper,ZoneLabel,OverallBadge}.tsx, apps/web/src/styles/tokens.css) (deps: none) → executor: nextjs-ui-designer · model: sonnet · test: apps/web/src/components/ui/ui-010.test.tsx (axe; each status has a text label; the stepper keyboard works)
-- [ ] T010 [P] [FR-158] [NFR-022] Web travel scaffold (CL-31, D13).
+- [X] T010 [P] [FR-158] [NFR-022] Web travel scaffold (CL-31, D13).
   - `apps/web/src/travel/i18n.ts`: `loadTravelI18n()` imports the FR and EN `travel` and `rules-travel` JSON in a dynamic chunk and calls `i18n.addResourceBundle(lng, ns, res, true, false)` once.
   - `apps/web/src/travel/routes.ts`: lazy routes `/app/trips`, `/app/trips/new`, `/app/trips/check`, `/app/trips/:tripId`, whose loaders await `loadTravelI18n()`. Placeholder pages with headings.
   - Navigation entry "Trips" in `Layout.tsx`, and route registration in `app/routes.tsx`.
@@ -173,13 +173,13 @@ Any failure is re-delegated to the owning task's executor with the exact output.
 
 T011 runs first: the cases are written before the engine. T012 follows.
 
-- [ ] T011 [NFR-028] [FR-160] [FR-161] [FR-163] [FR-167] [FR-169] Reference cases, test-first.
+- [X] T011 [NFR-028] [FR-160] [FR-161] [FR-163] [FR-167] [FR-169] Reference cases, test-first.
   - Extend the case schema: expected `checklist` (optional; per pet the items `{ item, status, reasonKey, warning? }` plus the trip items), expected deadline kinds `vaccinate_by` and `passport_before` with `date`, and an optional `today`.
   - Write the 10 fixtures of plan "Reference cases added", with synthetic data. **Recompute every instant with Luxon before writing it**, in particular `ech-dst-dublin-2027-03-29-0800`.
   - Add the expected `checklist` to the 20 existing travel cases **without changing their per-rule expectations**, except the TRV-2 change, which becomes `cannot_determine`. Record every changed expectation in the result.
   - Engine calls stay `it.todo` until T012.
   - (packages/rules-engine/src/cases/schema.ts, packages/rules-engine/fixtures/reference-cases/*.json) (deps: T003) → executor: test-writer · model: sonnet · test: packages/rules-engine/src/cases/fixtures.test.ts (counts ≥ 30 travel cases and ≥ 79 cases in total)
-- [ ] T012 [US-052] [US-053] [FR-160] [FR-161] [FR-163] [FR-167] [FR-169] [NFR-023] [NFR-028] Engine 1.1.0 (D1).
+- [X] T012 [US-052] [US-053] [FR-160] [FR-161] [FR-163] [FR-167] [FR-169] [NFR-023] [NFR-028] Engine 1.1.0 (D1).
   - `travel/checklist.ts`: `buildChecklist(travelResult, facts, version)` maps rule items to the FR-160 items (CL-05):
     - the rabies-at-return item, as pass, pass with the warning, or not required;
     - passport: TRV-2 presence plus PSP-1 model;
@@ -279,25 +279,27 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
     - the catalogue lag waits;
     - a batch item failure reports its sequence number;
     - `expectAllCommandsSafe`.
-- [ ] T018 [P] [US-056] [FR-172] [FR-164] 004 sender changes (CL-16, CL-20; D11).
+- [X] T018 [P] [US-056] [FR-172] [FR-164] 004 sender changes (CL-16, CL-20; D11).
   - For entries of `kind: trip` series, read `TRIP.latest.overall` (AP-86) and add `params.readiness`; a missing trip omits it.
   - Email template kind `trip_change` (FR and EN, codes rendered through i18n).
   - With SES OFF the outcome stays `skipped: NO_SENDER`.
   - (services/api/src/notifications/{sender,templates}.ts, services/api/src/reminders/series.ts if the `kind` union is closed) (deps: T004) → executor: backend-developer · model: sonnet · test: services/api/src/notifications/{sender,templates}.test.ts (extended; 004 tests green)
-- [ ] T019 [P] [US-054] [FR-046] [FR-172] Dashboard trips and the calendar trip layer (CL-22, CL-23; D12).
+  - → Artifacts: [sender.ts](../../services/api/src/notifications/sender.ts), [templates.ts](../../services/api/src/notifications/templates.ts)
+- [X] T019 [P] [US-054] [FR-046] [FR-172] Dashboard trips and the calendar trip layer (CL-22, CL-23; D12).
   - `GET /v1/dashboard` fills `trips` (≤ 3 upcoming, soonest first, from `latest`) and `tripsTotal` (AP-84), with `DashboardTripsFailed` degrading to an empty list.
   - `GET /v1/calendar` adds `trips` for the range (AP-85).
   - No evaluation on these reads.
   - (services/api/src/reminders/{dashboard,calendar}.ts) (deps: T004) → executor: backend-developer · model: sonnet · test: services/api/src/reminders/{dashboard,calendar}.test.ts (extended; 004 and 005 tests green; a past trip is not shown)
+  - → Artifacts: [dashboard.ts](../../services/api/src/reminders/dashboard.ts), [calendar.ts](../../services/api/src/reminders/calendar.ts)
 - [ ] T020 [P] [FR-164] [NFR-019] Pet purge `trips` unit (CL-26; AP-87; data-model §3 purge step).
   - `purge-unit.ts` with `registerTripsPurgeUnit()`: removes the pet from its trips, deletes a trip, its results and its counter entry when no pet is left, and cancels the trip's pending series.
   - Idempotent, with continuation.
   - `pet-purge-worker.ts` imports the registration.
   - (services/api/src/travel/purge-unit.ts, services/api/src/pets/pet-purge-worker.ts) (deps: T013) → executor: backend-developer · model: sonnet · test: services/api/src/travel/purge-unit.test.ts (two-pet trip keeps 1 pet; one-pet trip is deleted with its results; a second run is a no-op), services/api/src/pets/pet-purge-worker.test.ts (green)
-- [ ] T021 [P] [FR-167] 005 antiparasitic `timeZone` (CL-07, OQ-2; D9).
+- [X] T021 [P] [FR-167] 005 antiparasitic `timeZone` (CL-07, OQ-2; D9).
   - Create and update accept an optional IANA `timeZone` (`invalid_zone`), defaulting to the profile zone for `type: echinococcus`.
   - The view returns it. 007 import writes nothing.
-  - (services/api/src/records/{create,update,fields,view}.ts) (deps: T004) → executor: backend-developer · model: sonnet · test: services/api/src/records/{create,update,view}.test.ts (extended; 005 and 007 tests green)
+  - (services/api/src/records/{create,update,fields,view}.ts) (deps: T004) → executor: backend-developer · model: sonnet · test: services/api/src/records/{create,update,view}.test.ts (extended; 005 and 007 tests green) → Artifacts: [fields.ts](../../services/api/src/records/fields.ts), [view.ts](../../services/api/src/records/view.ts)
 - [ ] T022 [P] [FR-046] [FR-158] [FR-164] [FR-171] [FR-172] Web travel data layer and e2e fixtures.
   - `apps/web/src/travel/api.ts`: TanStack Query hooks for the 9 operations, with `If-Match` and `Idempotency-Key` (`crypto.randomUUID`-based keys kept per form submit), invalidation of the dashboard, calendar and reminders on writes, and 409 handling with `details.current`.
   - Default e2e handlers: coverage, empty trips, empty dashboard and calendar `trips`, the `trip_result_changed` notification sample.

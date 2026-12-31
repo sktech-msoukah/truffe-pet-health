@@ -22,7 +22,8 @@
     "notifications": "Notifications",
     "dashboard": "Home",
     "documents": "Documents",
-    "vets": "Vets"
+    "vets": "Vets",
+    "trips": "Trips"
   },
   "language": {
     "switcherLabel": "Choose language",

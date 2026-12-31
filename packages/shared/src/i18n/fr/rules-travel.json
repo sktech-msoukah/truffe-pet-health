@@ -1,0 +1,46 @@
+{
+  "check": {
+    "RULE-TRV-1": {
+      "pass": "Le trajet et l’espèce sont couverts par les règles publiées.",
+      "not_covered": "Le trajet ou l’espèce n’est pas couvert par Truffe : aucun résultat n’est donné."
+    },
+    "RULE-NB-1": {
+      "pass": "{count, plural, one {# animal} other {# animaux}} sur ce voyage, au plus {maxAnimals, plural, one {# animal} other {# animaux}} par déplacement.",
+      "too_many": "{count, plural, one {# animal} other {# animaux}} sur ce voyage, au plus {maxAnimals, plural, one {# animal} other {# animaux}} par déplacement. Des exceptions existent sous conditions : renseignez-vous auprès des autorités de la destination."
+    },
+    "RULE-TRV-2": {
+      "pass": "Identification acceptée, vaccination antirabique valide à la date d’entrée et passeport enregistré.",
+      "identification": "Identification non acceptée pour voyager.",
+      "identification_to_verify": "Identification à vérifier (lisibilité d’un tatouage).",
+      "identification_missing": "Aucune identification enregistrée.",
+      "rabies_expired": "La validité de la vaccination antirabique se termine avant la date d’entrée.",
+      "rabies_invalid": "La vaccination antirabique ne respecte pas les règles.",
+      "rabies_not_yet_valid": "La vaccination antirabique n’est pas encore valide à la date d’entrée.",
+      "rabies_young": "Pas encore de vaccination antirabique valide : les règles pour les jeunes animaux dépendent de la destination.",
+      "rabies_unknown": "Aucune vaccination antirabique enregistrée.",
+      "passport_missing": "Aucun passeport enregistré."
+    },
+    "RULE-PSP-1": {
+      "pass": "Passeport accepté.",
+      "missing": "Aucun passeport enregistré.",
+      "legacy_accepted": "Passeport de l’ancien modèle, accepté pour les entrées avant le {legacyAcceptedUntil}.",
+      "legacy_expired": "Passeport de l’ancien modèle, non accepté pour les entrées à partir du {legacyAcceptedUntil}.",
+      "legacy_issue_date": "La date de délivrance du passeport de l’ancien modèle est absente ou trop récente.",
+      "unknown_model": "Le modèle du passeport est inconnu."
+    },
+    "RULE-ECH-1": {
+      "species": "Sans objet pour cette espèce.",
+      "destination": "Sans objet pour cette destination.",
+      "direct_movement": "Non requis pour un déplacement direct entre ces territoires.",
+      "pass": "Traitement par un vétérinaire fait {hoursBefore, plural, one {# heure} other {# heures}} avant l’entrée, dans la fenêtre.",
+      "owner_administered": "Traitement donné par le propriétaire : il n’est pas compté pour voyager.",
+      "outside_window": "Fait {hoursBefore, plural, one {# heure} other {# heures}} avant l’entrée, hors de la fenêtre de {minHours, plural, one {# heure} other {# heures}} à {maxHours, plural, one {# heure} other {# heures}} avant l’entrée.",
+      "missing": "Aucun traitement enregistré pour la fenêtre du {windowStart} au {windowEnd} ({zone})."
+    },
+    "RULE-YNG-1": {
+      "within_wait": "La vaccination antirabique n’est pas encore valide ({waitingDays, plural, one {# jour} other {# jours}} d’attente) : les règles pour les jeunes animaux dépendent de la destination.",
+      "too_young": "L’animal a {ageDays, plural, one {# jour} other {# jours}}, moins de {minAgeDays, plural, one {# jour} other {# jours}} plus {waitingDays, plural, one {# jour} other {# jours}} d’attente.",
+      "not_applicable": "Sans objet : l’animal est assez âgé et protégé."
+    }
+  }
+}

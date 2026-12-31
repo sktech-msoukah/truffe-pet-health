@@ -67,7 +67,19 @@ export function createAttributes(
   for (const field of STORED_FIELDS[category]) {
     if (!isEmpty(body[field])) out[field] = body[field];
   }
-  return withDerived(category, out, ctx, { timeChanged: true });
+  return withDerived(category, out, ctx, { timeChanged: true, zone: zoneChoice(category, body) });
+}
+
+/**
+ * 010 (CL-07, OQ-2, F-18): the API `timeZone` of an antiparasitic record is stored as the existing `zone` (no second
+ * attribute). A string overrides the profile zone; `null` or `''` (patch) reverts to the profile zone; absent: no choice.
+ */
+function zoneChoice(
+  category: FieldCategory,
+  body: Record<string, unknown>,
+): string | 'profile' | undefined {
+  if (category !== 'antiparasitic' || body.timeZone === undefined) return undefined;
+  return isEmpty(body.timeZone) ? 'profile' : String(body.timeZone);
 }
 
 /** Patch: a field set to `null` or `''` is removed, any other defined value is set; derived fields follow. */
@@ -86,7 +98,10 @@ export function patchChanges(
     else set[field] = value;
   }
   const merged = mergeChanges(stored, { set, remove });
-  const derived = withDerived(category, merged, ctx, { timeChanged: set.time !== undefined });
+  const derived = withDerived(category, merged, ctx, {
+    timeChanged: set.time !== undefined,
+    zone: zoneChoice(category, body),
+  });
   for (const key of ['isRabies', 'zone', 'otherLabel'] as const) {
     if (derived[key] === undefined) {
       if (stored[key] !== undefined && !remove.includes(key)) remove.push(key);
@@ -101,7 +116,7 @@ function withDerived(
   category: FieldCategory,
   attrs: Record<string, unknown>,
   ctx: FieldContext,
-  options: { timeChanged: boolean },
+  options: { timeChanged: boolean; zone?: string | 'profile' | undefined },
 ): Record<string, unknown> {
   const out = { ...attrs };
   if (category === 'vaccination') {
@@ -111,7 +126,8 @@ function withDerived(
   }
   if (category === 'visit') out.status ??= 'completed';
   if (typeof out.time === 'string') {
-    if (options.timeChanged || out.zone === undefined) out.zone = ctx.timeZone;
+    if (options.zone !== undefined) out.zone = options.zone === 'profile' ? ctx.timeZone : options.zone;
+    else if (options.timeChanged || out.zone === undefined) out.zone = ctx.timeZone;
   } else delete out.zone;
   return out;
 }

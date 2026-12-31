@@ -63,7 +63,7 @@ describe('travel kinds [FR-169] [NFR-028]', () => {
     expect(mk('2027-03-24T08:00:00Z').status).toBe('pass');
     expect(mk('2027-03-28T08:00:00Z').status).toBe('pass');
     expect(mk('2027-03-28T08:01:00Z').status).toBe('fail');
-    expect(mk('2027-03-24T08:00:00Z').deadlines.map((d) => d.at)).toEqual([
+    expect(mk('2027-03-24T08:00:00Z').deadlines.map((d) => ('at' in d ? d.at : d.date))).toEqual([
       '2027-03-24T08:00:00Z',
       '2027-03-28T08:00:00Z',
     ]);
@@ -132,8 +132,9 @@ describe('travel kinds [FR-169] [NFR-028]', () => {
     expect(generalConditionsItem({ ...base, status: 'not_yet_valid' }, pp, true).status).toBe(
       'cannot_determine',
     );
+    // [OQ-3] engine 1.1.0: missing rabies data is "cannot determine" (was action needed in 1.0.0).
     expect(generalConditionsItem({ ...base, status: 'unknown' }, pp, false).status).toBe(
-      'action_needed',
+      'cannot_determine',
     );
     expect(generalConditionsItem({ ...base, identification: 'fail' }, pp, false).status).toBe(
       'fail',

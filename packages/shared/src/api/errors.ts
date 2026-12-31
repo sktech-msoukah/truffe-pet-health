@@ -7,7 +7,7 @@ import { IMPORT_READ_ONLY_REASONS } from '../errors.ts';
 import { LocalDateSchema } from './pets.ts';
 
 /** `LIMIT_REACHED.details.limit` values: the 007 names plus the AI spend cap pause (CL-04). */
-export const LIMIT_REACHED_LIMITS = [...IMPORT_LIMIT_NAMES, 'ai_spend_cap'] as const;
+export const LIMIT_REACHED_LIMITS = [...IMPORT_LIMIT_NAMES, 'ai_spend_cap', 'trips'] as const;
 export type LimitReachedLimit = (typeof LIMIT_REACHED_LIMITS)[number];
 
 /** `details.reason` values added by 008. */
@@ -70,7 +70,31 @@ export const RULES_ISSUE_CODES = [
 ] as const;
 export type RulesIssueCode = (typeof RULES_ISSUE_CODES)[number];
 
-/** Every `details.reason` valid for the 007, 008 and 009 routes. */
+/** `RESOURCE_READ_ONLY` `details.reason` values added by 010 (`proposals` holds the current ones on the second). */
+export const TRAVEL_ERROR_REASONS = ['trip_past', 'proposal_outdated'] as const;
+export const TravelErrorReasonSchema = z.enum(TRAVEL_ERROR_REASONS);
+
+/** `ValidationIssue.code` values added by 010 (`out_of_range`, `invalid_zone`, `invalid_characters`, `no_changes` reused). */
+export const TRAVEL_ISSUE_CODES = [
+  'entry_time_required',
+  'nonexistent_local_time',
+  'date_in_past',
+  'out_of_range',
+  'date_order',
+  'invalid_zone',
+  'invalid_offset',
+  'duplicate_id',
+  'no_changes',
+  'invalid_characters',
+] as const;
+export type TravelIssueCode = (typeof TRAVEL_ISSUE_CODES)[number];
+
+/** Every `details.reason` valid for the 007 to 010 routes. */
 export const ApiErrorReasonSchema = z.enum([
-  ...new Set([...IMPORT_READ_ONLY_REASONS, ...GOVERNANCE_ERROR_REASONS, ...RULES_ERROR_REASONS]),
+  ...new Set([
+    ...IMPORT_READ_ONLY_REASONS,
+    ...GOVERNANCE_ERROR_REASONS,
+    ...RULES_ERROR_REASONS,
+    ...TRAVEL_ERROR_REASONS,
+  ]),
 ] as [string, ...string[]]);

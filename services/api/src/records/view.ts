@@ -155,6 +155,10 @@ export function toRecordView(item: PlainItem, ctx: ViewContext): RecordView {
       : [];
   const rabies = rabiesViewOf(item, ctx.rabiesHistory, ctx.rabiesContext);
   if (rabies !== undefined) view.rabiesClassification = rabies;
+  // 010 (CL-07, F-18): the API `timeZone` is the stored `zone` (profile zone at save unless the owner chose one).
+  if (item.category === 'antiparasitic' && str(item.zone) !== undefined) {
+    view.timeZone = String(item.zone);
+  }
   if (item.category === 'antiparasitic' && item.type === 'echinococcus') {
     view.countsForTravel = echinococcusCountsForTravel({
       type: str(item.type),

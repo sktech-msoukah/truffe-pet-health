@@ -13,7 +13,7 @@ info:
       and `code` (refine `params.code` or the Zod issue code).
     - Updates and deletes need `If-Match: "v<version>"` (missing or malformed: 400 with the issue on
       `header.If-Match`; stale: 409 `VERSION_CONFLICT` with `details.current`). Creates need `Idempotency-Key`;
-      a replay answers 200 with `Idempotent-Replay: true`.
+      a replay answers 200 with `Idempotent-Replay: true`; the same key with another body answers 409 `VERSION_CONFLICT { reason: 'idempotency_key_reused' }` (T002 F-06).
     - Local dates are `YYYY-MM-DD`; local times `HH:MM` (wall clock in the destination zone for the entry);
       **every instant is ISO 8601 with `Z` or an offset** (input: `OffsetInstant`, refused otherwise; output: UTC `Z`)
       (spec CL-07, 009 CR-10).
@@ -393,7 +393,7 @@ components:
     Conflict:
       description: |
         `VERSION_CONFLICT` (`details.current` holds the current TravelPlanView), `LIMIT_REACHED`
-        (`details.limit: trips`), or `RESOURCE_READ_ONLY` with `details.reason` ∈ `trip_past`, `proposal_outdated`
+        (`details.limit: trips`), or `VERSION_CONFLICT` with `details.reason: idempotency_key_reused` (create replay with another body), or `RESOURCE_READ_ONLY` with `details.reason` ∈ `trip_past`, `proposal_outdated`
         (`details.proposals` holds the current proposals).
       content:
         application/json:

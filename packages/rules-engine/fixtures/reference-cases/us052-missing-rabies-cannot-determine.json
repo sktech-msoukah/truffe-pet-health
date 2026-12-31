@@ -1,0 +1,83 @@
+{
+  "caseId": "us052-missing-rabies-cannot-determine",
+  "title": "US-052 Missing data: adult Max with no rabies record, RULE-TRV-2 cannot determine with add and import actions",
+  "requirements": ["US-052", "FR-160", "OQ-3"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "max",
+        "species": "dog",
+        "birthDate": "2020-05-15",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2026-11-28",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2026-12-20T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "cannot_determine",
+    "pets": {
+      "max": {
+        "rabies": "unknown",
+        "checks": {
+          "RULE-TRV-2": "cannot_determine",
+          "RULE-PSP-1": "pass",
+          "RULE-YNG-1": "not_applicable"
+        },
+        "deadlines": [
+          {
+            "ruleCode": "RULE-TRV-2",
+            "kind": "vaccinate_by",
+            "date": "2026-11-29"
+          }
+        ]
+      }
+    },
+    "checklist": {
+      "overall": "cannot_determine",
+      "trip": [],
+      "pets": {
+        "max": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "cannot_determine",
+            "reasonKey": "travel:item.rabies_entry.rabies_unknown",
+            "actions": ["add_vaccination", "import_passport"]
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ]
+      }
+    }
+  }
+}

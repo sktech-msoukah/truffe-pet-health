@@ -10,9 +10,10 @@
 import type { RulesVersionContent } from '@truffe-pet-health/shared/rules/version';
 import { evaluateRabies } from '../rabies/evaluate.ts';
 import { rabiesEvaluatorFor } from '../rabies/travel-adapter.ts';
+import { buildChecklist } from '../travel/checklist.ts';
 import { evaluateTravel } from '../travel/evaluate.ts';
-import type { TravelResult } from '../travel/types.ts';
-import type { RabiesEvaluation } from '../types.ts';
+import type { ChecklistItem, TravelChecklist, TravelResult } from '../travel/types.ts';
+import type { EngineVersion, RabiesEvaluation } from '../types.ts';
 import { applyLastVerified, versionForCase } from './apply.ts';
 import { BUNDLED_CATALOGS } from './catalogs.ts';
 import type { CatalogEntry, CatalogName, RabiesCase, ReferenceCase, TravelCase } from './schema.ts';
@@ -86,11 +87,19 @@ function evaluateTravelCase(c: TravelCase, content: RulesVersionContent, catalog
     entryDate,
     today,
   );
-  return evaluateTravel(
-    { pets: c.facts.pets, trip: c.evaluate.trip },
-    applyLastVerified(content, c.lastVerified),
-    { today, rabies: rabiesEvaluatorFor(version, today) },
-  );
+  const facts = { pets: c.facts.pets, trip: c.evaluate.trip };
+  const applied = applyLastVerified(content, c.lastVerified);
+  const result = evaluateTravel(facts, applied, {
+    today,
+    rabies: rabiesEvaluatorFor(version, today),
+  });
+  return { result, checklist: buildChecklist(result, facts, applied), version };
+}
+
+interface TravelRun {
+  result: TravelResult;
+  checklist: TravelChecklist;
+  version: EngineVersion | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -197,10 +206,42 @@ function travelExpected(c: TravelCase): Json {
       }),
     );
   }
+  if (e.rules) {
+    const rules: Json = {};
+    if (e.rules.version !== undefined) rules.version = e.rules.version;
+    if (e.rules.selection !== undefined) rules.selection = e.rules.selection;
+    out.rules = rules;
+  }
+  if (e.checklist) {
+    const item = (i: ExpectedItem): Json => ({ ...i });
+    out.checklist = {
+      overall: e.checklist.overall,
+      trip: e.checklist.trip.map(item),
+      pets: Object.fromEntries(
+        Object.entries(e.checklist.pets).map(([id, list]) => [id, list.map(item)]),
+      ),
+    };
+  }
   return out;
 }
 
-function travelActual(c: TravelCase, r: TravelResult): Json {
+type Checklist = NonNullable<TravelCase['expected']['checklist']>;
+type ExpectedItem = Checklist['trip'][number] | Checklist['pets'][string][number];
+
+/** The keys the expected item writes, taken from the actual item (the list stays exact and ordered). */
+function projectItem(a: ChecklistItem, want: ExpectedItem | undefined): Json {
+  const out: Json = { item: a.item, status: a.status, reasonKey: a.reasonKey };
+  if (want?.warning !== undefined || a.warning !== undefined) out.warning = a.warning;
+  if (want?.params) out.params = pick(a.params, Object.keys(want.params));
+  if (want?.actions) out.actions = a.actions;
+  return out;
+}
+
+function projectList(actual: readonly ChecklistItem[], want: readonly ExpectedItem[]): Json[] {
+  return actual.map((a, i) => projectItem(a, want[i]));
+}
+
+function travelActual(c: TravelCase, { result: r, checklist, version }: TravelRun): Json {
   const e = c.expected;
   const out: Json = { overall: r.overall };
   const tripStatus = (code: string) => r.tripItems.find((i) => i.ruleCode === code)?.status;
@@ -230,6 +271,25 @@ function travelActual(c: TravelCase, r: TravelResult): Json {
         return [id, o];
       }),
     );
+  }
+  if (e.rules) {
+    const rules: Json = {};
+    if (e.rules.version !== undefined) rules.version = version?.version;
+    if (e.rules.selection !== undefined) rules.selection = version?.selection;
+    out.rules = rules;
+  }
+  if (e.checklist) {
+    const want = e.checklist;
+    out.checklist = {
+      overall: checklist.overall,
+      trip: projectList(checklist.trip, want.trip),
+      pets: Object.fromEntries(
+        Object.keys(want.pets).map((id) => [
+          id,
+          projectList(checklist.pets.find((p) => p.petId === id)?.items ?? [], want.pets[id]!),
+        ]),
+      ),
+    };
   }
   return out;
 }
@@ -297,8 +357,8 @@ function evaluateCase(
     const r = evaluateRabiesCase(c, content, catalogs);
     return { actual: rabiesActual(c, r), full: rabiesOutcome(r) };
   }
-  const r = evaluateTravelCase(c, content, catalogs);
-  return { actual: travelActual(c, r), full: travelOutcome(r) };
+  const run = evaluateTravelCase(c, content, catalogs);
+  return { actual: travelActual(c, run), full: travelOutcome(run.result) };
 }
 
 /**

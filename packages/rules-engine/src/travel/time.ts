@@ -42,3 +42,8 @@ export function daysBetween(a: string, b: string): number {
 export function endOfMonth(month: string): string {
   return DateTime.fromISO(`${month}-01`, { zone: 'utc' }).endOf('month').toISODate()!;
 }
+
+/** `YYYY-MM-DD` minus `days` calendar days. */
+export function minusDays(date: string, days: number): string {
+  return DateTime.fromISO(date, { zone: 'utc' }).minus({ days }).toISODate()!;
+}

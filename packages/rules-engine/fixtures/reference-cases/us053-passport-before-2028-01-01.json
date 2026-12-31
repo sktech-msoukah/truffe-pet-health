@@ -1,0 +1,97 @@
+{
+  "caseId": "us053-passport-before-2028-01-01",
+  "title": "US-053 legacy passport with entry 2028-02-01: passport fails, deadline to get a new passport before 2028-01-01",
+  "requirements": ["US-053", "FR-161"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "rex",
+        "species": "dog",
+        "birthDate": "2018-03-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-11-01",
+            "validUntil": "2027-10-31"
+          },
+          {
+            "recordId": "rec-2",
+            "date": "2027-10-20",
+            "validUntil": "2028-10-19"
+          }
+        ],
+        "passport": {
+          "model": "legacy-577-2013",
+          "issuedOn": "2019-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2026-11-28",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2028-02-01T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "fail",
+    "pets": {
+      "rex": {
+        "rabies": "valid",
+        "checks": {
+          "RULE-PSP-1": "fail",
+          "RULE-TRV-2": "pass"
+        },
+        "params": {
+          "RULE-PSP-1": {
+            "legacyAcceptedUntil": "2028-01-01"
+          }
+        },
+        "deadlines": [
+          {
+            "ruleCode": "RULE-PSP-1",
+            "kind": "passport_before",
+            "date": "2028-01-01"
+          }
+        ]
+      }
+    },
+    "checklist": {
+      "overall": "fail",
+      "trip": [],
+      "pets": {
+        "rex": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "fail",
+            "reasonKey": "travel:item.passport.legacy_expired"
+          }
+        ]
+      }
+    }
+  }
+}

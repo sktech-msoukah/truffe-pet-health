@@ -47,7 +47,7 @@ describe('GET /v1/admin/rules', () => {
       expect(res.statusCode).toBe(200);
       expect(RulesOverviewSchema.parse(bodyOf(res))).toEqual({
         packId: 'eu-internal',
-        engine: { version: '1.0.0', major: 1 },
+        engine: { version: '1.1.0', major: 1 },
         current: null,
         versions: [],
         draft: null,

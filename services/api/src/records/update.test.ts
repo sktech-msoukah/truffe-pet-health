@@ -204,6 +204,45 @@ describe('fields and search text (CL-14)', () => {
     await run(patch({ category: 'antiparasitic', time: '09:30' }));
     expect(sets()).toMatchObject({ time: '09:30', zone: 'Europe/Paris' });
   });
+
+  const withTimeAndZone = () =>
+    install(
+      buildRecordItem({
+        sub: SUB,
+        petId: PET,
+        recordId: RECORD_ID,
+        category: 'antiparasitic',
+        date: '2026-11-01',
+        attributes: {
+          type: 'external',
+          administeredBy: 'owner',
+          time: '09:30',
+          zone: 'Europe/Dublin',
+        },
+        now: '2026-11-01T08:00:00.000Z',
+      }),
+    );
+
+  it('[FR-167] timeZone is stored as zone', async () => {
+    withTimeAndZone();
+    const view = await run(patch({ category: 'antiparasitic', timeZone: 'America/New_York' }));
+    expect(sets()).toMatchObject({ zone: 'America/New_York' });
+    expect(sets()).not.toHaveProperty('timeZone');
+    expect(view.timeZone).toBe('America/New_York');
+  });
+
+  it('[FR-167] clearing timeZone reverts zone to the profile zone', async () => {
+    withTimeAndZone();
+    const view = await run(patch({ category: 'antiparasitic', timeZone: null }));
+    expect(sets()).toMatchObject({ zone: 'Europe/Paris' });
+    expect(view.timeZone).toBe('Europe/Paris');
+  });
+
+  it('[FR-167] a patch without timeZone and time keeps the stored zone', async () => {
+    withTimeAndZone();
+    await run(patch({ category: 'antiparasitic', product: 'X' }));
+    expect(sets()).not.toHaveProperty('zone');
+  });
 });
 
 describe('validation on the merged record (CL-02, CL-03)', () => {

@@ -87,7 +87,11 @@
     "invalid_link": "Enter a valid https address.",
     "date_order": "The dates are not in the right order.",
     "not_verified": "This rule needs a verification date and source.",
-    "justification_required": "A justification of 10 to 1,000 characters is required."
+    "justification_required": "A justification of 10 to 1,000 characters is required.",
+    "entry_time_required": "Enter the entry time.",
+    "nonexistent_local_time": "This time does not exist on that day in the destination (clock change). Choose another time.",
+    "invalid_offset": "This time must include its time zone offset.",
+    "duplicate_id": "Each item can only be chosen once."
   },
   "termsAcceptanceRequired": "Before you continue, you must accept the Terms of Use and the Privacy Policy.",
   "rateLimited": "Too many requests. Try again in a few moments.",
@@ -158,7 +162,9 @@
     "versionPublished": "A published version cannot be edited. Create a new draft.",
     "runRequired": "Run the reference cases on this draft first.",
     "engineIncompatible": "This rules version needs a software update.",
-    "notInForce": "Only the version in force can be marked verified."
+    "notInForce": "Only the version in force can be marked verified.",
+    "trip_past": "This trip is over and cannot be changed.",
+    "proposal_outdated": "These deadlines changed. Review the updated list."
   },
   "limit": {
     "storageQuota": "Not enough storage: {used} used of {quota}, {requested} to add.",
@@ -167,7 +173,8 @@
     "contacts": "You have reached the maximum number of contacts ({max, number}).",
     "monthlyImports": "You have reached your monthly import limit ({max, number}).",
     "activePets": "You have reached the maximum number of active pets ({max, number}).",
-    "aiSpendCap": "AI import is paused. You can still enter records manually."
+    "aiSpendCap": "AI import is paused. You can still enter records manually.",
+    "trips": "You have reached the maximum number of trips ({max, number}). Delete a past trip to make room."
   },
   "acknowledgementRequired": "Read and acknowledge the AI notice before importing."
 }

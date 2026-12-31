@@ -270,6 +270,32 @@ describe('antiparasitic (US-026)', () => {
     expect(record.countsForTravel).toBe(false);
   });
 
+  it('[FR-167] echinococcus timeZone is stored as zone and returned as timeZone', async () => {
+    const { record } = await create({
+      ...FLEA,
+      type: 'echinococcus',
+      time: '12:00',
+      timeZone: 'Europe/Dublin',
+      vetName: 'Dr M',
+      clinic: 'Parc',
+    });
+    const put = recordPut();
+    expect(put).toMatchObject({ time: '12:00', zone: 'Europe/Dublin' });
+    expect(put).not.toHaveProperty('timeZone');
+    expect(record.timeZone).toBe('Europe/Dublin');
+  });
+
+  it('[FR-167] echinococcus without timeZone defaults to the profile zone in the view', async () => {
+    const { record } = await create({
+      ...FLEA,
+      type: 'echinococcus',
+      time: '12:00',
+      vetName: 'Dr M',
+      clinic: 'Parc',
+    });
+    expect(record.timeZone).toBe('Europe/Paris');
+  });
+
   it('[FR-069] echinococcus by a vet counts for travel', async () => {
     const { record } = await create({
       ...FLEA,

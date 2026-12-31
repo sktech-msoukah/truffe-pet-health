@@ -39,6 +39,39 @@
           "RULE-TRV-2": "cannot_determine"
         }
       }
+    },
+    "checklist": {
+      "overall": "cannot_determine",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "cannot_determine",
+            "reasonKey": "travel:item.rabies_entry.rabies_young"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          },
+          {
+            "item": "young",
+            "status": "cannot_determine",
+            "reasonKey": "travel:item.young.too_young"
+          }
+        ]
+      }
     }
   }
 }

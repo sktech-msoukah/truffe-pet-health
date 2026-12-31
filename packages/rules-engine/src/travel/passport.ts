@@ -16,12 +16,16 @@ export function passportItem(
   };
   if (passport.model === 'reg-2026-705') return item('RULE-PSP-1', 'pass', 'pass', p);
   if (passport.model === 'legacy-577-2013') {
+    // FR-161: the date before which a new passport is needed.
+    const deadlines: TravelItem['deadlines'] = [
+      { ruleCode: 'RULE-PSP-1', kind: 'passport_before', date: params.legacyAcceptedUntil },
+    ];
     if (passport.issuedOn === undefined || passport.issuedOn >= params.transitionDate) {
-      return item('RULE-PSP-1', 'cannot_determine', 'legacy_issue_date', p);
+      return item('RULE-PSP-1', 'cannot_determine', 'legacy_issue_date', p, deadlines);
     }
     return entryDate < params.legacyAcceptedUntil
-      ? item('RULE-PSP-1', 'pass', 'legacy_accepted', p)
-      : item('RULE-PSP-1', 'fail', 'legacy_expired', p);
+      ? item('RULE-PSP-1', 'pass', 'legacy_accepted', p, deadlines)
+      : item('RULE-PSP-1', 'fail', 'legacy_expired', p, deadlines);
   }
   return item('RULE-PSP-1', 'cannot_determine', 'unknown_model', p);
 }

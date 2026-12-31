@@ -24,10 +24,12 @@
     "./governance/*": "./src/governance/*.ts",
     "./rules/*": "./src/rules/*.ts",
     "./time/*": "./src/time/*.ts",
+    "./travel/*": "./src/travel/*.ts",
     "./legal/*": "./src/legal/*.ts",
     "./reference/*": "./src/reference/*.ts",
     "./events/*": "./src/events/*.ts",
     "./i18n": "./src/i18n/index.ts",
+    "./i18n/*.json": "./src/i18n/*.json",
     "./package.json": "./package.json"
   },
   "scripts": {

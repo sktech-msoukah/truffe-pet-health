@@ -44,6 +44,39 @@
           "RULE-ECH-1": "not_required"
         }
       }
+    },
+    "checklist": {
+      "overall": "pass",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          },
+          {
+            "item": "echinococcus",
+            "status": "not_required",
+            "reasonKey": "travel:item.echinococcus.direct_movement"
+          }
+        ]
+      }
     }
   }
 }

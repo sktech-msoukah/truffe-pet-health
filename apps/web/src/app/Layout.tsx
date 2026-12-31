@@ -123,6 +123,11 @@ export function Layout({
                 </NavLink>
               </li>
               <li>
+                <NavLink to="/app/trips" className="shell-nav__link">
+                  {t('nav.trips')}
+                </NavLink>
+              </li>
+              <li>
                 <NavLink to="/app/documents" className="shell-nav__link">
                   {t('nav.documents')}
                 </NavLink>
