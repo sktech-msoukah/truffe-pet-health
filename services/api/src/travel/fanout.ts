@@ -148,7 +148,10 @@ export async function startFanoutOnce(versionId: string): Promise<boolean> {
           startedAt: deps.now().toISOString(),
           [ATTR.TTL]: Math.floor(deps.now().getTime() / 1000) + MARKER_TTL_SECONDS,
         },
-        ConditionExpression: 'attribute_not_exists(PK)',
+        // DynamoDB TTL deletes lazily (up to days): an expired marker still present must not block a new chain.
+        ConditionExpression: 'attribute_not_exists(PK) OR #ttl < :now',
+        ExpressionAttributeNames: { '#ttl': ATTR.TTL },
+        ExpressionAttributeValues: { ':now': Math.floor(deps.now().getTime() / 1000) },
       }),
     );
   } catch (err) {

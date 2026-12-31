@@ -74,7 +74,7 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
     }) => {
       const { travel } = await tripSession(page, backend, lang, 2);
       travel.coverage = {
-        ...(travel.coverage),
+        ...travel.coverage,
         destinations: [
           { code: 'IE', zone: 'Europe/Dublin', echinococcus: true, nationalNotes: 0 },
           { code: 'DE', zone: 'Europe/Berlin', echinococcus: false, nationalNotes: 0 },
@@ -198,6 +198,47 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
         destination: 'IE',
         entryTime: '10:00',
       });
+    });
+
+    test('[FR-158] six pets are submitted together and an 11th tick shows the "up to 10 pets" alert', async ({
+      page,
+      backend,
+    }) => {
+      const { petId, today } = await tripSession(page, backend, lang, 11);
+      const saved = planView(petId, today, TRIP_ID, 'Family trip');
+      const writes = await installTripWrites(page, saved);
+      await page.goto('/app/trips/new');
+      const boxes = page.getByRole('checkbox');
+      await expect(boxes).toHaveCount(11);
+      // The 11th tick after ten is refused with a visible alert and is not ticked.
+      for (let i = 0; i < 10; i += 1) await boxes.nth(i).check();
+      await boxes
+        .nth(10)
+        .check({ force: true, noWaitAfter: true })
+        .catch(() => undefined);
+      await expect(
+        page
+          .getByRole('alert')
+          .filter({ hasText: /\b10\b/ })
+          .first(),
+      ).toBeVisible();
+      await expect(boxes.nth(10)).not.toBeChecked();
+      // Back to six pets, then submit.
+      for (let i = 6; i < 10; i += 1) await boxes.nth(i).uncheck();
+      await expect(boxes.nth(5)).toBeChecked();
+      await page.getByRole('button', { name: v('wizard.next') }).click();
+      await page.getByLabel(v('wizard.fields.origin')).selectOption('FR');
+      await page.getByLabel(v('wizard.fields.destination')).selectOption('IE');
+      await page.getByRole('button', { name: v('wizard.next') }).click();
+      await page.getByLabel(v('wizard.fields.entryDate')).fill(entryOf(today).date);
+      await page.getByLabel(v('wizard.fields.entryTime')).fill('10:00');
+      await page.getByRole('button', { name: v('wizard.next') }).click();
+      await page.getByLabel(v('wizard.fields.name')).fill('Family trip');
+      await page.getByRole('button', { name: v('wizard.save') }).click();
+      await expect(page.getByText(v('wizard.saved'))).toBeVisible();
+      const posts = writes.callsTo('POST', /^\/v1\/travel-plans$/);
+      expect(posts).toHaveLength(1);
+      expect((posts[0]?.body as { petIds: string[] }).petIds).toHaveLength(6);
     });
 
     test('[US-054] the edit link of the detail opens the wizard prefilled and saves with If-Match', async ({

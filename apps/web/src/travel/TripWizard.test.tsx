@@ -169,7 +169,7 @@ describe('TripWizard [US-052]', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByLabelText(/Entry time/)).toBeInTheDocument();
-    expect(screen.getByText(/Dublin time, Europe\/Dublin/)).toBeInTheDocument();
+    expect(screen.getByText(/Dublin time, (IST|GMT(\+1)?)$/)).toBeInTheDocument();
   });
 
   it('[FR-158] [FR-167] without the direct exemption the time is required', async () => {

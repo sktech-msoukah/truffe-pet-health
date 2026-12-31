@@ -960,6 +960,13 @@ export async function processUserGroup(
       ) {
         return { reason: 'TRIP_GONE' };
       }
+      // CR3-01: the pet of a `trip_deadline` series left the trip (a pet removal whose series cancel failed): skip.
+      if (series.kind === 'trip_deadline' && str(series.sourceTripId) !== undefined) {
+        const tripPets = tripOf(str(series.sourceTripId)!)?.petIds;
+        if (Array.isArray(tripPets) && !tripPets.includes(ref.petId)) {
+          return { reason: 'PET_NOT_IN_TRIP' };
+        }
+      }
       if (pet?.status !== 'active' || pet.ownerId !== sub) return { reason: 'PET_NOT_ACTIVE' };
       if (e.kind === 'followup' && !profile.overdueFollowUps)
         return { reason: 'FOLLOWUPS_DISABLED' };

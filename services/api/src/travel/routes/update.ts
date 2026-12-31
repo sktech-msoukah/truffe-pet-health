@@ -32,6 +32,7 @@ import { buildPlanView, isPast } from '../plan-view.ts';
 import { readTravelProfile } from '../profile.ts';
 import {
   applyDefaultReminderChange,
+  cancelRemovedPetsDeadlineSeries,
   resolveDefaultReminderUpdate,
   type DefaultReminderChange,
 } from '../reminders.ts';
@@ -171,6 +172,16 @@ export const updateTravelPlan = route<{ tripId: string }, undefined, TravelPlanI
         overall: ev.core.overall,
       });
       await applyReminderChange(sub, change, correlationId);
+      const storedPets = (stored.petIds as string[] | undefined) ?? [];
+      const removedPetIds = storedPets.filter((id) => !fields.petIds.includes(id));
+      if (removedPetIds.length > 0) {
+        await cancelRemovedPetsDeadlineSeries({
+          sub,
+          tripId: path.tripId,
+          removedPetIds,
+          correlationId,
+        });
+      }
       const view = await buildPlanView({
         sub,
         trip,

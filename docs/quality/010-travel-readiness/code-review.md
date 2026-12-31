@@ -158,3 +158,59 @@ Date: 2026-12-31 · Executor: code-reviewer · Scope: `git diff 6c9d41b c27b9a2 
 | frontend-developer, se-architect | none |
 
 Merge rule: fix CR2-01 before T043. The low and info items may be carried with an explicit note.
+
+## Iteration 3
+
+Date: 2026-12-31 · Executor: code-reviewer · Scope: `git diff c27b9a2 d919f29` (CR2-01 to CR2-04, plus SC-m11). Read-only: no code changed, no commit, nothing left running.
+
+### Verdict
+
+**APPROVED** (with low items to carry). CR2-01 is fixed. No regression. The miss named in SC-m11 is a real defect, but it is low severity and not a merge blocker (CR3-01). It was there before this diff.
+
+### Tests run (touched files only, `--testTimeout=30000`)
+
+| Package | Files | Result |
+|---|---|---|
+| services/api | travel/fanout, travel/write, travel/reminders, travel/routes/get | 4 files, 85 passed |
+| services/api | `tsc --noEmit` | clean |
+
+### Round-2 findings
+
+| Id | Status | Evidence |
+|---|---|---|
+| CR2-01 | FIXED | `write.ts:733-738` `sameLatest` compares `resultHash` and `evaluatedAt`. `:875-876` returns `conflict` when `fresh.latest` moved, after the `unchanged` and `sameEvaluatedInputs` checks. A rename or a default-reminder change does not move `latest`, so it still retries. A purge-unit hash REMOVE moves `latest` and gives `conflict`, as asked. Tests `write.test.ts:394` (a stream result in between: `conflict`, 1 transaction, the notification is built once and never committed) and `:422` (a rename: retried, `stored`). The fan-out treats `conflict` as "nothing written", which was already the case after CR-01 |
+| CR2-02 | PARTIAL (accepted) | `reminders.ts:462-464` adds a `ProjectionExpression` (9 attributes) and `:481-487` logs `TripDeadlineSeriesCapReached` (tripId only). There is still one Query per pet, with no `FilterExpression`. A filter would not cut RCUs anyway, since DynamoDB bills the items it reads. Accepted as low. The AP entry and the T044 timing check are under SC-m11 (data modeller) |
+| CR2-03 | PARTIAL, see CR3-02 | `fanout.ts:161-169` logs `FanoutMarkerCleanupFailed` (versionId and error name). Test `fanout.test.ts:195`. The marker TTL went from 1 day to 1 hour. The runbook line I asked for is missing, and `docs/runbooks/travel.md` section 3 step 1 still says "a TTL of 1 day" |
+| CR2-04 | FIXED | `keys.fanoutMarker(versionId)` (`keys.ts:728-732`) is used by `startFanoutOnce`. The test still checks the `USER#FANOUT#` PK. The registry note on `JobWatermark` was not added (Info, carry) |
+| CR2-05, CR2-06 | unchanged | Info / deploy note, as in iteration 2 |
+
+### SC-m11: is the missing list entry for a removed pet a real defect?
+
+Yes, for the reminders the owner keeps getting, not for the view. Trace:
+
+- `routes/update.ts:56-66` calls only `applyDefaultReminderChange`. That function (`reminders.ts:276-286`) cancels only the **default** `trip` series, through `resolveDefaultReminderUpdate` (`:237-273`), which covers the case where the anchor pet left the trip. Nothing in the update path reads or cancels `trip_deadline` series. `updateTripTx` (`write.ts:475`) moves the trip and its links only. `purge-unit.ts:12` covers the pet-deleted case, where the series partition goes too, not a pet removed from the trip.
+- The sender (`notifications/sender.ts:955-962`) skips a `trip_deadline` entry only when the **trip** is gone (`TRIP_GONE`) or the pet is not active. A pet removed from a trip that still exists stays active, so its deadline reminders (for example "Echinococcus treatment window opens: Rex, Ireland trip") are **still sent**, in-app and by email, for a trip the pet no longer takes.
+- After the change, `plan-view.ts:152-156` queries only the current `petIds`, so the trip view no longer shows these series and gives no edit link from the trip. They can still be seen and cancelled in the 004 reminder list and the calendar ("Trip deadline", linking to a checklist that no longer lists the pet).
+
+The spec does not cover this case. CL-20 cancels deadline series only on a trip delete, and CL-21 keeps an outdated series as "the user's", but only for a changed deadline. So this is a spec gap that produces a misleading notification. It is low (no data loss, and the owner created the reminder and can cancel it), but it should be fixed or decided, not ignored.
+
+### Findings
+
+| Id | Severity | File:line | Owner | Finding | Fix |
+|---|---|---|---|---|---|
+| CR3-01 | Low | `services/api/src/travel/routes/update.ts:56-66`; `reminders.ts:276-286`, `:449-490`; `plan-view.ts:152-156` | se-architect (decide), then backend-developer | A pet removed from a trip by a PUT keeps its active `trip_deadline` series. They are never cancelled, the sender still delivers them (the trip still exists and the pet is still active), and the trip view no longer lists them [FR-171] [FR-172] (CL-20, CL-21) | se-architect picks one: (a) the update route cancels the unchanged pending series (`version` 1, `active`) of the removed pets with `cancelSeriesByKey`, after the commit, the same way the default series is handled (one `listTripDeadlineSeries` over `oldPetIds − newPetIds`; no extra query when no pet is removed); or (b) keep them and list them, by querying the old pets too or by keeping `deadlineSeriesIds` on the trip. (a) fits CL-20 best. Amend CL-21 either way. Test: a PUT that removes pet P cancels P's version-1 deadline series and keeps a changed one |
+| CR3-02 | Low | `services/api/src/travel/fanout.ts:130-131`, `:143-150`; `docs/runbooks/travel.md` section 3 step 1 | backend-developer (code), technical-writer (runbook) | The comment says a crash "blocks a restart for one hour at most". That is not true: DynamoDB TTL deletes expired items lazily (usually within a few days, with no guarantee). An expired marker still exists, so `attribute_not_exists(PK)` still fails until the sweep deletes it. The runbook still says "1 day" and has no step for a stuck marker [FR-204] [NFR-034] | Make the condition `attribute_not_exists(PK) OR #exp < :nowSec` so the 1-hour TTL holds. Fix the runbook: TTL 1 hour, and a stuck marker (`FanoutMarkerCleanupFailed`, or no `TripFanoutProgress` after a publication) is fixed by deleting `USER#FANOUT#<versionId>`/`MARKER`, then invoking `startFanout`. Add a test for the expired-marker restart |
+| CR3-03 | Info | `fanout.ts:127-131` | none (note) | With a 1-hour marker, a stream redelivery of the publication record more than 1 hour later (possible within the 24-hour stream retention) starts a second chain. That is harmless: writes are idempotent by hash (runbook step 4) and the notifications follow the hash change, so nothing is sent twice | none |
+
+### Routing
+
+| Owner | Findings |
+|---|---|
+| se-architect | CR3-01 (decide (a) or (b), amend CL-21; this also answers the scope question in SC-m11) |
+| backend-developer | CR3-01 (after the decision), CR3-02 code; CR2-04 registry note (Info) |
+| technical-writer | CR3-02 runbook lines |
+| dynamodb-data-modeler | SC-m11 AP entry for the `RSER#` per-pet query (from spec compliance) |
+| test-writer | CR3-01 and CR3-02 tests, written with the fixes |
+| frontend-developer, aws-infrastructure-engineer, aws-iam-security-engineer | none |
+
+Merge rule: nothing blocks T043. CR3-01 and CR3-02 may be fixed in this branch (small) or carried with an explicit note in the PR body.

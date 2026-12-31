@@ -523,7 +523,7 @@ export async function createSeries(input: CreateSeriesInput): Promise<CreateSeri
 
 export type ListState = 'active' | 'ended' | 'cancelled' | 'all';
 
-async function querySeriesOfPet(petId: string): Promise<PlainItem[]> {
+export async function querySeriesOfPet(petId: string): Promise<PlainItem[]> {
   const items: PlainItem[] = [];
   let startKey: Record<string, unknown> | undefined;
   for (let page = 0; page < MAX_QUERY_PAGES; page += 1) {

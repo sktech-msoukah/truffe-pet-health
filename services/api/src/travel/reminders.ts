@@ -25,6 +25,7 @@ import {
   cancelSeriesByKey,
   createSeries,
   getSeriesItem,
+  querySeriesOfPet,
   type CreateSeriesInput,
   type CreateSeriesResult,
 } from '../reminders/series.ts';
@@ -283,6 +284,43 @@ export async function applyDefaultReminderChange(
     await cancelSeriesByKey({ sub, ...change.cancel });
   }
   if (change.create !== undefined) await createDefaultReminder(change.create);
+}
+
+/**
+ * CR3-01 (CL-21 amended): after a trip update removed pets, cancels each removed pet's ACTIVE `trip_deadline` series of
+ * this trip (by key, like the default series). Best effort: a failure is logged (code only) and never thrown; the sender
+ * skips such an occurrence anyway (`PET_NOT_IN_TRIP`).
+ */
+export async function cancelRemovedPetsDeadlineSeries(args: {
+  sub: string;
+  tripId: string;
+  removedPetIds: readonly string[];
+  correlationId?: string | undefined;
+}): Promise<void> {
+  for (const petId of args.removedPetIds) {
+    try {
+      const mine = (await querySeriesOfPet(petId)).filter(
+        (s) =>
+          s.kind === 'trip_deadline' &&
+          s.state === 'active' &&
+          s.ownerId === args.sub &&
+          s.sourceTripId === args.tripId,
+      );
+      for (const s of mine) {
+        await cancelSeriesByKey({
+          sub: args.sub,
+          petId,
+          seriesId: String(s.SK).slice('RSER#'.length),
+        });
+      }
+    } catch (err) {
+      logger.warn('TripDeadlineSeriesCancelFailed', {
+        event: 'TripDeadlineSeriesCancelFailed',
+        correlationId: args.correlationId,
+        errorName: err instanceof Error ? err.name : 'unknown',
+      });
+    }
+  }
 }
 
 export interface DefaultReminderView {

@@ -944,6 +944,25 @@ describe('sender: 010 trip entries', () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 
+  it('[CR3-01] a trip_deadline occurrence whose pet left the trip is skipped (PET_NOT_IN_TRIP); one still in the trip sends', async () => {
+    table.put({
+      PK: USER_PK,
+      SK: `TRIP#${TRIP}`,
+      latest: { overall: 'fail' },
+      petIds: ['OTHERPET'],
+    });
+    const [gone] = seedReminder(table, {
+      channels: ['inapp', 'email'],
+      series: { kind: 'trip_deadline', sourceTripId: TRIP },
+    });
+    await processUserGroup(SUB, [gone!.SK], makeDeps());
+    expect(entry(table, gone!.SK)).toMatchObject({
+      outcomes: { inapp: 'skipped:PET_NOT_IN_TRIP', email: 'skipped:PET_NOT_IN_TRIP' },
+    });
+    expect(notifications(table)).toHaveLength(0);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it('[CR-07] a trip_deadline series with its trip present still sends', async () => {
     seedTrip('fail');
     const [e] = seedReminder(table, {

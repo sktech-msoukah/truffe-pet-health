@@ -14,6 +14,7 @@ import { TRAVEL_LIMITS } from '@truffe-pet-health/shared/travel/limits';
 import { COUNTRY_CODES } from '@truffe-pet-health/shared/reference/countries';
 import { useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { zoneName } from './DeadlineText.tsx';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { usePreferences } from '../api/account.ts';
@@ -89,6 +90,18 @@ function regionName(code: string, lang: string): string {
 
 function zoneCity(zone: string): string {
   return (zone.split('/').pop() ?? zone).replaceAll('_', ' ');
+}
+
+function entryZoneName(
+  zone: string,
+  lang: string,
+  entryDate: string,
+): { city: string; zone: string } {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(entryDate)
+    ? new Date(`${entryDate}T12:00:00Z`)
+    : new Date();
+  const { city, short } = zoneName(zone, lang, at);
+  return { city, zone: short };
 }
 
 function todayIn(zone: string): string {
@@ -531,7 +544,7 @@ export function TripWizard({ mode }: TripWizardProps): ReactElement {
                 id={FIELD_IDS.entryTime}
                 label={t('travel:wizard.fields.entryTime')}
                 hint={`${t('travel:wizard.fields.entryTimeHint', {
-                  zone: t('travel:wizard.zoneLabel', { city: zoneCity(zone), zone }),
+                  zone: t('travel:wizard.zoneLabel', entryZoneName(zone, lang, entryDate)),
                 })}${timeRequired ? ` ${t('travel:wizard.fields.entryTimeRequired')}` : ''}`}
                 value={entryTime}
                 required={timeRequired}

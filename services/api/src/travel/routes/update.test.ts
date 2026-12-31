@@ -37,6 +37,7 @@ const series = vi.hoisted(() => ({
   cancelSeries: vi.fn(),
   cancelSeriesByKey: vi.fn(),
   getSeriesItem: vi.fn(),
+  querySeriesOfPet: vi.fn(),
 }));
 vi.mock('../../reminders/series.ts', () => series);
 
@@ -119,6 +120,54 @@ describe('PUT /v1/travel-plans/{tripId}', () => {
     await call(URL, { headers: ifMatch(3), body: { ...BODY, entryDate: '2027-01-12' } });
     expect(series.cancelSeriesByKey).not.toHaveBeenCalled();
     expect(series.createSeries).not.toHaveBeenCalled();
+  });
+
+  describe('[CR3-01] removed pets', () => {
+    const deadline = (over: Record<string, unknown> = {}) => ({
+      SK: `RSER#${'D'.repeat(26)}`,
+      kind: 'trip_deadline',
+      state: 'active',
+      ownerId: SUB,
+      sourceTripId: TRIP,
+      ...over,
+    });
+    beforeEach(() => {
+      world.pets.set(MIA, petItem(MIA, { name: 'Mia' }));
+      world.trips = [tripItem({ petIds: [REX, MIA] })];
+    });
+
+    it('cancels the active trip_deadline series of this trip for the removed pet only', async () => {
+      series.querySeriesOfPet.mockResolvedValue([
+        deadline(),
+        deadline({ SK: `RSER#${'E'.repeat(26)}`, sourceTripId: 'OTHERTRIP' }),
+        deadline({ SK: `RSER#${'F'.repeat(26)}`, ownerId: OTHER_SUB }),
+        deadline({ SK: `RSER#${'G'.repeat(26)}`, kind: 'trip' }),
+        deadline({ SK: `RSER#${'H'.repeat(26)}`, state: 'cancelled' }),
+      ]);
+      series.cancelSeriesByKey.mockResolvedValue('cancelled');
+      const res = await call(URL, { headers: ifMatch(3), body: { ...BODY, petIds: [REX] } });
+      expect(res.statusCode).toBe(200);
+      expect(series.querySeriesOfPet).toHaveBeenCalledTimes(1);
+      expect(series.querySeriesOfPet).toHaveBeenCalledWith(MIA);
+      expect(series.cancelSeriesByKey).toHaveBeenCalledTimes(1);
+      expect(series.cancelSeriesByKey).toHaveBeenCalledWith({
+        sub: SUB,
+        petId: MIA,
+        seriesId: 'D'.repeat(26),
+      });
+    });
+
+    it('a failing cancel never fails the PUT', async () => {
+      series.querySeriesOfPet.mockResolvedValue([deadline()]);
+      series.cancelSeriesByKey.mockRejectedValue(new Error('boom'));
+      const res = await call(URL, { headers: ifMatch(3), body: { ...BODY, petIds: [REX] } });
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('no pet removed: nothing is queried', async () => {
+      await call(URL, { headers: ifMatch(3), body: { ...BODY, petIds: [REX, MIA], name: 'x' } });
+      expect(series.querySeriesOfPet).not.toHaveBeenCalled();
+    });
   });
 
   it('[NFR-034] a stale If-Match is 409 VERSION_CONFLICT with details.current', async () => {

@@ -233,7 +233,7 @@ Reviewer: spec-compliance-reviewer · Date: 2026-12-31 · Commit `c27b9a2` (fix 
 | apps/web `src/travel`, `app/routes.test`, `TripsCard.test` | **pass**: 13 files, 71 tests |
 | contract `openapi-010.test.ts` | **pass**: 71 tests (the iteration 1 failure on `invalid_characters` is fixed: the contract text and the test now follow L-1) |
 | Playwright, 4 projects (T037, `e2e-full-run.md`) | **pass after re-runs**: chromium 565 + 31 flakes that pass alone; mobile-320 603; firefox 585 + 1 flake; webkit 575 + 5 flakes + 1 test fix. Nothing fails after the re-runs, and no product bug was found |
-| synth `npx cdk synth -c env=dev -q` | see the note at the end of this section (`infra/` has no change in `6c9d41b..c27b9a2`) |
+| synth `npx cdk synth -c env=dev -q` | **pass**: all 8 dev stacks synthesised (exit 0, one existing config-warning annotation); now confirmed, it timed out in iteration 1 |
 
 ### Round 1 findings
 

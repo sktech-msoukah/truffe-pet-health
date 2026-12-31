@@ -167,6 +167,7 @@ Notation as the global model §6: route · index · consistency · cardinality (
 | AP-86 | Sender readiness for a trip reminder | `GetItem USER#<sub>/TRIP#<sourceTripId>` (projection `latest.overall`) | base | EC · 1 per send |
 | AP-87 | Pet purge `trips` unit | `Query PK=PET#<petId>, SK begins_with TRIPREF#` (all, continuation) → §3 purge step per link → results of deleted trips: `Query SK begins_with TRIP#<id>#RES#` + `BatchWriteItem` deletes → 004 cancel of the trip's pending series | base | SC |
 | AP-88 | Account purge / export | unchanged (002): `Query PK=USER#<sub>` walks `TRIP#…` and `RES#…`; pet partitions remove `TRIPREF#` | base | — |
+| AP-89 | Outdated trip deadline reminders on the plan view (FR-161, review SC-m2, added 2026-12-31) | per trip pet: `Query PK=PET#<petId>, SK begins_with RSER#`, projection of the 9 fields the view uses, filter `ownerId`, `sourceTripId`, `kind = trip_deadline`, `state = active` in memory; ≤ 10 pages per pet (warning code `TripDeadlineSeriesCapReached`); series of a pet removed from the trip are not listed (see review SC-m11) | base | EC · ≤ 10 pets × 1 query |
 
 No `Scan`. Trip ids are validated with `Id26`; pet ids with `Id26`; country codes with the shared lists.
 

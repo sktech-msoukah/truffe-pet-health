@@ -23,12 +23,17 @@ export interface TravelFormat {
   formatParams: (params: Params) => Record<string, string | number>;
 }
 
-function zoneName(zone: string, lang: string): { city: string; short: string } {
+/** City and short zone name ("IST", or a GMT offset such as "GMT+1") of a zone, at `at` (default now). */
+export function zoneName(
+  zone: string,
+  lang: string,
+  at: Date = new Date(),
+): { city: string; short: string } {
   const city = (zone.split('/').pop() ?? zone).replace(/_/g, ' ');
   try {
     const short =
       new Intl.DateTimeFormat(lang, { timeZone: zone, timeZoneName: 'short' })
-        .formatToParts(new Date())
+        .formatToParts(at)
         .find((p) => p.type === 'timeZoneName')?.value ?? zone;
     return { city, short };
   } catch {

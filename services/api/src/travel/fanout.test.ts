@@ -176,9 +176,18 @@ describe('startFanoutOnce (CR-06)', () => {
     expect(await startFanoutOnce(VERSION)).toBe(false);
     expect(invoked).toHaveLength(1);
     const put = ddb.commandCalls(PutCommand)[0]!.args[0].input;
-    expect(put.ConditionExpression).toBe('attribute_not_exists(PK)');
+    expect(put.ConditionExpression).toBe('attribute_not_exists(PK) OR #ttl < :now');
     expect(put.Item!.PK).toBe(`USER#FANOUT#${VERSION}`);
     expect(put.Item!.expiresAt).toBe(Math.floor(NOW.getTime() / 1000) + 3_600);
+  });
+
+  it('[CR3-02] [NFR-034] an expired marker (TTL not yet swept) does not block: the condition compares expiresAt with now', async () => {
+    ddb.on(PutCommand).resolves({});
+    expect(await startFanoutOnce(VERSION)).toBe(true);
+    const put = ddb.commandCalls(PutCommand)[0]!.args[0].input;
+    expect(put.ExpressionAttributeNames).toEqual({ '#ttl': 'expiresAt' });
+    expect(put.ExpressionAttributeValues).toEqual({ ':now': Math.floor(NOW.getTime() / 1000) });
+    expect(invoked).toHaveLength(1);
   });
 
   it('[NFR-034] [CR-06] when the invoke fails the marker is removed so the retry can start the chain', async () => {
