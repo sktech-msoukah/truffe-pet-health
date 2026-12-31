@@ -367,7 +367,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - Update the `iam/` JSON (CFN execution policies, boundary, operator policy) and `iam/README.md` changelog **only if needed**.
   - State whether `apply-iam.sh` must run. The orchestrator applies dev; prod is owner-run at the end of the project.
   - (iam/**, docs/quality/010-travel-readiness/iam-reconciliation.md) (deps: T030) → executor: aws-iam-security-engineer · model: opus · test: iam policy tests (`npm test -w iam` or the existing script), size check
-- [ ] T033 [P] [US-054] [US-056] [FR-164] [FR-172] [NFR-004] [NFR-034] Depth suite (in-memory table, injected clocks).
+- [X] T033 [P] [US-054] [US-056] [FR-164] [FR-172] [NFR-004] [NFR-034] Depth suite (in-memory table, injected clocks).
   - Pet data change: an `action_needed` to `pass` notification exactly once (duplicates, retries, two pets).
   - Publication fan-out over 250 trips in 3 months plus past trips, with a forced continuation (SC-010-004).
   - The trip half of US-068 "Re-evaluation" with the `two-versions` catalogue.
