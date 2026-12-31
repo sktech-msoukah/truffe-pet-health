@@ -1010,10 +1010,14 @@ describe('openapi 006 additions to the 003, 004 and 005 schemas [NFR-032] [FR-17
    * by the 006 contract below.
    */
   const EXPECTED_005_DIFFS = [
-    ...VET_CATEGORIES.flatMap((cat) => [
-      `RecordCreate<${cat}>: properties differ; only in contract=[] only in zod=[vetContactId]`,
-      `RecordPatch<${cat}>: properties differ; only in contract=[] only in zod=[vetContactId]`,
-    ]),
+    ...VET_CATEGORIES.flatMap((cat) => {
+      // 010 adds `timeZone` to the antiparasitic create and patch (allow-list DIFFS_ADDED_BY_010 of the 005 test)
+      const fields = cat === 'antiparasitic' ? 'timeZone,vetContactId' : 'vetContactId';
+      return [
+        `RecordCreate<${cat}>: properties differ; only in contract=[] only in zod=[${fields}]`,
+        `RecordPatch<${cat}>: properties differ; only in contract=[] only in zod=[${fields}]`,
+      ];
+    }),
     'DocumentLink: properties differ; only in contract=[] only in zod=[docDate,docType,pages,status,title]',
     'DocumentLink: strictness contract=false zod=true',
     'RecordView: properties differ; only in contract=[] only in zod=[vetContact,vetContactId]',
@@ -1046,7 +1050,9 @@ describe('openapi 006 additions to the 003, 004 and 005 schemas [NFR-032] [FR-17
     // the 005 test file carries the same strings (the two lists cannot drift apart)
     const source005 = readFileSync(join(here, 'openapi-005.test.ts'), 'utf8');
     const literal = (s: string): string =>
-      s.replace(/<(?:vaccination|visit|medication|antiparasitic)>/, '<${cat}>');
+      s.endsWith('[vetContactId]')
+        ? s.replace(/<(?:vaccination|visit|medication|antiparasitic)>/, '<${cat}>')
+        : s;
     for (const d of EXPECTED_005_DIFFS) {
       expect(source005, d).toContain(d.startsWith('Record') && d.includes('<') ? literal(d) : d);
     }

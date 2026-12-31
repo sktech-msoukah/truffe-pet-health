@@ -60,7 +60,7 @@ paths:
           schema: { $ref: '#/components/schemas/LocalDate' }
       responses:
         '200':
-          description: Coverage, or `rules_unavailable` when nothing is published. `Cache-Control: private, max-age=300`.
+          description: 'Coverage, or `rules_unavailable` when nothing is published. `Cache-Control: private, max-age=300`.'
           content:
             application/json:
               schema:
@@ -186,7 +186,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TravelPlanView' }
         '200':
-          description: Idempotent replay (`Idempotent-Replay: true`).
+          description: 'Idempotent replay (`Idempotent-Replay: true`).'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TravelPlanView' }
@@ -866,8 +866,8 @@ components:
             reason:
               type: string
               description: |
-                RESOURCE_READ_ONLY: trip_past, proposal_outdated (010). The earlier reasons stay valid on their routes.
-              enum: [trip_past, proposal_outdated]
+                RESOURCE_READ_ONLY: trip_past, proposal_outdated (010). VERSION_CONFLICT: idempotency_key_reused (create replay with another body). The earlier reasons stay valid on their routes.
+              enum: [trip_past, proposal_outdated, idempotency_key_reused]
             limit: { type: string, enum: [trips] }
             proposals:
               type: array

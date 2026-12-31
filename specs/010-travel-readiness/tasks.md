@@ -385,7 +385,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
 
 ## Wave 6: verification
 
-- [ ] T036 [P] [NFR-010] Contract and cross-account.
+- [X] T036 [P] [NFR-010] Contract and cross-account.
   - `tests/contract/openapi-010.test.ts`: every Zod schema of `api/travel.ts` against contracts/openapi.yaml, the examples parse, and the error codes match.
   - Cross-account registry entries for the 9 operations: a foreign `tripId` gives 404; a foreign `petId` in the body gives 404.
   - (tests/contract/openapi-010.test.ts, tests/acceptance/cross-account/registry.ts) (deps: Wave 3) → executor: test-writer · model: sonnet · test: the files

@@ -803,6 +803,69 @@ export function assertForeignReferencesValid(
   }
 }
 
+/**
+ * 010 [NFR-010] [US-052] [US-053] [US-054] [FR-158] [FR-164] [FR-171] (CL-27): user B on user A's `tripId` (6 routes) and
+ * user B naming user A's `petId` in a body (the quick check and the create). The 9 routes of 010 are covered once each:
+ * - 7 foreign-id entries below (`?petIds=foreign` only keeps the keys unique; the request path carries no query), and
+ * - 2 routes take no foreign id and read the caller's partition only: `GET /v1/travel/coverage` (a rules catalogue read)
+ *   and `GET /v1/travel-plans` (the caller's list) are in `selfOnlyRoutes`.
+ * Bodies, queries and headers are valid (`entryDate` far in the future, `entryTime` given, ids well-formed), so the 404
+ * can only come from the ownership check, never from validation. `ACCEPTANCE_RESOURCE_IDS` must carry `petId` and
+ * `tripId` of user A.
+ */
+function travelEntries(): CrossAccountEntry[] {
+  const trip = (o: OwnerIds): string => `/v1/travel-plans/${o.resourceIds.tripId}`;
+  const ifMatch = { 'if-match': '"v1"' };
+  const e = (routeKey: string, build: (o: OwnerIds) => CrossAccountRequest): CrossAccountEntry => ({
+    routeKey,
+    buildRequest: build,
+    expectedStatus: 404,
+  });
+  const check = (o: OwnerIds): Record<string, unknown> => ({
+    petIds: [o.resourceIds.petId],
+    origin: 'FR',
+    destination: 'IE',
+    entryDate: '2030-06-20',
+    entryTime: '10:00',
+    returnDate: null,
+  });
+  return [
+    e('POST /v1/travel-checks?petIds=foreign', (o) => ({
+      method: 'POST',
+      path: '/v1/travel-checks',
+      body: check(o),
+    })),
+    e('POST /v1/travel-plans?petIds=foreign', (o) => ({
+      method: 'POST',
+      path: '/v1/travel-plans',
+      body: { ...check(o), name: 'Cross-account trip' },
+      headers: { 'idempotency-key': 'cross-account-key-0031' },
+    })),
+    e('GET /v1/travel-plans/{tripId}', (o) => ({ method: 'GET', path: trip(o) })),
+    e('PUT /v1/travel-plans/{tripId}', (o) => ({
+      method: 'PUT',
+      path: trip(o),
+      body: { ...check(o), name: 'Cross-account trip' },
+      headers: ifMatch,
+    })),
+    e('DELETE /v1/travel-plans/{tripId}', (o) => ({
+      method: 'DELETE',
+      path: trip(o),
+      headers: ifMatch,
+    })),
+    e('GET /v1/travel-plans/{tripId}/results', (o) => ({
+      method: 'GET',
+      path: `${trip(o)}/results`,
+    })),
+    e('POST /v1/travel-plans/{tripId}/deadline-reminders', (o) => ({
+      method: 'POST',
+      path: `${trip(o)}/deadline-reminders`,
+      body: { proposalIds: ['0123456789ABCDEF'] },
+      headers: { 'idempotency-key': 'cross-account-key-0032' },
+    })),
+  ];
+}
+
 export const crossAccountRegistry: CrossAccountEntry[] = [
   {
     routeKey: 'GET /v1/me/exports/{exportId}',
@@ -827,6 +890,7 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
   ...contactEntries(),
   ...importEntries(),
   ...feedbackEntries(),
+  ...travelEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -928,6 +992,11 @@ export const selfOnlyRoutes: readonly string[] = [
   // `POST /v1/feedback` creates under the token `sub`; its one foreign reference (an import of user A named in a
   // report) is the entry `POST /v1/feedback?importRef=foreign` above.
   'GET /v1/me/import-allowance',
+  // 010: the coverage reads the published rules catalogue (no foreign id) and the plan list reads the caller's
+  // partition only. The 7 other routes are entries above (the quick check and the create name a pet, five routes name a
+  // `tripId`).
+  'GET /v1/travel/coverage',
+  'GET /v1/travel-plans',
 ];
 
 /**

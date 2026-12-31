@@ -336,7 +336,18 @@ const DIFFS_ADDED_BY_006: ReadonlySet<string> = new Set([
 const DIFFS_ADDED_BY_007: ReadonlySet<string> = new Set([
   'Origin: properties differ; only in contract=[] only in zod=[confirmedBy,editedFields,sourcePage]',
   'RecordView.origin: properties differ; only in contract=[] only in zod=[confirmedBy,editedFields,sourcePage]',
-  'DashboardResponse: properties differ; only in contract=[] only in zod=[pendingImports,pendingImportsTotal]',
+  'DashboardResponse: properties differ; only in contract=[] only in zod=[pendingImports,pendingImportsTotal,tripsTotal]',
+]);
+
+/**
+ * Additive optional fields that 010 (travel readiness) adds to the 005 schemas: `timeZone` on the antiparasitic create
+ * and patch (CL-07), and `DashboardResponse.tripsTotal` (FR-046; `trips` was already reserved, now a strict
+ * `DashboardTrip[]`, the `tripsTotal` diff is part of the 007 dashboard string above). Source of truth: the 010 contract,
+ * checked by tests/contract/openapi-010.test.ts. Exact diff strings.
+ */
+const DIFFS_ADDED_BY_010: ReadonlySet<string> = new Set([
+  'RecordCreate<antiparasitic>: properties differ; only in contract=[] only in zod=[timeZone,vetContactId]',
+  'RecordPatch<antiparasitic>: properties differ; only in contract=[] only in zod=[timeZone,vetContactId]',
 ]);
 
 /**
@@ -485,7 +496,10 @@ describe('openapi 005 component schemas vs Zod [NFR-032]', () => {
       expect(
         diffsOf(name, MIRRORS[name]!, name !== 'RecordCreate' && name !== 'RecordPatch').filter(
           (d) =>
-            !DIFFS_ADDED_BY_006.has(d) && !DIFFS_ADDED_BY_007.has(d) && !DIFFS_ADDED_BY_009.has(d),
+            !DIFFS_ADDED_BY_006.has(d) &&
+            !DIFFS_ADDED_BY_007.has(d) &&
+            !DIFFS_ADDED_BY_009.has(d) &&
+            !DIFFS_ADDED_BY_010.has(d),
         ),
       ).toEqual([]);
     },
@@ -773,10 +787,23 @@ describe('openapi 005 samples valid for the contract parse with Zod [NFR-032]', 
       upcoming: [],
     };
     expect(DashboardResponseSchema.safeParse(base).success).toBe(true);
+    // `imports` stays an open array; `trips` became the strict `DashboardTrip[]` in 010 (openapi-010.test.ts)
+    const trip = {
+      tripId: ID,
+      name: 'Dublin',
+      destination: 'IE',
+      entryDate: '2026-12-20',
+      entryTime: null,
+      returnDate: null,
+      overall: 'pass',
+      evaluatedAt: NOW,
+      petIds: [ID],
+      stale: false,
+    };
     expect(
-      DashboardResponseSchema.safeParse({ ...base, trips: [{ any: 1 }], imports: [{ any: 1 }] })
-        .success,
+      DashboardResponseSchema.safeParse({ ...base, trips: [trip], imports: [{ any: 1 }] }).success,
     ).toBe(true);
+    expect(DashboardResponseSchema.safeParse({ ...base, trips: [{ any: 1 }] }).success).toBe(false);
   });
 
   it('[NFR-032] array and object bounds of the contract hold (pets 20, needsAttention 200, weeks 6, next 3, doses 1104)', () => {
@@ -1342,7 +1369,8 @@ describe('openapi 005 additions to the 004 schemas [NFR-032] [FR-071] [FR-077]',
       expect(seriesShape[k].safeParse(undefined).success, `series.${k} optional`).toBe(true);
     }
     expect(ReminderSeriesSchema.safeParse(seriesBase).success).toBe(true);
-    expect([...SERIES_KINDS]).toEqual(['reminder', 'dose', 'appointment']);
+    // 010 adds the trip kinds (checked by openapi-010.test.ts)
+    expect([...SERIES_KINDS]).toEqual(['reminder', 'dose', 'appointment', 'trip', 'trip_deadline']);
     expect(doc).toMatch(/kind: enum \[reminder, dose, appointment\]/);
     expect(OccurrenceSchema.shape.completedAt.safeParse(undefined).success).toBe(true);
     expect(OccurrenceSchema.safeParse(occBase).success).toBe(true);
@@ -1371,7 +1399,9 @@ describe('openapi 005 additions to the 004 schemas [NFR-032] [FR-071] [FR-077]',
         dosageText: '1 tablet',
       }).success,
     ).toBe(true);
-    expect(ReminderSeriesSchema.safeParse({ ...seriesBase, kind: 'trip' }).success).toBe(false);
+    expect(ReminderSeriesSchema.safeParse({ ...seriesBase, kind: 'unknown_kind' }).success).toBe(
+      false,
+    );
     expect(
       CalendarItemSchema.safeParse({
         id: 'x',
