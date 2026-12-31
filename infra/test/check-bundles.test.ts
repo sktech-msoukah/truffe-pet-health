@@ -21,7 +21,25 @@ describe('check-bundles REQUIRED_MARKERS (006)', () => {
   it('asserts the documents and contacts hook registrations and the purge unit', () => {
     expect(markers['-api-documents']).toEqual(['documents.hooks-registered']);
     expect(markers['-api-contacts']).toEqual(['contacts.hooks-registered']);
-    expect(markers['-pet-purge-worker']).toEqual(['documents.pet-purge-unit']);
+    expect(markers['-pet-purge-worker']).toEqual([
+      'documents.pet-purge-unit',
+      'travel.pet-purge-unit',
+    ]);
+  });
+
+  it('asserts the 010 travel routes, the reevaluator and the travel rule evaluator markers (T031)', () => {
+    expect(markers['-api-travel']).toEqual(['travel.routes-registered']);
+    expect(markers['-trip-reevaluator']).toEqual([
+      'travel.reevaluator-registered',
+      'rules-engine.evaluate-travel',
+    ]);
+    expect(missingMarkers('truffe-pet-health-dev-trip-reevaluator', 'x')).toEqual([
+      'travel.reevaluator-registered',
+      'rules-engine.evaluate-travel',
+    ]);
+    expect(
+      missingMarkers('truffe-pet-health-dev-pet-purge-worker', "'documents.pet-purge-unit'"),
+    ).toEqual(['travel.pet-purge-unit']);
   });
 
   it('asserts the 009 rules registrations and the rabies evaluator marker (T036)', () => {

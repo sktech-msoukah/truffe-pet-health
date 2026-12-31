@@ -54,7 +54,7 @@ export const REQUIRED_MARKERS = {
   '-api-reminders': ['rules-engine.evaluate-rabies'],
   '-api-documents': ['documents.hooks-registered'],
   '-api-contacts': ['contacts.hooks-registered'],
-  '-pet-purge-worker': ['documents.pet-purge-unit'],
+  '-pet-purge-worker': ['documents.pet-purge-unit', 'travel.pet-purge-unit'],
   '-notification-sweep': ['notifications.dose-chain-hook'],
   // 007 (R-12): returned by registerImportRoutes(), registerExtractors() and registerDocProcessorBranches().
   '-api-imports': ['imports.routes-registered'],
@@ -69,6 +69,10 @@ export const REQUIRED_MARKERS = {
   // The 68 bundled reference cases make `-api-rules` ~3.3 MB: check-bundles has no size limit (it only imports the entry).
   '-api-rules': ['rules.routes-registered'],
   '-rules-staleness-job': ['rules.staleness-registered'],
+  // 010 (T031): `registerTravelRoutes()` runs at module load (travel/handler.ts); the reevaluator registers at load and
+  // its bundle must keep the travel rule evaluator (packages/rules-engine/src/travel/evaluate.ts registers its marker).
+  '-api-travel': ['travel.routes-registered'],
+  '-trip-reevaluator': ['travel.reevaluator-registered', 'rules-engine.evaluate-travel'],
 };
 
 // 006 doc-processor (R-5, plan D5): pdf.js (legacy build, loaded by path) and the arm64 canvas addon are native or

@@ -19,6 +19,15 @@ import type {
 } from './types.ts';
 import { youngItem } from './young.ts';
 
+/**
+ * Init-time marker of this module (010 T031). `sideEffects: false` lets esbuild drop an unused export, so the
+ * bundle check (infra/scripts/check-bundles.mjs) asserts this string in the reevaluator bundle (`-trip-reevaluator`).
+ * The call below runs when the module loads, as the 009 rabies registration does.
+ */
+export const EVALUATE_TRAVEL_MARKER = 'rules-engine.evaluate-travel';
+export const registerTravelEvaluator = (): string => EVALUATE_TRAVEL_MARKER;
+registerTravelEvaluator();
+
 /** Worst first. `not_required` and `not_applicable` never count. */
 const SEVERITY: Partial<Record<TravelItemStatus, number>> = {
   fail: 3,

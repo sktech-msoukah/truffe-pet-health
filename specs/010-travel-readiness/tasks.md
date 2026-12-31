@@ -356,7 +356,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - Changed grants from T006.
   - The Logs Insights widget on the existing operator dashboard.
   - (infra/lib/constructs/travel.ts, infra/lib/stacks/{api-stack,workflows-stack,observability-stack}.ts) (deps: T006, T007, Wave 3) → executor: aws-infrastructure-engineer · model: sonnet · test: infra/test/travel.test.ts (filters, settings, grants, no reserved concurrency, self-invoke only on its own ARN, queue has no event source mapping); infra/test/invariants.test.ts (extended: no new `AWS::CloudWatch::Alarm`, no `AWS::Scheduler::Schedule`, no SQS event source mapping, exactly one new DynamoDB event source mapping: SC-010-006); `cdk synth` dev and prod
-- [ ] T031 [P] CI.
+- [X] T031 [P] CI.
   - `check-bundles` markers: `-api-travel` → `travel.routes-registered`; `-trip-reevaluator` → `travel.reevaluator-registered` and `rules-engine.evaluate-travel`; `-pet-purge-worker` → `travel.purge-unit-registered`.
   - Smoke `tests/smoke/travel.smoke.test.ts`: 3 routes give 401 without a token.
   - `lighthouserc.json`: add `/app/trips` and `/app/trips/new` to the default 2,500 ms matrix.
