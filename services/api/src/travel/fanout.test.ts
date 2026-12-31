@@ -178,12 +178,23 @@ describe('startFanoutOnce (CR-06)', () => {
     const put = ddb.commandCalls(PutCommand)[0]!.args[0].input;
     expect(put.ConditionExpression).toBe('attribute_not_exists(PK)');
     expect(put.Item!.PK).toBe(`USER#FANOUT#${VERSION}`);
-    expect(put.Item!.expiresAt).toBeGreaterThan(0);
+    expect(put.Item!.expiresAt).toBe(Math.floor(NOW.getTime() / 1000) + 3_600);
   });
 
   it('[NFR-034] [CR-06] when the invoke fails the marker is removed so the retry can start the chain', async () => {
     ddb.on(PutCommand).resolves({});
     ddb.on(DeleteCommand).resolves({});
+    setFanoutDeps({
+      now: () => NOW,
+      lambda: { send: () => Promise.reject(new Error('throttled')) },
+    });
+    await expect(startFanoutOnce(VERSION)).rejects.toThrow('throttled');
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
+  it('[NFR-034] [CR2-03] a failed marker cleanup is logged and the invoke error is still thrown', async () => {
+    ddb.on(PutCommand).resolves({});
+    ddb.on(DeleteCommand).rejects(new Error('denied'));
     setFanoutDeps({
       now: () => NOW,
       lambda: { send: () => Promise.reject(new Error('throttled')) },

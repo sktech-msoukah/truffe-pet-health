@@ -725,6 +725,11 @@ export const SK_PREFIX = {
 // ---------------------------------------------------------------------------
 
 export const keys = {
+  /** Marker of a started publication fan-out chain (010 CR-06): one per rules version. */
+  fanoutMarker: (versionId: string): PrimaryKey => ({
+    PK: `USER#FANOUT#${versionId.replace(/[^A-Za-z0-9._-]/g, '_')}`,
+    SK: 'MARKER',
+  }),
   // ----- user partition -----
   userProfile: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'PROFILE' }),
   userCounters: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'COUNTERS' }),

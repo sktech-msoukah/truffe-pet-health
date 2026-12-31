@@ -102,3 +102,59 @@ The reviewer did not re-run lint, typecheck, web, contract or infra. The orchest
 | frontend-developer, aws-infrastructure-engineer | none |
 
 Merge rule: fix CR-01, CR-02 and CR-03 before T043. The low findings may be fixed in the same pass or carried in the PR body with an explicit note. CR-04 should be fixed with CR-01 because both touch the store path.
+
+## Iteration 2
+
+Date: 2026-12-31 · Executor: code-reviewer · Scope: `git diff 6c9d41b c27b9a2 -- services packages apps infra` (51 files, +1,497 / -134). Read-only: no code changed, no commit, nothing left running.
+
+### Verdict
+
+**CHANGES_REQUESTED** on one medium finding: CR-01 is only partly fixed (CR2-01). The guard compares the trip fields, but the evaluation also reads the pet records, the owner zone and the catalogue. CR-02 to CR-10, SC-m2 and SC-m6 are fixed or reduced to accepted low residuals. No regression found.
+
+### Tests run (touched files only, `--testTimeout=30000`, no timeouts)
+
+| Package | Files | Result |
+|---|---|---|
+| services/api | sender, http, travel.depth, fanout, notify, purge-unit, reevaluator, reference-cases.service, reminders, routes/{create,deadline-reminders,get,log-hygiene,quick-check}, write | 15 files, 502 passed |
+| packages/rules-engine | cases/fixtures, cases/runner, travel/evaluate, travel/time | 4 files, 71 passed |
+| packages/shared | api/travel, i18n/travel-wording | 2 files, 44 passed |
+| apps/web | app/routes, travel/TripRemindersSection, travel/TripWizard | 3 files, 29 passed |
+
+### Round-1 findings
+
+| Id | Status | Evidence |
+|---|---|---|
+| CR-01 | **PARTIAL**, see CR2-01 | `write.ts:714-728` `sameEvaluatedInputs` compares `petIds, destination, origin, entryDate, entryTime, returnDate, directFromOrigin`, and `:866-867` returns `conflict` when they differ. That covers the PUT race from round 1 (4 tests). It does not cover a lost version race against another evaluator that read fresher pet or catalogue data |
+| CR-02 | FIXED | `anchorMonth` is set once in `startFanout` (`fanout.ts:122-128`), validated (`/^\d{4}-(0[1-9]|1[0-2])$/`), passed on by every continuation (`:323-330`) and used by `bucketMonth(event.anchorMonth, i)`. The "past" horizon still uses each run's own clock. Tested across a month boundary with a cursor (`fanout.test.ts:353`) |
+| CR-03 | FIXED | `needsVaccinateBy` (`evaluate.ts:87-93`) covers `unknown`, `expired` and `invalid` (not young), but not `not_yet_valid`. It is used by both the item deadline and the checklist param. The new `expired` and `invalid` reference cases pin the result. The sentences have no date, but `ChecklistItem.tsx:84` renders the `vaccinate_by` deadline |
+| CR-04 | FIXED | Store: an index-2 (`RES#`) failure moves `evaluatedAt`, the `RES#` SK, `latest.evaluatedAt` and `createdAt` 1 ms on, at most 3 times, then gives `conflict` (`write.ts:873-890`). Update: `bumpResult` does the same, then gives `TripWriteError('version')`, which becomes a 412 with the stored trip. `META` failures alone are 404 now (`i >= checksFrom`). A link put failure is rethrown (500). That is honest and tested. **AP-79 cursor:** the bump changes the SK and `latest.evaluatedAt` together. `toISOString` has a fixed width, so the lexicographic order holds. The `before` value the client gets is the bumped instant, so the `BETWEEN` query and the equal-item drop (`repository.ts:113-139`) stay exact. The only effect is up to 3 ms of reordering against a truly concurrent write, which is negligible |
+| CR-05 | FIXED | Buckets run from −1 to `TRIP_FANOUT_MONTHS + 1` (39). `bucketMonth` handles negative indexes across the year start. The schema bounds were widened. Both ends are tested (`fanout.test.ts:156,343`) |
+| CR-06 | FIXED (residual CR2-03) | `startFanoutOnce` (`fanout.ts:138-170`): a conditional Put of `USER#FANOUT#<versionId>/MARKER`, then the invoke. The marker is deleted if the invoke fails. **Partition check:** Cognito subs are UUIDs, so `FANOUT#…` cannot collide. Export, account purge and account deletion query `PK = USER#<sub>` only. The codebase has no `ScanCommand` and no `begins_with` on PK (grep). The item has no GSI attributes, so it never enters an index. The CD-1 stream filters (`infra/lib/constructs/travel.ts:112-145`) allow-list entity types, and `JobWatermark` is not among them, so the Put does not re-trigger the worker and its TTL removal is dropped too. The existing `REEVALUATOR_LEADING_KEYS = ['USER#*','PET#*']` covers the write, so IAM needs no change. **TTL:** `expiresAt` (= `ATTR.TTL` = the table's `timeToLiveAttribute`) is set to now + 86,400 s |
+| CR-07 | FIXED (residual accepted) | The sender batch-reads trips for `trip` and `trip_deadline` series and skips with `TRIP_GONE` (`sender.ts:955-962`). The series itself is not cancelled. It stays `active` in the 004 reminder list and keeps producing skipped entries until it ends. This is low and can be carried |
+| CR-08 | PARTIAL (accepted) | An ambiguous bare local time now gives the earlier instant (`time.ts:11-21`, tested). A nonexistent bare local time is still shifted silently. The API never passes a bare local time (I-1), so this stays latent |
+| CR-09 | FIXED (Info CR2-05) | The purge sets `latest.overall` to the worst remaining `petOverall` (the same order as the engine) and REMOVEs `latest.resultHash`. The next view stores a full result, because F-04 accepts an absent hash. The `RES#` history residual is documented in code |
+| CR-10 | FIXED | New reason `rabies_valid_until_missing`, with `enter_valid_until` ordered first and conditional wording ("If needed, …") in EN and FR. Reference case `trv-rabies-missing-valid-until-enter-first` |
+| SC-m2 | FIXED (Low CR2-02) | `listTripDeadlineSeries` (`reminders.ts:443-479`) checks `ownerId === sub`, `sourceTripId`, `kind === 'trip_deadline'` and `state === 'active'` on every item, so the owner filter is correct. `plan-view.ts:149-168` lists the unmatched series with `matchesChecklist: false`, and `TripRemindersSection` renders them with an edit link |
+| SC-m6 | FIXED | `identificationPart` gives `cannot_determine` / `identification_missing` (`evaluate.ts:54-62`). Its only callers are the travel checklist and `generalConditionsItem`. The reason key is unchanged, so i18n is unaffected. The overall is unchanged in practice (rabies is then `unknown`) |
+
+### Findings
+
+| Id | Severity | File:line | Owner | Finding | Fix |
+|---|---|---|---|---|---|
+| CR2-01 | Medium | `services/api/src/travel/write.ts:714-728`, `:862-871` | backend-developer | `sameEvaluatedInputs` covers only the trip attributes. `evaluateTrip` also reads the pets (`loadOwnedPets`: identification, passport, vaccination and antiparasitic records, birth date), the owner zone (`profileZone` into `entryPointOf`), the catalogue version (`selectVersion`) and today. Scenario: the fan-out (`rules_published`) evaluates trip T while pet P still has the old rabies record. The owner saves a new vaccination, and the stream evaluator stores `ready` (version n+1). The fan-out store then loses `#version`, re-reads, sees a different hash but the same trip fields, and retries. It writes the older `action_needed` over `ready` and sends a `trip_result_changed` email ("ready → action needed"). No later event corrects it, so the list, the dashboard and the email stay wrong until the next detail view. A GET view racing a stream store can overwrite the same way, without the email. This is the round-1 scenario with a different source of change, and my round-1 fix suggestion (trip input + `petIds`) was incomplete [FR-164] [FR-169] [US-054] (CL-12, CL-15, CL-16) | On a `TRIP#` failure, retry only when `fresh.latest` equals `input.trip.latest` (same `resultHash` and `evaluatedAt`), meaning the version moved without a new stored result (a rename, a default-reminder change). Otherwise return `conflict`. Keep `sameEvaluatedInputs` as well. Optionally, `reevaluateTrip` re-runs once on `fresh`, which re-reads the pets. Test: a version lost to a store with a different `latest`, identical trip fields → `conflict`, one transaction, no retry notification. Also, a purge-unit hash REMOVE racing a store → `conflict` |
+| CR2-02 | Low | `services/api/src/travel/reminders.ts:443-479`; `plan-view.ts:149-168` | backend-developer | Every GET plan view (and every PUT answer) now makes one `Query PK=PET#<id>, begins_with(SK,'RSER#')` per pet, up to 6. Each query reads every series of the pet, of all kinds and all trips, including ended and cancelled ones, as full items without a projection. Cost grows with each pet's series history, about 1 RCU per 8 KB read (EC) per pet per view. The 10-page cap truncates silently, and the series ids are hashed, so a prefix query is impossible [NFR-004] [NFR-034] (CL-21) | Keep the ids of the created deadline series on the trip (`deadlineSeriesIds`, bounded) and `BatchGet` them, as SC-m2 suggested. At a minimum, add a `ProjectionExpression` and a `FilterExpression` (`kind`, `sourceTripId`, `state`) to cut the payload, and log when the page cap is reached |
+| CR2-03 | Low | `services/api/src/travel/fanout.ts:160-168` | backend-developer | If the worker dies between the marker Put and the invoke (a timeout mid-batch), or the cleanup Delete fails after a failed invoke (the error is swallowed with no log), the marker stays. Every replay then returns `false`, and that publication gets no fan-out for 24 h, with no alarm [FR-204] [NFR-034] | Log `TripFanoutMarkerCleanupFailed` (versionId only) on a Delete error, and add a runbook line (delete the marker, then republish or invoke `startFanout`). Optional: store `startedAt` and treat a marker older than 15 min with no `TripFanoutProgress` as re-startable |
+| CR2-04 | Info | `fanout.ts:138-150`; `packages/shared/src/model/keys.ts:1410` | backend-developer | The marker key is built inline, not in `keys.ts`. `JobWatermark` is registered as `location: 'global'` but now also lives in a pseudo `USER#` partition | Add `keys.fanoutMarker(versionId)` and a registry note ("also `USER#FANOUT#*`, TTL 1 d, never exported or purged; no Cognito sub can match") |
+| CR2-05 | Info | `services/api/src/travel/purge-unit.ts:145-157` | none | The recomputed `latest.overall` ignores trip-level items (RULE-NB-1 `count`). Removing one pet from a 7-pet trip leaves 6 (still `action_needed`), but the list can show the pets' overall. The hash removal makes the next view correct. Acceptable | none |
+| CR2-06 | Info | `fanout.ts:40-47` | aws-infrastructure-engineer (deploy note) | `FanoutEventSchema` is strict and now requires `anchorMonth`. A continuation event in flight when this version is deployed fails to parse and lands in the failure queue | Deploy outside a publication, or replay the failure queue as `startFanout(versionId)` |
+
+### Routing
+
+| Owner | Findings |
+|---|---|
+| backend-developer | CR2-01 (must fix), CR2-02, CR2-03, CR2-04 (may be carried in the PR body) |
+| test-writer | the CR2-01 tests |
+| aws-infrastructure-engineer | CR2-06 (a deploy note only) |
+| frontend-developer, se-architect | none |
+
+Merge rule: fix CR2-01 before T043. The low and info items may be carried with an explicit note.

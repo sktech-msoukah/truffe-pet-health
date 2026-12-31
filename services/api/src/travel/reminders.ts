@@ -440,6 +440,8 @@ export async function withCreatedFlags(
   });
 }
 
+const SERIES_PAGE_CAP = 10;
+
 /**
  * CL-21: the active deadline series (`trip_deadline`) of a trip, one `Query RSER#` per pet of the trip, with owner and
  * `sourceTripId` checked on every item. The plan view lists those no current proposal matches as outdated.
@@ -452,11 +454,13 @@ export async function listTripDeadlineSeries(input: {
   const found: Item[] = [];
   for (const petId of input.petIds) {
     let startKey: Record<string, unknown> | undefined;
-    for (let page = 0; page < 10; page += 1) {
+    for (let page = 0; page < SERIES_PAGE_CAP; page += 1) {
       const out = await getDocClient().send(
         new QueryCommand({
           TableName: mainTableName(),
           KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ProjectionExpression: 'PK, SK, ownerId, sourceTripId, kind, #st, petId, anchorDate, dueTime',
+          ExpressionAttributeNames: { '#st': 'state' },
           ExpressionAttributeValues: { ':pk': keys.pet(petId).PK, ':prefix': 'RSER#' },
           ...(startKey === undefined ? {} : { ExclusiveStartKey: startKey }),
         }),
@@ -473,6 +477,13 @@ export async function listTripDeadlineSeries(input: {
       }
       startKey = out?.LastEvaluatedKey;
       if (startKey === undefined) break;
+      if (page === SERIES_PAGE_CAP - 1) {
+        logger.warn('TripDeadlineSeriesCapReached', {
+          event: 'TripDeadlineSeriesCapReached',
+          tripId: input.tripId,
+          pages: SERIES_PAGE_CAP,
+        });
+      }
     }
   }
   return found;

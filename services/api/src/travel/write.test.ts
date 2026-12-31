@@ -391,6 +391,43 @@ describe('storeEvaluation', () => {
     expect(notified).toBe(1); // built for the first attempt only, never for a retry
   });
 
+  it('[CR2-01] [FR-164] a stream result stored between the read and the write (same trip fields): conflict, no retry write, no notification', async () => {
+    const stale = tripItem();
+    world.trips = [
+      tripItem({
+        version: 4,
+        latest: {
+          ...(tripItem().latest as object),
+          resultHash: 'c'.repeat(64),
+          evaluatedAt: '2026-06-02T00:00:00.000Z',
+        },
+      }),
+    ];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    let notified = 0;
+    const out = await storeEvaluation(
+      base({
+        trip: stale,
+        trigger: 'rules_published',
+        notify: () => {
+          notified += 1;
+          return notifyItems();
+        },
+      }),
+    );
+    expect(out.status).toBe('conflict');
+    expect(world.txs).toHaveLength(1);
+    expect(notified).toBe(1);
+  });
+
+  it('[CR2-01] [FR-164] a version-only bump with an unchanged latest (a rename): the store still retries', async () => {
+    world.trips = [tripItem({ version: 4, name: 'Renamed' })];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]), null);
+    const out = await storeEvaluation(base());
+    expect(out.status).toBe('stored');
+    expect(world.txs).toHaveLength(2);
+  });
+
   it('[CR-01] [FR-164] a PUT racing a GET view store (entry date changed): conflict, the entry is not rewritten', async () => {
     world.trips = [tripItem({ entryDate: '2026-12-31', version: 4 })];
     world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));

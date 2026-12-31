@@ -212,3 +212,80 @@ Format: `[SEV] [REQ] what is wrong → expected → file:line → owner`.
 - aws-iam-security-engineer: none (no JSON change; prod `apply-iam.sh` is not needed for 010)
 - test-writer: SC-M1 (cases), SC-m4, SC-m5
 - se-architect (spec text): SC-m3 (if the list form is accepted), SC-m6 (decide), SC-m8
+
+## Iteration 2
+
+Reviewer: spec-compliance-reviewer · Date: 2026-12-31 · Commit `c27b9a2` (fix diff `6c9d41b..c27b9a2`, 69 files). Inputs added: `orchestrator-notes.md` (decisions in place of se-architect: CR-03, CR-10, SC-m3, SC-m6, SC-m8), the CL-06 and CL-22 amendments in `spec.md`, and `e2e-full-run.md` (T037). No code edited, nothing committed.
+
+### Verdict
+
+**APPROVED.** 0 blockers, 0 majors. SC-M1 and SC-M2 are closed, as are SC-m1 to SC-m7 and SC-m9. SC-m8 is only partly closed: it becomes the new minor SC-m10. Three new minors (SC-m10 to SC-m12) can be deferred as follow-up tasks. Items that need the dev run (T044) or T046 are still pending and are not counted as failures.
+
+### Checks (targeted, `--testTimeout=30000`, no timeouts to re-run)
+
+| Check | Result |
+|---|---|
+| typecheck (`tsc --noEmit`: shared, rules-engine, services/api, apps/web, tests) | **pass** (5/5; `tests` is now confirmed, it timed out in iteration 1) |
+| lint (`eslint` on the 60 changed `.ts`/`.tsx` files) | **pass** (no output) |
+| rules-engine, all files | **pass**: 16 files, 192 tests (adds 3 cases: `trv-rabies-expired-vaccinate-by-2026-12-25`, `trv-rabies-invalid-vaccinate-by-2026-12-25`, `trv-rabies-missing-valid-until-enter-first`) |
+| shared `api/travel.test.ts`, `i18n/travel-wording.test.ts` | **pass**: 2 files, 44 tests |
+| services/api `src/travel`, `travel.depth`, `notifications/sender`, `platform/http` | **pass**: 26 files, 598 tests (includes the 33 travel cases through the service path) |
+| apps/web `src/travel`, `app/routes.test`, `TripsCard.test` | **pass**: 13 files, 71 tests |
+| contract `openapi-010.test.ts` | **pass**: 71 tests (the iteration 1 failure on `invalid_characters` is fixed: the contract text and the test now follow L-1) |
+| Playwright, 4 projects (T037, `e2e-full-run.md`) | **pass after re-runs**: chromium 565 + 31 flakes that pass alone; mobile-320 603; firefox 585 + 1 flake; webkit 575 + 5 flakes + 1 test fix. Nothing fails after the re-runs, and no product bug was found |
+| synth `npx cdk synth -c env=dev -q` | see the note at the end of this section (`infra/` has no change in `6c9d41b..c27b9a2`) |
+
+### Round 1 findings
+
+| ID | Status | Evidence |
+|---|---|---|
+| SC-M1 (FR-161, CL-13) | **closed** | `needsVaccinateBy` (`packages/rules-engine/src/travel/evaluate.ts:216-221`) applies to unknown, expired and invalid rabies, not to young animals, and is used by both `generalConditionsItem` and `buildChecklist` (`checklist.ts:80-87`). The deadline reaches `deriveProposals` because the item status is `fail`. New expired and invalid cases pass through the service. The date is shown by the deadline line (`travel:deadline.vaccinate_by`, `DeadlineText`). The `rabies_expired` / `rabies_invalid` sentences still have no date. That is acceptable because the date is shown next to them (see I-5) |
+| SC-M2 (FR-158, FR-160, CL-02) | **closed** | `TripWizard.tsx:397` caps at `TRAVEL_LIMITS.petsPerTrip` (10). An 11th tick is refused with `petsTooMany` (`role="alert"`) and is never dropped. Tests: `TripWizard.test.tsx:201` (6 pets submitted) and `:214` (11th refused). There is no e2e step yet (SC-m12) |
+| SC-m1 (FR-171) | **closed** | `reminders.ts:380-383`: proposals come only from items that are not `pass` or `not_required`, so a passed ECH window and a `legacy_accepted` passport no longer propose reminders. Tested in `reminders.test.ts` |
+| SC-m2 (CL-21) | **closed** | `listTripDeadlineSeries` plus `plan-view.ts:149-168` list the unmatched active `trip_deadline` series with `matchesChecklist: false`. `TripRemindersSection.tsx` renders them under "Reminders to review" with an edit link. Tested in `get.test.ts` ("[SC-m2] … matchesChecklist false") and `TripRemindersSection.test.tsx`. See SC-m11 |
+| SC-m3 (CL-22, 004 US-032) | **closed by amendment** | CL-22 is amended to the list strip (orchestrator decision), which matches `CalendarPage.tsx` / `TripItem.tsx` |
+| SC-m4 (US-052, US-054, 005 US-026) | **closed (written)** | `us-052.acceptance.test.ts` adds "Treatment outside the window" (22 h) and "Owner-administered". `us-054` adds the conditional "non-publication catalogue change is ignored". These run in T044 |
+| SC-m5 (NFR-011, NFR-014) | **closed** | `deadline-reminders.test.ts:269` checks 429 + `Retry-After`. `log-hygiene.test.ts` (view, update, delete, TravelCheckFailed), `create.test.ts` and `reevaluator.test.ts` check that logs carry ids and codes only |
+| SC-m6 (CL-05) | **closed** | `identificationPart` gives `cannot_determine` `identification_missing` (orchestrator decision: follow CL-05). Asserted in `evaluate.test.ts:146`. All 33 cases are still green |
+| SC-m7 (FR-046) | **closed (no change needed)** | `TripsCard.tsx:52` already used `regionName(trip.destination, lang)` on `6c9d41b`. The round 1 finding repeated an outdated note from `visual-a11y.md` |
+| SC-m8 (CL-06) | **partly closed → SC-m10** | CL-06 is amended to "Dublin time, IST". Checklist deadlines follow it (`DeadlineText.tsx:48` uses the short zone name), but the wizard hint does not (see SC-m10) |
+| SC-m9 (NFR-014, cleanup) | **closed** | `logCheckFailed` (`plan-common.ts:43-55`, codes only) is called from the quick check and the view. `TravelPlaceholder.tsx` is deleted and `routes.ts` no longer loads it |
+
+Round 1 informational items: CR-01, CR-02/CR-05 (39 month buckets: `TRIP_FANOUT_MARGIN_MONTHS`, documented in AP-35), CR-06, CR-08 (the earlier instant on a fall-back, `time.test.ts`) and L-1 (contract description updated, CL-01 plain text kept) are reflected in the spec artefacts and are green. Their correctness is the code reviewer's call.
+
+### New findings (minor, can be deferred)
+
+- **SC-m10** `[SEV: minor] [FR-167] [CL-06 amended]` The wizard time hint passes the IANA name as `{zone}` (`apps/web/src/travel/TripWizard.tsx:534`, giving "Dublin time, Europe/Dublin"). Amended CL-06 and the checklist (`DeadlineText.tsx` `zoneName().short`) say "Dublin time, IST". → Use the same short zone name in the wizard hint (share `zoneName`). → owner: **frontend-developer**
+- **SC-m11** `[SEV: minor] [CL-30] [NFR-004] [data-model]` `listTripDeadlineSeries` (`services/api/src/travel/reminders.ts:447-479`) adds one `Query PK=PET#<id>, begins_with(SK,'RSER#')` per pet to every trip view (up to 10 pages per pet, filtered in memory). It is a Query and not a Scan, but it goes past the CL-30 read plan ("≤ 3 queries per pet"), and AP-80/AP-81 of the 010 data model do not list it. It also skips the series of a pet that has since been removed from the trip, which CL-21 says should still be listed. → Document the access pattern in `specs/010-travel-readiness/data-model.md` (or read the active series through GSI1 `RSER#<petId>#`), check the cost in the T044 SC-010-002 timings, and decide whether removed pets' series are in scope. → owner: **backend-developer** (with **dynamodb-data-modeler** for the AP entry)
+- **SC-m12** `[SEV: minor] [FR-160 "More than 5 pets"] [US-052]` The SC-M2 fix is unit-tested only. `travel-wizard.spec.ts` has no 6-pet step (request carries 6, the count item is shown) and no 11th-tick step. → Add both to the e2e spec. → owner: **test-writer**
+
+### Informational
+
+- I-5: for an expired or invalid vaccination, the deadline line reads "A **primary** rabies vaccination must be given on or before {date}" (`travel:deadline.vaccinate_by`). For a re-vaccination, "primary" is only right when the previous one lapsed, which is the case for `expired`. Worth a wording check by the vet reviewer, with no spec change.
+
+### Updated matrix summary
+
+| Req | Iteration 1 | Iteration 2 |
+|---|---|---|
+| FR-158 | PARTIAL (SC-M2) | IMPLEMENTED+TESTED |
+| FR-160 | PARTIAL (SC-M2, SC-m6) | IMPLEMENTED+TESTED |
+| FR-161 | PARTIAL (SC-M1) | IMPLEMENTED+TESTED |
+| FR-167 | IMPLEMENTED+TESTED (SC-m8) | IMPLEMENTED+TESTED (minor SC-m10) |
+| FR-171 | DEVIATES (SC-m1, SC-m2) | IMPLEMENTED+TESTED (minor SC-m11) |
+| FR-172 / 004 US-032 re-run | IMPLEMENTED+TESTED / DEVIATES (SC-m3) | IMPLEMENTED+TESTED (CL-22 amended) |
+| US-052 | PARTIAL | IMPLEMENTED+TESTED offline (T044, T045 pending) |
+| US-053 | PARTIAL | IMPLEMENTED+TESTED offline (T044, T045 pending) |
+| NFR-011, NFR-014 | IMPLEMENTED+TESTED (SC-m5 thin) | IMPLEMENTED+TESTED |
+| NFR-022 | offline; keyboard and other browsers pending T037 | IMPLEMENTED+TESTED (T037, 4 projects) |
+| NFR-024 | pending T037 | **IMPLEMENTED+TESTED**: full suite green on chromium, mobile-320, firefox and webkit after the re-runs (`e2e-full-run.md`), with the 4 new travel specs in FR and EN |
+| SC-010-007, SC-010-008 | partly met / pending T037 | met |
+
+**Coverage: 43/45 IMPLEMENTED+TESTED.** No PARTIAL, DEVIATES, MISSING or IMPLEMENTED-UNTESTED items. NFR-001 is pending T044 and NFR-032 is pending T046 (matrix rows), so the global `traceability-matrix.md` is still left to T046. The remaining dev-only evidence is T044: SC-010-002, SC-010-003, SC-010-006 deployed, the acceptance suites and the 005 us-018 re-run. Also pending: CHK-OWN-01 (T043) and SC-010-009 (CI Lighthouse, T043/T047).
+
+### FINDINGS_BY_OWNER (iteration 2)
+
+- backend-developer: SC-m11 (minor)
+- frontend-developer: SC-m10 (minor)
+- aws-infrastructure-engineer: none
+- aws-iam-security-engineer: none (no IAM change in the fix diff; `listTripDeadlineSeries` runs in `api-travel`, which already reads `PET#` partitions)
+- test-writer: SC-m12 (minor)

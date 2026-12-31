@@ -730,6 +730,13 @@ const sameEvaluatedInputs = (a: TripItem, b: TripItem): boolean => {
 const tripHash = (trip: TripItem): string | undefined =>
   (trip.latest as { resultHash?: string } | undefined)?.resultHash;
 
+/** CR2-01: the same stored `latest` (hash and instant, or both absent). */
+const sameLatest = (a: TripItem, b: TripItem): boolean => {
+  const at = (t: TripItem): string | undefined =>
+    (t.latest as { evaluatedAt?: string } | undefined)?.evaluatedAt;
+  return tripHash(a) === tripHash(b) && at(a) === at(b);
+};
+
 /**
  * Store transaction (data-model 3, CL-12, CL-15, CL-16): Update `TRIP#` (`latest`, `version`, `updatedAt`), ConditionCheck
  * `PROFILE` active (F-05), Put `RES#`, delete the oldest results beyond the newest 9 (F-10), and the optional
@@ -865,6 +872,8 @@ export async function storeEvaluation(input: StoreEvaluationInput): Promise<Stor
         if (tripHash(fresh) === resultHash) return { status: 'unchanged', trip: fresh };
         // CR-01: the evaluation was made from `input.trip`; a changed input makes it stale, so nothing is written.
         if (!sameEvaluatedInputs(input.trip, fresh)) return { status: 'conflict' };
+        // CR2-01: a result stored meanwhile (stream, fan-out) is newer than the one this evaluation was based on.
+        if (!sameLatest(input.trip, fresh)) return { status: 'conflict' };
         if (versionRetried) return { status: 'conflict' };
         versionRetried = true;
         current = fresh;

@@ -409,7 +409,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
 
 ## Wave 7: release of the slice
 
-- [ ] T042 [P] Runbook docs/runbooks/travel.md.
+- [x] T042 [P] Runbook docs/runbooks/travel.md.
   - How readiness is computed and where it comes from; the stream mapping and the shard check.
   - The fan-out chain and the re-drive from the failure queue.
   - Disabling the re-evaluator (CD-1 flag).

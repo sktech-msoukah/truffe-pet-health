@@ -10,7 +10,7 @@
 // Logs `TripFanoutProgress { versionId, evaluated, changed, notified, ... }` per run (ids and counts only).
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { BatchGetCommand, DeleteCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { ATTR, MAIN_INDEX } from '@truffe-pet-health/shared/model/keys';
+import { ATTR, keys, MAIN_INDEX } from '@truffe-pet-health/shared/model/keys';
 import {
   TRAVEL_LIMITS,
   TRIP_FANOUT_MARGIN_MONTHS,
@@ -127,8 +127,8 @@ export const startFanout = (versionId: string): Promise<void> =>
     lastEvaluatedKey: null,
   });
 
-/** The marker of a started chain lives 1 day (TTL). */
-const MARKER_TTL_SECONDS = 86_400;
+/** The marker of a started chain lives at most 1 hour (TTL): a crash blocks a restart for one hour at most. */
+const MARKER_TTL_SECONDS = 3_600;
 
 /**
  * CR-06: starts the chain at most once per `versionId` (a stream redelivery finds the marker and does nothing). The marker
@@ -136,10 +136,7 @@ const MARKER_TTL_SECONDS = 86_400;
  * the invoke fails so that the retry of the batch can start the chain. Returns `false` when a chain was already started.
  */
 export async function startFanoutOnce(versionId: string): Promise<boolean> {
-  const key = {
-    PK: `USER#FANOUT#${versionId.replace(/[^A-Za-z0-9._-]/g, '_')}`,
-    SK: 'MARKER',
-  };
+  const key = keys.fanoutMarker(versionId);
   try {
     await getDocClient().send(
       new PutCommand({
@@ -161,9 +158,15 @@ export async function startFanoutOnce(versionId: string): Promise<boolean> {
   try {
     await startFanout(versionId);
   } catch (err) {
-    await getDocClient()
-      .send(new DeleteCommand({ TableName: mainTableName(), Key: key }))
-      .catch(() => undefined);
+    try {
+      await getDocClient().send(new DeleteCommand({ TableName: mainTableName(), Key: key }));
+    } catch (delErr) {
+      logger.warn('FanoutMarkerCleanupFailed', {
+        event: 'FanoutMarkerCleanupFailed',
+        versionId,
+        errorName: delErr instanceof Error ? delErr.name : 'unknown',
+      });
+    }
     throw err;
   }
   return true;
