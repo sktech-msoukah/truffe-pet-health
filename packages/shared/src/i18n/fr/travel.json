@@ -239,7 +239,8 @@
       "vaccinate_by": "Échéance de la vaccination antirabique : {pet}, voyage vers {destination}",
       "passport_before": "Nouveau passeport nécessaire : {pet}, voyage vers {destination}"
     },
-    "tripTitle": "Voyage vers {destination} : {entryDate}"
+    "tripTitle": "Voyage vers {destination} : {entryDate}",
+    "confirmAll": "Tout créer"
   },
   "errors": {
     "load": "Ce voyage n’a pas pu être chargé.",
@@ -254,6 +255,7 @@
     "nonexistent_local_time": "Cette heure n’existe pas ce jour-là à destination (changement d’heure). Choisissez une autre heure.",
     "date_in_past": "La date d’entrée ne peut pas être dans le passé.",
     "out_of_range": "Cette date est trop lointaine (24 mois au plus).",
-    "date_order": "La date de retour ne peut pas être avant la date d’entrée."
+    "date_order": "La date de retour ne peut pas être avant la date d’entrée.",
+    "required": "Ce champ est obligatoire."
   }
 }

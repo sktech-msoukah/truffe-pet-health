@@ -209,3 +209,13 @@ async function writeChunk(
     }
   }
 }
+
+/**
+ * The two items of one notification (the `NOTIF` put and the `COUNTERS` update), for a caller that writes them inside
+ * its own transaction (010 `trip_result_changed`, data-model 010 section 3). Same shape and conditions as `writeNotification`.
+ */
+export const buildNotificationItems = (
+  input: NotificationInput,
+  notificationId: string,
+  createdAt: Date,
+): ReturnType<typeof buildItems> => buildItems(input, notificationId, createdAt);

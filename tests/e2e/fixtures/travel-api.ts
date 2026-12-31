@@ -42,9 +42,9 @@ export function tripResultChangedNotification(
 ): Record<string, unknown> {
   return {
     type: 'trip_result_changed',
-    titleKey: 'trip_result_changed.title',
+    titleKey: 'notifications.tripResultChanged.title',
     params: { tripId, destination: 'IE', from: 'pass', to: 'action_needed' },
-    link: `/app/travel/${tripId}`,
+    link: `/app/trips/${tripId}`,
   };
 }
 

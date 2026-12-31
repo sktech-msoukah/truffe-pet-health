@@ -373,3 +373,17 @@
   width: auto;
   min-width: var(--target-min);
 }
+
+/* Trip layer [FR-172] (CL-22): the trips of the range, from entry to return, with their readiness in words. */
+.calendar-trips__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.calendar-trip p {
+  margin: 0;
+}

@@ -307,3 +307,34 @@ describe('CalendarPage', () => {
     }
   });
 });
+
+describe('CalendarPage trip layer [FR-172] (CL-22)', () => {
+  const trip = {
+    tripId: '01HZZZZZZZZZZZZZZZZZZZZZT1',
+    name: 'Ireland',
+    destination: 'IE',
+    entryDate: '2026-12-26',
+    entryTime: null,
+    returnDate: '2027-01-02',
+    overall: 'action_needed',
+    petIds: ['p1'],
+  };
+
+  it('[FR-172] shows the trip with its readiness in words and a link to the checklist, even with no reminder', async () => {
+    route([], { trips: [trip] });
+    await show('/app/calendar?date=2026-12-24');
+    expect(await screen.findByText('Action needed')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the checklist' })).toHaveAttribute(
+      'href',
+      `/app/trips/${trip.tripId}`,
+    );
+    expect(screen.queryByText(/nothing/i)).toBeNull();
+  });
+
+  it('[FR-172] treats an absent trips field as empty', async () => {
+    route();
+    await show('/app/calendar?date=2026-12-24');
+    await screen.findByRole('grid');
+    expect(screen.queryByRole('link', { name: 'Open the checklist' })).toBeNull();
+  });
+});

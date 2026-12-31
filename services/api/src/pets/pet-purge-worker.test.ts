@@ -210,7 +210,7 @@ describe('[FR-055] pet purge units', () => {
     });
   });
 
-  it('[FR-055] the documents unit is registered by 006 at module load, trips stay a no-op until 010', async () => {
+  it('[FR-055] the documents unit is registered by 006 at module load, trips by 010', async () => {
     // 006: the default `documents` unit queries the PDOC# prefix of the pet (strongly consistent), then the owner's deleting
     // documents of the pet (fix R-13), nothing else.
     await expect(purgePetUnit(ev('documents'), deps())).resolves.toEqual({ done: true });
@@ -226,8 +226,15 @@ describe('[FR-055] pet purge units', () => {
     });
     expect(s3.calls()).toHaveLength(0);
     ddb.reset();
+    ddb.on(QueryCommand).resolves({ Items: [] });
     await expect(purgePetUnit(ev('trips'), deps())).resolves.toEqual({ done: true });
-    expect(ddb.calls()).toHaveLength(0);
+    // 010: the default `trips` unit only queries the TRIPREF# links of the pet (strongly consistent).
+    expect(ddb.commandCalls(QueryCommand).map((c) => c.args[0].input)).toMatchObject([
+      {
+        ConsistentRead: true,
+        ExpressionAttributeValues: { ':pk': `PET#${PET}`, ':prefix': 'TRIPREF#' },
+      },
+    ]);
     const fn = vi.fn().mockResolvedValue({ done: false, cursor: 'c' });
     const off = registerPetPurgeUnit('trips', fn);
     await expect(purgePetUnit(ev('trips'), deps())).resolves.toEqual({

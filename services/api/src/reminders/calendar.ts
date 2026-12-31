@@ -315,7 +315,7 @@ async function calendarTrips(sub: string, from: string, to: string): Promise<Cal
       .map((t) => ({
         tripId: String(t.tripId),
         name: text(t.name),
-        destination: text(t.destination) as CalendarTrip['destination'],
+        destination: text(t.destination),
         entryDate: text(t.entryDate),
         entryTime: typeof t.entryTime === 'string' ? t.entryTime : null,
         returnDate: typeof t.returnDate === 'string' ? t.returnDate : null,

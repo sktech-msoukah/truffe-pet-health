@@ -16,6 +16,7 @@ import {
   type FormErrorItem,
 } from '../../components/ui/index.ts';
 import { useOfflineAwareSubmit } from '../../forms/useOfflineAwareSubmit.ts';
+import { allTimeZones } from '../../platform/time-zones.ts';
 import { SaveFeedback } from './SaveFeedback.tsx';
 import { toUpdate, usePreferencesSave } from './usePreferencesSave.ts';
 
@@ -25,19 +26,6 @@ const IDS: Record<Field, string> = {
   homeCountry: 'profile-country',
   timeZone: 'profile-zone',
 };
-
-function allTimeZones(current: string): string[] {
-  let zones: string[] = [];
-  try {
-    zones = Intl.supportedValuesOf('timeZone');
-  } catch {
-    zones = [];
-  }
-  const set = new Set(zones);
-  set.add('UTC');
-  set.add(current);
-  return [...set].sort();
-}
 
 function ProfileForm({
   prefs,

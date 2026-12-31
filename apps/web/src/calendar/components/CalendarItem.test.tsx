@@ -64,3 +64,14 @@ describe('CalendarItem kinds [CL-18]', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('CalendarItem trip reminders [FR-172] (CL-22)', () => {
+  it('labels a trip reminder and a deadline reminder, and keeps them draggable', async () => {
+    const trip = await show({ kind: 'trip', category: 'travel', title: 'Ireland: 30 days' });
+    expect(screen.getByRole('button', { name: /Ireland: 30 days.*Trip/ })).toBeInTheDocument();
+    expect(trip.getItemProps).toHaveBeenCalled();
+    trip.unmount();
+    await show({ kind: 'trip_deadline', category: 'travel', title: 'Rabies' });
+    expect(screen.getByRole('button', { name: /Rabies.*Trip deadline/ })).toBeInTheDocument();
+  });
+});

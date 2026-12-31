@@ -398,6 +398,52 @@ describe('export worker', () => {
     expect(data.entities.Notification).toEqual([{ type: 'rules_stale' }]);
   });
 
+  it('[CL-26] [NFR-019] 010: TravelPlan and CheckResult are exported with the user partition; PetTripLink is never read or exported', async () => {
+    wire();
+    const TRIP = '01JDZ2B3C4D5E6F7G8H9J0K1L2';
+    const travelPlan = {
+      PK: `USER#${SUB}`,
+      SK: `TRIP#${TRIP}`,
+      entityType: 'TravelPlan',
+      name: 'Alps',
+      version: 1,
+    };
+    const checkResult = {
+      PK: `USER#${SUB}`,
+      SK: `TRIP#${TRIP}#RES#2026-11-28T08:00:00.000Z`,
+      entityType: 'CheckResult',
+      resultHash: 'abc',
+      version: 1,
+    };
+    const petTripLink = {
+      PK: `PET#${PET}`,
+      SK: `TRIPREF#2027-01-05#${TRIP}`,
+      entityType: 'PetTripLink',
+      version: 1,
+    };
+    ddb
+      .on(QueryCommand)
+      .callsFake(
+        (input: { IndexName?: string; ExpressionAttributeValues: Record<string, string> }) => {
+          if (input.IndexName === 'GSI1') return { Items: [{ PK: `PET#${PET}` }] };
+          const pkValue = input.ExpressionAttributeValues[':pk']!;
+          if (pkValue === `USER#${SUB}`)
+            return { Items: [profile, consent, notification, travelPlan, checkResult] };
+          if (pkValue === `PET#${PET}`) return { Items: [pet, weight, petTripLink] };
+          return { Items: [] };
+        },
+      );
+    const c: Collected = { entries: new Map() };
+    expect(await runExport(event, baseDeps(collectingWriter(c)))).toBe('ready');
+    const raw = c.entries.get('data.json')!.toString();
+    expect(raw).not.toContain('PetTripLink');
+    expect(raw).not.toContain('TRIPREF#');
+    const data = ExportArchiveSchema.parse(JSON.parse(raw));
+    expect(data.entities.TravelPlan).toHaveLength(1);
+    expect(data.entities.CheckResult).toHaveLength(1);
+    expect(data.entities).not.toHaveProperty('PetTripLink');
+  });
+
   it('[FR-024] [FR-099] [NFR-020] 004: exports series, occurrences, notifications and the calendar filter; never notification entries or sent markers', async () => {
     wire();
     const series = {

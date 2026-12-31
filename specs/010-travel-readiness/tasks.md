@@ -197,7 +197,7 @@ T011 runs first: the cases are written before the engine. T012 follows.
 
 T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `write.ts`: T015 owns it, T016 imports it). T018 to T021 can run at any time in the wave. T022 runs after T004.
 
-- [ ] T013 [US-052] [US-053] [FR-160] [FR-161] [FR-162] [FR-163] [FR-166] [FR-167] [FR-169] [FR-170] [NFR-004] [NFR-014] Travel service core, shared by the API and the worker (D2, D3, D7, CL-08 to CL-14).
+- [X] T013 [US-052] [US-053] [FR-160] [FR-161] [FR-162] [FR-163] [FR-166] [FR-167] [FR-169] [FR-170] [NFR-004] [NFR-014] Travel service core, shared by the API and the worker (D2, D3, D7, CL-08 to CL-14). → Artifacts: [facts.ts](../../services/api/src/travel/facts.ts), [evaluate.ts](../../services/api/src/travel/evaluate.ts), [view.ts](../../services/api/src/travel/view.ts), [hash.ts](../../services/api/src/travel/hash.ts), [repository.ts](../../services/api/src/travel/repository.ts)
   - `facts.ts`: AP-74. Reuse 009 `rabies-facts.ts` and the 003 passport helper; SC reads; concurrency 5; ownership check on every pet (`ownerId`, `status != deleting`); treatments with `timeZone`, else the profile zone.
   - `evaluate.ts`:
     - select the version by entry date (destination zone) with 009 `readCatalog` and `selectForDate`;
@@ -219,7 +219,7 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
     - rules unavailable;
     - hash stable under key order and different on a `lastVerifiedOn` change.
     - Also services/api/src/travel/no-literals.test.ts and log hygiene.
-- [ ] T014 [P] [US-052] [FR-158] [FR-159] [FR-165] [NFR-010] [NFR-011] `api-travel` router, coverage and quick check (CL-03, CL-19, CL-25, CL-27).
+- [X] T014 [P] [US-052] [FR-158] [FR-159] [FR-165] [NFR-010] [NFR-011] `api-travel` router, coverage and quick check (CL-03, CL-19, CL-25, CL-27).
   - `handler.ts` with `registerTravelRoutes()`: session guard, error mapping, `initRateLimitDeps()`.
   - `routes/coverage.ts`: `?date=` range; `Cache-Control: private, max-age=300`.
   - `routes/quick-check.ts`: nothing stored; rate limit `travel-check-sub`; `no-store`.
@@ -233,7 +233,7 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
     - 11 pets refused;
     - entry beyond 24 months refused;
     - `expectAllCommandsSafe`.
-- [ ] T015 [P] [US-054] [FR-158] [FR-164] [FR-169] [NFR-010] [NFR-034] Travel plans CRUD and results (CL-12, CL-15, CL-19; data-model §3).
+- [X] T015 [P] [US-054] [FR-158] [FR-164] [FR-169] [NFR-010] [NFR-034] Travel plans CRUD and results (CL-12, CL-15, CL-19; data-model §3).
   - `write.ts`: the create, update, delete and store-evaluation transactions, with `ClientRequestToken`, `ALL_OLD` through `ddb-errors.ts`, the last-10 rule, and the `tripCount` limit.
   - Routes `list` (upcoming sorted by entry with the HMAC cursor; past newest first), `create` (Idempotency-Key replay), `get` (re-evaluates upcoming trips, stores only on change, no notification, `ETag`), `update` (`If-Match`; `trip_past`; links moved), `delete` (`If-Match`; then the 004 cancel of pending trip series), `results`.
   - The default reminder is called through T016's `reminders.ts` (stub the import until T016 lands).
@@ -246,7 +246,8 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
     - an 11th result deletes the oldest;
     - 404 for another user's trip on every route;
     - `expectAllCommandsSafe`.
-- [ ] T016 [P] [US-056] [FR-171] [FR-172] [NFR-034] Trip reminders (CL-20, CL-21; D10).
+  → Artifacts: [write.ts](../../services/api/src/travel/write.ts), [plan-view.ts](../../services/api/src/travel/plan-view.ts), [plan-common.ts](../../services/api/src/travel/plan-common.ts), [routes](../../services/api/src/travel/routes/), [cancel helper](../../services/api/src/reminders/series.ts)
+- [X] T016 [P] [US-056] [FR-171] [FR-172] [NFR-034] Trip reminders (CL-20, CL-21; D10).
   - `reminders.ts`:
     - the default series (`kind: trip`, anchor = the first active pet, leads `[30, 7]` filtered to future send dates, key `trip#<tripId>#default#<entryDate>`);
     - re-anchoring on update: only unchanged pending default series are moved or cancelled, and a deleted one is never recreated;
@@ -260,7 +261,7 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
     - a user-edited series (version > 1) is not moved;
     - an outdated proposal gives 409;
     - US-056 literal dates with an injected clock.
-- [ ] T017 [P] [US-054] [FR-164] [FR-169] [NFR-034] `trip-reevaluator` worker (CL-16 to CL-18; D4 to D6; data-model §5).
+- [X] T017 [P] [US-054] [FR-164] [FR-169] [NFR-034] `trip-reevaluator` worker (CL-16 to CL-18; D4 to D6; data-model §5). → Artifacts: [reevaluator.ts](../../services/api/src/travel/reevaluator.ts), [fanout.ts](../../services/api/src/travel/fanout.ts), [notify.ts](../../services/api/src/travel/notify.ts)
   - `reevaluator.ts` with `registerReevaluator()`:
     - a stream batch handler with `reportBatchItemFailures`, applying the code filters (Pet evaluated fields old versus new; echinococcus only; `RulesCatalog` `published` grew);
     - groups by pet, then AP-34, then evaluate and store, with the change notification;
@@ -291,7 +292,7 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
   - No evaluation on these reads.
   - (services/api/src/reminders/{dashboard,calendar}.ts) (deps: T004) → executor: backend-developer · model: sonnet · test: services/api/src/reminders/{dashboard,calendar}.test.ts (extended; 004 and 005 tests green; a past trip is not shown)
   - → Artifacts: [dashboard.ts](../../services/api/src/reminders/dashboard.ts), [calendar.ts](../../services/api/src/reminders/calendar.ts)
-- [ ] T020 [P] [FR-164] [NFR-019] Pet purge `trips` unit (CL-26; AP-87; data-model §3 purge step).
+- [X] T020 [P] [FR-164] [NFR-019] Pet purge `trips` unit (CL-26; AP-87; data-model §3 purge step).
   - `purge-unit.ts` with `registerTripsPurgeUnit()`: removes the pet from its trips, deletes a trip, its results and its counter entry when no pet is left, and cancels the trip's pending series.
   - Idempotent, with continuation.
   - `pet-purge-worker.ts` imports the registration.
@@ -309,32 +310,32 @@ T013 runs first. Then T014, T015, T016, T017 in parallel (T015 and T016 share `w
 
 T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any time.
 
-- [ ] T023 [P] [US-052] [FR-158] [FR-159] [FR-165] [FR-167] [NFR-022] Trip wizard and quick check (CL-01, CL-06, CL-31).
+- [X] T023 [P] [US-052] [FR-158] [FR-159] [FR-165] [FR-167] [NFR-022] Trip wizard and quick check (CL-01, CL-06, CL-31).
   - Steps: pets, destination with the coverage list and "not covered", dates, entry time with `ZoneLabel` (required only when coverage says echinococcus and a dog is selected), direct movement (OQ-8), review.
   - "Check without saving" calls the quick check; "Save" calls the create.
   - Field errors are mapped from the contract codes.
   - (apps/web/src/travel/{TripWizard,QuickCheckPage,NotCovered}.tsx) (deps: T009, T010, T022) → executor: frontend-developer · model: sonnet · test: apps/web/src/travel/{TripWizard,QuickCheckPage}.test.tsx (axe; keyboard; time field conditional; `nonexistent_local_time` message)
-- [ ] T024 [P] [US-052] [US-053] [FR-160] [FR-161] [FR-162] [FR-163] [FR-166] [FR-170] [NFR-022] Checklist (CL-05, CL-10, CL-13, CL-14).
+- [X] T024 [P] [US-052] [US-053] [FR-160] [FR-161] [FR-162] [FR-163] [FR-166] [FR-170] [NFR-022] Checklist (CL-05, CL-10, CL-13, CL-14).
   - Overall with `OverallBadge` and DISC-4.
   - Per pet: items with status, sentence, deadlines in the destination zone, actions (links to add a record or import), and legal basis with version, last verified, link and the stale warning.
   - National notes "information, not evaluated".
   - Rules-unavailable state.
   - (apps/web/src/travel/{TripChecklist,ChecklistItem,DeadlineText,NationalNotes}.tsx) (deps: T009, T010, T022) → executor: frontend-developer · model: sonnet · test: apps/web/src/travel/{TripChecklist,ChecklistItem}.test.tsx (each status with text; US-052 and US-053 sentences FR and EN; stale warning; axe)
-- [ ] T025 [P] [US-054] [FR-164] [NFR-022] Trips list and detail (CL-15, CL-19).
+- [X] T025 [P] [US-054] [FR-164] [NFR-022] Trips list and detail (CL-15, CL-19).
   - List: upcoming and past tabs with the cursor, and the empty state.
   - Detail: re-evaluated on open, edit (wizard prefilled), delete with confirmation, conflict dialog, past read-only, archived pet label, results history (`TripHistory`).
   - (apps/web/src/travel/{TripsListPage,TripDetailPage,TripHistory}.tsx) (deps: T010, T022, T024) → executor: frontend-developer · model: sonnet · test: apps/web/src/travel/{TripsListPage,TripDetailPage,TripHistory}.test.tsx
-- [ ] T026 [P] [US-056] [FR-171] [FR-172] [NFR-022] Reminders from the checklist (CL-20, CL-21).
+- [X] T026 [P] [US-056] [FR-171] [FR-172] [NFR-022] Reminders from the checklist (CL-20, CL-21).
   - `CreateRemindersDialog`: the proposals with checkboxes, "Create selected" and "Create all", created ones disabled with "already created", the outdated refresh.
   - `TripRemindersSection` on the detail page: the default reminder, the "the trip moved" hint when `matchesEntry` is false, links to the 004 edit.
   - (apps/web/src/travel/{CreateRemindersDialog,TripRemindersSection}.tsx) (deps: T010, T022) → executor: frontend-developer · model: sonnet · test: apps/web/src/travel/{CreateRemindersDialog,TripRemindersSection}.test.tsx (nothing created without confirmation; axe; focus trap)
-- [ ] T027 [P] [FR-046] [FR-172] [FR-164] [NFR-022] Dashboard, calendar and notification UI (CL-16, CL-22, CL-23).
+- [X] T027 [P] [FR-046] [FR-172] [FR-164] [NFR-022] Dashboard, calendar and notification UI (CL-16, CL-22, CL-23).
   - `TripsCard` on the dashboard: ≤ 3 trips with status and "Plan a trip", reserving its height.
   - Calendar trip item and its detail panel (004 US-032), with reminders of `kind` trip and trip_deadline labelled.
   - Notification centre rendering of `trip_result_changed`, and the readiness line on trip reminders.
   - (apps/web/src/dashboard/components/TripsCard.tsx, apps/web/src/dashboard/DashboardPage.tsx, apps/web/src/calendar/**, apps/web/src/notifications/**) (deps: T005, T022) → executor: frontend-developer · model: sonnet · test: apps/web/src/dashboard/components/TripsCard.test.tsx, the calendar and notifications tests (extended; earlier tests green)
-- [ ] T028 [P] [FR-167] Treatment form time zone. `AntiparasiticFields` gains a time-zone select for echinococcus treatments, defaulting to the profile zone, with "time in {zone}" (apps/web/src/records/forms/AntiparasiticFields.tsx) (deps: T004, T005) → executor: frontend-developer · model: haiku · test: apps/web/src/records/forms/AntiparasiticFields.test.tsx (extended)
-- [ ] T029 [P] [NFR-019] [NFR-010] Registry, export and purge tests (H-6, CL-26).
+- [X] T028 [P] [FR-167] Treatment form time zone. `AntiparasiticFields` gains a time-zone select for echinococcus treatments, defaulting to the profile zone, with "time in {zone}" (apps/web/src/records/forms/AntiparasiticFields.tsx) (deps: T004, T005) → executor: frontend-developer · model: haiku · test: apps/web/src/records/forms/AntiparasiticFields.test.tsx (extended)
+- [X] T029 [P] [NFR-019] [NFR-010] Registry, export and purge tests (H-6, CL-26).
   - The export worker includes `TravelPlan` and `CheckResult` and excludes `PetTripLink`.
   - Account purge removes every `TRIP#` item and `TRIPREF#`.
   - The registry entries match the key builders.
@@ -375,7 +376,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - Pet purge with a shared trip.
   - A 10-pet trip view under 1 s in-process.
   - (tests/depth/travel/*.test.ts or services/api/src/travel/depth/*.test.ts, following the 009 location) (deps: Wave 3) → executor: test-writer · model: sonnet · test: the suite
-- [ ] T034 [P] [US-052] [US-053] [FR-160] [FR-161] [FR-162] [FR-163] [FR-167] [FR-169] [NFR-028] **FR-169 travel acceptance through the service path** (H-3, H-4, SC-010-001).
+- [X] T034 [P] [US-052] [US-053] [FR-160] [FR-161] [FR-162] [FR-163] [FR-167] [FR-169] [NFR-028] **FR-169 travel acceptance through the service path** (H-3, H-4, SC-010-001).
   - Every travel reference case is converted into in-memory pets and records and a published catalogue.
   - It is run through `facts → evaluate → buildChecklist → view`.
   - Assertions: equality with the expected per-rule statuses and checklist, the rules version recorded, the stale warning (`stale-ech-1-13-months-travel`), worst-item-wins, ECH-1 and NB-1.

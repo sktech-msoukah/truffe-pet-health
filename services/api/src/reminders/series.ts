@@ -817,6 +817,59 @@ export async function cancelSeriesForPet(
   return { cancelledSeries };
 }
 
+/**
+ * 010 (CL-19, CL-20): cancels one trip series by its key. No list, no GSI1 and no BatchGetItem (the caller knows the
+ * pet and the series id), so `api-travel` needs no grant beyond the table's. A missing series, another owner's series
+ * and one that is not `active` are no-ops. Safe to re-run; history is kept, as for the user's own cancel.
+ */
+export async function cancelSeriesByKey(input: {
+  sub: string;
+  petId: string;
+  seriesId: string;
+  now?: Date;
+}): Promise<'cancelled' | 'skipped'> {
+  const series = await getSeriesItem(input.petId, input.seriesId);
+  if (series?.ownerId !== input.sub || series.state !== 'active') return 'skipped';
+  await runCancel(input.sub, series, 'user', undefined, input.now ?? new Date());
+  return 'cancelled';
+}
+
+/**
+ * 010 trip delete (CL-19): cancels every active series whose `sourceTripId` is `tripId` (default and deadline
+ * reminders) in the partitions of the trip's pets, with one `Query PK = PET#<id>, SK begins_with RSER#` per pet. A
+ * failure on one series does not stop the others; the first error is rethrown at the end.
+ */
+export async function cancelTripSeries(input: {
+  sub: string;
+  tripId: string;
+  petIds: readonly string[];
+  now?: Date;
+}): Promise<{ cancelledSeries: number }> {
+  const now = input.now ?? new Date();
+  let cancelledSeries = 0;
+  let firstError: Error | undefined;
+  for (const petId of input.petIds) {
+    const mine = (await querySeriesOfPet(petId)).filter(
+      (s) => s.ownerId === input.sub && s.sourceTripId === input.tripId && s.state === 'active',
+    );
+    for (const series of mine) {
+      try {
+        await runCancel(input.sub, series, 'user', undefined, now);
+        cancelledSeries += 1;
+      } catch (err) {
+        firstError ??= err instanceof Error ? err : new Error('cancel failed');
+      }
+    }
+  }
+  logger.info('trip reminder series cancelled', {
+    event: 'TripSeriesCancelled',
+    tripId: input.tripId,
+    cancelledSeries,
+  });
+  if (firstError !== undefined) throw firstError;
+  return { cancelledSeries };
+}
+
 // ---------------------------------------------------------------------------
 // Delete (004-G)
 // ---------------------------------------------------------------------------

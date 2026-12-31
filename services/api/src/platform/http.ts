@@ -80,6 +80,17 @@ export const PUBLIC_CACHE_MAX_SECONDS = 3600;
  */
 export const PUBLIC_CACHE_CONTROL_PATTERN = /^public, max-age=(\d{1,4})$/;
 
+/**
+ * A private, time-limited policy (`private, max-age=N`, N <= 3600), allowed on authenticated routes only (010 coverage,
+ * `private, max-age=300`: the browser may reuse the response, a shared cache never).
+ */
+export const PRIVATE_CACHE_CONTROL_PATTERN = /^private, max-age=(\d{1,4})$/;
+
+const isPrivateCache = (value: string | undefined): value is string => {
+  const match = value === undefined ? null : PRIVATE_CACHE_CONTROL_PATTERN.exec(value);
+  return match !== null && Number(match[1]) <= PUBLIC_CACHE_MAX_SECONDS;
+};
+
 const isPublicCache = (value: string | undefined): value is string => {
   const match = value === undefined ? null : PUBLIC_CACHE_CONTROL_PATTERN.exec(value);
   return match !== null && Number(match[1]) <= PUBLIC_CACHE_MAX_SECONDS;
@@ -97,6 +108,8 @@ export const withStandardHeaders = (
   const base = baseHeaders(correlationId);
   const cacheControl = headers['cache-control'];
   if (options.publicRoute === true && isPublicCache(cacheControl)) {
+    base['cache-control'] = cacheControl;
+  } else if (options.publicRoute !== true && isPrivateCache(cacheControl)) {
     base['cache-control'] = cacheControl;
   }
   return {

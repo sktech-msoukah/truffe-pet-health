@@ -141,15 +141,43 @@ describe('DashboardPage', () => {
     );
   });
 
-  it('[US-018] [FR-046] [FR-047] absent trips and imports render nothing', async () => {
+  it('[US-018] [FR-046] [FR-047] absent trips show the empty trips card, absent imports render nothing', async () => {
     serve(dashboard());
     await show(<DashboardPage />);
     await screen.findByRole('heading', { level: 2, name: 'My pets' });
-    expect(screen.queryByRole('heading', { name: 'Trips' })).not.toBeInTheDocument();
+    // 010 (CL-23): the card stays, reserving its height, with "Plan a trip".
+    expect(screen.getByRole('heading', { level: 2, name: 'Trips' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Plan a trip' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Documents to review' })).not.toBeInTheDocument();
-    // Needs attention and the 30-day list are hidden when empty too.
-    expect(document.querySelector('[data-section="trips"]')).toBeNull();
     expect(document.querySelector('[data-section="imports"]')).toBeNull();
+  });
+
+  it('[US-018] [FR-046] shows the trips of the dashboard with their status in words', async () => {
+    serve(
+      dashboard({
+        trips: [
+          {
+            tripId: '01HZZZZZZZZZZZZZZZZZZZZZT1',
+            name: 'Ireland',
+            destination: 'IE',
+            entryDate: '2027-04-10',
+            entryTime: null,
+            returnDate: null,
+            overall: 'pass',
+            evaluatedAt: '2027-03-01T10:00:00Z',
+            petIds: [],
+            stale: false,
+          },
+        ],
+        tripsTotal: 1,
+      }),
+    );
+    await show(<DashboardPage />);
+    expect(await screen.findByRole('link', { name: 'Ireland' })).toHaveAttribute(
+      'href',
+      '/app/trips/01HZZZZZZZZZZZZZZZZZZZZZT1',
+    );
+    expect(await screen.findByText('Appears ready')).toBeInTheDocument();
   });
 
   it('[US-018] [FR-043] hides "Needs attention" and the weeks when empty', async () => {

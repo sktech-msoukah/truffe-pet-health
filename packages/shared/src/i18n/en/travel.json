@@ -239,7 +239,8 @@
       "vaccinate_by": "Rabies vaccination deadline: {pet}, {destination} trip",
       "passport_before": "New passport needed: {pet}, {destination} trip"
     },
-    "tripTitle": "Trip to {destination}: {entryDate}"
+    "tripTitle": "Trip to {destination}: {entryDate}",
+    "confirmAll": "Create all"
   },
   "errors": {
     "load": "This trip could not be loaded.",
@@ -254,6 +255,7 @@
     "nonexistent_local_time": "This time does not exist on that day in the destination (clock change). Choose another time.",
     "date_in_past": "The entry date cannot be in the past.",
     "out_of_range": "This date is too far away (24 months at most).",
-    "date_order": "The return date cannot be before the entry date."
+    "date_order": "The return date cannot be before the entry date.",
+    "required": "This field is required."
   }
 }

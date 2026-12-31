@@ -45,6 +45,8 @@ export interface FormValues {
   boosterLeadDays: number[] | null;
   // Antiparasitic
   type: string;
+  /** IANA zone of the echinococcus time; '' = the profile zone. */
+  timeZone: string;
   administeredBy: string;
   repeats: boolean;
   every: string;
@@ -100,6 +102,7 @@ export const EMPTY_VALUES: FormValues = {
   boosterDueDate: null,
   boosterLeadDays: null,
   type: '',
+  timeZone: '',
   administeredBy: '',
   repeats: false,
   every: '',
@@ -134,6 +137,8 @@ export const EMPTY_VALUES: FormValues = {
 /** Everything the derived defaults need besides the values. */
 export interface FormContext {
   today: string;
+  /** Time zone of the profile (default of the antiparasitic time zone). */
+  profileTimeZone?: string;
   defaultLeadDays: readonly number[];
   /** Default title of the booster reminder (catalogue, "<valences> booster"). */
   boosterTitle: (values: FormValues) => string;
@@ -161,6 +166,7 @@ export const FIELDS = [
   'type',
   'administeredBy',
   'time',
+  'timeZone',
   'every',
   'reminderTitle',
   'reminderLeadDays',
@@ -280,6 +286,17 @@ export interface BuildOptions {
   hideSeries: boolean;
 }
 
+/** Zone only for echinococcus with a time; on an edit, `null` reverts a custom zone to the profile zone. */
+function antiparasiticZone(
+  values: FormValues,
+  editing: boolean,
+  initial: FormValues | null,
+): string | null | undefined {
+  if (values.type !== 'echinococcus' || values.time.trim() === '') return undefined;
+  if (values.timeZone !== '') return values.timeZone;
+  return editing && initial && initial.timeZone !== '' ? null : undefined;
+}
+
 /** The editable fields of a category (the create body without the create-only parts). */
 function categoryFields(values: FormValues, editing: boolean, initial: FormValues | null): Body {
   const body: Body = {};
@@ -320,6 +337,7 @@ function categoryFields(values: FormValues, editing: boolean, initial: FormValue
         administeredBy: values.administeredBy === '' ? undefined : values.administeredBy,
         product: opt('product'),
         time: opt('time'),
+        timeZone: antiparasiticZone(values, editing, initial),
         vetName: opt('vetName'),
         clinic: opt('clinic'),
         vetContactId: opt('vetContactId'),
@@ -562,6 +580,7 @@ export function valuesFromRecord(record: RecordView): FormValues {
     }
     case 'antiparasitic':
       values.type = str(r, 'type');
+      values.timeZone = str(r, 'timeZone');
       values.administeredBy = str(r, 'administeredBy');
       break;
     case 'medication': {

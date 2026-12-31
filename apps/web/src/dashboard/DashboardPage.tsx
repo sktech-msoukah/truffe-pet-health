@@ -16,6 +16,7 @@ import { DashboardSection } from './components/DashboardSection.tsx';
 import { EmptyState } from './components/EmptyState.tsx';
 import { NeedsAttentionList } from './components/NeedsAttentionList.tsx';
 import { PetCard } from './components/PetCard.tsx';
+import { TripsCard } from './components/TripsCard.tsx';
 import { UpcomingWeeks } from './components/UpcomingWeeks.tsx';
 
 // Lazy widget (FR-047): its own chunk; the slot keeps its height while it loads (CLS).
@@ -121,8 +122,8 @@ function Content({
       >
         <UpcomingWeeks weeks={data.upcoming} petNames={petNames} />
       </DashboardSection>
-      {/* Reserved slots: 010 fills `trips` (FR-046), 007 fills `imports` (FR-047). They render nothing while absent. */}
-      <DashboardSection id="trips" title={t('sections.trips')} items={data.trips} hideWhenEmpty />
+      {/* 010 `trips` (FR-046, CL-23): always shown, with "Plan a trip"; absent counts as empty. 007 `imports` stays reserved. */}
+      <TripsCard trips={data.trips} total={data.tripsTotal} />
       <DashboardSection
         id="imports"
         title={t('sections.imports')}

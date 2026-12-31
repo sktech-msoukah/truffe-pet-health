@@ -22,7 +22,9 @@ import {
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   cancelSeries,
+  cancelSeriesByKey,
   cancelSeriesForPet,
+  cancelTripSeries,
   createSeries,
   deleteSeries,
   findOwnedSeries,
@@ -631,5 +633,55 @@ describe('[FR-071] [FR-076] managed series (CL-09, CL-10)', () => {
     const out = await cancelSeriesForPet(SUB, PET, NOW);
     expect(out.cancelledSeries).toBe(1);
     expect(makeDoseSeries().kind).toBe('dose');
+  });
+});
+
+describe('cancelSeriesByKey and cancelTripSeries (010 CL-19, CL-20)', () => {
+  const TRIP = '01JDZ2B3C4D5E6F7G8H9J0K1M2';
+  const updates = () => ddb.commandCalls(UpdateCommand).map((c) => c.args[0].input);
+  const seriesCancelled = () =>
+    updates().filter((u) => (u.Key as { SK: string }).SK === `RSER#${SERIES}`);
+
+  beforeEach(() => {
+    seed(db, makeSeries({ kind: 'trip', sourceTripId: TRIP, currentSeq: 1 }), makeOcc(1));
+  });
+
+  it('[FR-172] cancels one series by petId + seriesId, no GSI1 query and no BatchGetItem', async () => {
+    expect(await cancelSeriesByKey({ sub: SUB, petId: PET, seriesId: SERIES, now: NOW })).toBe(
+      'cancelled',
+    );
+    expect(seriesCancelled()).toHaveLength(1);
+    expect(ddb.commandCalls(QueryCommand).some((c) => c.args[0].input.IndexName === 'GSI1')).toBe(
+      false,
+    );
+  });
+
+  it('[NFR-010] a series of another owner, a missing one and a cancelled one are no-ops', async () => {
+    expect(
+      await cancelSeriesByKey({ sub: OTHER_SUB, petId: PET, seriesId: SERIES, now: NOW }),
+    ).toBe('skipped');
+    expect(
+      await cancelSeriesByKey({ sub: SUB, petId: PET, seriesId: 'X'.repeat(26), now: NOW }),
+    ).toBe('skipped');
+    expect(updates()).toHaveLength(0);
+    seed(db, makeSeries({ state: 'cancelled' }));
+    expect(await cancelSeriesByKey({ sub: SUB, petId: PET, seriesId: SERIES, now: NOW })).toBe(
+      'skipped',
+    );
+  });
+
+  it('[CL-19] trip delete cancels the active series of the trip only (sourceTripId)', async () => {
+    const out = await cancelTripSeries({ sub: SUB, tripId: TRIP, petIds: [PET], now: NOW });
+    expect(out).toEqual({ cancelledSeries: 1 });
+    expect(seriesCancelled()).toHaveLength(1);
+    ddb.resetHistory();
+    const none = await cancelTripSeries({
+      sub: SUB,
+      tripId: '01JDZ2B3C4D5E6F7G8H9J0K1M9',
+      petIds: [PET],
+      now: NOW,
+    });
+    expect(none).toEqual({ cancelledSeries: 0 });
+    expect(updates()).toHaveLength(0);
   });
 });

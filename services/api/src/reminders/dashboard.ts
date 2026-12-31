@@ -348,8 +348,8 @@ function tripsView(
     };
     return {
       tripId: String(t.tripId),
-      name: String(t.name ?? ''),
-      destination: String(t.destination) as DashboardTrip['destination'],
+      name: typeof t.name === 'string' ? t.name : '',
+      destination: String(t.destination),
       entryDate: String(t.entryDate),
       entryTime: typeof t.entryTime === 'string' ? t.entryTime : null,
       returnDate: typeof t.returnDate === 'string' ? t.returnDate : null,

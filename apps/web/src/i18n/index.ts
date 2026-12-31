@@ -29,11 +29,17 @@ import {
 import i18next, { type i18n as I18n } from 'i18next';
 import ICU from 'i18next-icu';
 import { initReactI18next } from 'react-i18next';
+// Type-only: the 010 lazy namespaces (loaded by travel/i18n.ts, never in the entry chunk).
+import type enRulesTravel from '@truffe-pet-health/shared/i18n/en/rules-travel.json';
+import type enTravel from '@truffe-pet-health/shared/i18n/en/travel.json';
 
 declare module 'i18next' {
   interface CustomTypeOptions {
     defaultNS: typeof DEFAULT_NAMESPACE;
-    resources: NamespaceMessages;
+    resources: Omit<NamespaceMessages, 'rules'> & {
+      rules: NamespaceMessages['rules'] & typeof enRulesTravel;
+      travel: typeof enTravel;
+    };
   }
 }
 

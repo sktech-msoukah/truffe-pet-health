@@ -323,6 +323,21 @@ describe('identity unit', () => {
 });
 
 describe('pets and imports units', () => {
+  it('[CL-26] [NFR-020] 010: the pet partition purge removes its TRIPREF# links, other pets kept', async () => {
+    seed(2, 0, 0, 0, 0);
+    put({ PK: 'PET#pet0', SK: 'TRIPREF#2027-01-05#01JDZ2B3C4D5E6F7G8H9J0K1L2' });
+    put({ PK: 'PET#pet1', SK: 'TRIPREF#2027-01-05#01JDZ2B3C4D5E6F7G8H9J0K1L3' });
+    await run('pets');
+    expect(store.has(idOf('PET#pet0', 'TRIPREF#2027-01-05#01JDZ2B3C4D5E6F7G8H9J0K1L2'))).toBe(
+      false,
+    );
+    expect(store.has(idOf('PET#pet1', 'TRIPREF#2027-01-05#01JDZ2B3C4D5E6F7G8H9J0K1L3'))).toBe(
+      false,
+    );
+    expect([...store.values()].some((i) => i.SK.startsWith('TRIPREF#'))).toBe(false);
+    expect(store.has(idOf('PET#foreign', 'META'))).toBe(true);
+  });
+
   it('[FR-024] deletes every pet partition found through GSI1 with META last, nothing else', async () => {
     seed(3, 30, 1, 2, 2);
     await run('pets');
@@ -515,6 +530,25 @@ describe('s3 unit', () => {
 });
 
 describe('user-partition unit', () => {
+  it('[CL-26] [NFR-020] 010: removes every TRIP# item and its RES# results of the user, other users kept', async () => {
+    seed(0, 0, 0, 0, 0);
+    put({ PK: `USER#${SUB}`, SK: 'TRIP#01JDZ2B3C4D5E6F7G8H9J0K1L2', entityType: 'TravelPlan' });
+    put({
+      PK: `USER#${SUB}`,
+      SK: 'TRIP#01JDZ2B3C4D5E6F7G8H9J0K1L2#RES#2026-11-28T08:00:00.000Z',
+      entityType: 'CheckResult',
+    });
+    put({ PK: 'USER#other', SK: 'TRIP#01JDZ2B3C4D5E6F7G8H9J0K1L9', entityType: 'TravelPlan' });
+    await run('user-partition');
+    expect(
+      [...store.values()].some((i) => i.PK === `USER#${SUB}` && i.SK.startsWith('TRIP#')),
+    ).toBe(false);
+    expect(store.has(idOf('USER#other', 'TRIP#01JDZ2B3C4D5E6F7G8H9J0K1L9'))).toBe(true);
+    expect(log.filter((l) => l.startsWith(`del:USER#${SUB}|`)).at(-1)).toBe(
+      `del:USER#${SUB}|PROFILE`,
+    );
+  });
+
   it('[FR-024] deletes the whole USER partition with PROFILE last', async () => {
     seed(0, 0, 0, 0, 60);
     await run('user-partition');

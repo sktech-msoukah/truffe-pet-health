@@ -74,12 +74,10 @@ export function createAttributes(
  * 010 (CL-07, OQ-2, F-18): the API `timeZone` of an antiparasitic record is stored as the existing `zone` (no second
  * attribute). A string overrides the profile zone; `null` or `''` (patch) reverts to the profile zone; absent: no choice.
  */
-function zoneChoice(
-  category: FieldCategory,
-  body: Record<string, unknown>,
-): string | 'profile' | undefined {
+function zoneChoice(category: FieldCategory, body: Record<string, unknown>): string | undefined {
   if (category !== 'antiparasitic' || body.timeZone === undefined) return undefined;
-  return isEmpty(body.timeZone) ? 'profile' : String(body.timeZone);
+  if (isEmpty(body.timeZone)) return 'profile';
+  return typeof body.timeZone === 'string' ? body.timeZone : undefined;
 }
 
 /** Patch: a field set to `null` or `''` is removed, any other defined value is set; derived fields follow. */
@@ -116,7 +114,7 @@ function withDerived(
   category: FieldCategory,
   attrs: Record<string, unknown>,
   ctx: FieldContext,
-  options: { timeChanged: boolean; zone?: string | 'profile' | undefined },
+  options: { timeChanged: boolean; zone?: string | undefined },
 ): Record<string, unknown> {
   const out = { ...attrs };
   if (category === 'vaccination') {
@@ -126,7 +124,8 @@ function withDerived(
   }
   if (category === 'visit') out.status ??= 'completed';
   if (typeof out.time === 'string') {
-    if (options.zone !== undefined) out.zone = options.zone === 'profile' ? ctx.timeZone : options.zone;
+    if (options.zone !== undefined)
+      out.zone = options.zone === 'profile' ? ctx.timeZone : options.zone;
     else if (options.timeChanged || out.zone === undefined) out.zone = ctx.timeZone;
   } else delete out.zone;
   return out;

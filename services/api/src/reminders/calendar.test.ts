@@ -71,7 +71,6 @@ let trips: PlainItem[];
 const TRIP_A = '01JDZ2B3C4D5E6F7G8H9J0K1N2';
 const TRIP_B = '01JDZ2B3C4D5E6F7G8H9J0K1N3';
 const TRIP_C = '01JDZ2B3C4D5E6F7G8H9J0K1N4';
-const TRIP_D = '01JDZ2B3C4D5E6F7G8H9J0K1N5';
 const tripRow = (
   tripId: string,
   entryDate: string,

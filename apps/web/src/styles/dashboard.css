@@ -289,3 +289,33 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Trips card [US-018] [FR-046] (CL-23): the slot reserves the height of three trips, so nothing shifts (CLS). */
+.dashboard-trips {
+  min-height: 12rem;
+}
+
+.dashboard-trips__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-trips__item p,
+.dashboard-trips__empty,
+.dashboard-trips__actions {
+  margin: 0;
+}
+
+.dashboard-trips__badge-slot {
+  display: inline-block;
+  min-height: 1.5rem;
+  min-width: 8rem;
+}
+
+.dashboard-trips__actions {
+  margin-block-start: var(--space-3);
+}
