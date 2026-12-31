@@ -7,6 +7,12 @@ export { TRIP_HORIZON_MONTHS };
 export const TRIP_MAX_STAY_DAYS = 365;
 /** `TRIPMONTH#` buckets are keyed on the lastDay month: horizon plus a 12 month stay (data-model 010 F-01). */
 export const TRIP_FANOUT_MONTHS = TRIP_HORIZON_MONTHS + 12;
+/**
+ * Extra buckets queried on each side of `anchor .. anchor + TRIP_FANOUT_MONTHS` (CR-05): the horizon is checked in the
+ * destination zone and `TRIPMONTH#` is keyed on the month of `lastDay`, so a trip can sit one month either side of the UTC window
+ * (39 buckets in all: anchor - 1 to anchor + TRIP_FANOUT_MONTHS + 1).
+ */
+export const TRIP_FANOUT_MARGIN_MONTHS = 1;
 
 export const TRAVEL_LIMITS = {
   /** Pets per trip. */

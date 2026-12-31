@@ -389,7 +389,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - `tests/contract/openapi-010.test.ts`: every Zod schema of `api/travel.ts` against contracts/openapi.yaml, the examples parse, and the error codes match.
   - Cross-account registry entries for the 9 operations: a foreign `tripId` gives 404; a foreign `petId` in the body gives 404.
   - (tests/contract/openapi-010.test.ts, tests/acceptance/cross-account/registry.ts) (deps: Wave 3) → executor: test-writer · model: sonnet · test: the files
-- [ ] T037 [P] [US-052] [US-053] [US-054] [US-056] [NFR-022] [NFR-024] Playwright specs `travel-wizard`, `travel-checklist`, `trips`, `trip-reminders` (mocked network). Then the **full suite on the 4 projects**, recorded in docs/quality/010-travel-readiness/e2e-full-run.md (SC-010-008) (tests/e2e/*.spec.ts) (deps: Wave 4) → executor: test-writer · model: sonnet · test: `npx playwright test`
+- [x] T037 [P] [US-052] [US-053] [US-054] [US-056] [NFR-022] [NFR-024] Playwright specs `travel-wizard`, `travel-checklist`, `trips`, `trip-reminders` (mocked network). Then the **full suite on the 4 projects**, recorded in docs/quality/010-travel-readiness/e2e-full-run.md (SC-010-008) (tests/e2e/*.spec.ts) (deps: Wave 4) → executor: test-writer · model: sonnet · test: `npx playwright test`
 - [X] T038 [P] [US-052] [US-053] [US-054] [US-056] [FR-046] Dev acceptance suites (CL-28).
   - `tests/acceptance/travel/{helpers,us-052,us-053,us-054,us-056,us-018-trips}.acceptance.test.ts`.
   - Sign-ups 0 (reuse the main user and "Rex"), relative dates.
@@ -398,9 +398,9 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - Created trips and records are cleaned up.
   - `-dev-` guard; no publication.
   - (deps: Wave 3) → executor: test-writer · model: sonnet · test: `RUN_ACCEPTANCE=1` run by T044 (locally: skipped)
-- [ ] T039 Code review of the slice: correctness, transactions and conditions, idempotency, stream handler error handling, the fan-out budget, CR-10, the bundle registrations, the instant and DST handling, and the earlier slice changes (docs/quality/010-travel-readiness/code-review.md) (deps: T030 to T038) → executor: code-reviewer · model: opus · test: none
-- [ ] T040 Spec compliance against spec.md, plan.md, data-model.md, the contract and checklists/requirements.md, including the hand-offs H-1 to H-6 and the re-run scenarios (docs/quality/010-travel-readiness/spec-compliance.md) (deps: T030 to T038) → executor: spec-compliance-reviewer · model: opus · test: none
-- [ ] T041 [P] [NFR-010] [NFR-013] [NFR-014] [NFR-021] Security review.
+- [x] T039 Code review of the slice: correctness, transactions and conditions, idempotency, stream handler error handling, the fan-out budget, CR-10, the bundle registrations, the instant and DST handling, and the earlier slice changes (docs/quality/010-travel-readiness/code-review.md) (deps: T030 to T038) → executor: code-reviewer · model: opus · test: none
+- [x] T040 Spec compliance against spec.md, plan.md, data-model.md, the contract and checklists/requirements.md, including the hand-offs H-1 to H-6 and the re-run scenarios (docs/quality/010-travel-readiness/spec-compliance.md) (deps: T030 to T038) → executor: spec-compliance-reviewer · model: opus · test: none
+- [x] T041 [P] [NFR-010] [NFR-013] [NFR-014] [NFR-021] Security review.
   - Ownership on the 9 operations and in the worker (the owner comes from the link and the trip, never from the event).
   - Input handling (name, ids, instants, zones).
   - Least privilege of the two new roles (self-invoke scope, GSI2 only on the worker).

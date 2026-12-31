@@ -1,16 +1,21 @@
 // Publication fan-out of `trip-reevaluator` (spec 010 CL-18; plan D6, CD-2 OFF; data-model 010 AP-35, T002 F-01) [FR-204]
 // [FR-164] [NFR-034]. One asynchronous self-invoked chain per publication, never SQS:
 //   1. wait until the catalogue shows `versionId` (<= 3 consistent reads, 5 s apart; the read also refreshes the 10 s cache);
-//   2. query the GSI2 buckets `TRIPMONTH#<yyyy-mm>`, month index 0 to `TRIP_FANOUT_MONTHS` (37 buckets, the month of `lastDay`),
+//   2. query the GSI2 buckets `TRIPMONTH#<yyyy-mm>` (the month of `lastDay`), month index -1 to `TRIP_FANOUT_MONTHS` + 1 (39 buckets,
+//      CR-05) relative to `anchorMonth`, fixed when the chain starts (CR-02: every run uses the same anchor),
 //      pages of <= 100 keys (KEYS_ONLY), `BatchGetItem` the trips (EC), skip past ones, re-evaluate each (`rules_published`);
-//   3. after 100 trips or 240 s, invoke itself (`InvocationType: 'Event'`) with `{ versionId, monthIndex, lastEvaluatedKey }`.
+//   3. after 100 trips or 240 s, invoke itself (`InvocationType: 'Event'`) with `{ versionId, anchorMonth, monthIndex, lastEvaluatedKey }`.
 // The cursor is always a valid `ExclusiveStartKey` (the key of the last processed item, or the page's own). Idempotent: a
 // duplicate chain finds the stored hash and writes nothing. A failing trip is logged and left to the next view or event.
 // Logs `TripFanoutProgress { versionId, evaluated, changed, notified, ... }` per run (ids and counts only).
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
-import { BatchGetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { MAIN_INDEX } from '@truffe-pet-health/shared/model/keys';
-import { TRAVEL_LIMITS, TRIP_FANOUT_MONTHS } from '@truffe-pet-health/shared/travel/limits';
+import { BatchGetCommand, DeleteCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { ATTR, MAIN_INDEX } from '@truffe-pet-health/shared/model/keys';
+import {
+  TRAVEL_LIMITS,
+  TRIP_FANOUT_MARGIN_MONTHS,
+  TRIP_FANOUT_MONTHS,
+} from '@truffe-pet-health/shared/travel/limits';
 import { z } from 'zod';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
@@ -29,10 +34,15 @@ const TRIP_CONCURRENCY = 4;
 const SUB_BATCH = 10;
 const UNPROCESSED_ATTEMPTS = 4;
 
+const FIRST_MONTH_INDEX = -TRIP_FANOUT_MARGIN_MONTHS;
+const LAST_MONTH_INDEX = TRIP_FANOUT_MONTHS + TRIP_FANOUT_MARGIN_MONTHS;
+
 export const FanoutEventSchema = z.strictObject({
   kind: z.literal(FANOUT_KIND),
   versionId: z.string().min(1).max(64),
-  monthIndex: z.number().int().min(0).max(TRIP_FANOUT_MONTHS),
+  /** `yyyy-mm` (UTC) of the chain start: the origin of `monthIndex` for every run (CR-02). */
+  anchorMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  monthIndex: z.number().int().min(FIRST_MONTH_INDEX).max(LAST_MONTH_INDEX),
   lastEvaluatedKey: z.record(z.string(), z.string()).nullable(),
 });
 export type FanoutEvent = z.infer<typeof FanoutEventSchema>;
@@ -109,7 +119,55 @@ export async function invokeFanout(event: FanoutEvent): Promise<void> {
 
 /** Starts the chain of a publication (called by the stream handler). */
 export const startFanout = (versionId: string): Promise<void> =>
-  invokeFanout({ kind: FANOUT_KIND, versionId, monthIndex: 0, lastEvaluatedKey: null });
+  invokeFanout({
+    kind: FANOUT_KIND,
+    versionId,
+    anchorMonth: deps.now().toISOString().slice(0, 7),
+    monthIndex: FIRST_MONTH_INDEX,
+    lastEvaluatedKey: null,
+  });
+
+/** The marker of a started chain lives 1 day (TTL). */
+const MARKER_TTL_SECONDS = 86_400;
+
+/**
+ * CR-06: starts the chain at most once per `versionId` (a stream redelivery finds the marker and does nothing). The marker
+ * is a conditional Put under `USER#FANOUT#<versionId>` (already granted to the worker: no new permission); it is removed when
+ * the invoke fails so that the retry of the batch can start the chain. Returns `false` when a chain was already started.
+ */
+export async function startFanoutOnce(versionId: string): Promise<boolean> {
+  const key = {
+    PK: `USER#FANOUT#${versionId.replace(/[^A-Za-z0-9._-]/g, '_')}`,
+    SK: 'MARKER',
+  };
+  try {
+    await getDocClient().send(
+      new PutCommand({
+        TableName: mainTableName(),
+        Item: {
+          ...key,
+          [ATTR.ENTITY_TYPE]: 'JobWatermark',
+          versionId,
+          startedAt: deps.now().toISOString(),
+          [ATTR.TTL]: Math.floor(deps.now().getTime() / 1000) + MARKER_TTL_SECONDS,
+        },
+        ConditionExpression: 'attribute_not_exists(PK)',
+      }),
+    );
+  } catch (err) {
+    if (err instanceof Error && err.name === 'ConditionalCheckFailedException') return false;
+    throw err;
+  }
+  try {
+    await startFanout(versionId);
+  } catch (err) {
+    await getDocClient()
+      .send(new DeleteCommand({ TableName: mainTableName(), Key: key }))
+      .catch(() => undefined);
+    throw err;
+  }
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // Catalogue lag
@@ -131,12 +189,12 @@ async function waitForVersion(versionId: string): Promise<void> {
 
 type Key = Record<string, string>;
 
-/** `yyyy-mm` of the month `index` months after the month of `today` (`yyyy-mm-dd`). */
-export function bucketMonth(today: string, index: number): string {
-  const year = Number(today.slice(0, 4));
-  const month = Number(today.slice(5, 7)) - 1 + index;
+/** `yyyy-mm` of the month `index` months after (or before, when negative) the month of `anchor` (`yyyy-mm` or `yyyy-mm-dd`). */
+export function bucketMonth(anchor: string, index: number): string {
+  const year = Number(anchor.slice(0, 4));
+  const month = Number(anchor.slice(5, 7)) - 1 + index;
   const y = year + Math.floor(month / 12);
-  const m = (month % 12) + 1;
+  const m = (((month % 12) + 12) % 12) + 1;
   return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}`;
 }
 
@@ -189,7 +247,6 @@ const dayBefore = (now: Date): string =>
 export async function runFanout(event: FanoutEvent): Promise<FanoutResult> {
   await waitForVersion(event.versionId);
   const started = deps.now();
-  const today = started.toISOString().slice(0, 10);
   // A trip whose last day is before this date is past in every zone; the exact owner-zone test is in `reevaluateTrip`.
   const horizon = dayBefore(started);
   const result: FanoutResult = {
@@ -206,8 +263,12 @@ export async function runFanout(event: FanoutEvent): Promise<FanoutResult> {
   let read = 0;
   let stop = false;
 
-  while (!stop && monthIndex <= TRIP_FANOUT_MONTHS) {
-    const page = await queryBucket(bucketMonth(today, monthIndex), startKey, deps.chunk - read);
+  while (!stop && monthIndex <= LAST_MONTH_INDEX) {
+    const page = await queryBucket(
+      bucketMonth(event.anchorMonth, monthIndex),
+      startKey,
+      deps.chunk - read,
+    );
     const trips = await readTrips(page.keys);
     let consumed = 0;
     for (let i = 0; i < page.keys.length; i += SUB_BATCH) {
@@ -258,11 +319,12 @@ export async function runFanout(event: FanoutEvent): Promise<FanoutResult> {
     if (read >= deps.chunk || elapsed >= deps.budgetMs) stop = true;
   }
 
-  const more = monthIndex <= TRIP_FANOUT_MONTHS;
+  const more = monthIndex <= LAST_MONTH_INDEX;
   if (more) {
     await invokeFanout({
       kind: FANOUT_KIND,
       versionId: event.versionId,
+      anchorMonth: event.anchorMonth,
       monthIndex,
       lastEvaluatedKey: startKey ?? null,
     });

@@ -15,7 +15,11 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { mockClient, type AwsClientStub } from 'aws-sdk-client-mock';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
+import enRulesTravel from '@truffe-pet-health/shared/i18n/en/rules-travel.json';
+import enTravel from '@truffe-pet-health/shared/i18n/en/travel.json';
+import frRulesTravel from '@truffe-pet-health/shared/i18n/fr/rules-travel.json';
+import frTravel from '@truffe-pet-health/shared/i18n/fr/travel.json';
 import { setTransactSleep } from '../pets/common.ts';
 import { resetCursorKeyCache } from '../platform/cursor.ts';
 import { resetDocClient } from '../platform/ddb.ts';
@@ -288,6 +292,49 @@ export function setupPlanTest(ddb: AwsClientStub<DynamoDBDocumentClient>): void 
   ssm.reset();
   ssm.on(GetParameterCommand).resolves({ Parameter: { Value: 'a-very-secret-cursor-key' } });
   resetCursorKeyCache();
+}
+
+/**
+ * NFR-014 / CL-29: every line the Powertools logger receives (all levels, JSON), to assert that no trip name, pet name or
+ * rule text is logged. Call `restore()` (or `vi.restoreAllMocks()`, as `teardownPlanTest` does).
+ */
+export async function captureLogs(): Promise<{
+  lines: string[];
+  text: () => string;
+  expectClean: (...secrets: string[]) => void;
+}> {
+  const { logger } = await import('../platform/logger.ts');
+  const lines: string[] = [];
+  for (const level of ['debug', 'info', 'warn', 'error'] as const) {
+    vi.spyOn(logger, level).mockImplementation(
+      (...a: unknown[]) => void lines.push(JSON.stringify(a)),
+    );
+  }
+  const text = (): string => lines.join('\n');
+  const expectClean = (...secrets: string[]): void => {
+    expect(lines.length, 'something was logged').toBeGreaterThan(0);
+    for (const secret of [...secrets, ...ruleSentences()]) {
+      expect(text(), secret).not.toContain(secret);
+    }
+  };
+  return { lines, text, expectClean };
+}
+
+/** Every rule sentence of the travel namespaces (EN and FR): the "rule text" that must never be logged. */
+function ruleSentences(): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node === 'string') {
+      if (node.length >= 20) out.push(node);
+    } else if (node !== null && typeof node === 'object') {
+      for (const v of Object.values(node)) walk(v);
+    }
+  };
+  walk((enTravel as { item?: unknown }).item);
+  walk((frTravel as { item?: unknown }).item);
+  walk(enRulesTravel);
+  walk(frRulesTravel);
+  return out;
 }
 
 export const teardownPlanTest = (): void => {

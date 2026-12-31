@@ -1,7 +1,7 @@
 // Tests of `GET /v1/travel-plans/{tripId}` (010 CL-15, CL-21; AP-76) [FR-164] [FR-171] [NFR-010]. The evaluation and the 004
 // series module are stubbed; the table is the in-memory fake.
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access -- untyped mock inputs and bodies */
-import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bodyOf } from '../../platform/middleware/fixtures.test-helpers.ts';
@@ -11,6 +11,7 @@ import {
   HASH_B,
   OTHER_SUB,
   REX,
+  SUB,
   TRIP,
   callerOf,
   kindOf,
@@ -65,6 +66,60 @@ describe('GET /v1/travel-plans/{tripId}', () => {
       result: { overall: 'action_needed' },
     });
     expect(world.txs).toHaveLength(0);
+  });
+
+  it('[FR-171] [CL-21] [SC-m2] a deadline reminder of the trip that no proposal matches is listed with matchesChecklist false', async () => {
+    const outdated = 'A'.repeat(26);
+    ddb
+      .on(QueryCommand, { ExpressionAttributeValues: { ':pk': `PET#${REX}`, ':prefix': 'RSER#' } })
+      .resolves({
+        Items: [
+          {
+            PK: `PET#${REX}`,
+            SK: `RSER#${outdated}`,
+            ownerId: SUB,
+            petId: REX,
+            kind: 'trip_deadline',
+            sourceTripId: TRIP,
+            state: 'active',
+            anchorDate: '2026-12-25',
+            dueTime: '09:30',
+          },
+          {
+            PK: `PET#${REX}`,
+            SK: `RSER#${'F'.repeat(26)}`,
+            ownerId: SUB,
+            petId: REX,
+            kind: 'trip_deadline',
+            sourceTripId: 'another-trip',
+            state: 'active',
+            anchorDate: '2026-12-26',
+          },
+          {
+            PK: `PET#${REX}`,
+            SK: `RSER#${'G'.repeat(26)}`,
+            ownerId: SUB,
+            petId: REX,
+            kind: 'trip_deadline',
+            sourceTripId: TRIP,
+            state: 'cancelled',
+            anchorDate: '2026-12-27',
+          },
+        ],
+      });
+    const res = await call(URL);
+    expect(res.statusCode).toBe(200);
+    expect((bodyOf(res) as any).reminders).toEqual([
+      {
+        seriesId: outdated,
+        petId: REX,
+        kind: 'trip_deadline',
+        dueDate: '2026-12-25',
+        dueTime: '09:30',
+        state: 'active',
+        matchesChecklist: false,
+      },
+    ]);
   });
 
   it('[CL-12] [CL-15] a changed hash stores a result (trigger view, no notification) and bumps the ETag', async () => {

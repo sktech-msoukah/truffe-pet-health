@@ -19,7 +19,7 @@ import type { DynamoDBBatchResponse, DynamoDBRecord, DynamoDBStreamEvent } from 
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
 import { mapLimit } from './facts.ts';
-import { parseFanoutEvent, runFanout, startFanout, type FanoutResult } from './fanout.ts';
+import { parseFanoutEvent, runFanout, startFanoutOnce, type FanoutResult } from './fanout.ts';
 import { reevaluateTrip } from './notify.ts';
 import { getTrip } from './repository.ts';
 
@@ -209,8 +209,11 @@ export async function handleStreamEvent(
 
   for (const [versionId, seqs] of publications) {
     try {
-      await startFanout(versionId);
-      logger.info('TripFanoutStarted', { event: 'TripFanoutStarted', versionId });
+      const started = await startFanoutOnce(versionId);
+      logger.info(started ? 'TripFanoutStarted' : 'TripFanoutAlreadyStarted', {
+        event: started ? 'TripFanoutStarted' : 'TripFanoutAlreadyStarted',
+        versionId,
+      });
     } catch (err) {
       logger.error('TripFanoutStartFailed', {
         event: 'TripFanoutStartFailed',

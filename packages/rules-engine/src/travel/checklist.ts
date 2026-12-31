@@ -1,7 +1,13 @@
 // buildChecklist: the FR-160 checklist, the overall status and the FR-161 deadlines of a travel result (spec 010
 // CL-05, D1; engine 1.1.0) [FR-160] [FR-161] [FR-163] [NFR-028]. Pure: the API maps it, the web never re-derives it.
 import type { RulesVersionContent } from '@truffe-pet-health/shared/rules/version';
-import { identificationPart, rabiesEntryPart, vaccinateByDate, worstStatus } from './evaluate.ts';
+import {
+  identificationPart,
+  needsVaccinateBy,
+  rabiesEntryPart,
+  vaccinateByDate,
+  worstStatus,
+} from './evaluate.ts';
 import type {
   ChecklistItem,
   ChecklistPetItemId,
@@ -41,6 +47,15 @@ function make<I extends string>(
   };
 }
 
+/** CR-10: a record without valid-until offers `enter_valid_until` first. */
+function orderActions(actions: ChecklistItem['actions'], reason: string): ChecklistItem['actions'] {
+  return reason === 'rabies_valid_until_missing'
+    ? [...actions].sort(
+        (a, b) => Number(b === 'enter_valid_until') - Number(a === 'enter_valid_until'),
+      )
+    : actions;
+}
+
 function petItems(
   pet: TravelPetResult,
   facts: TravelFacts,
@@ -62,16 +77,17 @@ function petItems(
   items.push(make('identification', 'RULE-TRV-2', ident.status, ident.reason));
 
   const entryPart = rabiesEntryPart(rabies, youngApplies);
-  const unknownOpen = rabies.status === 'unknown' && !youngApplies;
+  const withDeadline = needsVaccinateBy(rabies.status, youngApplies);
   items.push(
     make('rabies_entry', 'RULE-TRV-2', entryPart.status, entryPart.reason, {
       params: {
         ...(rabies.validFrom ? { validFrom: rabies.validFrom } : {}),
         ...(rabies.validUntil ? { validUntil: rabies.validUntil } : {}),
-        ...(unknownOpen ? { vaccinateBy: vaccinateByDate(entry.localDate, waitingDays) } : {}),
+        ...(withDeadline ? { vaccinateBy: vaccinateByDate(entry.localDate, waitingDays) } : {}),
       },
       deadlines: trv2.deadlines,
-      actions: rabies.status === 'unknown' ? (rabies.actions ?? []) : [],
+      actions:
+        rabies.status === 'unknown' ? orderActions(rabies.actions ?? [], entryPart.reason) : [],
     }),
   );
 

@@ -495,7 +495,13 @@ describe('[US-054] [FR-204] [FR-164] [SC-010-004] publication fan-out over 250 t
     const out: any = await reevaluator(T.batch(catalogRecord(['2026.1'], ['2026.1', NEW_VERSION])));
     expect(out.batchItemFailures).toEqual([]);
     expect(world.invoked).toEqual([
-      { kind: 'fanout', versionId: NEW_VERSION, monthIndex: 0, lastEvaluatedKey: null },
+      {
+        kind: 'fanout',
+        versionId: NEW_VERSION,
+        anchorMonth: expect.stringMatching(/^\d{4}-\d{2}$/),
+        monthIndex: -1,
+        lastEvaluatedKey: null,
+      },
     ]);
     return runChain();
   }
@@ -550,13 +556,32 @@ describe('[US-054] [FR-204] [FR-164] [SC-010-004] publication fan-out over 250 t
     expect(world.commits).toBe(flipped().length);
   });
 
-  it('[SC-010-004] a duplicate chain (the same publication delivered twice) writes nothing more', async () => {
+  it('[SC-010-004] [CR-06] a redelivered publication record starts no second chain: nothing re-evaluated, nothing written', async () => {
     await publishAndRun();
     const commits = world.commits;
     const notifs = upcoming.flatMap((u) => T.notifications(world, u.sub)).length;
     evaluatedSubs = [];
     published = true;
-    await reevaluator(T.batch(catalogRecord(['2026.1'], ['2026.1', NEW_VERSION])));
+    const out: any = await reevaluator(T.batch(catalogRecord(['2026.1'], ['2026.1', NEW_VERSION])));
+    expect(out.batchItemFailures).toEqual([]);
+    expect(world.invoked).toHaveLength(0);
+    expect(evaluatedSubs).toHaveLength(0);
+    expect(world.commits).toBe(commits);
+    expect(upcoming.flatMap((u) => T.notifications(world, u.sub))).toHaveLength(notifs);
+  });
+
+  it('[SC-010-004] a duplicate chain run directly (same event twice) writes nothing more', async () => {
+    await publishAndRun();
+    const commits = world.commits;
+    const notifs = upcoming.flatMap((u) => T.notifications(world, u.sub)).length;
+    evaluatedSubs = [];
+    world.invoked.push({
+      kind: 'fanout',
+      versionId: NEW_VERSION,
+      anchorMonth: new Date(world.clock.now).toISOString().slice(0, 7),
+      monthIndex: -1,
+      lastEvaluatedKey: null,
+    });
     const runs = await runChain();
     expect(runs.reduce((n, r) => n + r.notified, 0)).toBe(0);
     expect(runs.reduce((n, r) => n + r.changed, 0)).toBe(0);

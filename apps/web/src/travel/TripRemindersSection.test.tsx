@@ -80,6 +80,35 @@ describe('[US-056] [FR-172] TripRemindersSection', () => {
     expect(await screen.findByRole('dialog', { name: 'Create reminders' })).toBeTruthy();
   });
 
+  it('[FR-172] lists the deadline reminders that no longer match the checklist', () => {
+    const ref = (seriesId: string, matchesChecklist: boolean) => ({
+      seriesId,
+      petId: PET,
+      kind: 'trip_deadline' as const,
+      dueDate: '2026-12-15',
+      matchesChecklist,
+    });
+    wrap(
+      <TripRemindersSection
+        plan={{ ...view(true), reminders: [ref('S2', false), ref('S3', true)] }}
+        destination="Ireland"
+        leadsLabel="7 days"
+      />,
+    );
+    expect(screen.getByText('Reminders to review')).toBeTruthy();
+    expect(
+      screen.getAllByText(/Rex: the reminder of .* no longer matches the checklist/),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole('link', { name: 'Edit the reminder of Rex' }).getAttribute('href'),
+    ).toBe('/app/reminders/S2/edit');
+  });
+
+  it('[FR-172] no outdated list when every deadline reminder matches', () => {
+    wrap(<TripRemindersSection plan={view(true)} destination="Ireland" leadsLabel="7 days" />);
+    expect(screen.queryByText('Reminders to review')).toBeNull();
+  });
+
   it('[NFR-022] has no axe violations', async () => {
     const { container } = wrap(
       <TripRemindersSection plan={view(false)} destination="Ireland" leadsLabel="7 days" />,

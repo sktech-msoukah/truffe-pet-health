@@ -17,6 +17,7 @@ import {
   REX,
   SUB,
   callerOf,
+  captureLogs,
   idem,
   kindOf,
   okEvaluation,
@@ -217,6 +218,29 @@ describe('POST /v1/travel-plans', () => {
     res = await call('/v1/travel-plans', { headers: {}, body: BODY });
     expect(res.statusCode).toBe(400);
     expect(world.txs).toHaveLength(0);
+  });
+
+  it('[NFR-014] [CL-29] no log line holds the trip name, the pet name, the entry date or a rule text', async () => {
+    world.pets.set(REX, { ...world.pets.get(REX)!, name: 'Rex-Secret-Name' });
+    const logs = await captureLogs();
+    expect(
+      (
+        await call('/v1/travel-plans', {
+          headers: idem(),
+          body: { ...BODY, name: 'Trip-Secret-Name' },
+        })
+      ).statusCode,
+    ).toBe(201);
+    expect(
+      (
+        await call('/v1/travel-plans', {
+          headers: idem('key-other-0123456789'),
+          body: { ...BODY, name: 'Trip-Secret-Name', petIds: [] },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(logs.text()).toContain('TravelPlanCreated');
+    logs.expectClean('Trip-Secret-Name', 'Rex-Secret-Name', '2026-12-30');
   });
 
   it('[NFR-011] over the write limit: 429 with Retry-After, nothing written', async () => {

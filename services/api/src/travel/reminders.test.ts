@@ -300,6 +300,43 @@ describe('deadline proposals (CL-21)', () => {
     expect(p.every((x) => !x.created && x.petId === REX)).toBe(true);
   });
 
+  it('[FR-171] [CL-13] [SC-m1] a passed item (done echinococcus treatment, legacy passport that passes) gets no proposal', () => {
+    const passed = (deadlines: unknown[]) =>
+      ({
+        pets: [{ petId: REX, overall: 'pass', items: [{ item: 'x', status: 'pass', deadlines }] }],
+      }) as never;
+    expect(
+      derive(
+        passed([
+          { kind: 'window_start', at: '2026-12-15T10:00:00Z' },
+          { kind: 'window_end', at: '2026-12-19T10:00:00Z' },
+          { kind: 'passport_before', date: '2027-03-01' },
+        ]),
+      ),
+    ).toEqual([]);
+    const open = {
+      pets: [
+        {
+          petId: REX,
+          overall: 'action_needed',
+          items: [
+            {
+              item: 'a',
+              status: 'pass',
+              deadlines: [{ kind: 'window_start', at: '2026-12-15T10:00:00Z' }],
+            },
+            {
+              item: 'b',
+              status: 'action_needed',
+              deadlines: [{ kind: 'vaccinate_by', date: '2026-12-25' }],
+            },
+          ],
+        },
+      ],
+    } as never;
+    expect(derive(open).map((x) => x.kind)).toEqual(['vaccinate_by']);
+  });
+
   it('[FR-171] ids are deterministic and depend on trip, pet, kind and value', () => {
     const r = result(REX, [{ kind: 'window_start', at: '2026-12-15T10:00:00Z' }]);
     expect(derive(r)[0]!.proposalId).toBe(derive(r)[0]!.proposalId);

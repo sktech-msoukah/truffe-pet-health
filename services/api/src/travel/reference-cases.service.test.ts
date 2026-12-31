@@ -215,7 +215,7 @@ afterEach(() => {
 
 describe('travel reference cases: coverage of the conversion (H-3)', () => {
   it('[FR-169] every travel reference case goes through the service path, except the listed ones', () => {
-    expect(CASES.length).toBe(30);
+    expect(CASES.length).toBe(33);
     const unexpressible: Record<string, string> = Object.fromEntries<string>(
       CASES.map((c): [string, string] => [c.caseId, problems(c).join('; ')]).filter(
         ([, why]) => why !== '',

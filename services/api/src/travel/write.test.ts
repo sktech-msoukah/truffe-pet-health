@@ -233,6 +233,24 @@ describe('updateTripTx', () => {
     await expect(run({ name: 'z' })).rejects.toBeInstanceOf(TripWriteError);
   });
 
+  it('[CR-04] [FR-164] the RES# put that collides is retried 1 ms later: neither 404 nor 500', async () => {
+    world.txErrors.push(canceled([{ code: 'None' }, { code: 'ConditionalCheckFailed' }]), null);
+    await run(
+      { name: 'x' },
+      { result: { item: newResult(), latest: latestOf(CORE, HASH_B, evaluatedAt) } },
+    );
+    expect(world.txs).toHaveLength(2);
+    expect((txItems(1)[1] as any).Put.Item.SK).toBe(`TRIP#${TRIP}#RES#2026-12-10T10:00:00.001Z`);
+  });
+
+  it('[CR-04] a link put failure is not mistaken for a missing pet (rethrown as is)', async () => {
+    world.txErrors.push(
+      canceled([{ code: 'None' }, { code: 'ConditionalCheckFailed' }, { code: 'None' }]),
+    );
+    const err = await run({ petIds: [REX, MIA] }).catch((e: unknown) => e);
+    expect((err as any).code).not.toBe('NOT_FOUND');
+  });
+
   it('[F-07] a pet condition failure is 404', async () => {
     world.txErrors.push(
       canceled([{ code: 'None' }, { code: 'None' }, { code: 'ConditionalCheckFailed' }]),
@@ -351,6 +369,77 @@ describe('storeEvaluation', () => {
     );
     expect((await storeEvaluation(base())).status).toBe('conflict');
     expect(world.txs).toHaveLength(2);
+  });
+
+  it('[CR-01] [FR-164] a PUT racing a fan-out store (destination changed): conflict, nothing written, no notification', async () => {
+    const stale = tripItem({ destination: 'ES' });
+    world.trips = [tripItem({ destination: 'IE', version: 4 })];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    let notified = 0;
+    const out = await storeEvaluation(
+      base({
+        trip: stale,
+        trigger: 'rules_published',
+        notify: () => {
+          notified += 1;
+          return notifyItems();
+        },
+      }),
+    );
+    expect(out.status).toBe('conflict');
+    expect(world.txs).toHaveLength(1); // the failed attempt only: no retry write of the stale result
+    expect(notified).toBe(1); // built for the first attempt only, never for a retry
+  });
+
+  it('[CR-01] [FR-164] a PUT racing a GET view store (entry date changed): conflict, the entry is not rewritten', async () => {
+    world.trips = [tripItem({ entryDate: '2026-12-31', version: 4 })];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    const out = await storeEvaluation(
+      base({ entry: { zone: 'Europe/Madrid', at: '2026-12-30T09:00:00Z' } }),
+    );
+    expect(out.status).toBe('conflict');
+    expect(world.txs).toHaveLength(1);
+  });
+
+  it('[CR-01] [FR-164] pets or return date changed: conflict as well', async () => {
+    world.trips = [tripItem({ petIds: [REX, MIA], version: 4 })];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    expect((await storeEvaluation(base())).status).toBe('conflict');
+    world.trips = [tripItem({ returnDate: '2027-01-02', version: 4 })];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    expect((await storeEvaluation(base())).status).toBe('conflict');
+  });
+
+  it('[CR-01] [CL-15] only the version (and the name) changed: the store still retries once with the new version', async () => {
+    world.trips = [tripItem({ name: 'Renamed', version: 4 })];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]), null);
+    const out = await storeEvaluation(base());
+    expect(out.status).toBe('stored');
+    expect((txItems(1)[0] as any).Update.ExpressionAttributeValues[':v']).toBe(4);
+  });
+
+  it('[CR-04] [FR-164] a RES# key that exists (same millisecond): retried 1 ms later, never a 404 or a 500', async () => {
+    world.txErrors.push(
+      canceled([{ code: 'None' }, { code: 'None' }, { code: 'ConditionalCheckFailed' }]),
+      null,
+    );
+    const out = await storeEvaluation(base());
+    expect(out.status).toBe('stored');
+    const first = (txItems(0)[2] as any).Put.Item;
+    const second = (txItems(1)[2] as any).Put.Item;
+    expect(first.evaluatedAt).toBe('2026-12-10T10:00:00.000Z');
+    expect(second.evaluatedAt).toBe('2026-12-10T10:00:00.001Z');
+    expect(second.SK).toBe(`TRIP#${TRIP}#RES#2026-12-10T10:00:00.001Z`);
+    expect((txItems(1)[0] as any).Update.ExpressionAttributeValues[':latest'].evaluatedAt).toBe(
+      '2026-12-10T10:00:00.001Z',
+    );
+  });
+
+  it('[CR-04] a RES# key that keeps colliding ends in conflict, not in an error', async () => {
+    const collide = () =>
+      canceled([{ code: 'None' }, { code: 'None' }, { code: 'ConditionalCheckFailed' }]);
+    world.txErrors.push(collide(), collide(), collide(), collide());
+    expect((await storeEvaluation(base())).status).toBe('conflict');
   });
 
   it('[CL-16] a COUNTERS-only failure retries once with createdAt after notificationsReadBefore', async () => {

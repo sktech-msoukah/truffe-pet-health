@@ -26,6 +26,9 @@ const NEW_010_IDS: readonly string[] = [
   'ech-dst-dublin-2027-03-29-0800',
   'nb-6-animals-checklist-count-item',
   'ech-no-treatment-after-window-action-needed',
+  'trv-rabies-expired-vaccinate-by-2026-12-25',
+  'trv-rabies-missing-valid-until-enter-first',
+  'trv-rabies-invalid-vaccinate-by-2026-12-25',
 ];
 
 // Plan "Reference case catalogue": the 64 case ids that must exist (T013). Extra cases are allowed.
@@ -291,9 +294,9 @@ describe('reference case fixtures [NFR-028] [FR-201]', () => {
     const version = RulesVersionContentSchema.parse(seed);
     const travelCases = cases.filter((c): c is TravelCase => c.kind === 'travel');
 
-    it('covers the 30 travel cases: 20 of 009 and 10 of 010', () => {
-      expect(travelCases).toHaveLength(30);
-      expect(travelCases.filter((c) => NEW_010_IDS.includes(c.caseId))).toHaveLength(10);
+    it('covers the 33 travel cases: 20 of 009 and 13 of 010', () => {
+      expect(travelCases).toHaveLength(33);
+      expect(travelCases.filter((c) => NEW_010_IDS.includes(c.caseId))).toHaveLength(13);
     });
 
     // The runner compares exactly the keys a case writes: rules, per-rule results, deadlines, notes and the checklist.

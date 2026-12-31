@@ -1,6 +1,12 @@
 // Tests of the publication fan-out (010 CL-18, plan D6, data-model AP-35, F-01) [FR-204] [FR-164] [NFR-034].
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call -- untyped mock inputs */
-import { BatchGetCommand, DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  BatchGetCommand,
+  DeleteCommand,
+  DynamoDBDocumentClient,
+  PutCommand,
+  QueryCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDocClient } from '../platform/ddb.ts';
@@ -12,6 +18,7 @@ import {
   runFanout,
   setFanoutDeps,
   startFanout,
+  startFanoutOnce,
   type FanoutEvent,
 } from './fanout.ts';
 
@@ -128,7 +135,8 @@ afterEach(() => {
 const first: FanoutEvent = {
   kind: 'fanout',
   versionId: VERSION,
-  monthIndex: 0,
+  anchorMonth: '2026-12',
+  monthIndex: -1,
   lastEvaluatedKey: null,
 };
 
@@ -145,11 +153,49 @@ async function chain(start: FanoutEvent = first) {
 }
 
 describe('bucketMonth', () => {
+  it('[FR-204] [CR-05] a negative index gives the previous months, across the year start', () => {
+    expect(bucketMonth('2027-01', -1)).toBe('2026-12');
+    expect(bucketMonth('2027-01-15', -13)).toBe('2025-12');
+  });
+
   it('[FR-204] [F-01] month 0 to 36 after the current month, across the year end', () => {
     expect(bucketMonth('2026-12-31', 0)).toBe('2026-12');
     expect(bucketMonth('2026-12-31', 1)).toBe('2027-01');
     expect(bucketMonth('2026-12-31', 36)).toBe('2029-12');
     expect(bucketMonth('2026-01-05', 36)).toBe('2029-01');
+  });
+});
+
+describe('startFanoutOnce (CR-06)', () => {
+  it('[NFR-034] [CR-06] a conditional marker per version: the first call starts the chain, a redelivery does not', async () => {
+    ddb
+      .on(PutCommand)
+      .resolvesOnce({})
+      .rejectsOnce(Object.assign(new Error('exists'), { name: 'ConditionalCheckFailedException' }));
+    expect(await startFanoutOnce(VERSION)).toBe(true);
+    expect(await startFanoutOnce(VERSION)).toBe(false);
+    expect(invoked).toHaveLength(1);
+    const put = ddb.commandCalls(PutCommand)[0]!.args[0].input;
+    expect(put.ConditionExpression).toBe('attribute_not_exists(PK)');
+    expect(put.Item!.PK).toBe(`USER#FANOUT#${VERSION}`);
+    expect(put.Item!.expiresAt).toBeGreaterThan(0);
+  });
+
+  it('[NFR-034] [CR-06] when the invoke fails the marker is removed so the retry can start the chain', async () => {
+    ddb.on(PutCommand).resolves({});
+    ddb.on(DeleteCommand).resolves({});
+    setFanoutDeps({
+      now: () => NOW,
+      lambda: { send: () => Promise.reject(new Error('throttled')) },
+    });
+    await expect(startFanoutOnce(VERSION)).rejects.toThrow('throttled');
+    expect(ddb.commandCalls(DeleteCommand)).toHaveLength(1);
+  });
+
+  it('[NFR-034] [CR-06] a marker write failure other than the condition is rethrown, nothing is invoked', async () => {
+    ddb.on(PutCommand).rejects(new Error('boom'));
+    await expect(startFanoutOnce(VERSION)).rejects.toThrow('boom');
+    expect(invoked).toHaveLength(0);
   });
 });
 
@@ -163,7 +209,10 @@ describe('startFanout and the payload', () => {
 
   it('[FR-204] the payload is validated (strict, month index in range)', () => {
     expect(parseFanoutEvent(first)).toEqual(first);
-    expect(() => parseFanoutEvent({ ...first, monthIndex: 37 })).toThrow();
+    expect(() => parseFanoutEvent({ ...first, monthIndex: 38 })).toThrow();
+    expect(() => parseFanoutEvent({ ...first, monthIndex: -2 })).toThrow();
+    expect(() => parseFanoutEvent({ ...first, anchorMonth: '2026-13' })).toThrow();
+    expect(() => parseFanoutEvent({ ...first, anchorMonth: undefined })).toThrow();
     expect(() => parseFanoutEvent({ ...first, extra: 1 })).toThrow();
     expect(() => parseFanoutEvent({ kind: 'fanout' })).toThrow();
   });
@@ -194,6 +243,7 @@ describe('runFanout', () => {
     expect(invoked[0]!.payload).toMatchObject({
       kind: 'fanout',
       versionId: VERSION,
+      anchorMonth: '2026-12',
       monthIndex: 0,
       lastEvaluatedKey: { SK: 'TRIP#A0099' },
     });
@@ -285,8 +335,56 @@ describe('runFanout', () => {
     const queries = ddb
       .commandCalls(QueryCommand)
       .map((c) => c.args[0].input.ExpressionAttributeValues![':pk']);
-    expect(queries).toHaveLength(37);
-    expect(queries[0]).toBe('TRIPMONTH#2026-12');
-    expect(queries.at(-1)).toBe('TRIPMONTH#2029-12');
+    expect(queries).toHaveLength(39);
+    expect(queries[0]).toBe('TRIPMONTH#2026-11');
+    expect(queries.at(-1)).toBe('TRIPMONTH#2030-01');
+  });
+
+  it('[FR-164] [CR-05] a trip at lastDay = anchor + 37 months and one at anchor - 1 are reached; a past one is still skipped', async () => {
+    addTrips(1, '2030-01', 'H', '2030-01-10'); // anchor + 37
+    addTrips(1, '2026-11', 'L', '2026-12-31'); // anchor - 1 bucket, trip not past
+    addTrips(1, '2026-11', 'Q', '2026-11-30'); // past
+    await runFanout(first);
+    expect(seen).toContain('H0000');
+    expect(seen).toContain('L0000');
+    expect(seen).not.toContain('Q0000');
+  });
+
+  it('[FR-204] [CR-02] a chain that crosses a UTC month boundary keeps its anchor and its cursor stays valid', async () => {
+    addTrips(150, '2027-01', 'A', '2027-01-31');
+    addTrips(10, '2027-02', 'B', '2027-02-15');
+    let t = Date.parse('2027-01-31T23:59:50.000Z');
+    const clock = () => new Date(t);
+    setFanoutDeps({
+      now: clock,
+      sleep: () => Promise.resolve(),
+      lambda: {
+        send: (command: any) => {
+          invoked.push({
+            FunctionName: command.input.FunctionName,
+            InvocationType: command.input.InvocationType,
+            payload: JSON.parse(Buffer.from(command.input.Payload).toString('utf8')),
+          });
+          return Promise.resolve({});
+        },
+      },
+      readCatalog: () => Promise.resolve(catalogWith([VERSION])),
+      reevaluate,
+    });
+    await startFanout(VERSION);
+    const start = invoked.splice(0)[0]!.payload;
+    expect(start.anchorMonth).toBe('2027-01');
+    const run1 = await runFanout(start);
+    expect(run1.continued).toBe(true);
+    t = Date.parse('2027-02-01T00:01:00.000Z'); // the continuation runs in the next UTC month
+    const next = invoked.splice(0)[0]!.payload;
+    expect(next.anchorMonth).toBe('2027-01');
+    ddb.resetHistory();
+    await chain(next);
+    const queried = ddb
+      .commandCalls(QueryCommand)
+      .map((c) => c.args[0].input.ExpressionAttributeValues![':pk']);
+    expect(queried[0]).toBe('TRIPMONTH#2027-01'); // resumed in the anchor's bucket, with the cursor
+    expect(new Set(seen).size).toBe(160);
   });
 });

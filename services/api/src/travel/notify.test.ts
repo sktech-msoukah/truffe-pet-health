@@ -4,6 +4,7 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { notificationIdAt } from '@truffe-pet-health/shared/model/keys';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canceled } from '../pets/test-helpers.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
 import {
   CORE,
@@ -190,6 +191,25 @@ describe('reevaluateTrip', () => {
       'to',
       'tripId',
     ]);
+  });
+
+  it('[I-4] [NFR-010] a trip whose PK is not the owner partition is not evaluated, stored or notified', async () => {
+    const evaluate = vi.fn();
+    useDeps({ evaluate });
+    const out = await reevaluateTrip(tripItem({ PK: 'USER#someone-else' }), 'pet_change');
+    expect(out).toEqual({ status: 'invalid' });
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(world.txs).toHaveLength(0);
+  });
+
+  it('[CR-01] [FR-164] a PUT racing a stream re-evaluation (destination changed): conflict, no second write, no notification written', async () => {
+    useDeps();
+    world.results = [previous()];
+    world.trips = [tripItem({ destination: 'ES', version: 4 })];
+    world.txErrors.push(canceled([{ code: 'ConditionalCheckFailed' }, { code: 'None' }]));
+    const out = await reevaluateTrip(tripItem(), 'pet_change');
+    expect(out).toEqual({ status: 'conflict' });
+    expect(world.txs).toHaveLength(1);
   });
 
   it('[FR-164] an unchanged overall stores the result without a notification', async () => {

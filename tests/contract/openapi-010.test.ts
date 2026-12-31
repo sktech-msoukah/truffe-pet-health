@@ -784,7 +784,7 @@ describe('openapi 010 bounds, refine codes and limits [FR-158] [FR-164] [FR-165]
     });
   });
 
-  it('[FR-158] the name is trimmed, 1 to 80 characters, without control characters', () => {
+  it('[FR-158] [L-1] the name is trimmed, 1 to 80 characters; control characters are stripped, a remaining line feed is refused', () => {
     const plan = { ...validCheck, name: 'Dublin' };
     expect(TravelPlanInputSchema.safeParse(plan).success).toBe(true);
     expect(TravelPlanInputSchema.parse({ ...plan, name: '  Dublin  ' }).name).toBe('Dublin');
@@ -798,9 +798,16 @@ describe('openapi 010 bounds, refine codes and limits [FR-158] [FR-164] [FR-165]
     expect(wireIssues(TravelPlanInputSchema, { ...plan, name: 'a'.repeat(81) })[0]).toMatchObject({
       path: 'name',
     });
-    expect(wireIssues(TravelPlanInputSchema, { ...plan, name: 'a\u0007b' })[0]).toMatchObject({
+    // L-1: BEL, NUL and bidi controls are stripped by the schema; what remains is the plain text.
+    expect(TravelPlanInputSchema.parse({ ...plan, name: 'a\u0007b' }).name).toBe('ab');
+    expect(TravelPlanInputSchema.parse({ ...plan, name: 'a\u0000b‮c' }).name).toBe('abc');
+    // A line feed survives the sanitiser and is still refused in a name.
+    expect(wireIssues(TravelPlanInputSchema, { ...plan, name: 'a\nb' })[0]).toMatchObject({
       path: 'name',
       code: 'invalid_characters',
+    });
+    expect(wireIssues(TravelPlanInputSchema, { ...plan, name: '\u0007' })[0]).toMatchObject({
+      path: 'name',
     });
     expect(TravelPlanInputSchema.safeParse({ ...plan, extra: 1 }).success).toBe(false);
     expect(TravelCheckInputSchema.safeParse({ ...validCheck, name: 'x' }).success).toBe(false);

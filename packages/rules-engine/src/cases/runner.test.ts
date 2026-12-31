@@ -20,11 +20,11 @@ function changed(edit: (c: RulesVersionContent) => void): RulesVersionContent {
 }
 
 describe('runReferenceCases', () => {
-  it('[FR-201] [NFR-028] passes every fixture case against the bundled seed (49 rabies + 30 travel)', () => {
+  it('[FR-201] [NFR-028] passes every fixture case against the bundled seed (49 rabies + 33 travel)', () => {
     const r = runReferenceCases(content, all);
-    expect(r.total).toBe(79);
+    expect(r.total).toBe(82);
     expect(r.results.filter((x) => x.status === 'failed').map((x) => x.caseId)).toEqual([]);
-    expect(r.passed).toBe(79);
+    expect(r.passed).toBe(82);
     expect(r.failed).toBe(0);
     expect(r.differs).toBe(0);
   });

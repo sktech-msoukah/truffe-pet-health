@@ -62,6 +62,7 @@
       "nameHint": "Par exemple : « Été en Espagne ».",
       "pets": "Animaux qui voyagent",
       "petsHint": "Choisissez entre 1 et {max, number} animaux.",
+      "petsTooMany": "Vous pouvez sélectionner jusqu’à {max, number} animaux.",
       "origin": "Pays de départ",
       "destination": "Pays de destination",
       "directFromOrigin": "L’animal voyage directement depuis le pays de départ",
@@ -110,6 +111,7 @@
     "rabies_entry": {
       "pass": "Vaccination antirabique valide à la date d’entrée.",
       "rabies_unknown": "Une vaccination antirabique valide à la date d’entrée est nécessaire : une primovaccination doit être faite au plus tard le {vaccinateBy}, à discuter avec votre vétérinaire.",
+      "rabies_valid_until_missing": "Une vaccination antirabique est enregistrée mais sans date de fin de validité : saisissez-la (voir le passeport) pour vérifier la validité à la date d’entrée. Si besoin, une vaccination doit être valide au plus tard le {vaccinateBy}, à discuter avec votre vétérinaire.",
       "rabies_not_yet_valid": "La vaccination antirabique n’est pas encore valide à la date d’entrée : elle l’est à partir du {validFrom}. À discuter avec votre vétérinaire.",
       "rabies_expired": "La validité de la vaccination antirabique se termine avant la date d’entrée : une nouvelle vaccination est nécessaire, à discuter avec votre vétérinaire.",
       "rabies_invalid": "La vaccination antirabique ne respecte pas les règles (voir le détail) : une nouvelle vaccination est peut-être nécessaire, à discuter avec votre vétérinaire.",
@@ -233,6 +235,9 @@
     "dueDay": "Le {date}",
     "noneToPropose": "Aucun rappel d’échéance à proposer.",
     "outdated": "Les échéances ont changé. Consultez la liste mise à jour.",
+    "outdatedTitle": "Rappels à revoir",
+    "outdatedItem": "{pet} : le rappel du {date} ne correspond plus à la liste de contrôle.",
+    "outdatedEdit": "Modifier le rappel de {pet}",
     "proposal": {
       "ech_window_opens": "Ouverture de la fenêtre du traitement contre l’échinocoque : {pet}, voyage vers {destination}",
       "ech_window_closes_soon": "Fermeture proche de la fenêtre du traitement contre l’échinocoque : {pet}, voyage vers {destination}",

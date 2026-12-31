@@ -143,7 +143,7 @@ describe('travel kinds [FR-169] [NFR-028]', () => {
       'cannot_determine',
     );
     expect(generalConditionsItem({ ...base, identification: 'unknown' }, pp, false).status).toBe(
-      'action_needed',
+      'cannot_determine', // CL-05: missing identification
     );
     expect(generalConditionsItem(base, null, false).explanationKey).toBe(
       'rules:check.RULE-TRV-2.passport_missing',

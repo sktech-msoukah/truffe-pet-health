@@ -12,6 +12,7 @@ import { route } from '../../platform/middleware/index.ts';
 import { guarded, rulesNow } from '../../rules/common.ts';
 import { assertEntryDate, destinationToday } from '../dates.ts';
 import { evaluateTrip } from '../evaluate.ts';
+import { logCheckFailed } from '../plan-common.ts';
 import { readTravelProfile } from '../profile.ts';
 import { TRAVEL_CHECK_RATE_LIMIT } from '../rate-limits.ts';
 import { toCheckResultView } from '../view.ts';
@@ -28,6 +29,7 @@ export const runTravelCheck = route<undefined, undefined, TravelCheckInput>(
         trip: body,
         profileZone: profile.timeZone,
       });
+      if (outcome.status !== 'ok') logCheckFailed(outcome, 'quick_check', correlationId);
       if (outcome.status === 'invalid') {
         throw new ValidationError({
           details: { issues: [{ path: ['body', outcome.field], code: outcome.code }] },

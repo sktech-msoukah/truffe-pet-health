@@ -429,6 +429,26 @@ export interface UpdateTripArgs {
   /** Owner's today: an upcoming trip only (`#lastDay >= :today`). */
   today: string;
   now: Date;
+  /** Internal: how many times the `RES#` key was moved 1 ms (CR-04). */
+  resultBumps?: number;
+}
+
+/** The same update with the new result 1 ms later (CR-04). */
+function bumpResult(args: UpdateTripArgs): UpdateTripArgs {
+  const result = args.result!;
+  const at = new Date(Date.parse(result.latest.evaluatedAt) + 1).toISOString();
+  return {
+    ...args,
+    resultBumps: (args.resultBumps ?? 0) + 1,
+    result: {
+      item: {
+        ...result.item,
+        ...keys.checkResult(args.sub, String(args.stored.tripId), at),
+        evaluatedAt: at,
+      },
+      latest: { ...result.latest, evaluatedAt: at },
+    },
+  };
 }
 
 /** The trip after an update (in memory, for the answer). */
@@ -543,7 +563,9 @@ export async function updateTripTx(args: UpdateTripArgs): Promise<TripItem> {
     }
   }
   let overflow: string[] = [];
+  let resultIndex: number | undefined;
   if (args.result !== undefined) {
+    resultIndex = items.length;
     items.push({
       Put: {
         TableName: table,
@@ -555,6 +577,7 @@ export async function updateTripTx(args: UpdateTripArgs): Promise<TripItem> {
     items.push(...stale.slice(0, STALE_IN_TX).map((sk) => deleteResultItem(sub, sk)));
     overflow = stale.slice(STALE_IN_TX);
   }
+  const checksFrom = items.length;
   for (const petId of fields.petIds.filter((p) => !oldPets.includes(p))) {
     items.push(petCheck(sub, petId)); // F-07
   }
@@ -572,8 +595,15 @@ export async function updateTripTx(args: UpdateTripArgs): Promise<TripItem> {
       }
       throw new TripWriteError('past', current);
     }
-    if (reasons.some((_r, i) => i > 0 && failed(reasons, i)))
+    if (reasons.some((_r, i) => i >= checksFrom && failed(reasons, i)))
       throw new NotFoundError({ cause: err });
+    // CR-04: the `RES#` key of this instant exists (same millisecond): retry 1 ms later, never a 404 or a 500.
+    if (resultIndex !== undefined && failed(reasons, resultIndex)) {
+      if (args.result !== undefined && (args.resultBumps ?? 0) < RESULT_KEY_BUMPS) {
+        return updateTripTx(bumpResult(args));
+      }
+      throw new TripWriteError('version', undefined);
+    }
     throw err;
   }
   if (overflow.length > 0) await deleteResultKeys(sub, overflow);
@@ -677,6 +707,26 @@ export type StoreOutcome =
   /** Lost the version race twice: the next event or view stores it. */
   | { status: 'conflict' };
 
+/** Millisecond bumps tried when the `RES#` key of the instant already exists (CR-04). */
+const RESULT_KEY_BUMPS = 3;
+
+/** The inputs an evaluation depends on (CR-01): pets, route, entry and return, not the name or the versions. */
+const sameEvaluatedInputs = (a: TripItem, b: TripItem): boolean => {
+  const x = fieldsOf(a);
+  const y = fieldsOf(b);
+  const pick = (f: TripFields): string =>
+    jsonOf([
+      f.petIds,
+      f.destination,
+      f.origin,
+      f.entryDate,
+      f.entryTime,
+      f.returnDate,
+      f.directFromOrigin,
+    ]);
+  return pick(x) === pick(y);
+};
+
 const tripHash = (trip: TripItem): string | undefined =>
   (trip.latest as { resultHash?: string } | undefined)?.resultHash;
 
@@ -692,8 +742,8 @@ export async function storeEvaluation(input: StoreEvaluationInput): Promise<Stor
   const { sub, core, resultHash } = input;
   const table = mainTableName();
   const tripId = String(input.trip.tripId);
-  const evaluatedAt = input.now.toISOString();
-  const resultItem = buildResultItem({
+  let evaluatedAt = input.now.toISOString();
+  let resultItem = buildResultItem({
     sub,
     tripId,
     evaluatedAt,
@@ -701,11 +751,12 @@ export async function storeEvaluation(input: StoreEvaluationInput): Promise<Stor
     core,
     resultHash,
   });
-  const latest = latestOf(core, resultHash, evaluatedAt);
+  let latest = latestOf(core, resultHash, evaluatedAt);
   let current = input.trip;
   let createdAt = input.now;
   let versionRetried = false;
   let countersRetried = false;
+  let keyBumps = 0;
 
   for (;;) {
     if (tripHash(current) === resultHash) return { status: 'unchanged', trip: current };
@@ -812,11 +863,31 @@ export async function storeEvaluation(input: StoreEvaluationInput): Promise<Stor
         const fresh = await getTrip(sub, tripId, true);
         if (fresh === undefined) return { status: 'gone' };
         if (tripHash(fresh) === resultHash) return { status: 'unchanged', trip: fresh };
+        // CR-01: the evaluation was made from `input.trip`; a changed input makes it stale, so nothing is written.
+        if (!sameEvaluatedInputs(input.trip, fresh)) return { status: 'conflict' };
         if (versionRetried) return { status: 'conflict' };
         versionRetried = true;
         current = fresh;
         continue;
       }
+      // CR-04: the `RES#` key of this instant exists (same millisecond): move the evaluation 1 ms on and retry.
+      if (failed(reasons, 2) && keyBumps < RESULT_KEY_BUMPS) {
+        keyBumps += 1;
+        const bumped = new Date(Date.parse(evaluatedAt) + 1);
+        evaluatedAt = bumped.toISOString();
+        resultItem = buildResultItem({
+          sub,
+          tripId,
+          evaluatedAt,
+          trigger: input.trigger,
+          core,
+          resultHash,
+        });
+        latest = latestOf(core, resultHash, evaluatedAt);
+        if (bumped.getTime() > createdAt.getTime()) createdAt = bumped;
+        continue;
+      }
+      if (failed(reasons, 2)) return { status: 'conflict' };
       if (notify !== undefined) {
         const countersIndex = notifyAt + 1;
         const others = reasons.some((_r, i) => i !== countersIndex && failed(reasons, i));

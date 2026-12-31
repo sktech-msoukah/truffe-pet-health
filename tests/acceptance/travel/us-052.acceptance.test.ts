@@ -8,6 +8,8 @@ import {
   checkOk,
   createPlainDog,
   deletePetsQuietly,
+  deleteRecordQuietly,
+  entryAhead,
   expectMatchesLocal,
   fakeIds,
   fixedPet,
@@ -24,7 +26,10 @@ import {
   quickCheck,
   seedContent,
   startMain,
+  tracker,
+  wallOf,
   type PetsSuite,
+  type Tracker,
   type TravelPet,
 } from './helpers.ts';
 import { TravelCoverageSchema } from '@truffe-pet-health/shared/api/travel';
@@ -37,6 +42,10 @@ import { TravelCoverageSchema } from '@truffe-pet-health/shared/api/travel';
  * facts. Quick checks only: nothing is saved. Checks spent: about 12 of the 60 per hour.
  * Depth-only (reference cases through the service, CL-04): cat to Ireland, 6 pets, young animal, rules unavailable, the
  * literal 2026 values. Foreign-account 404 is the cross-account suite (T036); here an unknown pet id answers 404.
+ * Echinococcus scenarios (US-052 dev notes, SC-m4): "Treatment outside the window" records a vet treatment 22 hours
+ * before an entry set 3 hours after the run; "Owner-administered" records an owner treatment inside the window. Each
+ * treatment is deleted right after its check, so the next scenario does not see it; the tracker deletes any left over.
+ * Creates: 2 treatment records (deleted), pet "Max" (deleted).
  */
 const enabled = isAcceptanceEnabled();
 if (!enabled) console.warn('[T038] US-052 acceptance skipped: set RUN_ACCEPTANCE=1.');
@@ -45,6 +54,7 @@ describe.skipIf(!enabled)('US-052 travel checklist acceptance (dev)', { timeout:
   let s: PetsSuite;
   let rexId = '';
   let max: TravelPet | undefined;
+  let t: Tracker | undefined;
   const today = parisToday();
   const entry = plus(today, 30);
   const content = seedContent(today);
@@ -54,9 +64,11 @@ describe.skipIf(!enabled)('US-052 travel checklist acceptance (dev)', { timeout:
     assertDevTable(s.rt);
     rexId = await fixedPet(s, 'Rex');
     max = await createPlainDog(s, 'Max');
+    t = tracker(s);
   }, STEP_TIMEOUT_MS);
 
   afterAll(async () => {
+    await t?.cleanup();
     await deletePetsQuietly(s, max === undefined ? [] : [max]);
   });
 
@@ -123,6 +135,72 @@ describe.skipIf(!enabled)('US-052 travel checklist acceptance (dev)', { timeout:
       expect(Date.parse(start ?? '')).toBe(entryMs - maxHours * 3_600_000);
       expect(Date.parse(end ?? '')).toBe(entryMs - minHours * 3_600_000);
       expectMatchesLocal(result, await localFor([rexId], input, result.rules?.version ?? '2026.1'));
+    },
+    STEP_TIMEOUT_MS,
+  );
+
+  it(
+    '[FR-160] Treatment outside the window: a vet treatment given 22 hours before the entry is "fail" (minimum 24 hours), as the local engine',
+    async () => {
+      if (t === undefined) throw new Error('The tracker was not created.');
+      const zone = content.countryZones.IE ?? 'Europe/Dublin';
+      const soon = entryAhead(3, zone);
+      const given = wallOf(soon.ms - 22 * 3_600_000, zone);
+      const input = franceTo('IE', [rexId], soon.date, { entryTime: soon.time });
+      const rec = await t.createOk(rexId, {
+        category: 'antiparasitic',
+        type: 'echinococcus',
+        administeredBy: 'vet',
+        date: given.date,
+        time: given.time,
+        timeZone: zone,
+        vetName: 'QA Vet',
+        clinic: 'QA Clinic',
+      });
+      try {
+        const result = await checkOk(s, input);
+        const ech = result.pets[0]?.items.find((i) => i.item === 'echinococcus');
+        expect(ech?.status).toBe('fail');
+        expectMatchesLocal(
+          result,
+          await localFor([rexId], input, result.rules?.version ?? '2026.1'),
+        );
+      } finally {
+        await deleteRecordQuietly(s, rexId, rec.recordId);
+      }
+    },
+    STEP_TIMEOUT_MS,
+  );
+
+  it(
+    '[FR-069] [FR-160] Owner-administered: an echinococcus treatment recorded as given by the owner, inside the window, is not counted: the item stays "action needed", as the local engine',
+    async () => {
+      if (t === undefined) throw new Error('The tracker was not created.');
+      const zone = content.countryZones.IE ?? 'Europe/Dublin';
+      const soon = entryAhead(30, zone);
+      const given = entryAhead(-1, zone);
+      const input = franceTo('IE', [rexId], soon.date, { entryTime: soon.time });
+      const rec = await t.createOk(rexId, {
+        category: 'antiparasitic',
+        type: 'echinococcus',
+        administeredBy: 'owner',
+        date: given.date,
+        time: given.time,
+        timeZone: zone,
+        vetName: 'QA Owner',
+        clinic: 'QA Home',
+      });
+      try {
+        const result = await checkOk(s, input);
+        const ech = result.pets[0]?.items.find((i) => i.item === 'echinococcus');
+        expect(ech?.status, 'the owner treatment is not counted').toBe('action_needed');
+        expectMatchesLocal(
+          result,
+          await localFor([rexId], input, result.rules?.version ?? '2026.1'),
+        );
+      } finally {
+        await deleteRecordQuietly(s, rexId, rec.recordId);
+      }
     },
     STEP_TIMEOUT_MS,
   );

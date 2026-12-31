@@ -12,7 +12,7 @@ import { route } from '../../platform/middleware/index.ts';
 import { guarded, rulesNow } from '../../rules/common.ts';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
 import { evaluateTrip } from '../evaluate.ts';
-import { evaluationOrThrow, tripHashOf, tripInputOf } from '../plan-common.ts';
+import { evaluationOrThrow, logCheckFailed, tripHashOf, tripInputOf } from '../plan-common.ts';
 import { buildPlanView, isPast, type FreshResult } from '../plan-view.ts';
 import { readTravelProfile } from '../profile.ts';
 import { getTrip } from '../repository.ts';
@@ -43,6 +43,7 @@ export const getTravelPlan = route<
           profileZone: profile.timeZone,
         });
         // A pet that is gone or an entry time the rules no longer accept: the stored result is shown (F-16).
+        if (outcome.status !== 'ok') logCheckFailed(outcome, 'view', correlationId);
         if (outcome.status === 'ok') {
           const ev = evaluationOrThrow(outcome);
           fresh = {

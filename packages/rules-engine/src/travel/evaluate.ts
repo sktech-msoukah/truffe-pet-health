@@ -50,14 +50,14 @@ interface Part {
   reason: string;
 }
 
-/** Identification part of RULE-TRV-2 (verdict of RULE-ID-1). */
+/** Identification part of RULE-TRV-2 (verdict of RULE-ID-1). Missing identification is cannot_determine (CL-05, SC-m6). */
 export function identificationPart(id: TravelRabiesSummary['identification']): Part {
   return id === 'fail'
     ? { status: 'fail', reason: 'identification' }
     : id === 'to_verify'
       ? { status: 'cannot_determine', reason: 'identification_to_verify' }
       : id === 'unknown' || id === 'not_applicable'
-        ? { status: 'action_needed', reason: 'identification_missing' }
+        ? { status: 'cannot_determine', reason: 'identification_missing' }
         : { status: 'pass', reason: 'pass' };
 }
 
@@ -75,9 +75,21 @@ export function rabiesEntryPart(rabies: TravelRabiesSummary, youngApplies: boole
     case 'unknown':
       return {
         status: 'cannot_determine',
-        reason: youngApplies ? 'rabies_young' : 'rabies_unknown',
+        reason: youngApplies
+          ? 'rabies_young'
+          : rabies.actions?.includes('enter_valid_until')
+            ? 'rabies_valid_until_missing' // a record exists but lacks its valid-until date (CR-10)
+            : 'rabies_unknown',
       };
   }
+}
+
+/** CL-13 (CR-03): `vaccinate_by` applies to unknown, expired and invalid rabies of an animal that is not young. */
+export function needsVaccinateBy(
+  status: TravelRabiesSummary['status'],
+  youngApplies: boolean,
+): boolean {
+  return !youngApplies && (status === 'unknown' || status === 'expired' || status === 'invalid');
 }
 
 /** FR-161 `vaccinate_by`: the entry date minus the waiting days of RULE-RAB-3. */
@@ -87,7 +99,7 @@ export function vaccinateByDate(entryDate: string, waitingDays: number): string 
 
 /**
  * RULE-TRV-2: valid identification, valid rabies vaccination on the entry date, a passport. `vaccinateBy` (FR-161)
- * is attached as a deadline when the rabies status is unknown and the animal is not a young one.
+ * is attached as a deadline when the rabies status is unknown, expired or invalid and the animal is not a young one.
  */
 export function generalConditionsItem(
   rabies: TravelRabiesSummary,
@@ -108,7 +120,7 @@ export function generalConditionsItem(
   const status = worstStatus(parts.map((p) => p.status));
   const reason = parts.find((p) => p.status === status && p.reason !== 'pass')?.reason ?? 'pass';
   const deadlines: TravelItem['deadlines'] =
-    rabies.status === 'unknown' && !youngApplies && vaccinateBy !== undefined
+    needsVaccinateBy(rabies.status, youngApplies) && vaccinateBy !== undefined
       ? [{ ruleCode: 'RULE-TRV-2', kind: 'vaccinate_by', date: vaccinateBy }]
       : [];
   return item('RULE-TRV-2', status, reason, params, deadlines);

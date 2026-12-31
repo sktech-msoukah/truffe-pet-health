@@ -214,9 +214,7 @@ describe('POST /v1/travel-plans/{tripId}/deadline-reminders', () => {
 
     for (const p of all) fake.activeSeries.add(deadlineSeriesId(SUB, TRIP, p.proposalId));
     series.createSeries.mockClear();
-    const again = bodyOf(
-      await call({ proposalIds: all.map((p) => p.proposalId) }),
-    ) as Body;
+    const again = bodyOf(await call({ proposalIds: all.map((p) => p.proposalId) })) as Body;
     expect(again.created).toEqual([]);
     expect(again.existing).toHaveLength(3);
     expect(series.createSeries).not.toHaveBeenCalled();
@@ -265,6 +263,14 @@ describe('POST /v1/travel-plans/{tripId}/deadline-reminders', () => {
     );
     const res = await call({ proposalIds: ['0000000000000000'] }, { headers: {} });
     expect(res.statusCode).toBe(400);
+    expect(series.createSeries).not.toHaveBeenCalled();
+  });
+
+  it('[NFR-011] [CL-25] over the write limit: 429 with Retry-After, nothing created', async () => {
+    ddb.on(UpdateCommand).resolves({ Attributes: { count: 61 } });
+    const res = await call({ proposalIds: ['0000000000000000'] });
+    expect(res.statusCode).toBe(429);
+    expect(res.headers?.['retry-after']).toBeDefined();
     expect(series.createSeries).not.toHaveBeenCalled();
   });
 

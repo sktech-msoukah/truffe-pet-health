@@ -8,6 +8,7 @@ import {
   ValidationError,
 } from '../platform/errors.ts';
 import { errorResponse, type HttpResponse } from '../platform/http.ts';
+import { logger } from '../platform/logger.ts';
 import { rateLimit, type HttpEvent, type PlatformContext } from '../platform/middleware/index.ts';
 import type { EvaluateOutcome, Evaluation, TripInput } from './evaluate.ts';
 import type { TravelProfile } from './profile.ts';
@@ -36,6 +37,21 @@ export function evaluationOrThrow(outcome: EvaluateOutcome): Evaluation {
     });
   }
   throw new NotFoundError();
+}
+
+/** SC-m9 / NFR-014: `TravelCheckFailed` (the Logs Insights widget), codes only: never a trip, pet or destination name. */
+export function logCheckFailed(
+  outcome: Exclude<EvaluateOutcome, { status: 'ok' }>,
+  surface: 'quick_check' | 'view',
+  correlationId: string | undefined,
+): void {
+  logger.warn('TravelCheckFailed', {
+    event: 'TravelCheckFailed',
+    correlationId,
+    surface,
+    status: outcome.status,
+    code: outcome.status === 'invalid' ? outcome.code : 'pet_unavailable',
+  });
 }
 
 export const tripHashOf = (trip: TripItem): string | undefined =>

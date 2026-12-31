@@ -1,6 +1,11 @@
 // Tests of the trip-reevaluator stream handler (010 CL-16 to CL-18, data-model 5, F-14, F-15) [US-054] [FR-164] [FR-204] [NFR-034].
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call -- untyped mock inputs */
-import { GetCommand, DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  GetCommand,
+  DynamoDBDocumentClient,
+  PutCommand,
+  QueryCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { marshall } from '@aws-sdk/util-dynamodb';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +30,7 @@ import {
   SUB,
   TRIP,
   TRIP2,
+  captureLogs,
   okEvaluation,
   tripItem,
 } from './plan-test-helpers.ts';
@@ -310,6 +316,26 @@ describe('handleStreamEvent', () => {
     expect(store).toHaveBeenCalledTimes(1);
   });
 
+  it('[NFR-014] [SC-m5] the worker logs ids and codes only: no trip name, pet name or rule text', async () => {
+    linkTrip(REX, TRIP);
+    trips[`TRIP#${TRIP}`] = tripItem({ tripId: TRIP, petIds: [REX], name: 'Trip-Secret-Name' });
+    linkTrip(MIA, TRIP2);
+    evaluate.mockImplementation((args: any) =>
+      args.petIds.includes(MIA)
+        ? Promise.reject(new Error('boom Trip-Secret-Name'))
+        : Promise.resolve(okEvaluation({ resultHash: HASH_B })),
+    );
+    const logs = await captureLogs();
+    await handleStreamEvent(
+      batch(
+        rec('MODIFY', pet(REX), pet(REX, { species: 'cat', name: 'Rex-Secret-Name' })),
+        rec('MODIFY', pet(MIA), pet(MIA, { species: 'cat' })),
+      ),
+    );
+    expect(logs.text()).toContain('TripReevaluationFailed');
+    logs.expectClean('Trip-Secret-Name', 'Rex-Secret-Name', '2026-12-30');
+  });
+
   it('[NFR-034] a failing link read reports the records of that pet', async () => {
     ddb.on(QueryCommand).rejects(new Error('throttled'));
     const a = rec('MODIFY', pet(REX), pet(REX, { species: 'cat' }));
@@ -334,10 +360,34 @@ describe('handleStreamEvent', () => {
       {
         name: 'trip-reevaluator-dev',
         type: 'Event',
-        payload: { kind: 'fanout', versionId: '2026.0002', monthIndex: 0, lastEvaluatedKey: null },
+        payload: {
+          kind: 'fanout',
+          versionId: '2026.0002',
+          anchorMonth: expect.stringMatching(/^\d{4}-\d{2}$/),
+          monthIndex: -1,
+          lastEvaluatedKey: null,
+        },
       },
     ]);
-    expect(ddb.calls()).toHaveLength(0);
+    // Only the CR-06 marker is written (no pet or trip read).
+    expect(ddb.calls().map((c) => c.args[0].constructor.name)).toEqual(['PutCommand']);
+  });
+
+  it('[NFR-034] [CR-06] a redelivered publication record does not start a second chain', async () => {
+    ddb
+      .on(PutCommand)
+      .resolvesOnce({})
+      .rejects(Object.assign(new Error('exists'), { name: 'ConditionalCheckFailedException' }));
+    const cat = (published: unknown[]) => ({
+      PK: 'RULES#pack',
+      SK: 'CATALOG',
+      entityType: 'RulesCatalog',
+      published,
+    });
+    const r = () => rec('MODIFY', cat([]), cat([{ versionId: '2026.0003' }]));
+    expect((await handleStreamEvent(batch(r()))).batchItemFailures).toEqual([]);
+    expect((await handleStreamEvent(batch(r()))).batchItemFailures).toEqual([]);
+    expect(invoked).toHaveLength(1);
   });
 
   it('[NFR-034] a fan-out start that fails reports the catalogue record for a retry', async () => {
@@ -374,6 +424,7 @@ describe('handler', () => {
     const out: any = await handler({
       kind: 'fanout',
       versionId: 'v',
+      anchorMonth: '2026-12',
       monthIndex: 0,
       lastEvaluatedKey: null,
     });

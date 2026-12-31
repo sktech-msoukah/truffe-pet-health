@@ -19,7 +19,11 @@ import {
   refineTravelDatesAgainstToday,
 } from './travel.ts';
 import { ID_SCOPES, COUNTERS, keys } from '../model/keys.ts';
-import { TRIP_FANOUT_MONTHS, TRIP_MAX_STAY_DAYS } from '../travel/limits.ts';
+import {
+  TRIP_FANOUT_MARGIN_MONTHS,
+  TRIP_FANOUT_MONTHS,
+  TRIP_MAX_STAY_DAYS,
+} from '../travel/limits.ts';
 import { z as zod } from 'zod';
 
 const PET = '01J99999999999999999999999';
@@ -156,10 +160,23 @@ describe('TravelPlanInputSchema', () => {
     expect(TravelPlanInputSchema.safeParse({ ...base, name: 'x'.repeat(81) }).success).toBe(false);
     expect(TravelPlanInputSchema.safeParse({ ...base, name: 'x'.repeat(80) }).success).toBe(true);
   });
-  it('[FR-164] invalid_characters on control characters', () => {
-    expect(codes(TravelPlanInputSchema.safeParse({ ...base, name: 'a\u0007b' }))).toEqual([
+  it('[FR-164] [NFR-013] [L-1] control, bidi and zero-width characters are removed, not stored', () => {
+    const r = TravelPlanInputSchema.safeParse({ ...base, name: 'a\u0007b\u202Ec\u200Bd\u0000' });
+    expect(r.success && r.data.name).toBe('abcd');
+  });
+  it('[FR-164] [L-1] invalid_characters on a line break or tab inside the name', () => {
+    expect(codes(TravelPlanInputSchema.safeParse({ ...base, name: 'a\nb' }))).toEqual([
       'invalid_characters',
     ]);
+    expect(codes(TravelPlanInputSchema.safeParse({ ...base, name: 'a\tb' }))).toEqual([
+      'invalid_characters',
+    ]);
+  });
+  it('[FR-164] [L-1] the 80 limit counts code points, not UTF-16 units', () => {
+    const dog = '\u{1F415}';
+    expect(TravelPlanInputSchema.safeParse({ ...base, name: dog.repeat(80) }).success).toBe(true);
+    expect(TravelPlanInputSchema.safeParse({ ...base, name: dog.repeat(81) }).success).toBe(false);
+    expect(TravelPlanInputSchema.safeParse({ ...base, name: '\u200B\u202E ' }).success).toBe(false);
   });
   it('[FR-158] applies the static date refines', () => {
     expect(
@@ -397,6 +414,7 @@ describe('additive changes', () => {
     expect(LIMIT_REACHED_LIMITS).toContain('trips');
     expect(keys.tripChangeEntry('sub', TRIP, PET).SK).toBe(`NE#TRIPCHG#${TRIP}#${PET}`);
     expect(TRIP_FANOUT_MONTHS).toBe(36);
+    expect(TRIP_FANOUT_MARGIN_MONTHS).toBe(1);
     expect(TRIP_MAX_STAY_DAYS).toBe(365);
     expect(ID_SCOPES.trip).toBe('trip');
     expect(COUNTERS.tripCount).toBe('tripCount');

@@ -15,6 +15,7 @@ import { bodyOf } from '../../platform/middleware/fixtures.test-helpers.ts';
 import { resetRulesCaches } from '../../rules/catalog.ts';
 import { setRulesClock } from '../../rules/common.ts';
 import { expectAllCommandsSafe } from '../../test-support/ddb-safe.ts';
+import { captureLogs } from '../plan-test-helpers.ts';
 import { handler } from '../handler.ts';
 import {
   PET,
@@ -91,6 +92,24 @@ describe('POST /v1/travel-checks', () => {
     const view = TravelCheckResultSchema.parse(bodyOf(res));
     expect(view.entry?.zone).toBe('Europe/Dublin');
     expect(writes()).toEqual([]);
+  });
+
+  it('[NFR-014] [SC-m5] [SC-m9] a check and a failed check log codes only: no pet name, no date, no rule text', async () => {
+    addPet(db, '01HZZZZZZZZZZZZZZZZZZZZZ55', { ownerId: CALLER, name: 'Rex-Secret-Name' });
+    const logs = await captureLogs();
+    addTreatment(db, PET, '2026-12-19', '10:00', { administeredBy: 'vet' });
+    expect((await call('POST', CHECKS, { body: IRELAND })).statusCode).toBe(200);
+    expect(
+      (
+        await call('POST', CHECKS, {
+          body: { ...IRELAND, petIds: ['01HZZZZZZZZZZZZZZZZZZZZZ99'] },
+        })
+      ).statusCode,
+    ).toBe(404);
+    const failed = logs.lines.find((l) => l.includes('TravelCheckFailed'));
+    expect(failed).toContain('pet_unavailable');
+    expect(failed).toContain('quick_check');
+    logs.expectClean('Rex-Secret-Name', '2026-12-20', '2026-12-19');
   });
 
   it('[FR-165] another user pet gives 404 and writes nothing', async () => {

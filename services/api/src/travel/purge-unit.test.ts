@@ -99,13 +99,49 @@ describe('[FR-164] [NFR-020] pet purge of trips (CL-26, AP-87)', () => {
       ConditionExpression: '#version = :v AND contains(#petIds, :petId)',
       ExpressionAttributeValues: { ':v': 3, ':petId': PET, ':remaining': [PET2] },
     });
-    expect(update!.Update!.UpdateExpression).toContain('REMOVE #latest.#po.#pid, #dr');
+    expect(update!.Update!.UpdateExpression).toContain(
+      'REMOVE #latest.#po.#pid, #latest.#hash, #dr',
+    );
     expect(update!.Update!.ExpressionAttributeNames).toMatchObject({
       '#pid': PET,
       '#dr': 'defaultReminder',
     });
     expect(del!.Delete!.Key).toEqual(LINK);
     expect(ddb.commandCalls(BatchWriteCommand)).toHaveLength(0);
+  });
+
+  it('[CR-09] [NFR-019] the overall no longer includes the purged pet: worst of the remaining pets, hash removed for a re-evaluation', async () => {
+    serve({
+      trip: trip({
+        petIds: [PET, PET2],
+        latest: { overall: 'fail', resultHash: 'h', petOverall: { [PET]: 'fail', [PET2]: 'pass' } },
+      }),
+    });
+    await purgeTripsUnit(ctx(), event);
+    const u = txs()[0]![0]!.Update!;
+    expect(u.UpdateExpression).toContain('#latest.#overall = :overall');
+    expect(u.ExpressionAttributeValues).toMatchObject({ ':overall': 'pass' });
+    expect(u.ExpressionAttributeNames).toMatchObject({
+      '#overall': 'overall',
+      '#hash': 'resultHash',
+    });
+    expect(u.UpdateExpression).toContain('REMOVE #latest.#po.#pid, #latest.#hash');
+  });
+
+  it('[CR-09] the worst remaining status wins (fail > cannot_determine > action_needed > pass)', async () => {
+    serve({
+      trip: trip({
+        petIds: [PET, PET2, 'P3'],
+        latest: {
+          overall: 'fail',
+          petOverall: { [PET]: 'fail', [PET2]: 'action_needed', P3: 'cannot_determine' },
+        },
+      }),
+    });
+    await purgeTripsUnit(ctx(), event);
+    expect(txs()[0]![0]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':overall': 'cannot_determine',
+    });
   });
 
   it('[FR-164] a reminder anchored on another pet stays', async () => {

@@ -31,6 +31,7 @@ const ITEM_REASONS: Record<string, string[]> = {
   rabies_entry: [
     'pass',
     'rabies_unknown',
+    'rabies_valid_until_missing',
     'rabies_not_yet_valid',
     'rabies_expired',
     'rabies_invalid',

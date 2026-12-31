@@ -1,6 +1,6 @@
 import { Settings } from 'luxon';
 import { afterEach, describe, expect, it } from 'vitest';
-import { instantMs } from './time.ts';
+import { entryDateTime, instantMs } from './time.ts';
 
 describe('instantMs (CR-10, NFR-023)', () => {
   const zone = Settings.defaultZone;
@@ -22,5 +22,20 @@ describe('instantMs (CR-10, NFR-023)', () => {
       expect(() => instantMs('2027-03-28T10:00')).toThrow(RangeError);
       expect(() => instantMs('2027-03-28T10:00:00')).toThrow(RangeError);
     }
+  });
+});
+
+describe('entryDateTime (CR-08, CL-06)', () => {
+  it('[NFR-023] an ambiguous local time (fall-back) is the earlier instant', () => {
+    const dt = entryDateTime('2026-10-25T01:30', 'Europe/Dublin');
+    expect(dt.toUTC().toISO()).toBe('2026-10-25T00:30:00.000Z');
+  });
+  it('[NFR-023] an unambiguous local time and an explicit offset are unchanged', () => {
+    expect(entryDateTime('2026-10-25T03:30', 'Europe/Dublin').toUTC().toISO()).toBe(
+      '2026-10-25T03:30:00.000Z',
+    );
+    expect(entryDateTime('2026-10-25T01:30:00+00:00', 'Europe/Dublin').toUTC().toISO()).toBe(
+      '2026-10-25T01:30:00.000Z',
+    );
   });
 });

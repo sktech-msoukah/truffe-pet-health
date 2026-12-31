@@ -247,6 +247,11 @@ export async function reevaluateTrip(
 ): Promise<ReevaluateOutcome> {
   const sub = String(trip.ownerId);
   const tripId = String(trip.tripId);
+  // I-4: the owner attribute must match the partition the trip is stored in; otherwise act on nothing.
+  if (trip.PK !== `USER#${sub}`) {
+    logger.error('TripOwnerMismatch', { event: 'TripOwnerMismatch', tripId });
+    return { status: 'invalid' };
+  }
   const now = deps.now();
   const profile = await deps.readProfile(sub);
   const fields = fieldsOf(trip);

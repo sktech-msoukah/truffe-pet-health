@@ -486,7 +486,14 @@ components:
         - type: object
           required: [name]
           properties:
-            name: { type: string, minLength: 1, maxLength: 80 }
+            name:
+              description: >-
+                Plain text, 1 to 80 code points after trimming. Control characters (NUL, bidi, zero-width) are
+                stripped on input (security L-1); a line feed or a tab that remains is refused with
+                `invalid_characters`.
+              type: string
+              minLength: 1
+              maxLength: 80
     TravelCoverage:
       type: object
       additionalProperties: false

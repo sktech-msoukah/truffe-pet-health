@@ -8,7 +8,7 @@
 //   Deadline reminders (kind `trip_deadline`): `deriveProposals` from the latest stored result, `withCreatedFlags`
 //     (AP-80 BatchGetItem), `createDeadlineReminders`.
 // Logs carry ids, codes and counts only (CL-29): never a trip, pet or destination name.
-import { BatchGetCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchGetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { DateTime } from 'luxon';
 import type { DeadlineProposal, TripReminderRef } from '@truffe-pet-health/shared/api/travel';
@@ -377,7 +377,10 @@ export function deriveProposals(args: {
   };
 
   for (const petResult of result.pets) {
-    const deadlines = petResult.items.flatMap((item) => item.deadlines);
+    // SC-m1: only an item that is not passed offers a deadline reminder (FR-171: action deadlines).
+    const deadlines = petResult.items
+      .filter((item) => item.status !== 'pass' && item.status !== 'not_required')
+      .flatMap((item) => item.deadlines);
     const start = deadlines.find((d) => d.kind === 'window_start' && d.at !== undefined)?.at;
     const end = deadlines.find((d) => d.kind === 'window_end' && d.at !== undefined)?.at;
     if (start !== undefined) {
@@ -435,6 +438,44 @@ export async function withCreatedFlags(
     const active = series?.ownerId === sub && series.state === 'active';
     return { ...proposal, created: active, ...(active ? { seriesId } : {}) };
   });
+}
+
+/**
+ * CL-21: the active deadline series (`trip_deadline`) of a trip, one `Query RSER#` per pet of the trip, with owner and
+ * `sourceTripId` checked on every item. The plan view lists those no current proposal matches as outdated.
+ */
+export async function listTripDeadlineSeries(input: {
+  sub: string;
+  tripId: string;
+  petIds: readonly string[];
+}): Promise<Item[]> {
+  const found: Item[] = [];
+  for (const petId of input.petIds) {
+    let startKey: Record<string, unknown> | undefined;
+    for (let page = 0; page < 10; page += 1) {
+      const out = await getDocClient().send(
+        new QueryCommand({
+          TableName: mainTableName(),
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':pk': keys.pet(petId).PK, ':prefix': 'RSER#' },
+          ...(startKey === undefined ? {} : { ExclusiveStartKey: startKey }),
+        }),
+      );
+      for (const s of (out?.Items ?? []) as Item[]) {
+        if (
+          s.ownerId === input.sub &&
+          s.sourceTripId === input.tripId &&
+          s.kind === 'trip_deadline' &&
+          s.state === 'active'
+        ) {
+          found.push(s);
+        }
+      }
+      startKey = out?.LastEvaluatedKey;
+      if (startKey === undefined) break;
+    }
+  }
+  return found;
 }
 
 export interface DeadlineRemindersOutcome {

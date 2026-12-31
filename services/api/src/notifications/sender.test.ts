@@ -929,13 +929,28 @@ describe('sender: 010 trip entries', () => {
     expect((notifications(table)[0]!.params as Record<string, unknown>).readiness).toBe('fail');
   });
 
-  it('[FR-172] a trip series whose trip is gone still sends, without readiness', async () => {
+  it('[CR-07] [FR-164] a trip series occurrence whose trip is gone is skipped (TRIP_GONE), nothing is sent', async () => {
+    for (const kind of ['trip', 'trip_deadline']) {
+      const [e] = seedReminder(table, {
+        channels: ['inapp', 'email'],
+        series: { kind, sourceTripId: TRIP },
+      });
+      await processUserGroup(SUB, [e!.SK], makeDeps());
+      expect(entry(table, e!.SK)).toMatchObject({
+        outcomes: { inapp: 'skipped:TRIP_GONE', email: 'skipped:TRIP_GONE' },
+      });
+    }
+    expect(notifications(table)).toHaveLength(0);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('[CR-07] a trip_deadline series with its trip present still sends', async () => {
+    seedTrip('fail');
     const [e] = seedReminder(table, {
       channels: ['inapp'],
-      series: { kind: 'trip', sourceTripId: TRIP },
+      series: { kind: 'trip_deadline', sourceTripId: TRIP },
     });
     await processUserGroup(SUB, [e!.SK], makeDeps());
     expect(notifications(table)).toHaveLength(1);
-    expect((notifications(table)[0]!.params as Record<string, unknown>).readiness).toBeUndefined();
   });
 });

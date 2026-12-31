@@ -17,6 +17,7 @@ import type { TravelProfile } from './profile.ts';
 import {
   defaultReminderView,
   deriveProposals,
+  listTripDeadlineSeries,
   withCreatedFlags,
   type DefaultReminderField,
   type ReminderPet,
@@ -145,6 +146,26 @@ export async function buildPlanView(args: PlanViewArgs): Promise<TravelPlanView>
       )
     : [];
   const def = await defaultReminderView(source, profile.timeZone);
+  // CL-21: a deadline reminder whose proposal no longer exists stays the user's and is listed as outdated.
+  const matched = new Set(proposals.flatMap((p) => (p.created && p.seriesId ? [p.seriesId] : [])));
+  const outdated: TripReminderRef[] = (
+    await listTripDeadlineSeries({
+      sub,
+      tripId,
+      petIds: (trip.petIds as string[] | undefined) ?? [],
+    })
+  )
+    .map((series) => ({ series, seriesId: String(series.SK).replace(/^RSER#/, '') }))
+    .filter(({ seriesId }) => !matched.has(seriesId))
+    .map(({ series, seriesId }): TripReminderRef => ({
+      seriesId,
+      petId: String(series.petId),
+      kind: 'trip_deadline',
+      dueDate: String(series.anchorDate),
+      dueTime: typeof series.dueTime === 'string' ? series.dueTime : null,
+      state: 'active',
+      matchesChecklist: false,
+    }));
   const reminders: TripReminderRef[] = [
     ...(def === undefined || def.deleted
       ? []
@@ -169,6 +190,7 @@ export async function buildPlanView(args: PlanViewArgs): Promise<TravelPlanView>
         state: 'active',
         matchesChecklist: true,
       })),
+    ...outdated,
   ];
 
   return parseResponseBody(TravelPlanViewSchema, {

@@ -10,6 +10,7 @@ import {
   type TravelCheckResult,
   type TravelCoverage,
 } from '@truffe-pet-health/shared/api/travel';
+import { TRAVEL_LIMITS } from '@truffe-pet-health/shared/travel/limits';
 import { COUNTRY_CODES } from '@truffe-pet-health/shared/reference/countries';
 import { useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -263,8 +264,10 @@ export function TripWizard({ mode }: TripWizardProps): ReactElement {
     fieldId: FIELD_IDS[f],
     message:
       f === 'petIds' && errors[f] === 'required'
-        ? t('travel:wizard.fields.petsHint', { max: cov?.maxAnimals ?? 10 })
-        : messageOf(errors[f] ?? ''),
+        ? t('travel:wizard.fields.petsHint', { max: TRAVEL_LIMITS.petsPerTrip })
+        : f === 'petIds' && errors[f] === 'too_many'
+          ? t('travel:wizard.fields.petsTooMany', { max: TRAVEL_LIMITS.petsPerTrip })
+          : messageOf(errors[f] ?? ''),
   }));
   const fieldError = (f: Field): string | undefined =>
     errors[f] === undefined
@@ -391,7 +394,7 @@ export function TripWizard({ mode }: TripWizardProps): ReactElement {
     label: t(`travel:wizard.steps.${id}`),
     stateText: i < step ? '✓' : i === step ? '•' : '',
   }));
-  const maxPets = cov?.maxAnimals ?? 10;
+  const maxPets = TRAVEL_LIMITS.petsPerTrip;
   const timeFieldShown = echApplies;
 
   return (
@@ -429,17 +432,23 @@ export function TripWizard({ mode }: TripWizardProps): ReactElement {
                 label={p.name}
                 checked={petIds.includes(p.petId)}
                 onChange={(e) => {
+                  if (e.target.checked && petIds.length >= maxPets) {
+                    // Never drop a tick silently: the 11th pet is refused with a visible message.
+                    setErrors((cur) => ({ ...cur, petIds: 'too_many' }));
+                    return;
+                  }
                   changed();
+                  setErrors(({ petIds: _cleared, ...rest }) => rest);
                   setPetIds((cur) =>
-                    e.target.checked
-                      ? [...cur, p.petId].slice(0, maxPets)
-                      : cur.filter((x) => x !== p.petId),
+                    e.target.checked ? [...cur, p.petId] : cur.filter((x) => x !== p.petId),
                   );
                 }}
               />
             ))}
             {fieldError('petIds') ? (
-              <p className="ui-field__error">{fieldError('petIds')}</p>
+              <p className="ui-field__error" role="alert">
+                {fieldError('petIds')}
+              </p>
             ) : null}
           </fieldset>
         ) : null}

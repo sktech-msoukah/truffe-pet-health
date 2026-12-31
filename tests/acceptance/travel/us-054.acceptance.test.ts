@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { isAcceptanceEnabled } from '../../support/env.ts';
+import { startStaff } from '../governance/helpers.ts';
+import { readIsolatedState } from '../reminders/helpers.ts';
+import {
+  cloneContent,
+  createDraftRaw,
+  discardOpenDraft,
+  putDraftRaw,
+  useRulesEditorRole,
+  viewOf,
+} from '../rules/helpers.ts';
 import {
   NOTIFY_POLL_INTERVAL_MS,
   NOTIFY_POLL_TIMEOUT_MS,
@@ -219,6 +229,50 @@ describe.skipIf(!enabled)('US-054 saved trips acceptance (dev)', { timeout: 900_
       const view = await getPlan(s, tripId);
       expect(view.name).toBe('QA first save');
       version = view.version;
+    },
+    STEP_TIMEOUT_MS,
+  );
+
+  it(
+    '[FR-164] [CL-28] Non-publication catalogue change is ignored: a saved draft changes no stored result and sends no notification (only if a staff user of an earlier suite exists, else skipped)',
+    async (ctx) => {
+      // Sign-ups: 0. The staff user is the one the governance suite saved in this run (tag `g8st`, governance/helpers.ts).
+      // Without it the step is skipped, as the dev note says.
+      if (readIsolatedState().g8st === undefined) {
+        console.warn('[T038] US-054 draft step skipped: no staff user from an earlier suite.');
+        ctx.skip();
+      }
+      const st = await startStaff();
+      await useRulesEditorRole(st);
+      const resultsBefore = (await listResults(s, tripId)).length;
+      const notificationsBefore = (await notificationsOf(tripId)).length;
+      const overallBefore = (await getPlan(s, tripId)).latest.overall;
+      try {
+        await discardOpenDraft(st);
+        const created = await createDraftRaw(st);
+        expect(created.status, JSON.stringify(created.body)).toBe(201);
+        const draft = viewOf(created.body);
+        const content = cloneContent(draft.content);
+        const rule = content.rules['RULE-ECH-1'];
+        rule.params.minHours = rule.params.minHours === 23 ? 24 : 23;
+        const saved = await putDraftRaw(
+          st,
+          draft.version,
+          content,
+          draft.rowVersion,
+          'T038 acceptance: non-publication change is ignored',
+        );
+        expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+        await sleep(15_000);
+        expect(await listResults(s, tripId)).toHaveLength(resultsBefore);
+        expect(await notificationsOf(tripId)).toHaveLength(notificationsBefore);
+        expect((await getPlan(s, tripId)).latest.overall).toBe(overallBefore);
+      } finally {
+        // A draft left open by this step is discarded (the rules suites start clean too).
+        await discardOpenDraft(st).catch((e: unknown) =>
+          console.error(`[T038] draft discard failed: ${(e as Error).message}`),
+        );
+      }
     },
     STEP_TIMEOUT_MS,
   );

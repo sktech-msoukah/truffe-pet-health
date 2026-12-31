@@ -3,6 +3,7 @@
 import { type ReactElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { useUserFormat } from '../account/useUserFormat.ts';
 import { Alert, Button } from '../components/ui/index.ts';
 import { CreateRemindersDialog } from './CreateRemindersDialog.tsx';
 import type { TravelPlanView } from './api.ts';
@@ -29,8 +30,13 @@ export function TripRemindersSection({
   const { t: typedT } = useTranslation('travel');
   const t = typedT as unknown as Translate;
   const [open, setOpen] = useState(false);
+  const format = useUserFormat();
   const def = plan.defaultReminder;
   const petNames = Object.fromEntries(plan.pets.map((p) => [p.petId, p.name]));
+  // Deadline reminders whose date no longer matches the checklist (contract TripReminderRef.matchesChecklist).
+  const outdated = plan.reminders.filter(
+    (r) => r.kind === 'trip_deadline' && r.matchesChecklist === false,
+  );
   const editable = def && !def.deleted;
   return (
     <section aria-labelledby="trip-reminders-title">
@@ -46,6 +52,24 @@ export function TripRemindersSection({
       ) : (
         <p>{t('reminders.none')}</p>
       )}
+      {outdated.length > 0 ? (
+        <div>
+          <h3>{t('reminders.outdatedTitle')}</h3>
+          <ul>
+            {outdated.map((r) => {
+              const pet = petNames[r.petId] ?? '';
+              return (
+                <li key={r.seriesId}>
+                  {t('reminders.outdatedItem', { pet, date: format.formatDate(r.dueDate) })}{' '}
+                  <Link className="travel-target" to={`/app/reminders/${r.seriesId}/edit`}>
+                    {t('reminders.outdatedEdit', { pet })}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
       <div>
         <Button
           variant="secondary"

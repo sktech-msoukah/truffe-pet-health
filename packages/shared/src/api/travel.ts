@@ -6,6 +6,7 @@
 // caller's local date; `entry_time_required` and `nonexistent_local_time` are server-side (they need the rules).
 import { DateTime } from 'luxon';
 import { z } from 'zod';
+import { countCodePoints, sanitiseFeedbackText } from '../feedback/limits.ts';
 import { RULE_CODES } from '../rules/version.ts';
 import { OffsetInstantSchema } from '../time/instant.ts';
 import { TRAVEL_LIMITS as TL } from '../travel/limits.ts';
@@ -105,15 +106,18 @@ export const TRAVEL_PET_SPECIES = ['dog', 'cat', 'ferret'] as const;
 // eslint-disable-next-line no-control-regex
 const HAS_CONTROL = /[\u0000-\u001f\u007f]/;
 
-/** Trip name: trimmed, 1 to 80 characters, no control characters (`required`, `too_long`, `invalid_characters`). */
+/**
+ * Trip name: sanitised (`sanitiseFeedbackText`: control and format characters removed, trimmed), then 1 to 80 code points
+ * (`required`, `too_long`); a remaining line break or tab is `invalid_characters`.
+ */
 export const TripNameSchema = z
   .string()
-  .transform((s) => s.trim())
+  .transform(sanitiseFeedbackText)
   .pipe(
     z
       .string()
       .min(1, { error: 'required' })
-      .max(TL.nameMax, { error: 'too_long' })
+      .refine((s) => countCodePoints(s) <= TL.nameMax, { error: 'too_long' })
       .refine((s) => !HAS_CONTROL.test(s), {
         error: 'invalid_characters',
         params: { code: 'invalid_characters' },

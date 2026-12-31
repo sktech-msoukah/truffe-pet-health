@@ -888,8 +888,8 @@ export async function processUserGroup(
   for (const { ref } of refs) {
     const k = keys.reminderSeries(ref.petId, ref.seriesId);
     const series = related.get(`${k.PK}|${k.SK}`);
-    if (series?.kind === 'trip' && str(series.sourceTripId) !== undefined)
-      tripIds.add(str(series.sourceTripId)!);
+    if (isTripSeriesKind(series?.kind) && str(series?.sourceTripId) !== undefined)
+      tripIds.add(str(series!.sourceTripId)!);
   }
   const trips = await batchGet(
     [...tripIds].map((id) => keys.travelPlan(sub, id)),
@@ -952,6 +952,14 @@ export async function processUserGroup(
         return { reason: 'SNOOZED' };
       }
       if (expectedLocalDate(e, view) !== e.localDate) return { reason: 'NOT_PENDING' };
+      // CR-07: the trip of a `trip` / `trip_deadline` series is gone (a delete whose series cancel failed): skip.
+      if (
+        isTripSeriesKind(series.kind) &&
+        str(series.sourceTripId) !== undefined &&
+        tripOf(str(series.sourceTripId)!) === undefined
+      ) {
+        return { reason: 'TRIP_GONE' };
+      }
       if (pet?.status !== 'active' || pet.ownerId !== sub) return { reason: 'PET_NOT_ACTIVE' };
       if (e.kind === 'followup' && !profile.overdueFollowUps)
         return { reason: 'FOLLOWUPS_DISABLED' };
@@ -1005,6 +1013,8 @@ export async function processUserGroup(
   logGroup(result);
   return result;
 }
+
+const isTripSeriesKind = (kind: unknown): boolean => kind === 'trip' || kind === 'trip_deadline';
 
 const logGroup = (result: GroupResult): void => {
   logger.info('sender group processed', {

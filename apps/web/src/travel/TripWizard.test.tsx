@@ -72,6 +72,11 @@ const PREFS = {
   },
   version: 1,
 };
+const manyPets = (n: number): object[] =>
+  Array.from({ length: n }, (_, i) =>
+    pet(`01HZZZZZZZZZZZZZZZZZZZZ${String(100 + i).padStart(3, '0')}`, `Pet${i + 1}`, 'cat'),
+  );
+let petCount = 0;
 const pet = (petId: string, name: string, species: string): object => ({
   petId,
   name,
@@ -84,11 +89,15 @@ let checkError: Error | null = null;
 
 beforeEach(() => {
   checkError = null;
+  petCount = 0;
   api.apiRequest.mockReset();
   api.apiRequest.mockImplementation((path: string, init?: Init) => {
     if (path === '/v1/me/preferences') return Promise.resolve(PREFS);
     if (path.startsWith('/v1/pets'))
-      return Promise.resolve({ items: [pet(REX, 'Rex', 'dog'), pet(MILO, 'Milo', 'cat')] });
+      return Promise.resolve({
+        items:
+          petCount > 0 ? manyPets(petCount) : [pet(REX, 'Rex', 'dog'), pet(MILO, 'Milo', 'cat')],
+      });
     if (path.startsWith('/v1/travel/coverage')) return Promise.resolve(COVERAGE);
     if (path === '/v1/travel-checks') {
       return checkError ? Promise.reject(checkError) : Promise.resolve(RESULT);
@@ -143,7 +152,7 @@ describe('TripWizard [US-052]', () => {
     const user = userEvent.setup();
     await renderPage();
     await user.click(await screen.findByRole('button', { name: 'Next' }));
-    expect((await screen.findAllByText(/Choose between 1 and 5 pets/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Choose between 1 and 10 pets/)).length).toBeGreaterThan(0);
     await user.click(screen.getByLabelText('Rex'));
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByLabelText('Departure country')).toHaveValue('FR');
@@ -187,6 +196,30 @@ describe('TripWizard [US-052]', () => {
       'href',
       'https://example.eu/pets',
     );
+  });
+
+  it('[FR-158] [SC-M2] 6 pets are all submitted (the NB-1 warning comes from the server)', async () => {
+    petCount = 11;
+    const user = userEvent.setup();
+    await renderPage(true);
+    await toDates(user, ['Pet1', 'Pet2', 'Pet3', 'Pet4', 'Pet5', 'Pet6'], 'ES');
+    await user.type(await screen.findByLabelText('Entry date'), futureDate());
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Check this trip' }));
+    await screen.findByText('Action needed');
+    const call = api.apiRequest.mock.calls.find(([p]) => p === '/v1/travel-checks');
+    expect((call?.[1]?.body as { petIds: string[] }).petIds).toHaveLength(6);
+  });
+
+  it('[FR-158] [SC-M2] an 11th tick is refused with a visible message, never dropped silently', async () => {
+    petCount = 11;
+    const user = userEvent.setup();
+    await renderPage();
+    for (let i = 1; i <= 10; i++) await user.click(await screen.findByLabelText(`Pet${i}`));
+    await user.click(screen.getByLabelText('Pet11'));
+    expect((await screen.findAllByText('You can select up to 10 pets.')).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Pet11')).not.toBeChecked();
+    expect(screen.getByLabelText('Pet10')).toBeChecked();
   });
 
   it('[FR-165] "Check this trip" calls the quick check and saves nothing', async () => {

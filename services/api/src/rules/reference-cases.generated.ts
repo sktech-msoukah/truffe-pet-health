@@ -64,21 +64,24 @@ import c060 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale
 import c061 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-ech-1-13-months-travel.json';
 import c062 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-missing-date.json';
 import c063 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-not-covered-us.json';
-import c064 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-expires-during-stay.json';
-import c065 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-spain-ready-no-ech.json';
-import c066 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-missing-rabies-cannot-determine.json';
-import c067 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-rabies-expires-during-stay-2027-02-20.json';
-import c068 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-spain-ready-legacy-passport.json';
-import c069 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us053-passport-before-2028-01-01.json';
-import c070 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us053-vaccinate-by-2026-12-25.json';
-import c071 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-01-10-uses-2026.1.json';
-import c072 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-07-10-uses-2027.1.json';
-import c073 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-before-all-current-fallback.json';
-import c074 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-none-published-rules-unavailable.json';
-import c075 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-same-effective-date-latest-published.json';
-import c076 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-trip-2027-01-10-uses-2026.1.json';
-import c077 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-trip-2027-07-10-uses-2027.1.json';
-import c078 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/yng-10-weeks-cannot-determine.json';
+import c064 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-expired-vaccinate-by-2026-12-25.json';
+import c065 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-expires-during-stay.json';
+import c066 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-invalid-vaccinate-by-2026-12-25.json';
+import c067 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-missing-valid-until-enter-first.json';
+import c068 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-spain-ready-no-ech.json';
+import c069 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-missing-rabies-cannot-determine.json';
+import c070 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-rabies-expires-during-stay-2027-02-20.json';
+import c071 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-spain-ready-legacy-passport.json';
+import c072 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us053-passport-before-2028-01-01.json';
+import c073 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us053-vaccinate-by-2026-12-25.json';
+import c074 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-01-10-uses-2026.1.json';
+import c075 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-07-10-uses-2027.1.json';
+import c076 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-before-all-current-fallback.json';
+import c077 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-none-published-rules-unavailable.json';
+import c078 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-same-effective-date-latest-published.json';
+import c079 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-trip-2027-01-10-uses-2026.1.json';
+import c080 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-trip-2027-07-10-uses-2027.1.json';
+import c081 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/yng-10-weeks-cannot-determine.json';
 
 export const REFERENCE_CASE_FILES: readonly string[] = [
   'ech-120h-exact-pass.json',
@@ -145,7 +148,10 @@ export const REFERENCE_CASE_FILES: readonly string[] = [
   'stale-ech-1-13-months-travel.json',
   'stale-missing-date.json',
   'trv-not-covered-us.json',
+  'trv-rabies-expired-vaccinate-by-2026-12-25.json',
   'trv-rabies-expires-during-stay.json',
+  'trv-rabies-invalid-vaccinate-by-2026-12-25.json',
+  'trv-rabies-missing-valid-until-enter-first.json',
   'trv-spain-ready-no-ech.json',
   'us052-missing-rabies-cannot-determine.json',
   'us052-rabies-expires-during-stay-2027-02-20.json',
@@ -242,4 +248,7 @@ export const RAW_REFERENCE_CASES: readonly unknown[] = [
   c076,
   c077,
   c078,
+  c079,
+  c080,
+  c081,
 ];

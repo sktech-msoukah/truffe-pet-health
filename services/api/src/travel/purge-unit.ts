@@ -47,6 +47,20 @@ const conflicted = (err: unknown): boolean =>
   isTransactionCanceled(err) &&
   cancellationReasons(err).some((r) => r.code === 'ConditionalCheckFailed');
 
+const OVERALL_RANK: Record<string, number> = {
+  pass: 0,
+  not_covered: 1,
+  action_needed: 2,
+  cannot_determine: 3,
+  fail: 4,
+};
+/** Worst status (fail > cannot_determine > action_needed > pass, as the engine's `worstStatus`). */
+const worstOverall = (statuses: readonly unknown[]): unknown =>
+  statuses.reduce<unknown>(
+    (worst, s) => ((OVERALL_RANK[String(s)] ?? 0) > (OVERALL_RANK[String(worst)] ?? 0) ? s : worst),
+    statuses[0],
+  );
+
 /** The `RES#` keys of the trip, read strongly consistent (all pages: normally <= 10). */
 async function resultKeys(sub: string, tripId: string): Promise<Key[]> {
   const found: Key[] = [];
@@ -87,7 +101,7 @@ async function batchDelete(list: Key[]): Promise<void> {
           },
         }),
       );
-      pending = (out?.UnprocessedItems?.[mainTableName()] ?? []);
+      pending = out?.UnprocessedItems?.[mainTableName()] ?? [];
     }
   }
 }
@@ -121,11 +135,26 @@ async function purgeLink(sub: string, petId: string, link: Key): Promise<number>
           '#updatedAt': 'updatedAt',
         };
         const removes: string[] = [];
+        const extraSets: string[] = [];
+        const extraValues: Record<string, unknown> = {};
         if (isRecord(trip.latest) && isRecord(trip.latest.petOverall)) {
           names['#latest'] = 'latest';
           names['#po'] = 'petOverall';
           names['#pid'] = petId;
           removes.push('#latest.#po.#pid');
+          // CR-09: `latest.overall` must not carry the purged pet. It becomes the worst of the remaining pets, and the
+          // hash is removed so the next view or stream event stores a full re-evaluation (trip-level items included).
+          // The `RES#` history keeps the purged pet's id until the 10-result window rotates it out (documented residual).
+          const rest = Object.entries(trip.latest.petOverall)
+            .filter(([id]) => id !== petId)
+            .map(([, overall]) => overall);
+          if (rest.length > 0) {
+            names['#overall'] = 'overall';
+            extraSets.push('#latest.#overall = :overall');
+            extraValues[':overall'] = worstOverall(rest);
+          }
+          names['#hash'] = 'resultHash';
+          removes.push('#latest.#hash');
         }
         if (isRecord(trip.defaultReminder) && trip.defaultReminder.petId === petId) {
           names['#dr'] = 'defaultReminder';
@@ -137,12 +166,13 @@ async function purgeLink(sub: string, petId: string, link: Key): Promise<number>
               TableName: mainTableName(),
               Key: tripKey,
               UpdateExpression: `SET #petIds = :remaining, #updatedAt = :now, #version = #version + :one${
-                removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''
-              }`,
+                extraSets.length > 0 ? `, ${extraSets.join(', ')}` : ''
+              }${removes.length > 0 ? ` REMOVE ${removes.join(', ')}` : ''}`,
               ConditionExpression: condition.ConditionExpression,
               ExpressionAttributeNames: names,
               ExpressionAttributeValues: {
                 ...condition.ExpressionAttributeValues,
+                ...extraValues,
                 ':remaining': remaining,
                 ':now': new Date().toISOString(),
                 ':one': 1,

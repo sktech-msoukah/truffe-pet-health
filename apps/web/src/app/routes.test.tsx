@@ -193,5 +193,7 @@ describe('travel routes', () => {
     }
     const statics = routesSource.split('\n').filter((line) => /^import\s(?!type\s)/.test(line));
     expect(statics.filter((line) => line.includes('TravelPlaceholder'))).toEqual([]);
+    // [SC-m9] the placeholder fallback is gone: every trip path has a real screen.
+    expect(Object.keys(import.meta.glob('../travel/TravelPlaceholder.tsx'))).toEqual([]);
   });
 });

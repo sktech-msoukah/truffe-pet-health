@@ -62,6 +62,7 @@
       "nameHint": "For example, “Summer in Spain”.",
       "pets": "Pets travelling",
       "petsHint": "Choose between 1 and {max, number} pets.",
+      "petsTooMany": "You can select up to {max, number} pets.",
       "origin": "Departure country",
       "destination": "Destination country",
       "directFromOrigin": "The animal travels directly from the departure country",
@@ -110,6 +111,7 @@
     "rabies_entry": {
       "pass": "Rabies vaccination valid on the entry date.",
       "rabies_unknown": "A rabies vaccination valid on the entry date is needed: a primary vaccination must be given on or before {vaccinateBy}, to discuss with your vet.",
+      "rabies_valid_until_missing": "A rabies vaccination is recorded but has no valid-until date: enter it (see the passport) so the validity on the entry date can be checked. If needed, a vaccination must be valid on or before {vaccinateBy}, to discuss with your vet.",
       "rabies_not_yet_valid": "The rabies vaccination is not valid yet on the entry date: it is valid from {validFrom}. To discuss with your vet.",
       "rabies_expired": "The rabies validity ends before the entry date: a new vaccination is needed, to discuss with your vet.",
       "rabies_invalid": "The rabies vaccination does not meet the rules (see the details): a new vaccination may be needed, to discuss with your vet.",
@@ -233,6 +235,9 @@
     "dueDay": "Due on {date}",
     "noneToPropose": "No deadline reminder to propose.",
     "outdated": "The deadlines changed. Review the updated list.",
+    "outdatedTitle": "Reminders to review",
+    "outdatedItem": "{pet}: the reminder of {date} no longer matches the checklist.",
+    "outdatedEdit": "Edit the reminder of {pet}",
     "proposal": {
       "ech_window_opens": "Echinococcus treatment window opens: {pet}, {destination} trip",
       "ech_window_closes_soon": "Echinococcus treatment window closes soon: {pet}, {destination} trip",
