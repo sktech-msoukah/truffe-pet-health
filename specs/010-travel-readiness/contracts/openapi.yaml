@@ -1,0 +1,882 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 010 travel readiness, trip re-evaluation and travel deadline reminders
+  version: 0.10.0
+  description: |
+    Slice 010 (F-031 FR-158 to FR-167, F-033 FR-171 and FR-172, F-010 FR-046; 009 hand-offs H-1 to H-6).
+    Conventions of 000 to 009 apply:
+    - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance, account
+      status). No travel route is public and no staff route exists in this slice.
+    - Ownership: a `tripId` of another user, or any `petId` of another user in a body, answers 404 `NOT_FOUND`
+      (never 403, NFR-010).
+    - Errors use `ApiError { code, message, details? }`. Validation issues carry `details.issues[]` with `path`
+      and `code` (refine `params.code` or the Zod issue code).
+    - Updates and deletes need `If-Match: "v<version>"` (missing or malformed: 400 with the issue on
+      `header.If-Match`; stale: 409 `VERSION_CONFLICT` with `details.current`). Creates need `Idempotency-Key`;
+      a replay answers 200 with `Idempotent-Replay: true`.
+    - Local dates are `YYYY-MM-DD`; local times `HH:MM` (wall clock in the destination zone for the entry);
+      **every instant is ISO 8601 with `Z` or an offset** (input: `OffsetInstant`, refused otherwise; output: UTC `Z`)
+      (spec CL-07, 009 CR-10).
+    - Statuses are codes; the client renders the words of FR-163 (`pass` → "appears ready", `action_needed` →
+      "action needed", `fail` → "not ready", `cannot_determine` → "cannot determine", `not_covered` → "not covered
+      by Truffe").
+    - No new error code. New `details.reason` values and validation issue codes are listed in `ApiError`.
+    Zod mirror: `packages/shared/src/api/travel.ts`, `packages/shared/src/time/instant.ts`,
+    `packages/shared/src/travel/limits.ts`; additive changes in
+    `packages/shared/src/api/{dashboard,reminders,notifications,records,errors}.ts`.
+    Changes to earlier operations (no new path):
+    - `GET /v1/dashboard` (005): `trips` is `DashboardTrip[]` (≤ 3) and `tripsTotal` (FR-046).
+    - `GET /v1/calendar` (004): optional `trips` layer `CalendarTrip[]` (FR-172).
+    - `GET /v1/notifications` (004): type `trip_result_changed`; reminder notifications of trip series carry
+      `params.readiness`.
+    - 005 antiparasitic records: optional `timeZone` (IANA) on create, update and view.
+    - 004 series views: `kind` may be `trip` or `trip_deadline`; `sourceTripId` is returned when set.
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: travel
+  - name: travel-plans
+paths:
+  /travel/coverage:
+    get:
+      tags: [travel]
+      operationId: getTravelCoverage
+      summary: Covered origins and destinations of the rules version for a date (FR-158, FR-159; CL-03). Lambda api-travel.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: Date used to select the rules version; default today (Europe/Paris). From today to today + 24 months.
+          schema: { $ref: '#/components/schemas/LocalDate' }
+      responses:
+        '200':
+          description: Coverage, or `rules_unavailable` when nothing is published. `Cache-Control: private, max-age=300`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TravelCoverage'
+                  - $ref: '#/components/schemas/RulesUnavailable'
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /travel-checks:
+    post:
+      tags: [travel]
+      operationId: runTravelCheck
+      summary: Quick check without saving (FR-165, FR-160 to FR-163, FR-166, FR-167; CL-04 to CL-14). Nothing is stored.
+      description: |
+        Evaluates the trip for the caller's pets with the rules version of the entry date. `Cache-Control: no-store`.
+        Rate limit scope `travel-check-sub` (60/hour).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelCheckInput' }
+            examples:
+              ireland:
+                value:
+                  petIds: [01P99999999999999999999999]
+                  origin: FR
+                  destination: IE
+                  entryDate: '2026-12-20'
+                  entryTime: '10:00'
+                  returnDate: null
+      responses:
+        '200':
+          description: The result (never stored).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TravelCheckResult' }
+              examples:
+                irelandActionNeeded:
+                  value:
+                    evaluatedAt: '2026-11-28T08:00:00.000Z'
+                    overall: action_needed
+                    reason: null
+                    entry: { at: '2026-12-20T10:00:00Z', localDate: '2026-12-20', zone: Europe/Dublin }
+                    rules:
+                      packId: eu-internal
+                      version: '2026.1'
+                      selection: effective
+                      effectiveFrom: '2026-04-22'
+                      lastVerifiedOn: '2026-11-10'
+                      stale: false
+                      staleRules: []
+                    tripItems: []
+                    pets:
+                      - petId: 01P99999999999999999999999
+                        overall: action_needed
+                        items:
+                          - item: echinococcus
+                            ruleCode: RULE-ECH-1
+                            status: action_needed
+                            reasonKey: missing
+                            params: { windowStart: '2026-12-15T10:00:00Z', windowEnd: '2026-12-19T10:00:00Z', minHours: 24, maxHours: 120 }
+                            deadlines:
+                              - { kind: window_start, at: '2026-12-15T10:00:00Z' }
+                              - { kind: window_end, at: '2026-12-19T10:00:00Z' }
+                            actions: []
+                            rule:
+                              code: RULE-ECH-1
+                              version: '2026.1'
+                              lastVerifiedOn: '2026-11-10'
+                              stale: false
+                              citations: ['Del. Reg. (EU) 2026/133']
+                              links: [{ label: EUR-Lex, url: 'https://eur-lex.europa.eu/' }]
+                    nationalNotes: []
+                    notCoveredLink: null
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /travel-plans:
+    get:
+      tags: [travel-plans]
+      operationId: listTravelPlans
+      summary: Upcoming or past travel plans (FR-164; CL-19, AP-33).
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          schema: { type: string, enum: [upcoming, past], default: upcoming }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 512 }
+      responses:
+        '200':
+          description: A page of 20 plans with their latest result summary.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TravelPlanList' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+    post:
+      tags: [travel-plans]
+      operationId: createTravelPlan
+      summary: Save a travel plan, evaluate it and create its default reminder (FR-158, FR-164, FR-172; CL-19, CL-20).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelPlanInput' }
+      responses:
+        '201':
+          description: Created. `ETag` header.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TravelPlanView' }
+        '200':
+          description: Idempotent replay (`Idempotent-Replay: true`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TravelPlanView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /travel-plans/{tripId}:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+    get:
+      tags: [travel-plans]
+      operationId: getTravelPlan
+      summary: A travel plan, re-evaluated on view when upcoming (FR-164, FR-160 to FR-163, FR-171; CL-15, CL-21).
+      description: |
+        Upcoming plans are evaluated again; a new result is stored only when it changed (no notification). Past plans
+        return their latest stored result. `Cache-Control: no-store`. `ETag` header.
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          description: Language of citations, link labels and reminder proposal titles; default the profile language.
+          schema: { type: string, enum: [fr, en] }
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TravelPlanView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    put:
+      tags: [travel-plans]
+      operationId: updateTravelPlan
+      summary: Replace a travel plan (FR-158, FR-164, FR-172; CL-19, CL-20). No notification.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TravelPlanInput' }
+      responses:
+        '200':
+          description: Updated and re-evaluated. `ETag` header.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TravelPlanView' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      tags: [travel-plans]
+      operationId: deleteTravelPlan
+      summary: Delete a travel plan, its results and its pending trip reminders (FR-164; CL-19).
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204': { description: Deleted. }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /travel-plans/{tripId}/results:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+    get:
+      tags: [travel-plans]
+      operationId: listTravelPlanResults
+      summary: Stored results of a plan, newest first, at most 10 (FR-164, FR-169; CL-12, AP-79).
+      parameters:
+        - name: before
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/OffsetInstant' }
+      responses:
+        '200':
+          description: The results.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 10
+                    items: { $ref: '#/components/schemas/StoredCheckResult' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /travel-plans/{tripId}/deadline-reminders:
+    parameters:
+      - $ref: '#/components/parameters/TripId'
+    post:
+      tags: [travel-plans]
+      operationId: createDeadlineReminders
+      summary: Create the confirmed deadline reminders of a plan (FR-171; CL-21).
+      description: |
+        Called by the client only after the user confirms. Each proposal becomes a 004 reminder (`kind: trip_deadline`,
+        `sourceTripId`); an existing one is returned, never duplicated. Rate limit scope `travel-write-sub`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [proposalIds]
+              properties:
+                proposalIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  uniqueItems: true
+                  items: { $ref: '#/components/schemas/ProposalId' }
+      responses:
+        '200':
+          description: The reminders (created now or already existing).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [created, existing, proposals]
+                properties:
+                  created: { type: array, items: { $ref: '#/components/schemas/TripReminderRef' } }
+                  existing: { type: array, items: { $ref: '#/components/schemas/TripReminderRef' } }
+                  proposals: { type: array, items: { $ref: '#/components/schemas/DeadlineProposal' } }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/TermsAcceptanceRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+    ETag:
+      description: '`"v<version>"`'
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  parameters:
+    TripId:
+      name: tripId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: { type: string, pattern: '^"v[0-9]+"$' }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token (gateway or handler).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` with `details.issues[]` (codes in `ValidationIssue`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: '`NOT_FOUND`: another user''s trip or pet, a pet being deleted, an unknown trip.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: |
+        `VERSION_CONFLICT` (`details.current` holds the current TravelPlanView), `LIMIT_REACHED`
+        (`details.limit: trips`), or `RESOURCE_READ_ONLY` with `details.reason` ∈ `trip_past`, `proposal_outdated`
+        (`details.proposals` holds the current proposals).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED` (scopes `travel-check-sub` 60/hour, `travel-write-sub` 60/hour).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ApiError'
+              - $ref: '#/components/schemas/GatewayError'
+    TermsAcceptanceRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED` or `FORBIDDEN` (account not active).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE` after bounded retries (transaction conflict, throttle).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    LocalTime:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    Instant:
+      description: Output instant, UTC with `Z`.
+      type: string
+      format: date-time
+      pattern: 'Z$'
+    OffsetInstant:
+      description: Input instant; `Z` or a `±hh:mm` offset is required (an instant without one is refused, CL-07).
+      type: string
+      format: date-time
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}([.,]\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$'
+    RulesVersionId:
+      type: string
+      pattern: '^[0-9]{4}\.[0-9]{1,4}$'
+    RuleCode:
+      type: string
+      enum: [RULE-ID-1, RULE-RAB-1, RULE-RAB-2, RULE-RAB-3, RULE-RAB-4, RULE-RAB-5, RULE-TRV-1, RULE-TRV-2, RULE-PSP-1, RULE-ECH-1, RULE-NB-1, RULE-YNG-1]
+    CountryOrTerritory:
+      type: string
+      description: ISO 3166-1 alpha-2 code from `COUNTRY_CODES`, or `GB-NIR` (Northern Ireland).
+      pattern: '^([A-Z]{2}|GB-NIR)$'
+    ItemStatus:
+      type: string
+      enum: [pass, action_needed, fail, cannot_determine, not_required]
+    Overall:
+      type: string
+      enum: [pass, action_needed, fail, cannot_determine, not_covered]
+    ChecklistItemKind:
+      type: string
+      enum: [species, identification, rabies_entry, rabies_return, passport, echinococcus, young, count]
+    TravelCheckInput:
+      type: object
+      additionalProperties: false
+      required: [petIds, origin, destination, entryDate]
+      properties:
+        petIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id26' }
+        origin: { type: string, pattern: '^[A-Z]{2}$', description: 'Default (client) the profile home country (FR-158).' }
+        destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+        directFromOrigin: { type: boolean, default: true, description: 'Only meaningful when origin and destination are both RULE-ECH-1 territories (OQ-8).' }
+        entryDate: { $ref: '#/components/schemas/LocalDate' }
+        entryTime:
+          description: Wall clock in the destination zone. Required (400 `entry_time_required`) when RULE-ECH-1 can apply to a selected dog (CL-06).
+          oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }]
+        returnDate:
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+    TravelPlanInput:
+      allOf:
+        - $ref: '#/components/schemas/TravelCheckInput'
+        - type: object
+          required: [name]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 80 }
+    TravelCoverage:
+      type: object
+      additionalProperties: false
+      required: [status, rules, origins, destinations, echinococcusSpecies, maxAnimals, notCoveredLink]
+      properties:
+        status: { type: string, const: available }
+        rules: { $ref: '#/components/schemas/RulesSummary' }
+        origins: { type: array, items: { $ref: '#/components/schemas/CountryOrTerritory' } }
+        destinations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, zone, echinococcus, nationalNotes]
+            properties:
+              code: { $ref: '#/components/schemas/CountryOrTerritory' }
+              zone: { type: string, description: IANA zone used for the entry time }
+              echinococcus: { type: boolean, description: 'Destination in RULE-ECH-1 territories (entry time required for dogs).' }
+              nationalNotes: { type: integer, minimum: 0 }
+        echinococcusSpecies: { type: array, items: { type: string, enum: [dog, cat, ferret] } }
+        maxAnimals: { type: integer, minimum: 1 }
+        notCoveredLink: { $ref: '#/components/schemas/Link' }
+    RulesUnavailable:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: rules_unavailable }
+    Link:
+      type: object
+      additionalProperties: false
+      required: [label, url]
+      properties:
+        label: { type: string }
+        url: { type: string, format: uri }
+    RulesSummary:
+      type: object
+      additionalProperties: false
+      required: [packId, version, selection, effectiveFrom, lastVerifiedOn, stale, staleRules]
+      properties:
+        packId: { type: string }
+        version: { $ref: '#/components/schemas/RulesVersionId' }
+        selection: { type: string, enum: [effective, current_fallback] }
+        effectiveFrom: { $ref: '#/components/schemas/LocalDate' }
+        lastVerifiedOn:
+          description: Oldest effective last-verified date of the rules used (DISC-4 `{date}`); null when a rule has none.
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+        stale: { type: boolean, description: 'A rule used was last verified more than 12 months ago (FR-170).' }
+        staleRules: { type: array, items: { $ref: '#/components/schemas/RuleCode' } }
+    ItemRule:
+      type: object
+      additionalProperties: false
+      required: [code, version, lastVerifiedOn, stale, citations, links]
+      description: FR-162 legal basis, version, last-verified date and official links of the item's rule (caller's language).
+      properties:
+        code: { $ref: '#/components/schemas/RuleCode' }
+        version: { $ref: '#/components/schemas/RulesVersionId' }
+        lastVerifiedOn:
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+        stale: { type: boolean }
+        citations: { type: array, items: { type: string } }
+        links: { type: array, items: { $ref: '#/components/schemas/Link' } }
+    Deadline:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      description: '`window_start` / `window_end` carry `at` (instant); `vaccinate_by` / `passport_before` carry `date`.'
+      properties:
+        kind: { type: string, enum: [window_start, window_end, vaccinate_by, passport_before] }
+        at: { $ref: '#/components/schemas/Instant' }
+        date: { $ref: '#/components/schemas/LocalDate' }
+    ChecklistItem:
+      type: object
+      additionalProperties: false
+      required: [item, ruleCode, status, reasonKey, params, deadlines, actions]
+      properties:
+        item: { $ref: '#/components/schemas/ChecklistItemKind' }
+        ruleCode: { $ref: '#/components/schemas/RuleCode' }
+        status: { $ref: '#/components/schemas/ItemStatus' }
+        reasonKey:
+          type: string
+          pattern: '^[a-z_]{1,40}$'
+          description: 'i18n key suffix `travel:item.<item>.<reasonKey>` (e.g. `missing`, `outside_window`, `owner_administered`, `direct_movement`, `legacy_expired`, `too_many`, `too_young`, `within_wait`, `rabies_unknown`).'
+        params:
+          type: object
+          description: Values for the sentence (local dates, UTC instants, hours, counts). No pet name.
+          additionalProperties:
+            oneOf: [{ type: string, maxLength: 40 }, { type: number }, { type: boolean }]
+        deadlines: { type: array, items: { $ref: '#/components/schemas/Deadline' } }
+        actions:
+          type: array
+          items: { type: string, enum: [add_identification, add_birth_date, add_vaccination, import_passport, enter_valid_until, add_passport, record_treatment, discuss_with_vet] }
+        warning: { type: string, enum: [rabies_expires_during_stay] }
+        rule: { $ref: '#/components/schemas/ItemRule' }
+    PetResult:
+      type: object
+      additionalProperties: false
+      required: [petId, overall, items]
+      properties:
+        petId: { $ref: '#/components/schemas/Id26' }
+        overall: { $ref: '#/components/schemas/Overall' }
+        items: { type: array, items: { $ref: '#/components/schemas/ChecklistItem' } }
+        nationalNoteIds: { type: array, items: { type: string } }
+    NationalNote:
+      type: object
+      additionalProperties: false
+      required: [noteId, destination, text, legalBasis]
+      description: FR-166, shown as "information, not evaluated" (caller's language).
+      properties:
+        noteId: { type: string }
+        destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+        text: { type: string }
+        legalBasis: { type: string }
+        link: { $ref: '#/components/schemas/Link' }
+    TravelCheckResult:
+      type: object
+      additionalProperties: false
+      required: [evaluatedAt, overall, reason, entry, rules, tripItems, pets, nationalNotes, notCoveredLink]
+      properties:
+        evaluatedAt: { $ref: '#/components/schemas/Instant' }
+        overall: { $ref: '#/components/schemas/Overall' }
+        reason:
+          description: '`rules_unavailable` when nothing is published (no checklist), else null.'
+          oneOf: [{ type: string, enum: [rules_unavailable] }, { type: 'null' }]
+        entry:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [at, localDate, zone]
+              properties:
+                at: { $ref: '#/components/schemas/Instant' }
+                localDate: { $ref: '#/components/schemas/LocalDate' }
+                zone: { type: string }
+            - type: 'null'
+        rules:
+          oneOf: [{ $ref: '#/components/schemas/RulesSummary' }, { type: 'null' }]
+        tripItems: { type: array, items: { $ref: '#/components/schemas/ChecklistItem' } }
+        pets: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/PetResult' } }
+        nationalNotes: { type: array, items: { $ref: '#/components/schemas/NationalNote' } }
+        notCoveredLink:
+          description: Official EU page when `overall = not_covered` (FR-159), else null.
+          oneOf: [{ $ref: '#/components/schemas/Link' }, { type: 'null' }]
+    StoredCheckResult:
+      allOf:
+        - $ref: '#/components/schemas/TravelCheckResult'
+        - type: object
+          required: [trigger, resultHash, engineVersion]
+          properties:
+            trigger: { type: string, enum: [create, update, view, pet_change, rules_published] }
+            resultHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+            engineVersion: { type: string }
+    LatestSummary:
+      type: object
+      additionalProperties: false
+      required: [evaluatedAt, overall, rulesVersion, stale]
+      properties:
+        evaluatedAt: { $ref: '#/components/schemas/Instant' }
+        overall: { $ref: '#/components/schemas/Overall' }
+        reason:
+          oneOf: [{ type: string, enum: [rules_unavailable] }, { type: 'null' }]
+        rulesVersion:
+          oneOf: [{ $ref: '#/components/schemas/RulesVersionId' }, { type: 'null' }]
+        stale: { type: boolean }
+        petOverall:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/Overall' }
+    TravelPlanSummary:
+      type: object
+      additionalProperties: false
+      required: [tripId, name, petIds, origin, destination, entryDate, entryTime, entryZone, entryAt, returnDate, latest, version]
+      properties:
+        tripId: { $ref: '#/components/schemas/Id26' }
+        name: { type: string }
+        petIds: { type: array, items: { $ref: '#/components/schemas/Id26' } }
+        origin: { type: string }
+        destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+        directFromOrigin: { type: boolean }
+        entryDate: { $ref: '#/components/schemas/LocalDate' }
+        entryTime:
+          oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }]
+        entryZone: { type: string }
+        entryAt: { $ref: '#/components/schemas/Instant' }
+        returnDate:
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+        past: { type: boolean }
+        latest: { $ref: '#/components/schemas/LatestSummary' }
+        version: { type: integer, minimum: 1 }
+    TravelPlanList:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TravelPlanSummary' } }
+        nextCursor:
+          oneOf: [{ type: string }, { type: 'null' }]
+    ProposalId:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{16}$'
+    DeadlineProposal:
+      type: object
+      additionalProperties: false
+      required: [proposalId, kind, petId, title, dueDate, dueTime, leadDays, created]
+      properties:
+        proposalId: { $ref: '#/components/schemas/ProposalId' }
+        kind: { type: string, enum: [ech_window_opens, ech_window_closes_soon, vaccinate_by, passport_before] }
+        petId: { $ref: '#/components/schemas/Id26' }
+        title: { type: string, maxLength: 120 }
+        dueDate: { $ref: '#/components/schemas/LocalDate', description: In the owner's time zone. }
+        dueTime:
+          oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }]
+        at:
+          description: The deadline instant for window kinds (shown in the destination zone).
+          $ref: '#/components/schemas/Instant'
+        leadDays: { type: array, items: { type: integer, minimum: 0, maximum: 60 } }
+        created: { type: boolean }
+        seriesId: { $ref: '#/components/schemas/Id26' }
+    TripReminderRef:
+      type: object
+      additionalProperties: false
+      required: [seriesId, petId, kind, dueDate]
+      properties:
+        seriesId: { $ref: '#/components/schemas/Id26' }
+        petId: { $ref: '#/components/schemas/Id26' }
+        kind: { type: string, enum: [trip, trip_deadline] }
+        proposalId: { $ref: '#/components/schemas/ProposalId' }
+        dueDate: { $ref: '#/components/schemas/LocalDate' }
+        dueTime:
+          oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }]
+        state: { type: string }
+        matchesChecklist: { type: boolean }
+    TravelPlanView:
+      allOf:
+        - $ref: '#/components/schemas/TravelPlanSummary'
+        - type: object
+          required: [result, deadlineProposals, reminders, pets]
+          properties:
+            result: { $ref: '#/components/schemas/TravelCheckResult' }
+            deadlineProposals: { type: array, maxItems: 40, items: { $ref: '#/components/schemas/DeadlineProposal' } }
+            reminders:
+              type: array
+              items: { $ref: '#/components/schemas/TripReminderRef' }
+            defaultReminder:
+              description: CL-20; absent when none was created.
+              type: object
+              additionalProperties: false
+              required: [seriesId, petId, matchesEntry, deleted]
+              properties:
+                seriesId: { $ref: '#/components/schemas/Id26' }
+                petId: { $ref: '#/components/schemas/Id26' }
+                matchesEntry: { type: boolean }
+                deleted: { type: boolean }
+            pets:
+              type: array
+              description: Names and statuses of the trip's pets at view time (never stored in results).
+              items:
+                type: object
+                additionalProperties: false
+                required: [petId, name, species, status]
+                properties:
+                  petId: { $ref: '#/components/schemas/Id26' }
+                  name: { type: string }
+                  species: { type: string, enum: [dog, cat, ferret] }
+                  status: { type: string, enum: [active, archived] }
+    DashboardTrip:
+      description: Mirror of the `trips[]` items of `GET /v1/dashboard` (005 response, additive; CL-23).
+      type: object
+      additionalProperties: false
+      required: [tripId, name, destination, entryDate, entryTime, returnDate, overall, evaluatedAt, petIds, stale]
+      properties:
+        tripId: { $ref: '#/components/schemas/Id26' }
+        name: { type: string }
+        destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+        entryDate: { $ref: '#/components/schemas/LocalDate' }
+        entryTime:
+          oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }]
+        returnDate:
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+        overall: { $ref: '#/components/schemas/Overall' }
+        evaluatedAt: { $ref: '#/components/schemas/Instant' }
+        petIds: { type: array, items: { $ref: '#/components/schemas/Id26' } }
+        stale: { type: boolean }
+    CalendarTrip:
+      description: Mirror of the `trips[]` layer of `GET /v1/calendar` (004 response, additive; CL-22).
+      type: object
+      additionalProperties: false
+      required: [tripId, name, destination, entryDate, entryTime, returnDate, overall, petIds]
+      properties:
+        tripId: { $ref: '#/components/schemas/Id26' }
+        name: { type: string }
+        destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+        entryDate: { $ref: '#/components/schemas/LocalDate' }
+        entryTime:
+          oneOf: [{ $ref: '#/components/schemas/LocalTime' }, { type: 'null' }]
+        returnDate:
+          oneOf: [{ $ref: '#/components/schemas/LocalDate' }, { type: 'null' }]
+        overall: { $ref: '#/components/schemas/Overall' }
+        petIds: { type: array, items: { $ref: '#/components/schemas/Id26' } }
+    TripResultChangedParams:
+      description: '`params` of a `trip_result_changed` notification (004 `Notification`, additive type; CL-16). Codes only.'
+      type: object
+      additionalProperties: false
+      required: [tripId, destination, from, to]
+      properties:
+        tripId: { $ref: '#/components/schemas/Id26' }
+        destination: { $ref: '#/components/schemas/CountryOrTerritory' }
+        from: { $ref: '#/components/schemas/Overall' }
+        to: { $ref: '#/components/schemas/Overall' }
+        reasonItem: { $ref: '#/components/schemas/ChecklistItemKind' }
+        reasonKey: { type: string, pattern: '^[a-z_]{1,40}$' }
+    AntiparasiticTimeZone:
+      description: Additive optional field of the 005 antiparasitic create, update and view (`timeZone`, CL-07, OQ-2).
+      type: string
+      maxLength: 64
+      examples: [Europe/Dublin]
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+        - ACKNOWLEDGEMENT_REQUIRED
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        code:
+          type: string
+          description: |
+            Zod issue codes plus the 010 codes: entry_time_required, nonexistent_local_time, date_in_past,
+            out_of_range (horizon, stay length, coverage date), date_order (return before entry), invalid_zone
+            (antiparasitic `timeZone`), invalid_offset (an instant without `Z` or an offset), duplicate_id (repeated
+            pet or proposal id), no_changes, invalid_characters (name). A missing or malformed `If-Match` is
+            `required` or `invalid_format` on `header.If-Match`.
+        params:
+          type: object
+          additionalProperties: true
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              description: |
+                RESOURCE_READ_ONLY: trip_past, proposal_outdated (010). The earlier reasons stay valid on their routes.
+              enum: [trip_past, proposal_outdated]
+            limit: { type: string, enum: [trips] }
+            proposals:
+              type: array
+              items: { $ref: '#/components/schemas/DeadlineProposal' }
+            current:
+              description: Current TravelPlanView on VERSION_CONFLICT.
+              type: object
+    GatewayError:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
