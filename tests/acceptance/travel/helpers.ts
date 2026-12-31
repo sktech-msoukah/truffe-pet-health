@@ -143,7 +143,7 @@ export function offsetMinutes(ms: number, zone: string): number {
       .formatToParts(new Date(ms))
       .find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
   const m = /GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/.exec(name);
-  if (m === null || m[1] === undefined) return 0;
+  if (m?.[1] === undefined) return 0;
   return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? '0'));
 }
 
@@ -557,7 +557,7 @@ export async function localPetFacts(
               modelOverride: passport.modelOverride === 'older-unknown' ? 'older-unknown' : null,
             },
             today,
-          ).model as NonNullable<TravelPetFacts['passport']>['model'],
+          ).model,
           ...(str(passport.issueDate) === undefined ? {} : { issuedOn: str(passport.issueDate)! }),
         };
   const category = pet.frenchCategory;
