@@ -864,3 +864,78 @@ describe('parkFailedGroup (T038, 10.2 A)', () => {
     expect(entry(table, e!.SK).status).toBe('pending');
   });
 });
+
+describe('sender: 010 trip entries', () => {
+  const TRIP = 'T1RIPQ7M2C9K8T3N6V0B5X2R7W';
+  const NID = 'N1OTIFQ7M2C9K8T3N6V0B5X2R7';
+  const seedTrip = (overall = 'action_needed'): void =>
+    table.put({
+      PK: USER_PK,
+      SK: `TRIP#${TRIP}`,
+      latest: { overall },
+    });
+  const seedChange = (): string => {
+    const SK = `NE#TRIPCHG#${TRIP}#${NID}`;
+    table.put({
+      PK: USER_PK,
+      SK,
+      entityType: 'NotificationEntry',
+      kind: 'trip_change',
+      status: 'pending',
+      channels: new Set(['email']),
+      slot: SLOT,
+      sendAtUtc: '2026-11-24T08:00:00.000Z',
+      localDate: '2026-11-24',
+      localTime: '09:00',
+      computedWith: { timeZone: 'Europe/Paris', sendTime: '09:00' },
+      attempts: 0,
+      tripId: TRIP,
+      params: { destination: 'JP', from: 'pass', to: 'action_needed', reasonItem: 'rabies_entry' },
+      GSI2PK: `SLOT#${SLOT}#0`,
+      GSI2SK: `${SUB}#NE#TRIPCHG#${TRIP}#${NID}`,
+    });
+    return SK;
+  };
+
+  it('[FR-164] a trip_change entry is handled before the occurrence path: email only, SES off gives NO_SENDER', async () => {
+    seedTrip();
+    const sk = seedChange();
+    deliver.mockResolvedValue({ outcome: 'skipped', reason: 'NO_SENDER' });
+    const res = await processUserGroup(SUB, [sk], makeDeps());
+    expect(res.inapp).toBe(0);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    const sent = deliver.mock.calls[0]![0] as { label: string; content: { subject: string } };
+    expect(sent.label).toBe('trip_change');
+    expect(sent.content.subject).toContain('Japan');
+    expect(notifications(table)).toHaveLength(0);
+    expect(entry(table, sk)).toMatchObject({ outcomes: { email: 'skipped:NO_SENDER' } });
+    expect(entry(table, sk).status).not.toBe('pending');
+  });
+
+  it('[FR-164] a deleted trip gives TRIP_GONE and sends nothing', async () => {
+    const sk = seedChange();
+    await processUserGroup(SUB, [sk], makeDeps());
+    expect(deliver).not.toHaveBeenCalled();
+    expect(entry(table, sk)).toMatchObject({ outcomes: { email: 'skipped:TRIP_GONE' } });
+  });
+
+  it('[FR-172] a trip series reminder carries params.readiness from TRIP.latest.overall; a missing trip omits it', async () => {
+    seedTrip('fail');
+    const [e] = seedReminder(table, {
+      channels: ['inapp'],
+      series: { kind: 'trip', sourceTripId: TRIP },
+    });
+    await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect((notifications(table)[0]!.params as Record<string, unknown>).readiness).toBe('fail');
+  });
+
+  it('[FR-172] a trip series whose trip is gone still sends, without readiness', async () => {
+    const [e] = seedReminder(table, {
+      channels: ['inapp'],
+      series: { kind: 'trip', sourceTripId: TRIP },
+    });
+    await processUserGroup(SUB, [e!.SK], makeDeps());
+    expect(notifications(table)).toHaveLength(1);
+    expect((notifications(table)[0]!.params as Record<string, unknown>).readiness).toBeUndefined();
+  });
+});
