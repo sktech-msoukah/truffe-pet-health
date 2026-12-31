@@ -91,7 +91,7 @@ export const REEVALUATOR_MAIN_ACTIONS = [
   // The store transaction ConditionChecks PROFILE.status = active (data-model §8 invariant 4).
   'dynamodb:ConditionCheckItem',
 ] as const;
-export const REEVALUATOR_INDEXES = [MAIN_INDEX.LSI1, MAIN_INDEX.LSI2] as const;
+export const REEVALUATOR_INDEXES = [MAIN_INDEX.LSI2] as const;
 /** GSI2 (KEYS_ONLY): `TRIPMONTH#` reads of the fan-out. */
 export const REEVALUATOR_GSI2_ACTIONS = ['dynamodb:Query'] as const;
 

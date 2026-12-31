@@ -192,12 +192,13 @@ for (const mode of ['dev', 'prod'] as const) {
       expect(JSON.stringify(travelSt)).not.toContain('GSI');
     });
 
-    it('[NFR-013] trip-reevaluator main statement: exact actions, LSI1/LSI2 literal, USER#/PET# only; RULES# read-only', () => {
+    it('[NFR-013] trip-reevaluator main statement: exact actions, LSI2 literal (no LSI1: T032 F-4), USER#/PET# only; RULES# read-only', () => {
       const st = bySid(reevSt, REEVALUATOR_SIDS.main);
       expect(actionsOf(st).sort()).toEqual([...REEVALUATOR_MAIN_ACTIONS].sort());
       expect(st.Condition).toEqual(leadingCondition(REEVALUATOR_LEADING_KEYS));
       expect(resourcesOf(st).some((r) => r.includes('/index/*') || r.includes('GSI'))).toBe(false);
-      expect(resourcesOf(st)).toHaveLength(3);
+      expect(resourcesOf(st)).toHaveLength(2);
+      expect(resourcesOf(st).some((r) => r.endsWith('/index/LSI1'))).toBe(false);
       const rules = bySid(reevSt, REEVALUATOR_SIDS.rules);
       expect(actionsOf(rules).sort()).toEqual([...TRAVEL_RULES_READ_ACTIONS].sort());
       expect(rules.Condition).toEqual(leadingCondition(TRAVEL_RULES_LEADING_KEYS));

@@ -1,6 +1,6 @@
 // Trip reminders (spec 010 CL-20, CL-21, D10; data-model 010 section 2.4, AP-80, T002 F-12) [US-056] [FR-171] [FR-172]
 // [NFR-034]. Everything is a 004 series created with `createSeries` (deterministic Idempotency-Keys, so a retry or
-// "create all" never duplicates) and cancelled with the 004 `cancelSeries`. No series code lives here.
+// "create all" never duplicates) and cancelled with the 004 `cancelSeriesByKey` (petId-keyed; never the GSI1 `cancelSeries`, T032). No series code lives here.
 //   Default reminder (kind `trip`): `planDefaultReminder` (pure) gives the `defaultReminder` field to put in the trip
 //     create transaction and the `createSeries` input; `createDefaultReminder` runs it after the commit (also on a
 //     create replay, F-12). `resolveDefaultReminderUpdate` + `applyDefaultReminderChange` re-anchor on update: only an
@@ -212,7 +212,7 @@ export interface DefaultReminderChange {
   field: DefaultReminderField | undefined;
   /** False when `field` equals the stored attribute (no write needed). */
   changed: boolean;
-  /** An unchanged pending series to cancel (004 `cancelSeries`) after the commit. */
+  /** An unchanged pending series to cancel (004 `cancelSeriesByKey`) after the commit. */
   cancel?: { petId: string; seriesId: string };
   /** The series to create after the commit. */
   create?: DefaultReminderPlan;

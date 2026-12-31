@@ -362,7 +362,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - `lighthouserc.json`: add `/app/trips` and `/app/trips/new` to the default 2,500 ms matrix.
   - Guard `tests/guards/no-ses-bedrock-in-travel.test.ts`.
   - (infra/scripts/check-bundles.mjs, tests/smoke/travel.smoke.test.ts, lighthouserc.json, tests/guards/no-ses-bedrock-in-travel.test.ts) (deps: T030) → executor: cicd-github-actions-engineer · model: haiku · test: `node infra/scripts/check-bundles.mjs` after a synth, the guard test
-- [ ] T032 [NFR-013] **IAM reconciliation.**
+- [X] T032 [NFR-013] **IAM reconciliation.**
   - Compare the synthesised roles with T006.
   - Update the `iam/` JSON (CFN execution policies, boundary, operator policy) and `iam/README.md` changelog **only if needed**.
   - State whether `apply-iam.sh` must run. The orchestrator applies dev; prod is owner-run at the end of the project.
