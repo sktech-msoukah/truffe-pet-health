@@ -70,12 +70,11 @@ describe('launch alarms [NFR-029] [CD-6]', () => {
     for (const env of ['dev', 'prod'] as const) {
       const result = synth({ env, allowNoDomain: env === 'prod' });
       expect(Object.values(result.config.alarms).every((f) => f.enabled === false)).toBe(true);
-      for (const stack of result.stackList) {
-        const t = result.template(stack.stackId as StackId);
+      for (const [stackId, t] of Object.entries(result.templates) as [StackId, Template][]) {
         const launch = alarmsOf(t).filter((a) =>
           [...names].some((n) => String(a.AlarmName).endsWith(`-${n}`)),
         );
-        expect(launch, `${env} ${stack.stackId}`).toHaveLength(0);
+        expect(launch, `${env} ${stackId}`).toHaveLength(0);
         const filters = Object.values(t.findResources('AWS::Logs::MetricFilter')).filter((r) =>
           String(
             (r.Properties as Json).MetricTransformations ? JSON.stringify(r.Properties) : '',

@@ -43,6 +43,7 @@ import {
 import { Metrics } from '../constructs/metrics.ts';
 import { Reports } from '../constructs/reports.ts';
 import { PUBLIC_RULES_ROUTE_KEY, Rules } from '../constructs/rules.ts';
+import type { IQueue } from 'aws-cdk-lib/aws-sqs';
 import { Travel } from '../constructs/travel.ts';
 import { logGroupName, resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
@@ -393,6 +394,8 @@ export class ApiStack extends AppStack {
   public readonly travelFunction: AppFunction;
   /** Stream and fan-out re-evaluator of the travel plans (010, CD-1). */
   public readonly tripReevaluator: AppFunction;
+  /** Failure queue of the trip re-evaluator (011 launch alarm CD-6 d). */
+  public readonly tripFailedQueue: IQueue;
   /** Health summary PDF (011, CD-2). */
   public readonly reportsFunction: AppFunction;
   /** Operations metrics aggregator, second stream consumer (011, CD-1). */
@@ -1280,6 +1283,7 @@ export class ApiStack extends AppStack {
     const travel = new Travel(this, 'Travel', { config, routes: this.routes, mainTable });
     this.travelFunction = travel.function;
     this.tripReevaluator = travel.reevaluator;
+    this.tripFailedQueue = travel.failedQueue;
 
     // --- api-reports (011, CD-2): 1 JWT route, one function ----------------------------------------------
     const reports = new Reports(this, 'Reports', { config, routes: this.routes, mainTable });

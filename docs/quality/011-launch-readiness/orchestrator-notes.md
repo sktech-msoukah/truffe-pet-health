@@ -104,3 +104,8 @@
   - R-1 (runbook §20.4 purge-queue) is fixed.
   - L-1 is pending: remove the unused BatchGetItem from api-reports ReportsRead, after T031's infra edit.
   - Access Analyzer validation goes on the end-of-project owner list (SSO).
+- Wave 4 gate:
+  - infra passes 1252, with 10 skipped. docker-free.test.ts timed out in its beforeAll: two full bundled synths took more than 10 min on this loaded machine, and the log shows both completed their asset copies. CI re-runs it on the PR.
+  - dev and prod synth pass, and check-bundles reports 35 bundles clean.
+  - T031 is wired with 0 alarms and 0 metric filters in the committed config. The patterns now match real events: ImportFinished, AiSpendThresholdCrossed, StuckSending.
+  - L-1: BatchGetItem is removed from api-reports.

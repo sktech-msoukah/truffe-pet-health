@@ -40,17 +40,21 @@ export const LAUNCH_ALARM_RESOURCE_NAMES = {
 /** Log filter patterns and custom metrics (only created with their flag). */
 export const LAUNCH_METRICS = {
   namespacePrefix: 'truffe-pet-health',
-  aiImportStarted: {
-    name: 'AiImportStarted',
-    pattern: '{ $.message = "ImportExtractionStarted" }',
+  /** services/api/src/imports/worker/handler.ts:125 `logger.info('ImportFinished', { status, ... })`. */
+  aiImportFinished: { name: 'AiImportFinished', pattern: '{ $.message = "ImportFinished" }' },
+  /** Same line with `status` = `failed` (handler.ts:125, status from FinishSummary.outcome). */
+  aiImportFailed: {
+    name: 'AiImportFailed',
+    pattern: '{ $.message = "ImportFinished" && $.status = "failed" }',
   },
-  aiImportFailed: { name: 'AiImportFailed', pattern: '{ $.message = "ImportExtractionFailed" }' },
+  /** services/api/src/imports/ai/spend.ts:146 `logger.warn('AiSpendThresholdCrossed', { threshold: 80 | 100 })`. */
   aiSpendPercent: {
-    name: 'AiSpendPercentOfCap',
-    pattern: '{ $.message = "AiSpendCapPercent" }',
-    value: '$.percent',
+    name: 'AiSpendThresholdReached',
+    pattern: '{ $.message = "AiSpendThresholdCrossed" }',
+    value: '$.threshold',
   },
-  doseChainStuck: { name: 'DoseChainStuck', pattern: '{ $.message = "DoseChainStuck" }' },
+  /** services/api/src/notifications/sender.ts:1279 `logger.error('StuckSending', ...)` (notification-sweep). */
+  doseChainStuck: { name: 'DoseChainStuck', pattern: '{ $.message = "StuckSending" }' },
 } as const;
 
 /** Thresholds and periods (plan CD-6). */
@@ -138,12 +142,12 @@ export class LaunchAlarms extends Construct {
     if (flags.aiFailureRate.enabled) {
       const logGroup = need(props.importWorkerLogGroup, 'aiFailureRate', 'importWorkerLogGroup');
       const period = LAUNCH_ALARM_SETTINGS.aiFailurePeriod;
-      const started = filter('AiImportStartedFilter', logGroup, LAUNCH_METRICS.aiImportStarted);
+      const started = filter('AiImportFinishedFilter', logGroup, LAUNCH_METRICS.aiImportFinished);
       const failed = filter('AiImportFailedFilter', logGroup, LAUNCH_METRICS.aiImportFailed);
       make(
         'AiFailureRate',
         LAUNCH_ALARM_RESOURCE_NAMES.aiFailureRate,
-        'AI import failure rate above 10 % over 1 hour (CD-6 a).',
+        'AI import failure rate (ImportFinished failed / finished) above 10 % over 1 hour (CD-6 a).',
         {
           metric: new MathExpression({
             expression: 'IF(started > 0, 100 * failed / started, 0)',

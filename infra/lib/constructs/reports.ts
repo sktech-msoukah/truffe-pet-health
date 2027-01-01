@@ -41,11 +41,7 @@ export const REPORTS_LIBRARY_DATA = [
   { from: 'node_modules/pdfkit/js/standard-fonts', to: 'standard-fonts' },
 ] as const;
 
-export const REPORTS_READ_ACTIONS = [
-  'dynamodb:GetItem',
-  'dynamodb:BatchGetItem',
-  'dynamodb:Query',
-] as const;
+export const REPORTS_READ_ACTIONS = ['dynamodb:GetItem', 'dynamodb:Query'] as const;
 export const REPORTS_READ_LEADING_KEYS = ['USER#*', 'PET#*'] as const;
 /** LSI2: `REC#<category>` of a pet partition. LSI1: `CONTACT#` of a user partition. No GSI (F-1). */
 export const REPORTS_INDEXES = [MAIN_INDEX.LSI1, MAIN_INDEX.LSI2] as const;

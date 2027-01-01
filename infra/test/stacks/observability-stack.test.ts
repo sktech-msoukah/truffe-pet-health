@@ -132,6 +132,26 @@ function suite(env: Env, template: Template, hasEmail: boolean): void {
     expect(JSON.stringify(props.AlarmActions)).toContain('AlarmTopic');
   });
 
+  it('[NFR-029] [FR-206] 011 launch alarms: committed flags are all false, so 0 launch alarms and 0 metric filters', () => {
+    const names = Object.values(template.findResources('AWS::CloudWatch::Alarm')).map(
+      (r) => (r.Properties as { AlarmName?: string }).AlarmName,
+    );
+    for (const n of [
+      'ai-import-failure-rate',
+      'ai-spend-80-percent',
+      'ses-bounce-rate',
+      'ses-complaint-rate',
+      'trip-reevaluator-failures',
+      'doc-processor-throttles',
+      'dose-chain-stuck',
+      'rules-staleness-job-failed',
+      'metrics-aggregator-errors',
+      'metrics-aggregator-iterator-age',
+    ])
+      expect(names).not.toContain(`${prefix}-${n}`);
+    template.resourceCountIs('AWS::Logs::MetricFilter', 0);
+  });
+
   it('[NFR-029] CD-2 A: notification-sweep alarm Errors Sum >= 1 over 3 x 5 min, missing data breaching, alarm topic; no SES reputation alarm (CD-3)', () => {
     const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm')).filter(
       (r) => (r.Properties as { AlarmName?: string }).AlarmName === `${prefix}-notification-sweep`,
