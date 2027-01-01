@@ -19,6 +19,8 @@ Lessons baked into the tasks: `npm run format:check` in every wave gate; full Pl
 
 ## Cost decisions (owner)
 
+
+**Owner decisions (2027-01-01):** CD-1 metrics consumer **ON**; CD-2 PDF Lambda **ON**; CD-3 Bedrock benchmark **approved, Nova Lite only, capped at USD 0.50** (one run, the orchestrator opens and closes the window); CD-4 dev restore drill, CD-5 bounded dev load test and CD-8 end-of-project dev regression run **approved** (once each); CD-6 prod alarms and CD-7 domain + SES **decided at the end of the project** (built switched off, owner list); CD-9 and CD-10 stay OFF.
 All prices are eu-west-1 list prices without free tier (to verify). "One-off" items run once (NFR-007 drill: again every 6 months).
 
 | ID | Decision | Dev (USD) | Prod (USD) | Recommended default | Task that spends |
