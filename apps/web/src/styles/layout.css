@@ -314,3 +314,8 @@ button.shell-nav__link {
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
 }
+
+/* Reserves the height of a route while its catalogue loads (no layout shift). */
+.shell-loading--route {
+  min-height: 60vh;
+}

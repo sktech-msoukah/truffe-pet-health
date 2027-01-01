@@ -8,6 +8,8 @@ import type { AdminCapabilities } from './AdminGuard.tsx';
 export const canManageUsers = (roles: readonly StaffRole[]): boolean =>
   roles.includes('support') || roles.includes('admin');
 export const canReadAudit = (roles: readonly StaffRole[]): boolean => roles.includes('admin');
+export const canReadMetrics = (roles: readonly StaffRole[]): boolean =>
+  roles.includes('support') || roles.includes('rules-editor') || roles.includes('admin');
 export const canEditRules = (roles: readonly StaffRole[]): boolean =>
   roles.includes('rules-editor');
 
@@ -58,6 +60,13 @@ export function AdminLayout({
             <li>
               <NavLink to="/admin/feedback" className="shell-nav__link">
                 {t('nav.feedback')}
+              </NavLink>
+            </li>
+          ) : null}
+          {canReadMetrics(roles) ? (
+            <li>
+              <NavLink to="/admin/metrics" className="shell-nav__link">
+                {t('nav.metrics')}
               </NavLink>
             </li>
           ) : null}

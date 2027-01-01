@@ -6,7 +6,7 @@ import {
   formatNumber,
   formatTime,
   type DateInput,
-} from '@truffe-pet-health/shared/i18n';
+} from '@truffe-pet-health/shared/i18n/format';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '../api/queries.ts';

@@ -1,0 +1,46 @@
+/* Back office metrics page [US-070] [FR-206] [NFR-022]: classes only. No interactive cell; the picker is a 44 px target. */
+.admin-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.admin-metrics__header {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.admin-metrics__notes {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.admin-metrics__section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.admin-metrics__num {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-metrics__muted {
+  color: var(--color-text-muted);
+}
+
+.admin-metrics__note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+@media (min-width: 40rem) {
+  .admin-metrics .ui-table td,
+  .admin-metrics .ui-table th[scope='col']:not(:first-child) {
+    text-align: end;
+  }
+}

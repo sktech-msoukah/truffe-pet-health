@@ -2,7 +2,12 @@
 // Rendered before i18next is initialised, so it reads the shared catalogues directly.
 // Its language follows the same FR-033 rule as the app (stored `truffe.lang` choice →
 // browser languages → `fr`), through `detectLanguage()`, which never initialises i18next.
-import { webResources as resources, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import enCommon from '@truffe-pet-health/shared/i18n/en/common.json';
+import frCommon from '@truffe-pet-health/shared/i18n/fr/common.json';
+import { type SupportedLang } from '@truffe-pet-health/shared/i18n/langs';
+
+// Only `common` (already in the entry chunk): the whole catalogue is not loaded before the config is valid.
+const resources = { fr: { common: frCommon }, en: { common: enCommon } } as const;
 import { type ReactElement, useEffect, useRef } from 'react';
 import { detectLanguage, type DetectionEnv } from '../i18n/index.ts';
 

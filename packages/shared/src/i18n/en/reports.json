@@ -1,4 +1,5 @@
 {
+  "entry": "Health summary (PDF)",
   "form": {
     "title": "Health summary",
     "intro": "Create a PDF document from the confirmed data of {petName}.",
@@ -27,7 +28,13 @@
     "ownerPhoneRequired": "Enter your phone number.",
     "submit": "Generate the PDF",
     "generating": "Generating…",
-    "offline": "You are offline. Reconnect to generate the document."
+    "offline": "You are offline. Reconnect to generate the document.",
+    "selectAll": "Select all",
+    "clearAll": "Clear all",
+    "languageHint": "Independent of the app language.",
+    "errorSummary": "Check the form",
+    "loading": "Loading the pet…",
+    "loadError": "The pet could not be loaded. Try again."
   },
   "sections": {
     "identification": "Identification and passport",
@@ -41,6 +48,7 @@
   "result": {
     "title": "Your summary is ready",
     "ready": "The document {fileName} is ready.",
+    "size": "Size: {size} KB",
     "download": "Download",
     "share": "Share",
     "sharing": "Sharing…",
@@ -53,7 +61,9 @@
     "unavailable": "The service is temporarily unavailable. Try again in a moment.",
     "notFound": "This pet cannot be found.",
     "failed": "The document could not be generated. Try again.",
-    "shareFailed": "Sharing did not complete. You can download the document."
+    "shareFailed": "Sharing did not complete. You can download the document.",
+    "retry": "Try again",
+    "backToList": "Back to my pets"
   },
   "pdf": {
     "title": "Health summary: {petName}",

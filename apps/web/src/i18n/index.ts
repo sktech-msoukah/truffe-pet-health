@@ -14,19 +14,21 @@
  */
 import {
   DEFAULT_LANG,
-  DEFAULT_NAMESPACE,
   LANG_STORAGE_KEY,
-  WEB_NAMESPACES,
   NON_SUPPORTED_BROWSER_LANG,
   SUPPORTED_LANGS,
   isSupportedLang,
   matchSupportedLang,
   resolveVisitorLang,
-  webResources,
-  type NamespaceMessages,
   type SupportedLang,
-} from '@truffe-pet-health/shared/i18n';
-import i18next, { type i18n as I18n } from 'i18next';
+} from '@truffe-pet-health/shared/i18n/langs';
+import type { NamespaceMessages } from '@truffe-pet-health/shared/i18n';
+import i18next, {
+  type BackendModule,
+  type i18n as I18n,
+  type Resource,
+  type ResourceLanguage,
+} from 'i18next';
 import ICU from 'i18next-icu';
 import { initReactI18next } from 'react-i18next';
 // Type-only: the 010 lazy namespaces (loaded by travel/i18n.ts, never in the entry chunk).
@@ -42,6 +44,9 @@ declare module 'i18next' {
     };
   }
 }
+
+/** Default namespace of the shell (type-checked against the shared catalogue shape). */
+const DEFAULT_NAMESPACE = 'common' satisfies keyof NamespaceMessages;
 
 /** Language used when the browser exposes languages, none of them supported (FR-033). */
 export const NON_FRENCH_BROWSER_LANG: SupportedLang = NON_SUPPORTED_BROWSER_LANG;
@@ -109,21 +114,120 @@ export function applyDocumentLang(
   if (doc) doc.documentElement.lang = lang;
 }
 
+/**
+ * Shell namespaces shipped in the entry chunk (T021, CL-24, D10): the layout, footer, nav,
+ * gates, PWA banners and the feedback entry. Every other namespace is loaded on demand.
+ */
+export const EAGER_NAMESPACES = [
+  'common',
+  'errors',
+  'pwa',
+  'legal',
+  'feedback',
+  'reference',
+] as const;
+
+// Two globs so the eager catalogues are not duplicated in the lazy chunks. The JSON files
+// live in packages/shared (the same relative path as travel/i18n.ts); `import type` of the
+// JSON elsewhere keeps the typing central.
+const EAGER_FILES = import.meta.glob<{ default: ResourceLanguage }>(
+  '../../../../packages/shared/src/i18n/{fr,en}/{common,errors,pwa,legal,feedback,reference}.json',
+  { eager: true },
+);
+const LAZY_FILES = import.meta.glob<{ default: ResourceLanguage }>([
+  '../../../../packages/shared/src/i18n/{fr,en}/*.json',
+  '!../../../../packages/shared/src/i18n/*/{common,errors,pwa,legal,feedback,reference,email,rules-travel,travel}.json',
+]);
+
+const filePath = (lng: string, ns: string): string =>
+  `../../../../packages/shared/src/i18n/${lng}/${ns}.json`;
+
+function eagerResources(): Resource {
+  const out: Resource = {};
+  for (const lng of SUPPORTED_LANGS) {
+    const bundle: ResourceLanguage = {};
+    out[lng] = bundle;
+    for (const ns of EAGER_NAMESPACES) {
+      const mod = EAGER_FILES[filePath(lng, ns)];
+      if (mod) bundle[ns] = mod.default;
+    }
+  }
+  return out;
+}
+
+/** Every web catalogue of one language (tests and non-lazy mode): nothing in the entry chunk. */
+async function allResources(): Promise<Resource> {
+  const out: Resource = {};
+  for (const lng of SUPPORTED_LANGS) {
+    const bundle: ResourceLanguage = { ...eagerResources()[lng] };
+    out[lng] = bundle;
+    await Promise.all(
+      Object.keys(LAZY_FILES)
+        .filter((path) => path.includes(`/${lng}/`))
+        .map(async (path) => {
+          const ns = /\/([^/]+)\.json$/.exec(path)?.[1];
+          const load = LAZY_FILES[path];
+          if (ns && load) bundle[ns] = (await load()).default;
+        }),
+    );
+  }
+  return out;
+}
+
+/** i18next backend: one dynamic import (own chunk) per namespace and language. */
+const routeBackend: BackendModule = {
+  type: 'backend',
+  init() {
+    // No options: the catalogues are bundled, not fetched.
+  },
+  read(lng, ns, callback) {
+    const load = LAZY_FILES[filePath(lng, ns)];
+    if (!load) {
+      callback(new Error(`No catalogue for ${lng}/${ns}`), null);
+      return;
+    }
+    load().then(
+      (mod) => {
+        callback(null, mod.default);
+      },
+      (error: unknown) => {
+        callback(error instanceof Error ? error : new Error(String(error)), null);
+      },
+    );
+  },
+};
+
+export interface CreateI18nOptions {
+  /**
+   * Production mode: only the shell namespaces are bundled, the others load on first use
+   * (a component using `useTranslation('rules')` suspends until its chunk is there). Tests
+   * keep the default (all catalogues, no suspense).
+   */
+  lazy?: boolean;
+}
+
 /** Creates and initialises an i18next instance bound to react-i18next. */
-export async function createI18n(lng: SupportedLang): Promise<I18n> {
+export async function createI18n(
+  lng: SupportedLang,
+  options: CreateI18nOptions = {},
+): Promise<I18n> {
+  const lazy = options.lazy === true;
+  const bundled = lazy ? eagerResources() : await allResources();
   const instance = i18next.createInstance();
   instance.use(new ICU()).use(initReactI18next);
+  if (lazy) instance.use(routeBackend);
   await instance.init({
     lng,
-    resources: webResources,
+    resources: bundled,
+    ...(lazy ? { partialBundledLanguages: true } : {}),
     supportedLngs: SUPPORTED_LANGS,
     fallbackLng: DEFAULT_LANG,
-    ns: WEB_NAMESPACES,
+    ns: lazy ? [...EAGER_NAMESPACES] : Object.keys(bundled.fr ?? {}),
     defaultNS: DEFAULT_NAMESPACE,
     // React escapes output; i18next-icu does not apply escapeValue anyway.
     interpolation: { escapeValue: false },
     returnNull: false,
-    react: { useSuspense: false },
+    react: { useSuspense: lazy },
   });
   instance.on('languageChanged', (next) => {
     applyDocumentLang(next);
@@ -138,6 +242,8 @@ export interface InitI18nOptions {
   lng?: SupportedLang;
   /** Detection inputs (tests); defaults to the real browser environment. */
   env?: DetectionEnv;
+  /** Per-route namespace loading (production, see `createI18n`). */
+  lazy?: boolean;
 }
 
 /**
@@ -146,7 +252,7 @@ export interface InitI18nOptions {
  */
 export async function initI18n(options: InitI18nOptions = {}): Promise<I18n> {
   const lng = options.lng ?? detectLanguage(options.env);
-  appInstance = await createI18n(lng);
+  appInstance = await createI18n(lng, options.lazy ? { lazy: true } : {});
   applyDocumentLang(lng);
   return appInstance;
 }

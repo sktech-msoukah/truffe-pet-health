@@ -11,5 +11,5 @@ if (!container) {
 }
 
 void bootstrap(container, {
-  init: [async () => void (await initI18n())],
+  init: [async () => void (await initI18n({ lazy: true }))],
 });

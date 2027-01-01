@@ -12,9 +12,10 @@ import { DEFAULT_NOTIFY_PREFERENCES } from '@truffe-pet-health/shared/api/accoun
 import {
   DEFAULT_LANG,
   isSupportedLang,
-  resources,
   type SupportedLang,
-} from '@truffe-pet-health/shared/i18n';
+} from '@truffe-pet-health/shared/i18n/langs';
+import enImports from '@truffe-pet-health/shared/i18n/en/imports.json';
+import frImports from '@truffe-pet-health/shared/i18n/fr/imports.json';
 import type { ReminderProposalView } from '@truffe-pet-health/shared/api/imports';
 import { parseInterval, type ParsedInterval } from '@truffe-pet-health/shared/imports/interval';
 import {
@@ -44,6 +45,12 @@ import {
   queryProposals,
   queryReminderProposals,
 } from './repository.ts';
+
+// Only the `imports` namespace is bundled (CL-25), not the whole i18n index.
+const resources: Readonly<Record<SupportedLang, { imports: typeof frImports }>> = {
+  fr: { imports: frImports },
+  en: { imports: enImports },
+};
 
 /** Default leads of a rabies booster (FR-156). */
 export const RABIES_BOOSTER_LEADS: readonly number[] = [60, 30, 7];

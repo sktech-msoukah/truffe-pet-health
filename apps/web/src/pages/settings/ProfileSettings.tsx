@@ -2,7 +2,7 @@
 // home country. Saved with `If-Match`; offline-safe; the display name preview is user text.
 import { COUNTRY_CODES } from '@truffe-pet-health/shared/reference/countries';
 import { PreferencesUpdateSchema, type Preferences } from '@truffe-pet-health/shared/api/account';
-import { SUPPORTED_LANGS } from '@truffe-pet-health/shared/i18n';
+import { SUPPORTED_LANGS } from '@truffe-pet-health/shared/i18n/langs';
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '../../api/account.ts';

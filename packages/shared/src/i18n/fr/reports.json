@@ -1,4 +1,5 @@
 {
+  "entry": "Résumé de santé (PDF)",
   "form": {
     "title": "Résumé de santé",
     "intro": "Créez un document PDF à partir des données confirmées de {petName}.",
@@ -27,7 +28,13 @@
     "ownerPhoneRequired": "Saisissez votre numéro de téléphone.",
     "submit": "Générer le PDF",
     "generating": "Génération en cours…",
-    "offline": "Vous êtes hors ligne. Reconnectez-vous pour générer le document."
+    "offline": "Vous êtes hors ligne. Reconnectez-vous pour générer le document.",
+    "selectAll": "Tout sélectionner",
+    "clearAll": "Tout désélectionner",
+    "languageHint": "Indépendante de la langue de l’application.",
+    "errorSummary": "Vérifiez le formulaire",
+    "loading": "Chargement de l’animal…",
+    "loadError": "L’animal n’a pas pu être chargé. Réessayez."
   },
   "sections": {
     "identification": "Identification et passeport",
@@ -41,6 +48,7 @@
   "result": {
     "title": "Votre résumé est prêt",
     "ready": "Le document {fileName} est prêt.",
+    "size": "Taille : {size} Ko",
     "download": "Télécharger",
     "share": "Partager",
     "sharing": "Partage en cours…",
@@ -53,7 +61,9 @@
     "unavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
     "notFound": "Cet animal est introuvable.",
     "failed": "Le document n’a pas pu être généré. Réessayez.",
-    "shareFailed": "Le partage n’a pas abouti. Vous pouvez télécharger le document."
+    "shareFailed": "Le partage n’a pas abouti. Vous pouvez télécharger le document.",
+    "retry": "Réessayer",
+    "backToList": "Retour à mes animaux"
   },
   "pdf": {
     "title": "Résumé de santé : {petName}",

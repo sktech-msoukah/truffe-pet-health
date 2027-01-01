@@ -10,7 +10,7 @@ import {
 } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { ConflictError, ServiceUnavailableError } from '../platform/errors.ts';
-import { TITLED_ATTRIBUTES, recordTitleText } from '../records/view.ts';
+import { TITLED_ATTRIBUTES, recordTitleText } from '../records/title-text.ts';
 import { readRecordOwnerContext } from '../records/repository.ts';
 import { documentsNow } from './clock.ts';
 import { documentListItem } from './list.ts';

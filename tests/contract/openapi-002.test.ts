@@ -290,9 +290,10 @@ describe('openapi 002 routes vs routers and API stack [NFR-032] [NFR-010] [FR-19
     .sort();
   const routerKeys = (rs: readonly { method: string; path: string }[]): string[] =>
     rs.map((r) => `${r.method} ${r.path}`);
-  // The two AI configuration routes of 008 live in the `api-admin` router; they are checked by openapi-008.test.ts.
+  // The two AI configuration routes of 008 and GET /v1/admin/metrics of 011 live in the `api-admin` router; they are
+  // checked by openapi-008.test.ts and by the 011 contract.
   const without008 = (keys: string[]): string[] =>
-    keys.filter((k) => !k.endsWith(' /v1/admin/ai-config'));
+    keys.filter((k) => !k.endsWith(' /v1/admin/ai-config') && !k.endsWith(' /v1/admin/metrics'));
   const stackKeys = (rs: readonly { method: unknown; path: string }[]): string[] =>
     rs.map((r) => `${String(r.method)} ${r.path}`);
   const operation = (key: string): Json => {

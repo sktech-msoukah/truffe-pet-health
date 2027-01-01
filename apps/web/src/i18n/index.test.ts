@@ -134,3 +134,21 @@ describe('i18n runtime', () => {
     );
   });
 });
+
+describe('per-route namespace loading [NFR-002] [NFR-023] (T021, CL-24)', () => {
+  it('[NFR-002] lazy mode bundles only the shell namespaces and loads the others on demand', async () => {
+    const { createI18n, EAGER_NAMESPACES } = await import('./index.ts');
+    const instance = await createI18n('fr', { lazy: true });
+    for (const ns of EAGER_NAMESPACES) expect(instance.hasResourceBundle('fr', ns)).toBe(true);
+    expect(instance.hasResourceBundle('fr', 'rules')).toBe(false);
+    await instance.loadNamespaces('rules');
+    expect(instance.hasResourceBundle('fr', 'rules')).toBe(true);
+    expect(instance.t('rules:public.title')).toBe('Règles et sources');
+  });
+
+  it('[NFR-023] the footer link label lives in the shell namespace in both languages', async () => {
+    const { createI18n } = await import('./index.ts');
+    const en = await createI18n('en', { lazy: true });
+    expect(en.t('common:nav.rules')).toBe('Rules and sources');
+  });
+});

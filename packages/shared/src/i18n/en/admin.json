@@ -256,7 +256,8 @@
       "loading": "Loading the metrics…",
       "error": "The metrics could not be loaded. Try again.",
       "retry": "Try again",
-      "empty": "No data for this month."
+      "empty": "No data for this month.",
+      "loaded": "Metrics for {month} loaded"
     },
     "status": {
       "met": "Met",
@@ -349,6 +350,12 @@
     "g7": {
       "unconfirmed": "Records without confirmation: {count, number}",
       "generated": "Generated dosage or diagnosis texts: 0 (the system generates no free text)"
+    },
+    "change": {
+      "up": "up",
+      "down": "down",
+      "same": "no change",
+      "none": "not applicable"
     }
   }
 }

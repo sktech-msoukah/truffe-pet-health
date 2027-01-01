@@ -31,6 +31,8 @@
     "./events/*": "./src/events/*.ts",
     "./metrics/*": "./src/metrics/*.ts",
     "./i18n": "./src/i18n/index.ts",
+    "./i18n/langs": "./src/i18n/langs.ts",
+    "./i18n/format": "./src/i18n/format.ts",
     "./i18n/*.json": "./src/i18n/*.json",
     "./package.json": "./package.json"
   },

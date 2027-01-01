@@ -4,6 +4,7 @@
 import {
   useEffect,
   useId,
+  Suspense,
   useRef,
   useState,
   type MouseEvent,
@@ -57,8 +58,17 @@ export function Layout({
 
   useEffect(() => {
     // Title keys may carry a namespace prefix (`auth:signIn.title`), outside the typed default namespace.
-    document.title = t('app.documentTitle', { page: (t as (key: string) => string)(titleKey) });
-  }, [t, titleKey, i18n.language]);
+    // The page name may live in a namespace that loads per route (T021): wait for it.
+    const colon = titleKey.indexOf(':');
+    let cancelled = false;
+    void i18n.loadNamespaces(colon > 0 ? titleKey.slice(0, colon) : 'common').then(() => {
+      if (cancelled) return;
+      document.title = t('app.documentTitle', { page: (t as (key: string) => string)(titleKey) });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [t, i18n, titleKey, i18n.language]);
 
   useEffect(() => {
     // Only after a navigation, not on the first load.
@@ -145,10 +155,22 @@ export function Layout({
         </div>
       </header>
       <main id={MAIN_ID} ref={mainRef} tabIndex={-1} className="shell-main">
-        <Outlet />
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
       </main>
       <Footer {...(feedback ? { feedback } : {})} />
     </div>
+  );
+}
+
+/** Suspense fallback of a route whose catalogue or code is loading: reserves the height (no CLS). */
+function RouteFallback(): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <p role="status" className="shell-loading shell-loading--route">
+      {t('status.loading')}
+    </p>
   );
 }
 

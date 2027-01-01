@@ -256,7 +256,8 @@
       "loading": "Chargement des indicateurs…",
       "error": "Les indicateurs n’ont pas pu être chargés. Réessayez.",
       "retry": "Réessayer",
-      "empty": "Aucune donnée pour ce mois."
+      "empty": "Aucune donnée pour ce mois.",
+      "loaded": "Indicateurs de {month} chargés"
     },
     "status": {
       "met": "Atteint",
@@ -349,6 +350,12 @@
     "g7": {
       "unconfirmed": "Enregistrements sans confirmation : {count, number}",
       "generated": "Textes de dosage ou de diagnostic générés : 0 (le système ne génère aucun texte libre)"
+    },
+    "change": {
+      "up": "en hausse",
+      "down": "en baisse",
+      "same": "inchangé",
+      "none": "sans objet"
     }
   }
 }

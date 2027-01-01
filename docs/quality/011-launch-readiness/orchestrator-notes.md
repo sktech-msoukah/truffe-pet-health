@@ -72,3 +72,16 @@
   - Marker `reports.routes-registered`, to be added to check-bundles by T030.
   - platform/http.ts now keeps `application/pdf` for a 200 base64 body; check this in review.
   - After T030, run the handler test against the bundled asset once.
+- T031 launch-alarms construct:
+  - Written, with 10 alarms, but not yet instantiated in any stack. Wiring follows after T030, and the committed-config test is rerun after T030.
+  - The `LAUNCH_METRICS` log filter patterns are guesses; check them against the real log event names in review, before the owner flips a flag.
+- T021 web performance (partial):
+  - Namespaces are now loaded lazily, and the entry chunk went from 898 KB to 695 KB.
+  - The 450 KB target is NOT met; the rest is code (zod, Amplify, router, eager pages) and needs a follow-up split.
+  - `/rules` LCP and `/app` TBT are measured by T022 (lhci).
+  - Shell namespaces must be listed in `EAGER_NAMESPACES`.
+  - A full Playwright run is required, because every route's i18n loading changed.
+- T023 bundles:
+  - Every API bundle is now ≤ 1 MB except `api-imports` (1.24 MB) and `account` (1.21 MB).
+  - Orchestrator decision: documented exceptions in CL-25 (1.3 MB and 1.25 MB) for the MVP; lazy loading or `zod/mini` is a v1.1 follow-up. doc-processor (2.8 MB, native libheif) stays outside the API budget.
+  - T030/T024 make `check-bundles.mjs` enforce these budgets.

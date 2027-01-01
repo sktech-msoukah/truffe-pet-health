@@ -1,7 +1,7 @@
 // Public auth routes (001) [US-001] [US-002] [FR-001] [FR-002] [FR-003] [FR-004] [FR-006].
 // Mirrors components.schemas of specs/001-identity-access-i18n-pwa/contracts/openapi.yaml.
 import { z } from 'zod';
-import { SUPPORTED_LANGS } from '../i18n/index.ts';
+import { SUPPORTED_LANGS } from '../i18n/langs.ts';
 
 /** Issue message used when a password breaks the FR-002 rule (CL-05). */
 export const PASSWORD_RULE_ISSUE = 'password_rule';

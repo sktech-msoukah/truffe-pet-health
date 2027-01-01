@@ -101,6 +101,8 @@ export interface ApiRequestOptions<T> {
   signal?: AbortSignal;
   /** Extra request headers (for example `if-match`). */
   headers?: Record<string, string>;
+  /** Success body is binary (011 summary PDF): resolves a `Blob`, no schema. */
+  blob?: boolean;
 }
 
 function newCorrelationId(): string {
@@ -209,6 +211,7 @@ export async function apiRequest<T = unknown>(
     throw error;
   }
   if (response.status === 204) return undefined as T;
+  if (options.blob === true) return (await response.blob()) as T;
   const json: unknown = await response.json();
   return options.schema ? options.schema.parse(json) : (json as T);
 }

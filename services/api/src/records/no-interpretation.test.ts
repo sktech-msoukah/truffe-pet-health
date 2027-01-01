@@ -19,7 +19,12 @@ const sources = readdirSync(dir)
   }));
 
 /** Modules that may name the condition fields. */
-const CONDITION_READERS = new Set(['conditions.ts', 'view.ts', 'health-status.ts']);
+const CONDITION_READERS = new Set([
+  'conditions.ts',
+  'view.ts',
+  'title-text.ts',
+  'health-status.ts',
+]);
 /** Modules that may import `conditions.ts` (dispatch by category, and the health status list). */
 const CONDITION_IMPORTERS = new Set(['create.ts', 'update.ts', 'health-status.ts']);
 const CONDITION_FIELDS =
