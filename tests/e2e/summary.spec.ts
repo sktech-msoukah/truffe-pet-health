@@ -304,6 +304,7 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
     test(`keyboard only: tab to Generate, press Enter, reach Download`, async ({
       page,
       backend,
+      browserName,
     }) => {
       const { url } = await setup(page, backend, lang);
       await page.goto(url);
@@ -315,8 +316,32 @@ for (const lang of ['en', 'fr'] as const satisfies readonly Lang[]) {
       await expect(submit).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(page.getByRole('heading', { level: 2, name: s('result.title') })).toBeFocused();
-      await page.keyboard.press('Tab');
-      await expect(page.getByRole('link', { name: s('result.download') })).toBeFocused();
+      const download = page.getByRole('link', { name: s('result.download') });
+      if (browserName !== 'webkit') {
+        await page.keyboard.press('Tab');
+        await expect(download).toBeFocused();
+        return;
+      }
+      // WebKit (Safari) leaves links out of the Tab order unless a system option is set, and Playwright cannot
+      // toggle it (same as shell.a11y.spec.ts). Check instead that Download is the next tab stop in DOM order
+      // after the focused heading, that it takes focus, and that Enter activates it.
+      const nextStop = await page.evaluate(() => {
+        const sel =
+          'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]';
+        const all = Array.from(document.querySelectorAll<HTMLElement>(sel)).filter(
+          (el) => el.tabIndex >= 0 && el.getClientRects().length > 0,
+        );
+        const from = document.activeElement;
+        const next = all.find(
+          (el) => from && from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        return next?.textContent?.trim() ?? null;
+      });
+      expect(nextStop).toBe(s('result.download'));
+      await download.focus();
+      await expect(download).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(s('result.downloaded'))).toBeVisible();
     });
   });
 }
