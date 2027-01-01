@@ -121,7 +121,7 @@ async function renderPdf(spec: DocSpec, path: string, seed: number, font?: strin
       doc.fillColor('#1c2a6b').font(font !== undefined ? 'Hand' : 'Times-Italic');
       let x = 26;
       for (const ch of Array.from(r.value)) {
-        const j = jitterFor(ch, rnd)[0] as Jitter;
+        const j = jitterFor(ch, rnd)[0]!;
         doc.fontSize(j.size);
         doc.save();
         doc.rotate(j.rot, { origin: [x, y + 8] });

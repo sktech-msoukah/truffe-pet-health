@@ -280,7 +280,7 @@ export function buildSpecs(seed = 11): DocSpec[] {
   for (const [language, count] of LANGUAGE_PLAN) {
     const w = WORDS[language];
     for (let n = 0; n < count; n += 1, index += 1) {
-      const layout = LAYOUTS[index % LAYOUTS.length] as Layout;
+      const layout = LAYOUTS[index % LAYOUTS.length]!;
       const hand = index % 3 === 1 || (layout === 'prescription' && index % 2 === 0);
       const stamp = index % 3 === 2 || index % 5 === 0;
       const withOwner = layout === 'prescription' || index % 2 === 0;
@@ -307,9 +307,8 @@ export function buildSpecs(seed = 11): DocSpec[] {
       const product = pick(PRODUCTS);
       const batch = `DEMO-${String.fromCharCode(65 + Math.floor(rnd() * 26))}${String.fromCharCode(65 + Math.floor(rnd() * 26))}-${String(Math.floor(rnd() * 9000) + 1000)}`;
       const vet = pick(VET_NAMES);
-      const clinic = CLINICS[
-        language === 'fr' ? 0 : ['de', 'it', 'es', 'nl'].indexOf(language) + 1
-      ] as string;
+      const clinic =
+        CLINICS[language === 'fr' ? 0 : ['de', 'it', 'es', 'nl'].indexOf(language) + 1]!;
 
       const owner = pick(OWNER_NAMES);
       const address = `${String(1 + Math.floor(rnd() * 98))} ${pick(STREETS)}`;

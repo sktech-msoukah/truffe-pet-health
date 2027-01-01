@@ -20,7 +20,7 @@ describe('[NFR-026] synthetic benchmark set generator', () => {
     const c = coverageOf(specs);
     expect(c.documents).toBeGreaterThanOrEqual(GATES.minDocuments);
     expect(Object.keys(c.byLanguage).length).toBeGreaterThanOrEqual(GATES.minLanguages);
-    expect(c.byLanguage['fr']).toBeGreaterThan(0);
+    expect(c.byLanguage.fr).toBeGreaterThan(0);
     for (const tag of [
       'passport_legacy',
       'passport_2',
@@ -38,7 +38,7 @@ describe('[NFR-026] synthetic benchmark set generator', () => {
     for (const s of specs) {
       for (const r of s.records)
         if (r.recordType === 'identification')
-          expect(r.fields['identificationNumber']).toMatch(/^99900\d{10}$/);
+          expect(r.fields.identificationNumber).toMatch(/^99900\d{10}$/);
       for (const o of s.ownerStrings)
         if (o.includes('@')) expect(o.endsWith('@example.invalid')).toBe(true);
     }

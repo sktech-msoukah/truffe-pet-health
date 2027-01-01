@@ -32,9 +32,7 @@ export async function writeTruth(outDir: string, specs?: readonly DocSpec[]): Pr
 
 export const outDirFromArgs = (argv: readonly string[]): string => {
   const i = argv.indexOf('--out');
-  return resolve(
-    i >= 0 && argv[i + 1] !== undefined ? (argv[i + 1] as string) : '.tmp/benchmark-set',
-  );
+  return resolve(i >= 0 && argv[i + 1] !== undefined ? argv[i + 1]! : '.tmp/benchmark-set');
 };
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

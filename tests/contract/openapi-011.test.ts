@@ -410,7 +410,7 @@ describe('openapi 011 scalars, enums and limits [NFR-032] [FR-177] [FR-206]', ()
     const walk = (node: unknown): void => {
       if (Array.isArray(node)) node.forEach(walk);
       else if (node && typeof node === 'object') {
-        for (const [k, v] of Object.entries(node)) {
+        for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
           if (k === 'properties' && v && typeof v === 'object') {
             for (const p of Object.keys(v)) names.add(p);
           }
