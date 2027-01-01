@@ -45,3 +45,19 @@ Findings (suspects a, b, c of the task, all checked):
 - Why `/` is fast: its LCP is the static loading text in the first paint. `/rules` is the only audited page whose real content (the intro paragraph, larger than the loading text) must be rendered by JS, so its LCP is the whole boot chain: HTML, ~245 KB of entry and vendor JS at the simulated 1.47 Mbps, `config.json` (a second round trip), i18n init, the lazy route chunk and namespace, all with 4x CPU on evaluation.
 
 Result: none of the product changes brought `/rules` close to 2,500 ms locally, so they were not kept (no code changes from this investigation). Remaining options, each needing a decision: (1) cut the boot chain (preload `config.json` from `index.html`, move the `rules` public strings into the eager catalogue, shrink entry and vendor JS), (2) prerender or statically inline the `/rules` heading and intro in the HTML shell, (3) re-introduce a documented `/rules` exception in `lighthouserc.json` (reverts the T022 decision).
+
+## CI Lighthouse, PR #66 (2027-01-02) and decision
+
+Medians, CI runners (benchmarkIndex about 2,450 on the branch and 2,600 on main, PR #65):
+
+| URL | main LCP / TBT | branch (vendor split) LCP / TBT |
+|---|---|---|
+| `/` | 755 / 179 | 758 / 93 |
+| `/app` | 757 / 167 | 757 / 217 |
+| `/app/calendar` | 755 / 51 | 757 / 130 |
+| `/app/documents` | 754 / 153 | 756 / 208 |
+| `/app/imports` | 756 / 162 | 757 / 203 |
+| `/app/pets` | 756 / 108 | 759 / 193 |
+| `/rules` | 3,632 / 65 | 3,884 / 67 |
+
+The vendor split (M-2) raised TBT on every signed-in page and did not help `/rules`, so it is reverted. `/rules` keeps the 4,000 ms LCP exception (spec CL-24 second amendment); the prerender of its heading and intro is follow-up FU11-05.

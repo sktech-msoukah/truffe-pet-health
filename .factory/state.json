@@ -561,6 +561,13 @@
       "what": "Code review nits CR-7 (forward-only metric marker) and CR-8 (passport pager)",
       "owner": "backend-developer",
       "when": "v1.1"
+    },
+    {
+      "id": "FU11-05",
+      "from": "011",
+      "what": "/rules LCP 3.6-3.9 s in CI against 2.5 s: prerender the heading and intro into the static HTML, then drop the 4,000 ms lighthouserc exception (CL-24 second amendment). Vendor split reverted (it raised TBT)",
+      "owner": "frontend-developer",
+      "when": "v1.1"
     }
   ]
 }

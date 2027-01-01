@@ -118,38 +118,5 @@ export default defineConfig({
     target: browserslistToEsbuild(undefined, { path: rootDir }),
     // No data: URL assets (CSP font-src 'self').
     assetsInlineLimit: 0,
-    // CL-24 / SC-011-007: the entry chunk holds only app code. Stable third-party libraries get
-    // their own long-cached chunks, which the browser fetches in parallel with the entry.
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            {
-              name: 'vendor-react',
-              test: /node_modules[/\\](react|react-dom|scheduler)[/\\]/,
-              priority: 40,
-            },
-            {
-              name: 'vendor-router',
-              test: /node_modules[/\\](react-router|@remix-run)[/\\]/,
-              priority: 30,
-            },
-            // zod-csp.ts (z.config jitless) lives in the zod chunk: split chunks are evaluated before the
-            // entry body, so a config set from the entry runs after other chunks built schemas (CSP eval probe).
-            {
-              name: 'vendor-zod',
-              test: /node_modules[/\\]zod[/\\]|[/\\]platform[/\\]zod-csp\.ts$/,
-              priority: 30,
-            },
-            {
-              name: 'vendor-i18n',
-              test: /node_modules[/\\](i18next|i18next-icu|react-i18next|intl-messageformat|@formatjs)[/\\]/,
-              priority: 30,
-            },
-            { name: 'vendor-query', test: /node_modules[/\\]@tanstack[/\\]/, priority: 30 },
-          ],
-        },
-      },
-    },
   },
 });
