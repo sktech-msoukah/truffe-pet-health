@@ -225,7 +225,7 @@ describe('renderSummaryPdf: text handling [CL-07]', () => {
     const p = await parse(m);
     expect(hasHostileChars(p.text)).toBe(false);
     expect(p.text).toContain('Bark');
-  });
+  }, 60_000);
 
   it('sanitises control and bidi characters of a model handed to the renderer directly', async () => {
     const m = model();

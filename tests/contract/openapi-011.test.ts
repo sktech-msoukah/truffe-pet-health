@@ -713,7 +713,7 @@ describe('cross-account registry of slice 011 [NFR-010] [US-059]', () => {
     const handler = readSource('services/api/src/reports/handler.ts');
     expect(handler.indexOf('loadSummaryData(')).toBeGreaterThan(-1);
     expect(handler.indexOf('loadSummaryData(')).toBeLessThan(
-      handler.indexOf('renderSummaryPdf(model)'),
+      handler.indexOf('renderSummaryPdf(model'),
     );
   });
 });

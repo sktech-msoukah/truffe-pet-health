@@ -415,9 +415,12 @@ function commonSuite(template: Template, env: Env): void {
       ThrottlingRateLimit: PET_PHOTO_UPLOAD_THROTTLE.rateLimit,
       ThrottlingBurstLimit: PET_PHOTO_UPLOAD_THROTTLE.burstLimit,
     });
-    expect(Object.keys(settings).filter((k) => k.includes('/v1/pets'))).toEqual([
-      PET_PHOTO_UPLOAD_ROUTE_KEY,
-    ]);
+    // 011 S-1: the summary PDF route has its own throttle too (reports.routeThrottle).
+    expect(
+      Object.keys(settings)
+        .filter((k) => k.includes('/v1/pets'))
+        .sort(),
+    ).toEqual([PET_PHOTO_UPLOAD_ROUTE_KEY, 'POST /v1/pets/{petId}/summary'].sort());
   });
 
   it('[NFR-001] [NFR-009] [NFR-013] api-pets: 512 MB / 10 s, arm64, env of the pets code', () => {
