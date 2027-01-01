@@ -167,3 +167,35 @@ Wiring: `importWorkerLogGroup` is the worker's own log group, and the spend line
 - Rendered PDF/UA conformance (OA-14) and a render with the bundled fonts on dev (T058).
 - Web bundle follow-up (entry chunk 695 KB vs the 450 KB target): documented in T021 as a follow-up; not re-reviewed.
 - Full infra, web and e2e suites: wave gate and CI.
+
+## Iteration 2
+
+Date: 2027-01-01 · Fix commit `2837298` (`git show 2837298`, 11 files) · Tests: `services/api` `npx vitest run src/reports --testTimeout=30000`, **4 files, 89 tests passed**; `infra` `npx vitest run test/launch-alarms.test.ts`, **1 file, 20 tests passed**.
+
+### Verdict: APPROVED
+
+No blocker or major finding is left open. The remaining items are nits and do not block T057.
+
+### Fix verification
+
+| ID | Fix in `2837298` | Result |
+|---|---|---|
+| CR-1 | `renderSummaryPdf(model, { deadlineMs })` (`pdf/document.ts`): `checkDeadline()` before each section, `await setImmediate` between sections, a check after the sections and one before `flushPages`, and `RenderBudgetError`. The handler arms the budget from `renderStart` and re-checks `Date.now() - renderStart > budget` after the render. Both errors map to `ServiceUnavailableError` (503) and `SummaryFailed { code: 'RENDER_TIMEOUT' }`. Tests: a busy-loop renderer (the timer cannot fire, the post-render check gives 503) and the real renderer with a deadline already past (503) | **Fixed.** When the handler's timer wins the race, the renderer keeps running until its next `checkDeadline`, then rejects. `Promise.race` has subscribed to that promise, so the rejection is handled and does not surface as an unhandled rejection. No timer is left behind (`clearTimeout` in `finally`) |
+| CR-2 | `doseChainStuck.pattern = '{ $.event = "DoseChainAdvanced" && $.outcome = "error" }'`, JSDoc cites `sender.ts:427`; `launch-alarms.test.ts` asserts the synthesised `FilterPattern` | **Fixed.** It matches the emitting line (`event`, `outcome` are top-level keys of the Powertools JSON) |
+| CR-3 | `.tmp-eslint-t011.txt` deleted (`git ls-files` is empty); `.tmp-*` added to `.gitignore` | **Fixed** |
+| CR-4 | `restore.md` §4.1 and §4.2: `--billing-mode-override PAY_PER_REQUEST` on both restore commands, with the reason (the provisioned RCU/WCU of the source are copied); a table of settings that are not restored (TTL, stream, deletion protection, tags, auto scaling, alarms, IAM, PITR) with re-apply commands; §7 deletes the table right after the §4.3 check | **Fixed**, matches the AWS docs. One inaccuracy remains, see CR-10 |
+| CR-5 | spec.md:324, plan.md D6 and the rows at lines 309 and 320 now say "at most once, never double counted" | **Fixed** |
+| CR-6 | CL-15: "from 12 months before the current month to the current month (13 months in all, as in the contract)" | **Fixed**, consistent with `contracts/openapi.yaml:101` and `admin/metrics.ts:44` |
+
+### Residual case (accepted)
+
+A single section that takes more than about 15 s on its own would still end on the Lambda timeout, because the deadline is checked only between sections and `doc.table()` runs synchronously. The model caps the rows per section, and a local render of a full summary took under 1 s. This review **accepts** it for the MVP, as the orchestrator does. T058 measures SC-011-002 (p95 over 20 or more renders) on dev. If a render over 5 s ever shows up there, add a check between table chunks (backend-developer, v1.1).
+
+### Nits still open (not blocking)
+
+| ID | Status | Note |
+|---|---|---|
+| CR-7 | Open | `markers.ts:173` still `#m <> :v`; forward-only `#m < :v` recommended (v1.1, backend-developer) |
+| CR-8 | Open | `reports/data.ts:137-142` passport `Limit: 1` still goes through the pager (one extra empty read) (v1.1, backend-developer) |
+| CR-9 | Moot | The `StuckSending` filter is gone. A dedicated alarm, if ever wanted, should use the existing EMF metric |
+| CR-10 (new, nit) | Open | `restore.md` §4.1 table, "Auto scaling policies" row: it says a dev swap "must recreate its `application-autoscaling` targets and policies (`infra/lib/constructs/tables.ts`, the provisioned branch)". `tables.ts` creates **no** auto scaling: dev uses fixed capacities (data-model §13). Fix: "None exist (dev uses fixed provisioned capacity, prod is on-demand); a swap re-applies the capacities through CDK." Owner: technical-writer |
