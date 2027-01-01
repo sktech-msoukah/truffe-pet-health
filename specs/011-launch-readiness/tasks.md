@@ -64,13 +64,13 @@ Any failure is re-delegated to the owning task's executor with the exact output.
 
 ## Wave 1: foundations (all [P])
 
-- [ ] T003 [P] [FR-206] [FR-177] [NFR-021] Review data-model.md and write the global data model **v1.14**.
+- [x] T003 [P] [FR-206] [FR-177] [NFR-021] Review data-model.md and write the global data model **v1.14**.
   - Review points R-1 to R-8 of data-model §9 (read the 002/003/010 `COUNTERS` writers, the 007 import `META` and `PROP#` writers, the 004 `NotificationEntry` and `ses-events` attributes, the 004 occurrence state changes, the 010 `TravelPlan` update paths, the 006 delete path).
   - Check the 2 stream filters against the 4,096-character pattern limit and the consumer maximum (2).
   - Fill §9, amend data-model.md if needed, and mark the amendments **(T003)**.
   - Write v1.14 in docs/architecture/data-model.md: header, §4.1 (`UserCounters` markers, `SummaryJob` unused), §4.4 (`MetricAggregate` families), §5 examples, §6 AP-89 to AP-94, §8 (`document_rejected` TTL), §11 registry notes, §14 (`metrics-aggregator` filters, exact JSON), §17 points 7, 8, 12 (closed or moved).
   - (deps: none) → executor: dynamodb-data-modeler · model: opus · test: none (review)
-- [ ] T004 [P] [FR-177] [FR-178] [FR-206] [NFR-011] Shared schemas and keys.
+- [x] T004 [P] [FR-177] [FR-178] [FR-206] [NFR-011] Shared schemas and keys.
   - `packages/shared/src/api/reports.ts`: `SUMMARY_SECTIONS` (FR-177 order), `SummaryRequestSchema` (strict; CL-02), visits periods.
   - `packages/shared/src/api/metrics.ts`: `MetricsResponseSchema` and its parts, mirroring contracts/openapi.yaml.
   - `packages/shared/src/metrics/catalogue.ts`: metric names, closed dimensions, histogram buckets, goal definitions and targets (CL-13, CL-14, data-model §3), `percentileFromHistogram()`, `ratio()`, goal status (`not_enough_data` when the denominator < 10 or the window is incomplete).
@@ -78,21 +78,21 @@ Any failure is re-delegated to the owning task's executor with the exact output.
   - `packages/shared/src/api/errors.ts`: `UNSUPPORTED_MEDIA_TYPE`, reasons `summary_too_large`, `rate_limit_store_unavailable`.
   - `packages/shared/src/model/keys.ts`: `keys.metric`, `keys.metricStock`, `keys.metricsCollection`, `gsi2.docDelete`, `TTL_SECONDS.notificationDocumentRejected`.
   - (deps: none; T003 amendments applied when they land) → executor: backend-developer · model: sonnet · test: `packages/shared/src/{api/reports,api/metrics,metrics/catalogue,model/keys}.test.ts`
-- [ ] T005 [P] [FR-178] [FR-179] [FR-206] [NFR-023] i18n catalogues.
+- [x] T005 [P] [FR-178] [FR-179] [FR-206] [NFR-023] i18n catalogues.
   - New lazy namespace `reports` in `packages/shared/src/i18n/{fr,en}/reports.json`: web form, result, share and download, PDF labels (section titles, field labels, "No records", "and {n} more not shown", "valid until", "expired on", "Generated on {date}, {time} ({zone})", "Page {n} of {total}", archived and deceased), the DISC-5 and DISC-6 copies exactly as spec.md.
   - Admin metrics keys in `admin.json` (page, tables, goal names G1 to G8 with the target wording, status words "met", "not met", "not enough data", "not collected", "no data (email disabled)", "collected since", "months in UTC").
   - Register `reports` in `packages/shared/src/i18n/check.ts`; run the forbidden-wording scan on it.
   - (deps: none) → executor: frontend-developer · model: sonnet · test: `npm run i18n:check -w @truffe-pet-health/shared`
-- [ ] T006 [P] [NFR-013] IAM pre-check (docs/quality/011-launch-readiness/iam-precheck.md).
+- [x] T006 [P] [NFR-013] IAM pre-check (docs/quality/011-launch-readiness/iam-precheck.md).
   - Roles `api-reports` and `metrics-aggregator`: statements, leading keys (no `IMPORT#*` for `api-reports`), stream read, SQS send; boundary coverage and remaining boundary characters.
   - Changes: `api-admin` (`METRICS#*` read; FU8-04 `AISPEND#*` trim), `api-identity`, `api-travel` (`METRICS#*` update), `account-jobs` (GSI2 `DOCDELETE` query and the 006 delete actions).
   - Operator and maintainer triage statements for `*-dev-*-failed` queues (004 R-15, R-17; 010 note), dev and prod JSON (prod applied by the owner).
   - CFN execution policy needs for `nodeModules` bundling (none expected).
   - (deps: none) → executor: aws-iam-security-engineer · model: opus · test: none (review)
-- [ ] T007 [P] Deploy config keys `reports.enabled`, `reports.rateLimitPerHour`, `metrics.aggregator.{enabled,batchSize,batchWindowSeconds}`, `alarms.<8 names>.enabled` (all `false`) with validators (infra/config/{schema,shared,dev,prod,types}.ts) (deps: none) → executor: aws-infrastructure-engineer · model: haiku · test: `infra/test/config.test.ts`
-- [ ] T008 [P] [FR-178] [FR-180] [FR-206] [NFR-022] UI design notes for the summary page (form, section picker, result with download/share, 320 px) and the metrics page (tables, goals, month picker), using the existing primitives; tokens and states; no colour-only status (docs/quality/011-launch-readiness/ui-design.md) (deps: none) → executor: nextjs-ui-designer · model: sonnet · test: none
-- [ ] T009 [P] ADR-0003 amendment (synchronous summary PDF, no SQS worker and no `summaries/` object; second stream consumer `metrics-aggregator` reaches the maximum of 2) and a dated amendment note in architecture §5 (reports, admin rows) and §12 (docs/adr/0003-async-job-orchestration.md, docs/architecture/architecture.md) (deps: none) → executor: technical-writer · model: haiku · test: none
-- [ ] T010 [P] [NFR-009] [NFR-012] ADR-0020 doc-processor parser isolation (CL-28): threat, options A and B, cost and effort, compensating controls with evidence (file:line), recommendation (default B for the MVP, A in v1.1), the owner's sign-off box (OA-10); track FU7-10 (imports branch writes) (docs/adr/0020-doc-processor-parser-isolation.md) (deps: none) → executor: aws-iam-security-engineer · model: opus · test: none
+- [x] T007 [P] Deploy config keys `reports.enabled`, `reports.rateLimitPerHour`, `metrics.aggregator.{enabled,batchSize,batchWindowSeconds}`, `alarms.<8 names>.enabled` (all `false`) with validators (infra/config/{schema,shared,dev,prod,types}.ts) (deps: none) → executor: aws-infrastructure-engineer · model: haiku · test: `infra/test/config.test.ts`
+- [x] T008 [P] [FR-178] [FR-180] [FR-206] [NFR-022] UI design notes for the summary page (form, section picker, result with download/share, 320 px) and the metrics page (tables, goals, month picker), using the existing primitives; tokens and states; no colour-only status (docs/quality/011-launch-readiness/ui-design.md) (deps: none) → executor: nextjs-ui-designer · model: sonnet · test: none
+- [x] T009 [P] ADR-0003 amendment (synchronous summary PDF, no SQS worker and no `summaries/` object; second stream consumer `metrics-aggregator` reaches the maximum of 2) and a dated amendment note in architecture §5 (reports, admin rows) and §12 (docs/adr/0003-async-job-orchestration.md, docs/architecture/architecture.md) (deps: none) → executor: technical-writer · model: haiku · test: none
+- [x] T010 [P] [NFR-009] [NFR-012] ADR-0020 doc-processor parser isolation (CL-28): threat, options A and B, cost and effort, compensating controls with evidence (file:line), recommendation (default B for the MVP, A in v1.1), the owner's sign-off box (OA-10); track FU7-10 (imports branch writes) (docs/adr/0020-doc-processor-parser-isolation.md) (deps: none) → executor: aws-iam-security-engineer · model: opus · test: none
 
 ## Wave 2: services (test-first for the renderer and the aggregator)
 

@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type {
   aiConfigSchema,
   aiModelSchema,
+  alarmsConfigSchema,
   apiConfigSchema,
   dockerCacheSchema,
   domainSchema,
@@ -11,6 +12,8 @@ import type {
   envConfigSchema,
   envNameSchema,
   importsConfigSchema,
+  metricsConfigSchema,
+  reportsConfigSchema,
   rulesConfigSchema,
   sharedConfigSchema,
   travelConfigSchema,
@@ -25,6 +28,9 @@ export type ImportsConfig = z.infer<typeof importsConfigSchema>;
 export type RulesConfig = z.infer<typeof rulesConfigSchema>;
 export type ApiConfig = z.infer<typeof apiConfigSchema>;
 export type TravelConfig = z.infer<typeof travelConfigSchema>;
+export type ReportsConfig = z.infer<typeof reportsConfigSchema>;
+export type MetricsConfig = z.infer<typeof metricsConfigSchema>;
+export type AlarmsConfig = z.infer<typeof alarmsConfigSchema>;
 export type DockerCacheMode = z.infer<typeof dockerCacheSchema>;
 
 /** Settings shared by both envs (`infra/config/shared.ts`). */

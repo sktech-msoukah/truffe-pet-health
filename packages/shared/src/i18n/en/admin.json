@@ -7,7 +7,8 @@
     "roles": "Roles",
     "rules": "Rules",
     "aiConfig": "AI configuration",
-    "feedback": "Feedback"
+    "feedback": "Feedback",
+    "metrics": "Metrics"
   },
   "mfa": {
     "required": "Two-factor authentication is required for the administration area.",
@@ -241,6 +242,113 @@
     "warnings": {
       "activeModelInvalid": "The active model is no longer in the list of allowed models. New imports use the default model.",
       "defaultModel": "The default model is active and has no benchmark record yet."
+    }
+  },
+  "metrics": {
+    "title": "Metrics",
+    "intro": "Aggregated figures, without personal data.",
+    "month": {
+      "label": "Month",
+      "previous": "Previous month",
+      "utc": "Months are calculated in UTC.",
+      "collectedSince": "Collected since {date}",
+      "notCollected": "Not collected",
+      "loading": "Loading the metrics…",
+      "error": "The metrics could not be loaded. Try again.",
+      "retry": "Try again",
+      "empty": "No data for this month."
+    },
+    "status": {
+      "met": "Met",
+      "notMet": "Not met",
+      "notEnoughData": "Not enough data",
+      "notCollected": "Not collected",
+      "emailDisabled": "No data (email disabled)"
+    },
+    "tables": {
+      "columns": {
+        "metric": "Metric",
+        "current": "Selected month",
+        "previous": "Previous month",
+        "change": "Change",
+        "value": "Value",
+        "target": "Target",
+        "status": "Status",
+        "goal": "Launch goal"
+      },
+      "activity": "Activity",
+      "activityCaption": "Sign-ups, users and pets",
+      "imports": "Imports",
+      "importsCaption": "Document imports and processing times",
+      "email": "Reminders and email",
+      "emailCaption": "Reminders sent, bounces and complaints",
+      "requests": "Requests and travel",
+      "requestsCaption": "Exports, deletions and travel checks",
+      "goals": "Launch goals",
+      "goalsCaption": "Goals G1 to G8 for the selected month",
+      "stock": "Total since collection started"
+    },
+    "metrics": {
+      "signups": "Sign-ups",
+      "verifiedUsers": "Verified users",
+      "verifiedUsersTotal": "Verified users (total)",
+      "monthlyActiveUsers": "Monthly active users",
+      "petsBySpecies": "Pets per species",
+      "petsDog": "Dogs",
+      "petsCat": "Cats",
+      "petsOther": "Others",
+      "importsSubmitted": "Imports submitted",
+      "importsReady": "Imports ready",
+      "importsFailed": "Imports failed",
+      "importsConfirmed": "Imports confirmed",
+      "importsSuccessRate": "Success rate",
+      "importsFailureRate": "Failure rate",
+      "importsMedianTime": "Median processing time",
+      "importsP95Time": "95th percentile processing time",
+      "importsTimeBucket": "≤ {seconds, number} s",
+      "importsTimeOver": "> {seconds, number} s",
+      "aiSpend": "AI spend this month",
+      "aiSpendCap": "Monthly cap",
+      "aiSpendRatio": "{ratio, number, percent} of the cap",
+      "fieldEditRate": "Field edit rate",
+      "remindersSent": "Reminders sent",
+      "remindersInApp": "In-app reminders",
+      "remindersEmail": "Email reminders",
+      "emailBounces": "Email bounces",
+      "emailComplaints": "Email complaints",
+      "exportRequests": "Export requests",
+      "deletionRequests": "Deletion requests",
+      "travelChecks": "Travel checks"
+    },
+    "goals": {
+      "G1": "G1: Fast activation",
+      "G2": "G2: AI import",
+      "G3": "G3: Trustworthy extraction",
+      "G4": "G4: Useful reminders",
+      "G5": "G5: Travel checker",
+      "G6": "G6: Retention",
+      "G7": "G7: Safety",
+      "G8": "G8: Delivery quality"
+    },
+    "targets": {
+      "G1": "≥ 60% of verified users create a pet within 7 days",
+      "G2": "≥ 40% of active users confirm an import",
+      "G3": "≥ 85% of proposed fields confirmed without edit",
+      "G4": "≥ 70% of reminders done or skipped within 7 days",
+      "G5": "≥ 20% of users have a trip, and checks grow month over month",
+      "G6": "≥ 30% of verified users return between day 23 and day 37",
+      "G7": "0 records without confirmation, 0 generated dosage or diagnosis texts",
+      "G8": "≥ 98% of reminder emails delivered"
+    },
+    "benchmark": {
+      "label": "Model benchmark",
+      "report": "Latest benchmark report: {modelId}, passed on {date}",
+      "synthetic": "synthetic (dev)",
+      "none": "No benchmark recorded"
+    },
+    "g7": {
+      "unconfirmed": "Records without confirmation: {count, number}",
+      "generated": "Generated dosage or diagnosis texts: 0 (the system generates no free text)"
     }
   }
 }

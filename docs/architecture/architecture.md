@@ -254,6 +254,10 @@ The sizes come from `cdk synth -c env=dev` run on 2026-12-30 (assets of the Api 
 
 **Measured on dev (T048, 2026-12-30, 12:51 to 13:00 UTC, `docs/quality/009-rabies-rules-engine/dev-verification.md`).** `GET /v1/pets/{petId}/rabies-status` 200, n 29: median 70 ms, p95 303 ms, max 1,682 ms (the first call, catalogue miss and cold start). Warm requests (27): p95 107 ms, max 107 ms. Budgets: warm p95 up to 300 ms and p95 with the miss up to 1 s (SC-009-002): both met. Other routes (n, median, max): `GET /v1/public/rules` 11, 24, 80 ms; `GET /v1/admin/rules` 18, 85, 720 ms (cold); `versions/{v}` 25, 122, 251 ms; `POST drafts` 3, 162, 467 ms; `POST runs` 3, 651, 743 ms; publish 2, 122, 164 ms; `POST verifications` 3, 170, 228 ms; `PUT draft` 7, 173, 238 ms.
 
+**Amendment (2027-01-01, spec 011, task T009, ADR-0003 amendment of the same date).** The reports and admin rows above change as follows:
+- **reports**: `summary-pdf-worker` is not built. `api-reports` renders the health summary synchronously (1,024 MB, 15 s, binary response, nothing stored; no `summaries/` object, no job item, no presigned download). The row has no worker.
+- **admin**: `metrics-aggregator` is the second consumer of the main table stream, beside `trip-reevaluator` (the maximum of 2 for that stream). Its failure destination is the SQS queue `metrics-aggregation-failed` with no consumer. `metrics-rollup-job` is not built: the aggregator writes the `METRICS#` counters as events arrive, and `api-admin` reads them on request.
+
 ## 6. Identity, roles and authorisation
 
 ### 6.1 Cognito configuration (ADR-0010)
@@ -594,6 +598,8 @@ The user's IANA time zone is stored on the profile (default from the device, fal
 
 Backups: PITR (35 days) and S3 noncurrent versions (30 days) age out on their own, so deleted data leaves the backups within 35 days (FR-024, NFR-020). Every slice that adds an entity registers it in the **export and purge registry** (`services/api/src/account/registry.ts`), and the spec-compliance review of each slice checks it.
 
+**Amendment (2027-01-01, spec 011, task T009, ADR-0003 amendment of the same date, plan D1).** The health summary PDF row above changes as follows: the request is synchronous. `POST /v1/pets/{petId}/summary` is served by `api-reports` (1,024 MB, 15 s), which renders the tagged PDF with PDFKit inside the request and returns the binary PDF (`isBase64Encoded`, 4 MB raw guard). There is no SQS `summary-pdf`, no `summary-pdf-worker`, no `summaries/<sub>/` S3 object, no job item and no presigned download. Nothing is stored. Requirements: FR-177 to FR-180, NFR-022.
+
 ---
 
 ## 13. Rules engine (F-030 to F-033, F-043) (ADR-0007)
@@ -910,3 +916,4 @@ The MVP keeps these properties so that the Capacitor wrap needs no API redesign:
 | [0017](../adr/0017-primary-region-eu-west-1.md) | Primary AWS region: eu-west-1 (Ireland) | Accepted (owner) |
 | [0018](../adr/0018-legal-documents-as-versioned-repository-content.md) | Legal documents as versioned repository content (no `LegalDocumentVersion` items) | Accepted (owner, 2026-12-22, spec 002) |
 | [0019](../adr/0019-import-pipeline-async-lambda-chain.md) | AI import pipeline: event-driven asynchronous Lambda chain instead of a Step Functions state machine (amends ADR-0003) | Accepted (spec 007, 2026-12-26) |
+| [0020](../adr/0020-doc-processor-parser-isolation.md) | Doc-processor parser isolation: shared process with compensating controls for the MVP, renderer with no data rights in v1.1 (006 M-1, FU7-10) | Proposed (owner sign-off pending, OA-10) |

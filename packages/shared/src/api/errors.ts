@@ -89,12 +89,20 @@ export const TRAVEL_ISSUE_CODES = [
 ] as const;
 export type TravelIssueCode = (typeof TRAVEL_ISSUE_CODES)[number];
 
-/** Every `details.reason` valid for the 007 to 010 routes. */
+/** `SERVICE_UNAVAILABLE` `details.reason` values added by 011 (CL-08, CL-26). */
+export const PLATFORM_ERROR_REASONS = [
+  'summary_too_large',
+  'rate_limit_store_unavailable',
+] as const;
+export const PlatformErrorReasonSchema = z.enum(PLATFORM_ERROR_REASONS);
+
+/** Every `details.reason` valid for the 007 to 011 routes. */
 export const ApiErrorReasonSchema = z.enum([
   ...new Set([
     ...IMPORT_READ_ONLY_REASONS,
     ...GOVERNANCE_ERROR_REASONS,
     ...RULES_ERROR_REASONS,
     ...TRAVEL_ERROR_REASONS,
+    ...PLATFORM_ERROR_REASONS,
   ]),
 ] as [string, ...string[]]);

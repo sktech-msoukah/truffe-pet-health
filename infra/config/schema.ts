@@ -283,6 +283,59 @@ export const travelConfigSchema = z.strictObject({
   }),
 });
 
+/**
+ * 011 health summary PDF settings (FR-177 to FR-180, CD-2). `enabled: false` = no `api-reports` route.
+ * `rateLimitPerHour` feeds the `summary-pdf-sub` scope (fail closed, CL-26), validator 1-100.
+ */
+export const reportsConfigSchema = z.strictObject({
+  enabled: z.boolean(),
+  rateLimitPerHour: z.int().min(1).max(100, '[CL-26] reports.rateLimitPerHour must be 1 to 100'),
+});
+
+/**
+ * 011 operations metrics settings (FR-206, CD-1). `aggregator.enabled: false` = no stream event source
+ * mapping for `metrics-aggregator`. Validators: batch 1-1000, window 0-300 seconds.
+ */
+export const metricsConfigSchema = z.strictObject({
+  aggregator: z.strictObject({
+    enabled: z.boolean(),
+    batchSize: z.int().min(1).max(1000, '[CD-1] metrics.aggregator.batchSize must be 1 to 1000'),
+    batchWindowSeconds: z
+      .int()
+      .min(0)
+      .max(300, '[CD-1] metrics.aggregator.batchWindowSeconds must be 0 to 300'),
+  }),
+});
+
+/** The 8 CD-6 alarm names of 011 (plan "Configuration"). Each flag is `false` in the committed config. */
+export const LAUNCH_ALARM_NAMES = [
+  'aiFailureRate',
+  'aiSpend80',
+  'sesReputation',
+  'tripReevaluator',
+  'docProcessorThrottle',
+  'doseChain',
+  'rulesStaleness',
+  'metricsAggregator',
+] as const;
+
+/**
+ * 011 CD-6 alarm flags (NFR-029). The alarm constructs are built behind these flags; the committed config
+ * keeps every flag `false` (owner decides at the end of the project, OA-8). Tests may set `true`.
+ */
+const alarmFlagSchema = z.strictObject({ enabled: z.boolean() });
+
+export const alarmsConfigSchema = z.strictObject({
+  aiFailureRate: alarmFlagSchema,
+  aiSpend80: alarmFlagSchema,
+  sesReputation: alarmFlagSchema,
+  tripReevaluator: alarmFlagSchema,
+  docProcessorThrottle: alarmFlagSchema,
+  doseChain: alarmFlagSchema,
+  rulesStaleness: alarmFlagSchema,
+  metricsAggregator: alarmFlagSchema,
+});
+
 export const envConfigSchema = z
   .strictObject({
     envName: envNameSchema,
@@ -337,6 +390,12 @@ export const envConfigSchema = z
     api: apiConfigSchema,
     /** 010 travel settings (CD-1 to CD-4). */
     travel: travelConfigSchema,
+    /** 011 health summary PDF (CD-2). */
+    reports: reportsConfigSchema,
+    /** 011 operations metrics aggregator (CD-1). */
+    metrics: metricsConfigSchema,
+    /** 011 CD-6 alarm flags, all `false` in the committed config. */
+    alarms: alarmsConfigSchema,
     /** Reminder sweep pacing (004, plan "Configuration"): SES send rate and groups per second. */
     notifications: z
       .object({
