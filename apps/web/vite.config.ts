@@ -134,7 +134,13 @@ export default defineConfig({
               test: /node_modules[/\\](react-router|@remix-run)[/\\]/,
               priority: 30,
             },
-            { name: 'vendor-zod', test: /node_modules[/\\]zod[/\\]/, priority: 30 },
+            // zod-csp.ts (z.config jitless) lives in the zod chunk: split chunks are evaluated before the
+            // entry body, so a config set from the entry runs after other chunks built schemas (CSP eval probe).
+            {
+              name: 'vendor-zod',
+              test: /node_modules[/\\]zod[/\\]|[/\\]platform[/\\]zod-csp\.ts$/,
+              priority: 30,
+            },
             {
               name: 'vendor-i18n',
               test: /node_modules[/\\](i18next|i18next-icu|react-i18next|intl-messageformat|@formatjs)[/\\]/,
