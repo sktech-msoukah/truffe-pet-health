@@ -1,12 +1,11 @@
+import { DateTime } from 'luxon';
 import { describe, expect, it } from 'vitest';
 import seed from '../../seed/eu-internal-2026.1.json';
 import { RULE_CODES } from '@truffe-pet-health/shared/rules/version';
 import { RulesVersionContentSchema } from '@truffe-pet-health/shared/rules/version';
-import { evaluateTravel } from '../travel/evaluate.ts';
-import { versionForCase } from './apply.ts';
-import { rabiesEvaluatorFor } from '../rabies/travel-adapter.ts';
-import type { TravelResult } from '../travel/types.ts';
+import { selectVersion } from '../select.ts';
 import { loadCatalog, loadReferenceCases, readReferenceCaseFiles } from './fixtures-loader.ts';
+import { runReferenceCases } from './runner.ts';
 import {
   CATALOG_NAMES,
   PARAM_NAMES,
@@ -14,6 +13,23 @@ import {
   type ReferenceCase,
   type TravelCase,
 } from './schema.ts';
+
+// The 10 cases added by spec 010 T011 (engine 1.1.0, T012).
+const NEW_010_IDS: readonly string[] = [
+  'us052-spain-ready-legacy-passport',
+  'us052-rabies-expires-during-stay-2027-02-20',
+  'us052-missing-rabies-cannot-determine',
+  'us053-vaccinate-by-2026-12-25',
+  'us053-passport-before-2028-01-01',
+  'ver-trip-2027-07-10-uses-2027.1',
+  'ver-trip-2027-01-10-uses-2026.1',
+  'ech-dst-dublin-2027-03-29-0800',
+  'nb-6-animals-checklist-count-item',
+  'ech-no-treatment-after-window-action-needed',
+  'trv-rabies-expired-vaccinate-by-2026-12-25',
+  'trv-rabies-missing-valid-until-enter-first',
+  'trv-rabies-invalid-vaccinate-by-2026-12-25',
+];
 
 // Plan "Reference case catalogue": the 64 case ids that must exist (T013). Extra cases are allowed.
 const PLAN_CASE_IDS = [
@@ -104,8 +120,8 @@ function* paramKeys(c: ReferenceCase): Generator<string> {
 }
 
 describe('reference case fixtures [NFR-028] [FR-201]', () => {
-  it('loads every case and counts at least 48 (CI floor; NFR-028 asks 40)', () => {
-    expect(cases.length).toBeGreaterThanOrEqual(48);
+  it('loads every case and counts at least 79 (CI floor; NFR-028 asks 40)', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(79);
     expect(PLAN_CASE_IDS).toHaveLength(64);
   });
 
@@ -182,102 +198,112 @@ describe('reference case fixtures [NFR-028] [FR-201]', () => {
   it('counts the cases by group', () => {
     const count = (p: string) => cases.filter((c) => c.caseId.startsWith(p)).length;
     expect(cases.filter((c) => c.kind === 'rabies').length).toBe(49);
-    expect(cases.filter((c) => c.kind === 'travel').length).toBe(20);
-    expect(count('ver-')).toBe(5);
+    expect(cases.filter((c) => c.kind === 'travel').length).toBeGreaterThanOrEqual(30);
+    expect(cases.length).toBeGreaterThanOrEqual(79);
+    expect(count('ver-')).toBe(7);
     expect(count('stale-')).toBe(5);
+  });
+
+  describe('cases added by spec 010 (T011)', () => {
+    it('holds the 10 new cases, all of kind travel', () => {
+      for (const id of NEW_010_IDS) expect(byId.get(id)?.kind, id).toBe('travel');
+    });
+
+    it('writes a checklist on every travel case except not_covered, equal to the overall', () => {
+      for (const c of cases) {
+        if (c.kind !== 'travel') continue;
+        if (c.expected.overall === 'not_covered') {
+          expect(c.expected.checklist, c.caseId).toBeUndefined();
+        } else {
+          expect(c.expected.checklist?.overall, c.caseId).toBe(c.expected.overall);
+        }
+      }
+    });
+
+    it('recomputes the Dublin DST window of 2027-03-29 08:00 in real elapsed hours (Luxon)', () => {
+      const c = byId.get('ech-dst-dublin-2027-03-29-0800') as TravelCase;
+      const entry = DateTime.fromISO(c.evaluate.trip.entryLocal, { zone: 'Europe/Dublin' });
+      expect(entry.toUTC().toISO({ suppressMilliseconds: true })).toBe('2027-03-29T07:00:00Z');
+      const start = entry.minus({ hours: 120 });
+      const end = entry.minus({ hours: 24 });
+      const utc = (d: DateTime) => d.toUTC().toISO({ suppressMilliseconds: true });
+      const want = c.expected.pets!.p1!.deadlines!;
+      expect(want).toEqual([
+        { ruleCode: 'RULE-ECH-1', kind: 'window_start', at: utc(start) },
+        { ruleCode: 'RULE-ECH-1', kind: 'window_end', at: utc(end) },
+      ]);
+      // The clocks change at 2027-03-28T01:00Z: the local start (07:00 GMT) and end (08:00 IST) differ by one hour.
+      expect(start.offset).toBe(0);
+      expect(end.offset).toBe(60);
+      // The recorded treatment is 119.5 elapsed hours before entry: inside the window.
+      const given = DateTime.fromISO('2027-03-24T07:30:00Z');
+      expect(entry.diff(given, 'hours').hours).toBe(119.5);
+    });
+
+    it('expects the version of the entry date for the two version cases', () => {
+      for (const [id, version] of [
+        ['ver-trip-2027-07-10-uses-2027.1', '2027.1'],
+        ['ver-trip-2027-01-10-uses-2026.1', '2026.1'],
+      ] as const) {
+        const c = byId.get(id) as TravelCase;
+        const entryDate = c.evaluate.trip.entryLocal.slice(0, 10);
+        const sel = selectVersion(loadCatalog('two-versions'), entryDate, c.evaluate.today);
+        expect(sel?.entry.version, id).toBe(version);
+        expect(c.expected.rules).toEqual({ version, selection: 'effective' });
+      }
+    });
+
+    it('derives the FR-161 date deadlines from the facts (Luxon)', () => {
+      const vac = byId.get('us053-vaccinate-by-2026-12-25') as TravelCase;
+      const entry = DateTime.fromISO(vac.evaluate.trip.entryLocal.slice(0, 10), { zone: 'utc' });
+      expect(entry.minus({ days: seed.rules['RULE-RAB-3'].params.waitingDays }).toISODate()).toBe(
+        '2026-12-25',
+      );
+      const missing = byId.get('us052-missing-rabies-cannot-determine') as TravelCase;
+      expect(missing.expected.pets!.max!.deadlines).toEqual([
+        { ruleCode: 'RULE-TRV-2', kind: 'vaccinate_by', date: '2026-11-29' },
+      ]);
+    });
+
+    it('rejects a date deadline carrying an instant and an instant deadline carrying a date', () => {
+      const bad = structuredClone(byId.get('us053-vaccinate-by-2026-12-25')) as unknown as {
+        expected: { pets: { max: { deadlines: Record<string, unknown>[] } } };
+      };
+      bad.expected.pets.max.deadlines = [
+        { ruleCode: 'RULE-TRV-2', kind: 'vaccinate_by', at: '2026-12-25T00:00:00Z' },
+      ];
+      expect(ReferenceCaseSchema.safeParse(bad).success).toBe(false);
+    });
+
+    it('rejects a checklist whose overall differs from the overall or names an unknown pet', () => {
+      const base = structuredClone(byId.get('us052-spain-ready-legacy-passport')) as unknown as {
+        expected: { checklist: { overall: string; pets: Record<string, unknown> } };
+      };
+      const a = structuredClone(base);
+      a.expected.checklist.overall = 'fail';
+      expect(ReferenceCaseSchema.safeParse(a).success).toBe(false);
+      const b = structuredClone(base);
+      b.expected.checklist.pets.ghost = [];
+      expect(ReferenceCaseSchema.safeParse(b).success).toBe(false);
+    });
   });
 
   // Rabies cases run in `rabies/cases.test.ts`; the whole set runs in `runner.test.ts` (T016).
 
-  describe('travel cases against evaluateTravel with the real rabies engine (T015, T016)', () => {
+  describe('travel cases against the engine 1.1.0 with the real rabies engine (T012, T015, T016)', () => {
     const version = RulesVersionContentSchema.parse(seed);
     const travelCases = cases.filter((c): c is TravelCase => c.kind === 'travel');
-    // Subset comparison of exactly the keys a case writes.
-    const subset = (r: TravelResult, c: TravelCase) => {
-      const e = c.expected;
-      const out: Record<string, unknown> = { overall: r.overall };
-      if (e.tripChecks)
-        out.tripChecks = Object.fromEntries(
-          Object.keys(e.tripChecks).map((k) => [
-            k,
-            r.tripItems.find((i) => i.ruleCode === k)?.status,
-          ]),
-        );
-      if (e.nationalNotes)
-        out.nationalNotes = [...new Set(r.nationalNotes.map((n) => n.destination))];
-      if (e.pets) {
-        out.pets = Object.fromEntries(
-          Object.entries(e.pets).map(([id, ep]) => {
-            const p = r.pets.find((x) => x.petId === id);
-            const o: Record<string, unknown> = {};
-            if (ep.rabies) o.rabies = p?.rabies.status;
-            if (ep.checks)
-              o.checks = Object.fromEntries(
-                Object.keys(ep.checks).map((k) => [
-                  k,
-                  p?.items.find((i) => i.ruleCode === k)?.status,
-                ]),
-              );
-            if (ep.params)
-              o.params = Object.fromEntries(
-                Object.entries(ep.params).map(([k, want]) => {
-                  const got = p?.items.find((i) => i.ruleCode === k)?.params ?? {};
-                  return [
-                    k,
-                    Object.fromEntries(
-                      Object.keys(want).map((n) => [n, (got as Record<string, unknown>)[n]]),
-                    ),
-                  ];
-                }),
-              );
-            if (ep.deadlines)
-              o.deadlines = (p?.items ?? []).flatMap((i) => i.deadlines).map((d) => ({ ...d }));
-            if (ep.notes) o.notes = p?.notes;
-            return [id, o];
-          }),
-        );
-      }
-      return out;
-    };
 
-    it('covers the 20 travel cases', () => expect(travelCases).toHaveLength(20));
-
-    it.each(travelCases.map((c) => [c.caseId, c] as const))('[NFR-028] [FR-169] %s', (_id, c) => {
-      const entryDate = c.evaluate.trip.entryLocal.slice(0, 10);
-      const today = c.evaluate.today ?? entryDate;
-      const engineVersion = versionForCase(
-        c,
-        loadCatalog(c.catalog ?? 'single-2026.1'),
-        version,
-        entryDate,
-        today,
-      );
-      const result = evaluateTravel({ pets: c.facts.pets, trip: c.evaluate.trip }, version, {
-        today,
-        rabies: rabiesEvaluatorFor(engineVersion, today),
-      });
-      expect(subset(result, c)).toEqual(subset2(c));
+    it('covers the 33 travel cases: 20 of 009 and 13 of 010', () => {
+      expect(travelCases).toHaveLength(33);
+      expect(travelCases.filter((c) => NEW_010_IDS.includes(c.caseId))).toHaveLength(13);
     });
 
-    // The expected side, in the same shape (fields the case writes only).
-    function subset2(c: TravelCase) {
-      const e = c.expected;
-      const out: Record<string, unknown> = { overall: e.overall };
-      if (e.tripChecks) out.tripChecks = e.tripChecks;
-      if (e.nationalNotes) out.nationalNotes = e.nationalNotes;
-      if (e.pets)
-        out.pets = Object.fromEntries(
-          Object.entries(e.pets).map(([id, ep]) => {
-            const o: Record<string, unknown> = {};
-            if (ep.rabies) o.rabies = ep.rabies;
-            if (ep.checks) o.checks = ep.checks;
-            if (ep.params) o.params = ep.params;
-            if (ep.deadlines) o.deadlines = ep.deadlines;
-            if (ep.notes) o.notes = ep.notes;
-            return [id, o];
-          }),
-        );
-      return out;
-    }
+    // The runner compares exactly the keys a case writes: rules, per-rule results, deadlines, notes and the checklist.
+    it.each(travelCases.map((c) => [c.caseId, c] as const))('[NFR-028] [FR-169] %s', (_id, c) => {
+      const r = runReferenceCases(version, [c]);
+      expect(r.results[0]!.actual).toEqual(r.results[0]!.expected);
+      expect(r.results[0]!.status).toBe('passed');
+    });
   });
 });

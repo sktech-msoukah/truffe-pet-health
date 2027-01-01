@@ -1108,7 +1108,7 @@ describe('openapi 007 additions to the 002, 004 and 005 schemas [NFR-032] [FR-04
     'RecordView.origin: properties differ; only in contract=[] only in zod=[confirmedBy,editedFields,sourcePage]',
   ];
   const DASHBOARD_DIFF =
-    'DashboardResponse: properties differ; only in contract=[] only in zod=[pendingImports,pendingImportsTotal]';
+    'DashboardResponse: properties differ; only in contract=[] only in zod=[pendingImports,pendingImportsTotal,tripsTotal]';
   const DIFFS_ADDED_BY_009 = [
     'DashboardResponse.pets[].rabies: properties differ; only in contract=[] only in zod=[daysLeft,endedOn,failedRule,missing,rulesVersion,stale,validFrom,validUntil]',
     'DashboardResponse.pets[].rabies.status: enum contract=["unknown"] zod=["expired","invalid","not_yet_valid","unknown","valid"]',

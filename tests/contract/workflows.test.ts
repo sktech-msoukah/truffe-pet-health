@@ -532,6 +532,9 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
       '/app/pets/01P99999999999999999999999/records',
       '/app/documents',
       '/app/imports',
+      // 010: the trip list and the trip wizard (default 2,500 ms budget, same matrix entry)
+      '/app/trips',
+      '/app/trips/new',
     ]);
     expect(collect.settings.formFactor).toBe('mobile');
     expect(collect.settings.throttlingMethod).toBe('simulate');

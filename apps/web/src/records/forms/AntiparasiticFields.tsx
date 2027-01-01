@@ -2,8 +2,9 @@
 // required time, vet and clinic; the owner warning shows before saving.
 import { type Species } from '@truffe-pet-health/shared/pets/species';
 import { ANTIPARASITIC_RECORD_TYPES, ADMINISTERED_BY } from '@truffe-pet-health/shared/api/records';
-import { type ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { Alert, Select, TextField, TimeField } from '../../components/ui/index.ts';
+import { allTimeZones } from '../../platform/time-zones.ts';
 import { fieldId } from './form-model.ts';
 import { RecurrenceFields } from './RecurrenceFields.tsx';
 import { type SectionProps } from './section.ts';
@@ -20,6 +21,11 @@ export function AntiparasiticFields(props: AntiparasiticFieldsProps): ReactEleme
   const t = useT();
   const types = ANTIPARASITIC_RECORD_TYPES.filter((x) => x !== 'echinococcus' || species === 'dog');
   const echino = values.type === 'echinococcus';
+  const profileZone = props.ctx.profileTimeZone ?? 'UTC';
+  const zones = useMemo(
+    () => allTimeZones(values.timeZone || profileZone),
+    [values.timeZone, profileZone],
+  );
   const mark = echino ? { requiredMarker: '*' } : {};
   return (
     <>
@@ -90,6 +96,25 @@ export function AntiparasiticFields(props: AntiparasiticFieldsProps): ReactEleme
           change({ time: e.target.value });
         }}
       />
+      {echino && values.time !== '' ? (
+        <Select
+          id={fieldId('timeZone')}
+          label={t('records:antiparasitic.timeZone.label')}
+          hint={t('records:antiparasitic.timeZone.hint', { zone: values.timeZone || profileZone })}
+          value={values.timeZone}
+          error={errors.timeZone}
+          onChange={(e) => {
+            change({ timeZone: e.target.value });
+          }}
+        >
+          <option value="">{t('records:antiparasitic.timeZone.profile')}</option>
+          {zones.map((zone) => (
+            <option key={zone} value={zone}>
+              {zone.replace(/_/g, ' ')}
+            </option>
+          ))}
+        </Select>
+      ) : null}
       <VetPick values={values} change={change} />
       <div className="record-form__row">
         <TextField

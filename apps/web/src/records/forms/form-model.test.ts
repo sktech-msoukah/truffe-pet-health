@@ -159,4 +159,51 @@ describe('form-model', () => {
     expect(fieldOfPath('status', 'condition')).toBe('conditionStatus');
     expect(fieldOfPath('whatever', 'visit')).toBe('form');
   });
+
+  describe('antiparasitic time zone [FR-068]', () => {
+    const echino = (patch: Partial<FormValues> = {}): FormValues =>
+      base({
+        category: 'antiparasitic',
+        date: '2026-05-01',
+        type: 'echinococcus',
+        administeredBy: 'vet',
+        time: '10:00',
+        vetName: 'Dr X',
+        clinic: 'C',
+        ...patch,
+      });
+
+    it('sends the zone only for echinococcus with a time', () => {
+      const opts = { hideSeries: false };
+      expect(buildCreateBody(echino({ timeZone: 'Asia/Tokyo' }), ctx, opts).timeZone).toBe(
+        'Asia/Tokyo',
+      );
+      expect(buildCreateBody(echino(), ctx, opts)).not.toHaveProperty('timeZone');
+      expect(
+        buildCreateBody(echino({ timeZone: 'Asia/Tokyo', time: '' }), ctx, opts),
+      ).not.toHaveProperty('timeZone');
+      expect(
+        buildCreateBody(echino({ timeZone: 'Asia/Tokyo', type: 'tick' }), ctx, opts),
+      ).not.toHaveProperty('timeZone');
+    });
+
+    it('patch: null reverts to the profile zone, unchanged is omitted', () => {
+      const initial = echino({ timeZone: 'Asia/Tokyo' });
+      expect(buildPatchBody(echino({ timeZone: '' }), initial).timeZone).toBeNull();
+      expect(buildPatchBody({ ...initial }, initial)).not.toHaveProperty('timeZone');
+      expect(buildPatchBody(echino({ timeZone: 'America/Lima' }), initial).timeZone).toBe(
+        'America/Lima',
+      );
+      expect(buildPatchBody(echino(), echino())).not.toHaveProperty('timeZone');
+    });
+
+    it('validates with the shared schemas', () => {
+      expect(
+        validateCreate(echino({ timeZone: 'Asia/Tokyo' }), ctx, { hideSeries: false }).ok,
+      ).toBe(true);
+      expect(validatePatch(echino({ timeZone: '' }), echino({ timeZone: 'Asia/Tokyo' })).ok).toBe(
+        true,
+      );
+    });
+  });
 });

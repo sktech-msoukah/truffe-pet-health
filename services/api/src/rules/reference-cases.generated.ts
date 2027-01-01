@@ -6,69 +6,82 @@ import c002 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-2
 import c003 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-24h-exact-pass.json';
 import c004 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-cat-not-applicable.json';
 import c005 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-direct-fi-to-no-exempt.json';
-import c006 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-dst-dublin-2027-03-29.json';
-import c007 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-ireland-window-15-to-19-dec.json';
-import c008 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-owner-administered-action.json';
-import c009 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/nat-fr-category-1-note.json';
-import c010 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/nb-5-animals-ok.json';
-import c011 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/nb-6-animals-warning.json';
-import c012 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/psp-legacy-2028-02-01-fail.json';
-import c013 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/psp-legacy-before-2028-pass.json';
-import c014 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/psp-unknown-model-cannot-determine.json';
-import c015 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-age-83-days-fail.json';
-import c016 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-age-84-days-pass.json';
-import c017 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-approx-birth-certain-fail.json';
-import c018 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-approx-birth-to-verify.json';
-import c019 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-before-chip.json';
-import c020 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-booster-during-wait.json';
-import c021 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-booster-on-time.json';
-import c022 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-chip-same-day-pass.json';
-import c023 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-chosen-date-2027-03-10-expired.json';
-import c024 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-day-20-not-yet-valid.json';
-import c025 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-day-21-valid.json';
-import c026 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-day-after-valid-until-expired.json';
-import c027 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-dose1-without-dose2.json';
-import c028 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-dose2-two-dose-protocol.json';
-import c029 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-future-record-ignored.json';
-import c030 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-invalid-then-valid.json';
-import c031 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-late-booster-expired-2027-03-04.json';
-import c032 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-late-booster-not-yet-valid-2027-03-25.json';
-import c033 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-leap-birth-0229-age-84.json';
-import c034 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-leap-birth-2024-0229-age-84.json';
-import c035 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-leap-year-valid-from-0229.json';
-import c036 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-missing-valid-until.json';
-import c037 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-month-end-31.json';
-import c038 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-birth-date.json';
-import c039 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-ident-date.json';
-import c040 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-identification.json';
-import c041 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-vaccination.json';
-import c042 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-previous-without-valid-until-unknown.json';
-import c043 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-tattoo-after-cutoff-invalid.json';
-import c044 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-tattoo-before-cutoff-to-verify.json';
-import c045 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-too-young.json';
-import c046 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-two-same-date-by-id.json';
-import c047 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-us051-checks-explanation.json';
-import c048 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-us051-not-yet-valid-2026-03-21.json';
-import c049 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-us051-valid-92-days-2026-11-28.json';
-import c050 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-user-booster-after-expiry-primary.json';
-import c051 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-user-booster-no-previous.json';
-import c052 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-valid-until-inclusive.json';
-import c053 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-vet-valid-from-earlier-ignored.json';
-import c054 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-vet-valid-from-later.json';
-import c055 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-11-months-no-warning.json';
-import c056 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-12-months-exact-boundary.json';
-import c057 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-13-months-warning.json';
-import c058 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-ech-1-13-months-travel.json';
-import c059 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-missing-date.json';
-import c060 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-not-covered-us.json';
-import c061 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-expires-during-stay.json';
-import c062 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-spain-ready-no-ech.json';
-import c063 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-01-10-uses-2026.1.json';
-import c064 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-07-10-uses-2027.1.json';
-import c065 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-before-all-current-fallback.json';
-import c066 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-none-published-rules-unavailable.json';
-import c067 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-same-effective-date-latest-published.json';
-import c068 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/yng-10-weeks-cannot-determine.json';
+import c006 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-dst-dublin-2027-03-29-0800.json';
+import c007 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-dst-dublin-2027-03-29.json';
+import c008 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-ireland-window-15-to-19-dec.json';
+import c009 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-no-treatment-after-window-action-needed.json';
+import c010 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ech-owner-administered-action.json';
+import c011 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/nat-fr-category-1-note.json';
+import c012 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/nb-5-animals-ok.json';
+import c013 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/nb-6-animals-checklist-count-item.json';
+import c014 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/nb-6-animals-warning.json';
+import c015 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/psp-legacy-2028-02-01-fail.json';
+import c016 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/psp-legacy-before-2028-pass.json';
+import c017 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/psp-unknown-model-cannot-determine.json';
+import c018 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-age-83-days-fail.json';
+import c019 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-age-84-days-pass.json';
+import c020 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-approx-birth-certain-fail.json';
+import c021 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-approx-birth-to-verify.json';
+import c022 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-before-chip.json';
+import c023 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-booster-during-wait.json';
+import c024 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-booster-on-time.json';
+import c025 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-chip-same-day-pass.json';
+import c026 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-chosen-date-2027-03-10-expired.json';
+import c027 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-day-20-not-yet-valid.json';
+import c028 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-day-21-valid.json';
+import c029 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-day-after-valid-until-expired.json';
+import c030 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-dose1-without-dose2.json';
+import c031 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-dose2-two-dose-protocol.json';
+import c032 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-future-record-ignored.json';
+import c033 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-invalid-then-valid.json';
+import c034 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-late-booster-expired-2027-03-04.json';
+import c035 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-late-booster-not-yet-valid-2027-03-25.json';
+import c036 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-leap-birth-0229-age-84.json';
+import c037 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-leap-birth-2024-0229-age-84.json';
+import c038 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-leap-year-valid-from-0229.json';
+import c039 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-missing-valid-until.json';
+import c040 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-month-end-31.json';
+import c041 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-birth-date.json';
+import c042 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-ident-date.json';
+import c043 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-identification.json';
+import c044 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-no-vaccination.json';
+import c045 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-previous-without-valid-until-unknown.json';
+import c046 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-tattoo-after-cutoff-invalid.json';
+import c047 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-tattoo-before-cutoff-to-verify.json';
+import c048 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-too-young.json';
+import c049 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-two-same-date-by-id.json';
+import c050 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-us051-checks-explanation.json';
+import c051 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-us051-not-yet-valid-2026-03-21.json';
+import c052 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-us051-valid-92-days-2026-11-28.json';
+import c053 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-user-booster-after-expiry-primary.json';
+import c054 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-user-booster-no-previous.json';
+import c055 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-valid-until-inclusive.json';
+import c056 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-vet-valid-from-earlier-ignored.json';
+import c057 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/rab-vet-valid-from-later.json';
+import c058 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-11-months-no-warning.json';
+import c059 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-12-months-exact-boundary.json';
+import c060 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-13-months-warning.json';
+import c061 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-ech-1-13-months-travel.json';
+import c062 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/stale-missing-date.json';
+import c063 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-not-covered-us.json';
+import c064 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-expired-vaccinate-by-2026-12-25.json';
+import c065 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-expires-during-stay.json';
+import c066 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-invalid-vaccinate-by-2026-12-25.json';
+import c067 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-rabies-missing-valid-until-enter-first.json';
+import c068 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/trv-spain-ready-no-ech.json';
+import c069 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-missing-rabies-cannot-determine.json';
+import c070 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-rabies-expires-during-stay-2027-02-20.json';
+import c071 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us052-spain-ready-legacy-passport.json';
+import c072 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us053-passport-before-2028-01-01.json';
+import c073 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/us053-vaccinate-by-2026-12-25.json';
+import c074 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-01-10-uses-2026.1.json';
+import c075 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-2027-07-10-uses-2027.1.json';
+import c076 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-before-all-current-fallback.json';
+import c077 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-none-published-rules-unavailable.json';
+import c078 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-same-effective-date-latest-published.json';
+import c079 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-trip-2027-01-10-uses-2026.1.json';
+import c080 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/ver-trip-2027-07-10-uses-2027.1.json';
+import c081 from '@truffe-pet-health/rules-engine/fixtures/reference-cases/yng-10-weeks-cannot-determine.json';
 
 export const REFERENCE_CASE_FILES: readonly string[] = [
   'ech-120h-exact-pass.json',
@@ -77,11 +90,14 @@ export const REFERENCE_CASE_FILES: readonly string[] = [
   'ech-24h-exact-pass.json',
   'ech-cat-not-applicable.json',
   'ech-direct-fi-to-no-exempt.json',
+  'ech-dst-dublin-2027-03-29-0800.json',
   'ech-dst-dublin-2027-03-29.json',
   'ech-ireland-window-15-to-19-dec.json',
+  'ech-no-treatment-after-window-action-needed.json',
   'ech-owner-administered-action.json',
   'nat-fr-category-1-note.json',
   'nb-5-animals-ok.json',
+  'nb-6-animals-checklist-count-item.json',
   'nb-6-animals-warning.json',
   'psp-legacy-2028-02-01-fail.json',
   'psp-legacy-before-2028-pass.json',
@@ -132,13 +148,23 @@ export const REFERENCE_CASE_FILES: readonly string[] = [
   'stale-ech-1-13-months-travel.json',
   'stale-missing-date.json',
   'trv-not-covered-us.json',
+  'trv-rabies-expired-vaccinate-by-2026-12-25.json',
   'trv-rabies-expires-during-stay.json',
+  'trv-rabies-invalid-vaccinate-by-2026-12-25.json',
+  'trv-rabies-missing-valid-until-enter-first.json',
   'trv-spain-ready-no-ech.json',
+  'us052-missing-rabies-cannot-determine.json',
+  'us052-rabies-expires-during-stay-2027-02-20.json',
+  'us052-spain-ready-legacy-passport.json',
+  'us053-passport-before-2028-01-01.json',
+  'us053-vaccinate-by-2026-12-25.json',
   'ver-2027-01-10-uses-2026.1.json',
   'ver-2027-07-10-uses-2027.1.json',
   'ver-before-all-current-fallback.json',
   'ver-none-published-rules-unavailable.json',
   'ver-same-effective-date-latest-published.json',
+  'ver-trip-2027-01-10-uses-2026.1.json',
+  'ver-trip-2027-07-10-uses-2027.1.json',
   'yng-10-weeks-cannot-determine.json',
 ];
 
@@ -212,4 +238,17 @@ export const RAW_REFERENCE_CASES: readonly unknown[] = [
   c066,
   c067,
   c068,
+  c069,
+  c070,
+  c071,
+  c072,
+  c073,
+  c074,
+  c075,
+  c076,
+  c077,
+  c078,
+  c079,
+  c080,
+  c081,
 ];

@@ -1,5 +1,5 @@
 import { QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { DATA_REGISTRY } from '@truffe-pet-health/shared/model/keys';
+import { DATA_REGISTRY, SK_PREFIX, keys, pk } from '@truffe-pet-health/shared/model/keys';
 import { mockClient } from 'aws-sdk-client-mock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
@@ -111,6 +111,45 @@ describe('registry 009 entries [FR-205]', () => {
   it('[FR-205] rules_stale notifications are Notification items: exported and purged with the user partition', () => {
     expect(exportPlan().map((e) => e.entityType)).toContain('Notification');
     expect(purgePlan()['user-partition']).toContain('Notification');
+  });
+});
+
+describe('registry 010 entries [CL-26] [H-6]', () => {
+  it('[CL-26] [NFR-019] TravelPlan and CheckResult are exported; PetTripLink is never exported', () => {
+    const exported = exportPlan().map((e) => e.entityType);
+    expect(exported).toContain('TravelPlan');
+    expect(exported).toContain('CheckResult');
+    expect(exported).not.toContain('PetTripLink');
+  });
+
+  it('[CL-26] [NFR-020] TravelPlan and CheckResult are purged with the user partition; PetTripLink with the pet partition', () => {
+    const plan = purgePlan();
+    expect(plan['user-partition']).toEqual(expect.arrayContaining(['TravelPlan', 'CheckResult']));
+    expect(plan.pets).toContain('PetTripLink');
+    expect(plan['user-partition']).not.toContain('PetTripLink');
+    expect(plan.pets).not.toContain('TravelPlan');
+    expect(plan.pets).not.toContain('CheckResult');
+  });
+
+  it('[CL-26] [H-6] registry partitions match the key builders of each 010 entity', () => {
+    const SUB_ID = '5f0c9a2e-6c1b-4d3e-9f7a-2b1c3d4e5f60';
+    const PET_ID = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
+    const plan = keys.travelPlan(SUB_ID, '01JDZ2B3C4D5E6F7G8H9J0K1L2');
+    const result = keys.checkResult(
+      SUB_ID,
+      '01JDZ2B3C4D5E6F7G8H9J0K1L2',
+      '2026-11-28T08:00:00.000Z',
+    );
+    const link = keys.petTripLink(PET_ID, '2027-01-05', '01JDZ2B3C4D5E6F7G8H9J0K1L2');
+    expect(DATA_REGISTRY.TravelPlan.location).toBe('user-partition');
+    expect(DATA_REGISTRY.CheckResult.location).toBe('user-partition');
+    expect(DATA_REGISTRY.PetTripLink.location).toBe('pet-partition');
+    expect(plan.PK.startsWith(`${pk.user(SUB_ID)}`)).toBe(true);
+    expect(result.PK).toBe(pk.user(SUB_ID));
+    expect(plan.SK.startsWith(SK_PREFIX.trip)).toBe(true);
+    expect(result.SK.startsWith(SK_PREFIX.trip)).toBe(true);
+    expect(link.PK).toBe(pk.pet(PET_ID));
+    expect(link.SK.startsWith(SK_PREFIX.tripLink)).toBe(true);
   });
 });
 

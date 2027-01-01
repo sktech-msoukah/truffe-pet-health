@@ -12,6 +12,8 @@ import {
   resources,
   type SupportedLang,
 } from '@truffe-pet-health/shared/i18n';
+import enTravel from '@truffe-pet-health/shared/i18n/en/travel.json';
+import frTravel from '@truffe-pet-health/shared/i18n/fr/travel.json';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { escapeHtml, type RenderedEmail } from '../identity/mail/templates.ts';
 
@@ -38,6 +40,18 @@ export interface DigestSection {
   readonly upcoming: readonly ReminderEmailItem[];
 }
 
+/** A trip result change (010 CL-16): codes only, rendered through i18n here. */
+export interface TripChangeEmailItem {
+  readonly tripId: string;
+  /** ISO 3166 destination code. */
+  readonly destination: string;
+  /** Overall status codes (`pass`, `action_needed`, ...). */
+  readonly from: string;
+  readonly to: string;
+  /** Checklist item kind of the first changed item (`rabies_entry`, ...), when known. */
+  readonly reasonItem?: string | undefined;
+}
+
 export interface RenderReminderEmailInput {
   readonly lang: string;
   /** IANA zone of the user (`account.preferences.timeZone`). */
@@ -53,10 +67,12 @@ export interface RenderReminderEmailInput {
   /** Reminder items of the slot (may be empty for a digest-only email). */
   readonly items?: readonly ReminderEmailItem[];
   readonly digest?: DigestSection | undefined;
+  /** Trip result changes (template kind `trip_change`), one section each. */
+  readonly tripChanges?: readonly TripChangeEmailItem[] | undefined;
 }
 
 export interface RenderedNotificationEmail extends RenderedEmail {
-  readonly kind: 'reminder' | 'digest';
+  readonly kind: 'reminder' | 'digest' | 'trip_change';
   /** Pass to the mailer as `headers`. */
   readonly headers: Readonly<Record<string, string>>;
   /** Pass to the mailer as `tags`. */
@@ -113,7 +129,9 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
   const items = input.items ?? [];
   const digest = input.digest;
   const digestCount = (digest?.overdue.length ?? 0) + (digest?.upcoming.length ?? 0);
-  if (items.length === 0 && digestCount === 0) throw new RangeError('Nothing to render');
+  const tripChanges = input.tripChanges ?? [];
+  if (items.length === 0 && digestCount === 0 && tripChanges.length === 0)
+    throw new RangeError('Nothing to render');
 
   const lang: SupportedLang = isSupportedLang(input.lang) ? input.lang : DEFAULT_LANG;
   const messages = resources[lang].email;
@@ -123,7 +141,7 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
   const manageUrl = `${web}/app/settings/notifications`;
   // No-domain mode (R-12): no API base -> no List-Unsubscribe headers (never a relative URL); no web base -> no in-body link.
   const unsubscribeUrl = web === '' ? undefined : `${web}/email/unsubscribe#t=${token}`;
-  const kind = items.length > 0 ? 'reminder' : 'digest';
+  const kind = items.length > 0 ? 'reminder' : digestCount > 0 ? 'digest' : 'trip_change';
 
   const line = (item: ReminderEmailItem): Line => {
     const due = formatDue(item.dueDate, item.dueTime, lang, input.timeZone);
@@ -159,6 +177,32 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     }));
   };
 
+  const tripTexts = (t: TripChangeEmailItem): { title: string; body: string; open: string } => {
+    const n = resources[lang].notifications.tripResultChanged;
+    const travel = lang === 'fr' ? frTravel : enTravel;
+    const overall = travel.overall as Record<string, string>;
+    const kinds = travel.item.kind as Record<string, string>;
+    let destination = t.destination;
+    try {
+      destination =
+        new Intl.DisplayNames(lang, { type: 'region' }).of(t.destination) ?? destination;
+    } catch {
+      /* keep the code */
+    }
+    const reason = t.reasonItem === undefined ? '' : (kinds[t.reasonItem] ?? t.reasonItem);
+    const values = {
+      destination,
+      from: overall[t.from] ?? t.from,
+      to: overall[t.to] ?? t.to,
+      reason,
+    };
+    return {
+      title: ICU(n.title, lang, values),
+      body: ICU(n.body, lang, values).trim(),
+      open: n.open,
+    };
+  };
+
   const allDoses = items.length > 0 && items.every((i) => i.dosageText !== undefined);
   const anyDose = items.some((i) => i.dosageText !== undefined);
   const onePet = new Set(items.map((i) => i.petId)).size === 1;
@@ -166,12 +210,16 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
   const subject =
     kind === 'digest'
       ? messages.digest.subject
-      : single?.dosageText !== undefined
-        ? ICU(messages.dose.subject, lang, {
-            title: oneLine(single.title),
-            petName: single.petName,
-          })
-        : ICU(messages.reminder.subject, lang, { count: items.length });
+      : kind === 'trip_change'
+        ? tripChanges.length === 1
+          ? tripTexts(tripChanges[0]!).title
+          : ICU(messages.reminder.subject, lang, { count: tripChanges.length })
+        : single?.dosageText !== undefined
+          ? ICU(messages.dose.subject, lang, {
+              title: oneLine(single.title),
+              petName: single.petName,
+            })
+          : ICU(messages.reminder.subject, lang, { count: items.length });
 
   // Sections in display order. `level` is the heading level (h1 title, h2 pet or digest, h3 under the digest).
   interface Section {
@@ -179,6 +227,8 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     readonly heading: string;
     readonly intro?: string;
     readonly lines?: readonly Line[];
+    readonly href?: string;
+    readonly hrefLabel?: string;
   }
   const sections: Section[] = [];
   if (items.length > 0) {
@@ -193,8 +243,19 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     for (const g of groupByPet(items))
       sections.push({ level: 2, heading: g.heading, lines: g.lines });
   }
+  const tripTop = items.length > 0 ? 2 : 1;
+  for (const t of tripChanges) {
+    const x = tripTexts(t);
+    sections.push({
+      level: tripTop,
+      heading: x.title,
+      intro: x.body,
+      href: `${web}/app/trips/${encodeURIComponent(t.tripId)}`,
+      hrefLabel: x.open,
+    });
+  }
   if (digest !== undefined && digestCount > 0) {
-    const top = items.length > 0 ? 2 : 1;
+    const top = items.length > 0 || tripChanges.length > 0 ? 2 : 1;
     sections.push({ level: top, heading: messages.digest.title, intro: messages.digest.intro });
     const sub = (top + 1) as 2 | 3;
     const petLevel = (sub + 1) as 3 | 4;
@@ -221,6 +282,7 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
     ...sections.flatMap((s) => [
       s.heading,
       ...(s.intro === undefined ? [] : [s.intro]),
+      ...(s.href === undefined ? [] : [`${s.hrefLabel}: ${s.href}`]),
       ...(s.lines ?? []).flatMap((l) => [
         `- ${l.title}: ${l.when} (${l.state})`,
         ...(l.dosage === undefined ? [] : [`  ${l.dosage}`]),
@@ -256,7 +318,8 @@ export function renderReminderEmail(input: RenderReminderEmailInput): RenderedNo
                 `<li style="margin-bottom:8px"><strong>${escapeHtml(l.title)}</strong><br>${escapeHtml(l.when)} (${escapeHtml(l.state)})${l.dosage === undefined ? '' : `<br>${escapeHtml(l.dosage)}`}<br>${link(l.href, messages.reminder.openItem)}</li>`,
             )
             .join('')}</ul>`;
-    return head + intro + list;
+    const open = s.href === undefined ? '' : `<p>${link(s.href, s.hrefLabel ?? '')}</p>`;
+    return head + intro + open + list;
   });
 
   const html = [

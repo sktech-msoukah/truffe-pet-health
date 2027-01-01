@@ -5,6 +5,7 @@ Truffe is a bilingual (French and English) health companion for dogs, cats and f
 ## Documentation
 
 - Runbook (deploy, bootstrap and operations): [docs/runbooks/platform-foundation.md](docs/runbooks/platform-foundation.md)
+- Runbook (travel readiness: stream mapping, fan-out, re-drive): [docs/runbooks/travel.md](docs/runbooks/travel.md)
 - Specifications (SDD, one folder per feature): [specs/](specs/)
 - Architecture and data model: [docs/architecture/](docs/architecture/)
 - Architecture decision records: [docs/adr/](docs/adr/)

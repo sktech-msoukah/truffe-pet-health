@@ -66,14 +66,49 @@ let occurrences: PlainItem[];
 let seriesRows: PlainItem[];
 let filterItem: PlainItem | undefined;
 let pageSize: number | undefined;
+let trips: PlainItem[];
+
+const TRIP_A = '01JDZ2B3C4D5E6F7G8H9J0K1N2';
+const TRIP_B = '01JDZ2B3C4D5E6F7G8H9J0K1N3';
+const TRIP_C = '01JDZ2B3C4D5E6F7G8H9J0K1N4';
+const tripRow = (
+  tripId: string,
+  entryDate: string,
+  over: Record<string, unknown> = {},
+  lastDay = (over.returnDate as string | undefined) ?? entryDate,
+): PlainItem => ({
+  PK: `USER#${SUB}`,
+  SK: `TRIP#${tripId}`,
+  LSI1SK: `TRIP#${lastDay}#${tripId}`,
+  tripId,
+  name: `Trip ${tripId.slice(-1)}`,
+  destination: 'ES',
+  entryDate,
+  entryTime: '10:00',
+  entryAtUtc: `${entryDate}T09:00:00Z`,
+  returnDate: null,
+  petIds: [PET],
+  latest: { evaluatedAt: '2026-11-28T08:00:00.000Z', overall: 'pass', stale: false },
+  ...over,
+});
+const lsi1Rows = (input: {
+  ExpressionAttributeValues: Record<string, string>;
+}): { Items: PlainItem[] } => {
+  const v = input.ExpressionAttributeValues;
+  return {
+    Items: trips.filter((t) => String(t.LSI1SK) >= v[':lo']! && String(t.LSI1SK) <= v[':hi']!),
+  };
+};
 
 /** GSI1 behind the mock: honours BETWEEN and begins_with on GSI1SK, optionally paged. */
 const gsi1Rows = (): PlainItem[] => [...pets, ...occurrences, ...seriesRows];
 const runQuery = (input: {
+  IndexName?: string;
   KeyConditionExpression: string;
   ExpressionAttributeValues: Record<string, string>;
   ExclusiveStartKey?: { n: number };
 }) => {
+  if (input.IndexName === 'LSI1') return lsi1Rows(input);
   const v = input.ExpressionAttributeValues;
   const rows = gsi1Rows()
     .filter((r) => r.GSI1PK === v[':pk'])
@@ -139,6 +174,7 @@ beforeEach(() => {
   seriesRows = [];
   filterItem = undefined;
   pageSize = undefined;
+  trips = [];
   ddb.on(GetCommand).callsFake((input: { Key: { PK: string; SK: string } }) => {
     if (input.Key.SK === 'PROFILE') return { Item: profile };
     if (input.Key.SK === 'CALFILTER') return filterItem === undefined ? {} : { Item: filterItem };
@@ -198,7 +234,7 @@ describe('getCalendar: appointment and dose kinds (CL-18)', () => {
       ),
     ];
     const result = await getCalendar({ ...range, from: '2026-12-23', to: '2026-12-25' });
-    expect(CalendarResponseSchema.safeParse(result).success).toBe(true);
+    expect(CalendarResponseSchema.safeParse(result).error).toBeUndefined();
     expect(result.items.map((i) => [i.dueDate, i.dueTime, i.kind, i.projected, i.state])).toEqual([
       ['2026-12-23', '08:00', 'dose', true, 'overdue'],
       ['2026-12-23', '20:00', 'dose', false, 'done'],
@@ -256,13 +292,60 @@ describe('getCalendar: appointment and dose kinds (CL-18)', () => {
   });
 });
 
+describe('getCalendar trips layer (CL-22, AP-85)', () => {
+  it('[FR-172] reads LSI1 TRIP#<from> to TRIP#~ and keeps trips with entryDate <= to', async () => {
+    trips = [
+      tripRow(TRIP_A, '2026-12-20', { returnDate: '2027-01-05' }), // spans the range end
+      tripRow(TRIP_B, '2027-02-01'), // entry after `to`
+      tripRow(TRIP_C, '2026-11-20', { returnDate: '2026-11-30' }), // ended before `from`
+    ];
+    const result = await getCalendar(range);
+    const lsi = ddb
+      .commandCalls(QueryCommand)
+      .map((c) => c.args[0].input)
+      .find((q) => q.IndexName === 'LSI1')!;
+    expect(lsi.ExpressionAttributeValues).toMatchObject({
+      ':lo': 'TRIP#2026-12-01',
+      ':hi': 'TRIP#~',
+    });
+    expect(lsi.Limit).toBe(50);
+    expect(result.trips).toEqual([
+      {
+        tripId: TRIP_A,
+        name: 'Trip 2',
+        destination: 'ES',
+        entryDate: '2026-12-20',
+        entryTime: '10:00',
+        returnDate: '2027-01-05',
+        overall: 'pass',
+        petIds: [PET],
+      },
+    ]);
+    expect(CalendarResponseSchema.safeParse(result).error).toBeUndefined();
+  });
+
+  it('[FR-172] no trip leaves the layer absent, and a failing read never fails the calendar', async () => {
+    expect((await getCalendar(range)).trips).toBeUndefined();
+    ddb.on(QueryCommand).callsFake((input: { IndexName?: string }) => {
+      if (input.IndexName === 'LSI1') throw new Error('boom');
+      return runQuery(input as Parameters<typeof runQuery>[0]);
+    });
+    const result = await getCalendar(range);
+    expect(result.trips).toBeUndefined();
+    expect(result.items).toEqual([]);
+  });
+});
+
 describe('getCalendar (AP-17)', () => {
   it('[FR-083] runs four parallel GSI1 queries and never a Scan', async () => {
     await getCalendar(range);
     const queries = ddb.commandCalls(QueryCommand).map((c) => c.args[0].input);
-    expect(queries).toHaveLength(4);
-    expect(queries.every((q) => q.IndexName === 'GSI1')).toBe(true);
-    const between = queries.filter((q) => q.KeyConditionExpression?.includes('BETWEEN'));
+    expect(queries).toHaveLength(5);
+    expect(queries.filter((q) => q.IndexName === 'GSI1')).toHaveLength(4);
+    expect(queries.filter((q) => q.IndexName === 'LSI1')).toHaveLength(1);
+    const between = queries.filter(
+      (q) => q.IndexName === 'GSI1' && q.KeyConditionExpression?.includes('BETWEEN'),
+    );
     expect(between.map((q) => q.ExpressionAttributeValues![':lo'])).toEqual([
       'AGD#P#2026-12-01',
       'AGD#H#2026-12-01',
@@ -271,14 +354,14 @@ describe('getCalendar (AP-17)', () => {
       'AGD#P#2026-12-31#~',
       'AGD#H#2026-12-31#~',
     ]);
-    expect(ddb.commandCalls(QueryCommand).length).toBe(4);
+    expect(ddb.commandCalls(QueryCommand).length).toBe(5);
   });
 
   it('[FR-083] returns stored and projected items in the contract shape', async () => {
     seriesRows = [series({ currentSeq: 1 })];
     occurrences = [occ(1, { dueTime: '08:30' })];
     const result = await getCalendar(range);
-    expect(CalendarResponseSchema.safeParse(result).success).toBe(true);
+    expect(CalendarResponseSchema.safeParse(result).error).toBeUndefined();
     expect(result).toMatchObject({
       from: '2026-12-01',
       to: '2026-12-31',

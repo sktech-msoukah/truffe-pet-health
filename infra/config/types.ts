@@ -13,6 +13,7 @@ import type {
   importsConfigSchema,
   rulesConfigSchema,
   sharedConfigSchema,
+  travelConfigSchema,
 } from './schema.ts';
 
 export type EnvName = z.infer<typeof envNameSchema>;
@@ -23,6 +24,7 @@ export type AiConfig = z.infer<typeof aiConfigSchema>;
 export type ImportsConfig = z.infer<typeof importsConfigSchema>;
 export type RulesConfig = z.infer<typeof rulesConfigSchema>;
 export type ApiConfig = z.infer<typeof apiConfigSchema>;
+export type TravelConfig = z.infer<typeof travelConfigSchema>;
 export type DockerCacheMode = z.infer<typeof dockerCacheSchema>;
 
 /** Settings shared by both envs (`infra/config/shared.ts`). */

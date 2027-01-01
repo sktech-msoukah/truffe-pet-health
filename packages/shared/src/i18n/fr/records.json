@@ -36,7 +36,12 @@
       "owner": "Moi",
       "vet": "Un vétérinaire"
     },
-    "titleLine": "{type} : {product}"
+    "titleLine": "{type} : {product}",
+    "timeZone": {
+      "label": "Fuseau horaire du traitement",
+      "hint": "Heure en {zone}",
+      "profile": "Fuseau horaire de votre profil"
+    }
   },
   "route": {
     "oral": "Par voie orale",

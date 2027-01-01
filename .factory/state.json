@@ -280,10 +280,12 @@
     {
       "id": "010-travel-readiness",
       "release": "MVP",
-      "status": "pending",
+      "status": "in_progress",
       "reviewIteration": 0,
       "pr": null,
-      "reports": []
+      "reports": [],
+      "branch": "010-travel-readiness",
+      "progress": "Spec committed 073994a (48 tasks). CD-1 stream re-evaluator approved ON by owner 2026-12-31; CD-2..CD-4 OFF. Wave 1 running."
     },
     {
       "id": "011-launch-readiness",
@@ -342,7 +344,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-27T07:57:49.570Z",
+  "updatedAt": "2026-12-31T11:44:13.053Z",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",

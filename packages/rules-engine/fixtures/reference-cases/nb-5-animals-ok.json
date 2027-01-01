@@ -124,6 +124,122 @@
     "overall": "pass",
     "tripChecks": {
       "RULE-NB-1": "pass"
+    },
+    "checklist": {
+      "overall": "pass",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ],
+        "p2": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ],
+        "p3": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ],
+        "p4": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ],
+        "p5": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ]
+      }
     }
   }
 }

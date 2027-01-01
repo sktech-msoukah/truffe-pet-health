@@ -77,6 +77,17 @@ const FIELDS_ADDED_BY_005: Record<string, readonly string[]> = {
   CalendarItem: ['dosageText', 'recordId'],
 };
 
+/**
+ * Optional fields that 010 (travel readiness) adds to the 004 schemas: `sourceTripId` on the series and the calendar
+ * item (trip reminders, FR-171) and the `trips` layer of the calendar response (FR-172). The source of truth is the 010
+ * contract (specs/010-travel-readiness/contracts/openapi.yaml), checked by tests/contract/openapi-010.test.ts.
+ */
+const FIELDS_ADDED_BY_010: Record<string, readonly string[]> = {
+  ReminderSeries: ['sourceTripId'],
+  CalendarItem: ['sourceTripId'],
+  CalendarResponse: ['trips'],
+};
+
 /** Operations that 005 assigns to the `api-reminders` Lambda (summary "Lambda api-reminders"). */
 const operations005ForReminders = (): string[] =>
   Object.entries(paths005)
@@ -211,7 +222,11 @@ describe('openapi 004 component schemas vs Zod [NFR-032]', () => {
       }) as Json;
       const contract = flatten(schemas[name]);
       const expectedProps = [
-        ...new Set([...contract.props, ...(FIELDS_ADDED_BY_005[name] ?? [])]),
+        ...new Set([
+          ...contract.props,
+          ...(FIELDS_ADDED_BY_005[name] ?? []),
+          ...(FIELDS_ADDED_BY_010[name] ?? []),
+        ]),
       ].sort();
       expect(
         Object.keys((generated.properties as Json | undefined) ?? {}).sort(),

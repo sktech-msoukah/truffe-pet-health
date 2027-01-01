@@ -115,6 +115,41 @@ describe('http helpers', () => {
     expect(res('public, max-age=3601', true)).toBe('no-store');
     expect(res('public, max-age=3600', true)).toBe('public, max-age=3600');
   });
+
+  describe('private cache-control exception (I-1)', () => {
+    const out = (value: string, options: { publicRoute?: boolean } = {}) =>
+      withStandardHeaders({ statusCode: 200, headers: { 'cache-control': value } }, CID, options)
+        .headers['cache-control'];
+
+    it('[FR-168] [NFR-013] [I-1] allows private, max-age up to 3600 on an authenticated route', () => {
+      expect(out('private, max-age=300')).toBe('private, max-age=300');
+      expect(out('private, max-age=0')).toBe('private, max-age=0');
+      expect(out('private, max-age=3600')).toBe('private, max-age=3600');
+      expect(out('private, max-age=300', { publicRoute: false })).toBe('private, max-age=300');
+    });
+
+    it('[FR-168] [NFR-013] [I-1] refuses a private max-age above 3600', () => {
+      expect(out('private, max-age=3601')).toBe('no-store');
+      expect(out('private, max-age=9999')).toBe('no-store');
+    });
+
+    it('[FR-168] [NFR-013] [I-1] refuses anything that is not exactly private, max-age=N', () => {
+      for (const value of [
+        'public, max-age=300',
+        'max-age=300',
+        'private',
+        'private, max-age=300, immutable',
+        'private, max-age=-1',
+        'no-cache',
+      ]) {
+        expect(out(value)).toBe('no-store');
+      }
+    });
+
+    it('[FR-168] [NFR-013] [I-1] a public route never gets a private policy', () => {
+      expect(out('private, max-age=300', { publicRoute: true })).toBe('no-store');
+    });
+  });
 });
 
 describe('response validation', () => {

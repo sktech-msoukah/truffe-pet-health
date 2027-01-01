@@ -191,6 +191,7 @@ test.describe('[NFR-024] PFR-020 keyboard-only flow', () => {
       'My space',
       'My pets',
       'Calendar',
+      'Trips',
       'Documents',
       'Vets',
     ];

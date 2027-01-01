@@ -48,6 +48,40 @@ const RECORD = '01JDX5K8Q2N3V4W5X6Y7Z8A9RC';
 let timeZone: string;
 let rows: PlainItem[];
 let pageLimit: number | undefined;
+let trips: PlainItem[];
+
+const TRIP_A = '01JDZ2B3C4D5E6F7G8H9J0K1N2';
+const TRIP_B = '01JDZ2B3C4D5E6F7G8H9J0K1N3';
+const TRIP_C = '01JDZ2B3C4D5E6F7G8H9J0K1N4';
+const TRIP_D = '01JDZ2B3C4D5E6F7G8H9J0K1N5';
+const tripRow = (
+  tripId: string,
+  entryDate: string,
+  over: Record<string, unknown> = {},
+  lastDay = (over.returnDate as string | undefined) ?? entryDate,
+): PlainItem => ({
+  PK: `USER#${SUB}`,
+  SK: `TRIP#${tripId}`,
+  LSI1SK: `TRIP#${lastDay}#${tripId}`,
+  tripId,
+  name: `Trip ${tripId.slice(-1)}`,
+  destination: 'ES',
+  entryDate,
+  entryTime: '10:00',
+  entryAtUtc: `${entryDate}T09:00:00Z`,
+  returnDate: null,
+  petIds: [PET],
+  latest: { evaluatedAt: '2026-11-28T08:00:00.000Z', overall: 'pass', stale: false },
+  ...over,
+});
+const lsi1Rows = (input: {
+  ExpressionAttributeValues: Record<string, string>;
+}): { Items: PlainItem[] } => {
+  const v = input.ExpressionAttributeValues;
+  return {
+    Items: trips.filter((t) => String(t.LSI1SK) >= v[':lo']! && String(t.LSI1SK) <= v[':hi']!),
+  };
+};
 
 const profile = () => ({
   status: 'active',
@@ -70,10 +104,12 @@ const petRow = (petId: string, name: string, createdAt: string, status = 'active
 });
 
 const runQuery = (input: {
+  IndexName?: string;
   KeyConditionExpression: string;
   ExpressionAttributeValues: Record<string, string>;
   ExclusiveStartKey?: { n: number };
 }) => {
+  if (input.IndexName === 'LSI1') return lsi1Rows(input);
   const v = input.ExpressionAttributeValues;
   const found = rows
     .filter((r) => r.GSI1PK === v[':pk'])
@@ -167,6 +203,7 @@ beforeEach(() => {
   slotsMock.mockImplementation(realSlots);
   timeZone = 'Europe/Paris';
   pageLimit = undefined;
+  trips = [];
   rows = [petRow(PET, 'Luna', '2026-01-01T00:00:00.000Z')];
   ddb
     .on(GetCommand)
@@ -177,13 +214,53 @@ beforeEach(() => {
   ddb.on(UpdateCommand).resolves({ Attributes: { count: 1 } });
 });
 
+describe('getDashboard trips (CL-23, AP-84)', () => {
+  it('[FR-046] shows the 3 soonest upcoming trips with the total; a past trip is not shown', async () => {
+    trips = [
+      tripRow(TRIP_D, '2027-03-01'),
+      tripRow(TRIP_B, '2026-12-30', {
+        latest: { evaluatedAt: '2026-11-28T08:00:00.000Z', overall: 'action_needed', stale: true },
+      }),
+      tripRow(TRIP_A, '2026-12-24'),
+      tripRow(TRIP_C, '2027-01-10'),
+      tripRow('01JDZ2B3C4D5E6F7G8H9J0K1N6', '2026-10-01', { returnDate: '2026-10-05' }),
+    ];
+    const result = await getDashboard({ sub: SUB, now: NOW });
+    const lsi = ddb
+      .commandCalls(QueryCommand)
+      .map((c) => c.args[0].input)
+      .find((q) => q.IndexName === 'LSI1')!;
+    expect(lsi.ExpressionAttributeValues![':lo']).toBe('TRIP#2026-12-24');
+    expect(lsi.Limit).toBe(50);
+    expect(result.trips!.map((t) => t.tripId)).toEqual([TRIP_A, TRIP_B, TRIP_C]);
+    expect(result.tripsTotal).toBe(4);
+    expect(result.trips![1]).toMatchObject({ overall: 'action_needed', stale: true });
+    expect(DashboardResponseSchema.safeParse(result).error).toBeUndefined();
+  });
+
+  it('[FR-046] no trip leaves trips absent; a failing read degrades and the dashboard still answers', async () => {
+    expect((await getDashboard({ sub: SUB, now: NOW })).trips).toBeUndefined();
+    ddb.on(QueryCommand).callsFake((input: { IndexName?: string }) => {
+      if (input.IndexName === 'LSI1') throw new Error('boom');
+      return runQuery(input as Parameters<typeof runQuery>[0]);
+    });
+    const result = await getDashboard({ sub: SUB, now: NOW });
+    expect(result.trips).toBeUndefined();
+    expect(result.tripsTotal).toBeUndefined();
+    expect(result.pets).toHaveLength(1);
+  });
+});
+
 describe('getDashboard (AP-18)', () => {
   it('[NFR-001] runs four parallel GSI1 queries with the refined key ranges (plus the pending-imports query) and never a Scan', async () => {
     await getDashboard({ sub: SUB, now: NOW });
     const queries = ddb.commandCalls(QueryCommand).map((c) => c.args[0].input);
-    expect(queries).toHaveLength(5);
-    expect(queries.every((q) => q.IndexName === 'GSI1')).toBe(true);
-    const between = queries.filter((q) => q.KeyConditionExpression?.includes('BETWEEN'));
+    expect(queries).toHaveLength(6);
+    expect(queries.filter((q) => q.IndexName === 'GSI1')).toHaveLength(5);
+    expect(queries.filter((q) => q.IndexName === 'LSI1')).toHaveLength(1);
+    const between = queries.filter(
+      (q) => q.IndexName === 'GSI1' && q.KeyConditionExpression?.includes('BETWEEN'),
+    );
     expect(
       between.map((q): unknown[] => [
         q.ExpressionAttributeValues![':lo'],
@@ -198,7 +275,7 @@ describe('getDashboard (AP-18)', () => {
   it('[FR-042] an owner without a pet gets empty lists, no trips and no imports (CL-17)', async () => {
     rows = [];
     const result = await getDashboard({ sub: SUB, now: NOW });
-    expect(DashboardResponseSchema.safeParse(result).success).toBe(true);
+    expect(DashboardResponseSchema.safeParse(result).error).toBeUndefined();
     expect(result).toEqual({
       today: '2026-12-24',
       pets: [],
@@ -232,7 +309,7 @@ describe('getDashboard (AP-18)', () => {
       occ(1, { dueDate: '2026-12-20' }),
     ];
     const result = await getDashboard({ sub: SUB, now: NOW });
-    expect(DashboardResponseSchema.safeParse(result).success).toBe(true);
+    expect(DashboardResponseSchema.safeParse(result).error).toBeUndefined();
     expect(result.pets.map((p) => [p.petId, p.rabies, p.overdueCount])).toEqual([
       [PET, { status: 'unknown', missing: ['rules_unavailable'] }, 1],
       [PET2, { status: 'unknown', missing: ['rules_unavailable'] }, 0],

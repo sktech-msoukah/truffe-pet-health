@@ -1025,7 +1025,8 @@ describe('openapi 008 error model: ValidationIssue codes, reasons and limits [FR
   });
 
   it('[NFR-032] ApiError.details.limit enum is the shared list with `ai_spend_cap`, each emitted', () => {
-    expect([...limits].sort()).toEqual([...LIMIT_REACHED_LIMITS].sort());
+    // 010 adds the `trips` limit (its own contract, checked by openapi-010.test.ts)
+    expect([...limits].sort()).toEqual(LIMIT_REACHED_LIMITS.filter((l) => l !== 'trips').sort());
     expect(limits.at(-1)).toBe('ai_spend_cap');
     expect(limits).toContain('ai_spend_cap');
     for (const l of limits) expect(productionSource, l).toMatch(new RegExp(`limit: '${l}'`));

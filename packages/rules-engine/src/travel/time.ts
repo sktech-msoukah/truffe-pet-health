@@ -8,6 +8,17 @@ const HOUR_MS = 3_600_000;
 export function entryDateTime(entryLocal: string, zone: string): DateTime {
   const dt = DateTime.fromISO(entryLocal, { zone });
   if (!dt.isValid) throw new Error(`invalid entry time ${entryLocal} in zone ${zone}`);
+  // CL-06 (CR-08): an ambiguous local time (DST fall-back) means the EARLIER instant. Luxon picks the earlier one
+  // for a plain local time today, but make it explicit for a local time without offset.
+  if (!/(Z|[+-]\d{2}:?\d{2})$/.test(entryLocal)) {
+    const earlier = dt.minus({ hours: 1 });
+    if (
+      earlier.offset > dt.offset &&
+      earlier.toFormat("yyyy-MM-dd'T'HH:mm") === dt.toFormat("yyyy-MM-dd'T'HH:mm")
+    ) {
+      return earlier;
+    }
+  }
   return dt;
 }
 
@@ -41,4 +52,9 @@ export function daysBetween(a: string, b: string): number {
 /** Last day of a `YYYY-MM` month. */
 export function endOfMonth(month: string): string {
   return DateTime.fromISO(`${month}-01`, { zone: 'utc' }).endOf('month').toISODate()!;
+}
+
+/** `YYYY-MM-DD` minus `days` calendar days. */
+export function minusDays(date: string, days: number): string {
+  return DateTime.fromISO(date, { zone: 'utc' }).minus({ days }).toISODate()!;
 }

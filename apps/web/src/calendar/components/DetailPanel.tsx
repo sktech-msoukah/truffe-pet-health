@@ -4,7 +4,7 @@
 import { type DoneResult, type OccurrenceDetail } from '@truffe-pet-health/shared/api/reminders';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useUserFormat } from '../../account/useUserFormat.ts';
 import { usePet } from '../../api/pets.ts';
 import { recordErrorState, useCancelAppointment, useRecord } from '../../api/records.ts';
@@ -221,6 +221,16 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
       ...(kind === 'dose' || kind === 'appointment'
         ? [{ key: 'kind', term: t('detail.kindLabel'), description: t(`kind.${kind}`) }]
         : []),
+      // 010 (CL-22): trip reminders say what they are, and lead to the checklist.
+      ...(kind === 'trip' || kind === 'trip_deadline'
+        ? [
+            {
+              key: 'kind',
+              term: t('detail.kindLabel'),
+              description: t(kind === 'trip' ? 'trip.kind' : 'trip.deadlineReminder'),
+            },
+          ]
+        : []),
       ...(dosageText
         ? [
             {
@@ -272,6 +282,13 @@ export function DetailPanel({ occurrenceId, onClose }: DetailPanelProps): ReactE
         {occ.projected ? <p className="ui-field__hint">{t('detail.projectedHint')}</p> : null}
         {managed ? <p className="ui-field__hint">{t(`managed.${kind}`)}</p> : null}
         <DescriptionList items={items} />
+        {(kind === 'trip' || kind === 'trip_deadline') && detail.series.sourceTripId ? (
+          <p>
+            <Link to={`/app/trips/${encodeURIComponent(detail.series.sourceTripId)}`}>
+              {t('trip.openChecklist')}
+            </Link>
+          </p>
+        ) : null}
         {dosageText ? (
           <Disc5Notice label={t('detail.dosage')}>{tRecords('disc5')}</Disc5Notice>
         ) : null}

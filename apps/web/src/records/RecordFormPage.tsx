@@ -243,6 +243,7 @@ function RecordForm({
         : t(`records:valence.${code}`);
     return {
       today,
+      profileTimeZone: timeZone,
       defaultLeadDays,
       boosterTitle: (v) =>
         t('records:booster.titleDefault', {
@@ -253,7 +254,7 @@ function RecordForm({
           ? t('records:category.antiparasitic')
           : t(`records:antiparasitic.type.${v.type}`),
     };
-  }, [defaultLeadDays, t, today]);
+  }, [defaultLeadDays, t, timeZone, today]);
 
   const { clear } = useFormDraft<Partial<FormValues>>({
     key: `record-form-${petId}-${record?.recordId ?? 'new'}`,

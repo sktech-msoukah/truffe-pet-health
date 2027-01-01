@@ -18,6 +18,7 @@ import { createDocumentRoutes } from '../documents/routes.ts';
 import { createImportRoutes } from '../features/imports/routes.ts';
 import { createPetRoutes } from '../pets/routes.ts';
 import { createRecordRoutes } from '../records/routes.ts';
+import { createTravelRoutes } from '../travel/routes.ts';
 import { type RouteHandle } from './page-title.ts';
 import { RouteError } from './RouteError.tsx';
 import { ShellRoute } from './ShellRoute.tsx';
@@ -151,6 +152,7 @@ export function createRoutes(options: RoutesOptions = {}): RouteObject[] {
                 ...createContactRoutes(),
                 ...createDashboardRoutes(),
                 ...createCalendarRoutes(),
+                ...createTravelRoutes(),
                 {
                   id: 'settings-hub',
                   path: 'settings',

@@ -4,6 +4,7 @@
 // Every custom refine sets `params.code` (plan D19). Checks that need "today", the pet species or the stored record
 // (date_in_future, date_in_past, valence_not_for_species, type_not_for_species, stop_before_recorded_dose, use_stop,
 // course_has_recorded_doses) are made by the service. `dosageText` is never trimmed or normalised (D19, FR-073).
+import { IANAZone } from 'luxon';
 import { z } from 'zod';
 import { isValidLocalDate } from '../pets/dates.ts';
 import { HEALTH_RECORD_CATEGORIES, type HealthRecordCategory } from '../model/keys.ts';
@@ -314,9 +315,19 @@ export const VaccinationCreateSchema = z
     }
   });
 
+/** 010 (CL-07, OQ-2): IANA zone of the treatment time. Issue `invalid_zone`. */
+export const AntiparasiticTimeZoneSchema = z
+  .string()
+  .max(64)
+  .refine((z) => IANAZone.isValidZone(z), {
+    error: 'invalid_zone',
+    params: { code: 'invalid_zone' },
+  });
+
 const antiparasiticShape = {
   product: ShortText.optional(),
   time: ReminderLocalTimeSchema.optional(),
+  timeZone: AntiparasiticTimeZoneSchema.optional(),
   vetName: ShortText.optional(),
   clinic: ShortText.optional(),
   vetContactId: Id26Schema.optional(),
@@ -480,6 +491,7 @@ export const AntiparasiticPatchSchema = z
     ...antiparasiticShape,
     product: clearable(ShortText),
     time: clearable(ReminderLocalTimeSchema),
+    timeZone: clearable(AntiparasiticTimeZoneSchema),
     vetName: clearable(ShortText),
     clinic: clearable(ShortText),
     vetContactId: clearable(Id26Schema),

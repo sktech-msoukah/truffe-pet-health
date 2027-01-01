@@ -6,11 +6,34 @@ import { z } from 'zod';
 import { DashboardPendingImportSchema } from './imports.ts';
 import { Id26Schema } from './pets.ts';
 import { RabiesSlotSchema } from './records.ts';
+import { TRAVEL_LIMITS } from '../travel/limits.ts';
+import {
+  CountryOrTerritorySchema,
+  OverallSchema,
+  TripLocalDateSchema,
+  TripLocalTimeSchema,
+  UtcInstantSchema,
+} from './travel.ts';
 import {
   OccurrenceIdSchema,
   ReminderLocalDateSchema,
   ReminderLocalTimeSchema,
 } from './reminders.ts';
+
+/** 010 trip card of `GET /v1/dashboard` (FR-046, CL-23). */
+export const DashboardTripSchema = z.strictObject({
+  tripId: Id26Schema,
+  name: z.string(),
+  destination: CountryOrTerritorySchema,
+  entryDate: TripLocalDateSchema,
+  entryTime: TripLocalTimeSchema.nullable(),
+  returnDate: TripLocalDateSchema.nullable(),
+  overall: OverallSchema,
+  evaluatedAt: UtcInstantSchema,
+  petIds: z.array(Id26Schema),
+  stale: z.boolean(),
+});
+export type DashboardTrip = z.infer<typeof DashboardTripSchema>;
 
 export const DASHBOARD_KINDS = ['reminder', 'appointment', 'dose', 'course'] as const;
 export const DASHBOARD_CATEGORIES = [
@@ -84,8 +107,9 @@ export const DashboardResponseSchema = z.strictObject({
   needsAttention: z.array(DashboardItemSchema).max(DASHBOARD_LIMITS.needsAttention),
   upcoming: z.array(DashboardWeekSchema).max(DASHBOARD_LIMITS.weeks),
   truncated: z.boolean().optional(),
-  /** Reserved for 010 (FR-046). */
-  trips: z.array(z.looseObject({})).optional(),
+  /** 010 (FR-046, CL-23): at most 3 upcoming trips, soonest first, and the total. */
+  trips: z.array(DashboardTripSchema).max(TRAVEL_LIMITS.dashboardTrips).optional(),
+  tripsTotal: z.number().int().min(0).optional(),
   /** Reserved for 007 (FR-047). */
   imports: z.array(z.looseObject({})).optional(),
   /** 007 (FR-047, CL-29): imports waiting for review, at most 5, and the total. */

@@ -9,7 +9,9 @@ import { useUserFormat } from '../account/useUserFormat.ts';
 import { useCalendar, useCalendarFilter, usePutCalendarFilter } from '../api/reminders.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
 import { Alert, Button, SegmentedControl } from '../components/ui/index.ts';
+import { useTravelWords } from '../travel/useTravelWords.ts';
 import { AgendaList } from './components/AgendaList.tsx';
+import { TripItem } from './components/TripItem.tsx';
 import { FilterBar } from './components/FilterBar.tsx';
 import { monthTitle } from './components/labels.ts';
 import { MonthGrid } from './components/MonthGrid.tsx';
@@ -119,6 +121,9 @@ export function CalendarPage(): ReactElement {
   const data = calendar.data;
   const today = data?.today ?? deviceToday();
   const items = data?.items ?? [];
+  // 010 trip layer (FR-172, CL-22): `trips` may be absent (none, or the read failed): treated as empty.
+  const trips = data?.trips ?? [];
+  const words = useTravelWords(trips.length > 0);
 
   const periodTitle =
     view === 'month'
@@ -134,7 +139,10 @@ export function CalendarPage(): ReactElement {
   const onFocusDate = (date: string): void => {
     setFocusDate(date);
     const days = daysOf(range);
-    if (!days.includes(date)) {
+    // Month view also shows days of the adjacent months: leaving the shown month (PageDown on the 1st,
+    // or an arrow into a trailing day) shows the new month (FR-084).
+    const leavesMonth = view === 'month' && date.slice(0, 7) !== shownAnchor.slice(0, 7);
+    if (!days.includes(date) || leavesMonth) {
       setAnchor(date);
       setUrl({ view, date }, true);
     }
@@ -183,7 +191,7 @@ export function CalendarPage(): ReactElement {
 
   const onlyPet = filter.petIds.length === 1 ? filter.petIds[0] : undefined;
   const activeFilter = filter.petIds.length > 0 || filter.categories.length > 0;
-  const empty = data !== undefined && items.length === 0;
+  const empty = data !== undefined && items.length === 0 && trips.length === 0;
 
   return (
     <section className="page calendar">
@@ -290,6 +298,19 @@ export function CalendarPage(): ReactElement {
           </div>
         ) : null}
       </div>
+
+      {trips.length > 0 ? (
+        <section className="calendar-trips" aria-labelledby="calendar-trips-title">
+          <h2 id="calendar-trips-title" className="calendar-trips__title">
+            {t('calendar:trip.kind')}
+          </h2>
+          <ul className="calendar-trips__list">
+            {trips.map((trip) => (
+              <TripItem key={trip.tripId} trip={trip} words={words} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="calendar-view" aria-busy={calendar.isFetching || undefined}>
         {view === 'month' ? <MonthGrid {...gridProps} anchor={shownAnchor} /> : null}

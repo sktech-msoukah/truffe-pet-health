@@ -69,6 +69,7 @@ import { computeDigest, isDigestEmpty, scheduleNextDigest } from './digest.ts';
 import { DEFAULT_SEND_TIME, DOSE_SERIES_PROJECTION, doseSendOf } from './materialise.ts';
 import {
   renderReminderEmail,
+  type TripChangeEmailItem,
   type DigestSection,
   type ReminderEmailItem,
   type ReminderEmailState,
@@ -258,6 +259,9 @@ interface Entry {
   attempts: number;
   outcomes: Record<string, string>;
   computedWith: { timeZone?: string; sendTime?: string } | undefined;
+  /** 010 `trip_change` entries: the trip and the notification params (codes only, CL-16). */
+  tripId: string | undefined;
+  params: Record<string, unknown> | undefined;
 }
 
 interface Deliverable {
@@ -271,7 +275,11 @@ interface Deliverable {
     snoozedUntil: string | null;
     /** Dose of a medication course: the dosage text is shown verbatim (DISC-5). */
     dosageText?: string;
+    /** 010 (D11): `TRIP.latest.overall` of a `trip` series, read at send time; absent when the trip is gone. */
+    readiness?: string;
   };
+  /** 010 `trip_change` entry (CL-16): email only, never in-app. */
+  trip?: TripChangeEmailItem;
 }
 
 const isName = (error: unknown, name: string): boolean =>
@@ -296,6 +304,11 @@ const toEntry = (item: Item): Entry => {
     attempts: typeof item.attempts === 'number' ? item.attempts : 0,
     outcomes: (item.outcomes as Record<string, string> | undefined) ?? {},
     computedWith: item.computedWith as Entry['computedWith'],
+    tripId: str(item.tripId),
+    params:
+      typeof item.params === 'object' && item.params !== null
+        ? (item.params as Record<string, unknown>)
+        : undefined,
   };
 };
 
@@ -728,7 +741,7 @@ export async function processUserGroup(
   const pk = keys.userProfile(sub).PK;
   const fetched = await batchGet(
     sks.map((SK) => ({ PK: pk, SK })),
-    'PK, SK, #kind, #slot, retrySlot, #channels, localDate, #localTime, occurrenceId, petId, #attempts, #outcomes, computedWith, #status, expiresAt',
+    'PK, SK, #kind, #slot, retrySlot, #channels, localDate, #localTime, occurrenceId, petId, #attempts, #outcomes, computedWith, #status, expiresAt, tripId, params',
     {
       '#kind': 'kind',
       '#slot': 'slot',
@@ -852,7 +865,7 @@ export async function processUserGroup(
       keys.reminderSeries(ref.petId, ref.seriesId),
       keys.pet(ref.petId),
     ]),
-    'PK, SK, #state, #status, #name, title, dueDate, dueTime, snoozedUntil, ownerId, #kind, dosageText, #channels',
+    'PK, SK, #state, #status, #name, title, dueDate, dueTime, snoozedUntil, ownerId, #kind, dosageText, #channels, sourceTripId',
     {
       '#state': 'state',
       '#status': 'status',
@@ -862,8 +875,58 @@ export async function processUserGroup(
     },
   );
 
+  // 010 (D11, CL-16): the trips behind `trip` series and `trip_change` entries, one batch read.
+  const tripIdOfEntry = (e: Entry): string | undefined =>
+    e.tripId ?? /^NE#TRIPCHG#([^#]+)#/.exec(e.sk)?.[1];
+  const tripIds = new Set<string>();
+  for (const e of live) {
+    if (e.kind === 'trip_change') {
+      const id = tripIdOfEntry(e);
+      if (id !== undefined) tripIds.add(id);
+    }
+  }
+  for (const { ref } of refs) {
+    const k = keys.reminderSeries(ref.petId, ref.seriesId);
+    const series = related.get(`${k.PK}|${k.SK}`);
+    if (isTripSeriesKind(series?.kind) && str(series?.sourceTripId) !== undefined)
+      tripIds.add(str(series!.sourceTripId)!);
+  }
+  const trips = await batchGet(
+    [...tripIds].map((id) => keys.travelPlan(sub, id)),
+    'PK, SK, latest',
+    {},
+  );
+  const tripOf = (id: string) => {
+    const k = keys.travelPlan(sub, id);
+    return trips.get(`${k.PK}|${k.SK}`);
+  };
+  const overallOf = (trip: Item | undefined): string | undefined => {
+    const latest = trip?.latest as { overall?: unknown } | undefined;
+    return typeof latest?.overall === 'string' ? latest.overall : undefined;
+  };
+
   const deliverable: Deliverable[] = [];
   for (const e of live) {
+    // 010: handled before the occurrence path (it has no occurrence, else `NOT_PENDING`); email only.
+    if (e.kind === 'trip_change') {
+      const tripId = tripIdOfEntry(e);
+      if (tripId === undefined || tripOf(tripId) === undefined) {
+        await finalise(ctx, e, skipAll(e, 'TRIP_GONE'), 'TRIP_GONE');
+        continue;
+      }
+      const p = e.params ?? {};
+      deliverable.push({
+        entry: { ...e, channels: new Set([...e.channels].filter((c) => c === 'email')) },
+        trip: {
+          tripId,
+          destination: str(p.destination) ?? '',
+          from: str(p.from) ?? '',
+          to: str(p.to) ?? '',
+          reasonItem: typeof p.reasonItem === 'string' ? p.reasonItem : undefined,
+        },
+      });
+      continue;
+    }
     if (e.kind === 'digest') {
       if (!profile.weeklyDigest)
         await finalise(ctx, e, skipAll(e, 'EMAIL_DISABLED'), 'EMAIL_DISABLED');
@@ -889,6 +952,21 @@ export async function processUserGroup(
         return { reason: 'SNOOZED' };
       }
       if (expectedLocalDate(e, view) !== e.localDate) return { reason: 'NOT_PENDING' };
+      // CR-07: the trip of a `trip` / `trip_deadline` series is gone (a delete whose series cancel failed): skip.
+      if (
+        isTripSeriesKind(series.kind) &&
+        str(series.sourceTripId) !== undefined &&
+        tripOf(str(series.sourceTripId)!) === undefined
+      ) {
+        return { reason: 'TRIP_GONE' };
+      }
+      // CR3-01: the pet of a `trip_deadline` series left the trip (a pet removal whose series cancel failed): skip.
+      if (series.kind === 'trip_deadline' && str(series.sourceTripId) !== undefined) {
+        const tripPets = tripOf(str(series.sourceTripId)!)?.petIds;
+        if (Array.isArray(tripPets) && !tripPets.includes(ref.petId)) {
+          return { reason: 'PET_NOT_IN_TRIP' };
+        }
+      }
       if (pet?.status !== 'active' || pet.ownerId !== sub) return { reason: 'PET_NOT_ACTIVE' };
       if (e.kind === 'followup' && !profile.overdueFollowUps)
         return { reason: 'FOLLOWUPS_DISABLED' };
@@ -899,6 +977,11 @@ export async function processUserGroup(
           dueDate: view.dueDate,
           ...(str(occ.dueTime) === undefined ? {} : { dueTime: str(occ.dueTime)! }),
           snoozedUntil: view.snoozedUntil,
+          ...(series.kind === 'trip' && str(series.sourceTripId) !== undefined
+            ? overallOf(tripOf(str(series.sourceTripId)!)) === undefined
+              ? {}
+              : { readiness: overallOf(tripOf(str(series.sourceTripId)!))! }
+            : {}),
           ...(series.kind === 'dose' && str(series.dosageText) !== undefined
             ? { dosageText: str(series.dosageText)! }
             : {}),
@@ -937,6 +1020,8 @@ export async function processUserGroup(
   logGroup(result);
   return result;
 }
+
+const isTripSeriesKind = (kind: unknown): boolean => kind === 'trip' || kind === 'trip_deadline';
 
 const logGroup = (result: GroupResult): void => {
   logger.info('sender group processed', {
@@ -1023,6 +1108,7 @@ async function processSlot(
         dueDate: d.data!.dueDate,
         ...(dose ? { dueTime: d.data!.dueTime!, dosageText: dosage } : {}),
         ...(lead === undefined || dose ? {} : { leadDays: lead }),
+        ...(d.data!.readiness === undefined ? {} : { readiness: d.data!.readiness }),
         petName: d.data!.petName,
         title: d.data!.title,
       },
@@ -1101,6 +1187,7 @@ async function processSlot(
     env: ctx.deps.config.env,
     items,
     digest,
+    tripChanges: emailList.flatMap((d) => (d.trip === undefined ? [] : [d.trip])),
   });
 
   // marker protocol

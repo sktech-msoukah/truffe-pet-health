@@ -52,6 +52,43 @@
           }
         }
       }
+    },
+    "checklist": {
+      "overall": "pass",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "rabies_return",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_return.pass",
+            "warning": "rabies_expires_during_stay",
+            "params": {
+              "validUntil": "2027-02-28"
+            }
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ]
+      }
     }
   }
 }

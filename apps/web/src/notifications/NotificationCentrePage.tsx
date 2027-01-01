@@ -1,5 +1,9 @@
 // Notification centre [US-036] [FR-100]: newest first, paginated, mark one or all as read.
-import { type NotificationView } from '@truffe-pet-health/shared/api/notifications';
+import {
+  TripResultChangedParamsSchema,
+  type NotificationView,
+} from '@truffe-pet-health/shared/api/notifications';
+import { OVERALL_STATUSES, type OverallStatus } from '../components/ui/OverallBadge.tsx';
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -13,6 +17,7 @@ import {
 } from '../api/notifications.ts';
 import { PageHeading } from '../app/PageHeading.tsx';
 import { Alert, Button, Disc5Notice } from '../components/ui/index.ts';
+import { useTravelWords } from '../travel/useTravelWords.ts';
 
 function NotificationItem({
   item,
@@ -27,13 +32,53 @@ function NotificationItem({
   onMarkRead: (id: string) => void;
   disabled: boolean;
 }): ReactElement {
-  const { t } = useTranslation('notifications');
+  const { t, i18n } = useTranslation('notifications');
   const type = normalizeNotificationType(item.type);
   // rules_stale [US-069] [FR-205]: the title carries the count; the body lists the rules and the version.
   const isRulesStale = type === 'rules_stale';
+  // trip_result_changed [US-054] [FR-164] (CL-16): codes only in the params; words, country name and reason are local.
+  const trip =
+    type === 'trip_result_changed'
+      ? TripResultChangedParamsSchema.safeParse(item.params)
+      : undefined;
+  const tripParams = trip?.success ? trip.data : undefined;
+  // Trip reminders carry the current overall result (CL-22, D11) as a code.
+  const readinessCode = item.params.readiness;
+  const readiness = OVERALL_STATUSES.includes(readinessCode as OverallStatus)
+    ? (readinessCode as string)
+    : undefined;
+  const words = useTravelWords(tripParams !== undefined || readiness !== undefined);
+  let tripBody: string | undefined;
+  let heading = text;
+  if (tripParams) {
+    let destination: string = tripParams.destination;
+    try {
+      destination =
+        new Intl.DisplayNames(i18n.language, { type: 'region' }).of(destination) ?? destination;
+    } catch {
+      /* keep the code */
+    }
+    if (words.ready) {
+      heading = t('tripResultChanged.title', { destination });
+      tripBody = t('tripResultChanged.body', {
+        from: words.overall(tripParams.from),
+        to: words.overall(tripParams.to),
+        reason: words.itemKind(tripParams.reasonItem),
+      }).trim();
+    } else {
+      heading = t('tripResultChanged.title', { destination });
+    }
+  }
+  const link = tripParams ? `/app/trips/${encodeURIComponent(tripParams.tripId)}` : item.link;
   return (
     <li className={item.read ? 'notif-item' : 'notif-item notif-item--unread'} data-type={type}>
-      <p className="notif-item__text">{text}</p>
+      <p className="notif-item__text">{heading}</p>
+      {tripBody ? <p className="notif-item__body">{tripBody}</p> : null}
+      {readiness && words.ready ? (
+        <p className="notif-item__body">
+          {t('tripReminder.readiness', { overall: words.overall(readiness) })}
+        </p>
+      ) : null}
       {isRulesStale ? (
         <p className="notif-item__body">
           {t('rulesStale.body', {
@@ -53,8 +98,14 @@ function NotificationItem({
         <time dateTime={item.createdAt}>{when}</time>
       </p>
       <div className="notif-item__actions">
-        {item.link ? (
-          <Link to={item.link}>{isRulesStale ? t('rulesStale.open') : t('open')}</Link>
+        {link ? (
+          <Link to={link}>
+            {isRulesStale
+              ? t('rulesStale.open')
+              : tripParams
+                ? t('tripResultChanged.open')
+                : t('open')}
+          </Link>
         ) : null}
         {item.read ? null : (
           <Button

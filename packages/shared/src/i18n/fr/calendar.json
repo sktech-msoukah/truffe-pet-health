@@ -125,5 +125,14 @@
   "managed": {
     "dose": "Géré par un traitement",
     "appointment": "Géré par une visite vétérinaire"
+  },
+  "trip": {
+    "label": "Voyage vers {destination}, {overall}, à partir du {entryDate}",
+    "kind": "Voyage",
+    "span": "Du {entryDate} au {returnDate}",
+    "openChecklist": "Ouvrir la liste de contrôle",
+    "readiness": "Préparation",
+    "reminders": "Rappels du voyage",
+    "deadlineReminder": "Échéance de voyage"
   }
 }

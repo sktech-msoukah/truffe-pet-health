@@ -12,6 +12,7 @@ import { createImportRoutes, IMPORT_PATHS } from '../features/imports/routes.ts'
 import { createDashboardIndexRoute, createDashboardRoutes } from '../dashboard/routes.ts';
 import { createPetRoutes, PET_PATHS } from '../pets/routes.ts';
 import { createRecordRoutes, RECORD_PATHS } from '../records/routes.ts';
+import { TRAVEL_PATHS } from '../travel/routes.ts';
 import { createRoutes } from './routes.tsx';
 import routesSource from './routes.tsx?raw';
 
@@ -176,5 +177,23 @@ describe('imports routes', () => {
   it('[US-044] [CL-35] imports/new is served by the imports chunk only (no duplicate path)', () => {
     const children = find(createRoutes(), 'app')?.children ?? [];
     expect(children.filter((c) => c.path === 'imports/new')).toHaveLength(1);
+  });
+});
+
+describe('travel routes', () => {
+  it('[FR-158] [NFR-002] the trip routes sit under the protected /app and are lazy chunks', () => {
+    const children = find(createRoutes(), 'app')?.children ?? [];
+    for (const path of Object.values(TRAVEL_PATHS)) {
+      const route = children.find((child) => child.path === path);
+      expect(route, path).toBeDefined();
+      expect(route?.Component, path).toBeUndefined();
+      expect(typeof (route?.lazy as { Component?: unknown } | undefined)?.Component, path).toBe(
+        'function',
+      );
+    }
+    const statics = routesSource.split('\n').filter((line) => /^import\s(?!type\s)/.test(line));
+    expect(statics.filter((line) => line.includes('TravelPlaceholder'))).toEqual([]);
+    // [SC-m9] the placeholder fallback is gone: every trip path has a real screen.
+    expect(Object.keys(import.meta.glob('../travel/TravelPlaceholder.tsx'))).toEqual([]);
   });
 });

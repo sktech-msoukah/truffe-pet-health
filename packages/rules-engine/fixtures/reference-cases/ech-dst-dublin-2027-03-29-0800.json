@@ -1,0 +1,106 @@
+{
+  "caseId": "ech-dst-dublin-2027-03-29-0800",
+  "title": "US-052 DST: entry Dublin 2027-03-29 08:00 (IST), window in real elapsed hours across the 2027-03-28 change",
+  "requirements": ["US-052", "FR-167", "NFR-023", "NFR-028"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-11-01",
+            "validUntil": "2027-10-31"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": [
+          {
+            "administeredAt": "2027-03-24T07:30:00Z",
+            "byVet": true
+          }
+        ]
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2027-03-29",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "IE",
+      "entryLocal": "2027-03-29T08:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "pets": {
+      "p1": {
+        "checks": {
+          "RULE-ECH-1": "pass"
+        },
+        "params": {
+          "RULE-ECH-1": {
+            "windowStart": "2027-03-24T07:00:00Z",
+            "windowEnd": "2027-03-28T07:00:00Z"
+          }
+        },
+        "deadlines": [
+          {
+            "ruleCode": "RULE-ECH-1",
+            "kind": "window_start",
+            "at": "2027-03-24T07:00:00Z"
+          },
+          {
+            "ruleCode": "RULE-ECH-1",
+            "kind": "window_end",
+            "at": "2027-03-28T07:00:00Z"
+          }
+        ]
+      }
+    },
+    "checklist": {
+      "overall": "pass",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          },
+          {
+            "item": "echinococcus",
+            "status": "pass",
+            "reasonKey": "travel:item.echinococcus.pass"
+          }
+        ]
+      }
+    }
+  }
+}

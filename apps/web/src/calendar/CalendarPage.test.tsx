@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -172,6 +172,18 @@ describe('CalendarPage', () => {
     expect(queryOf()[0]).toContain('from=2026-11-30&to=2027-01-10');
   });
 
+  it('[US-031] [FR-084] PageDown on the 1st shows the next month even when its 1st is a trailing day', async () => {
+    route([]);
+    await show('/app/calendar?view=month&date=2027-01-01');
+    await screen.findByRole('grid', { name: /January 2027/i });
+    const first = document.querySelector<HTMLElement>('[role="gridcell"][data-date="2027-01-01"]');
+    expect(first).not.toBeNull();
+    act(() => first!.focus());
+    await userEvent.setup().keyboard('{PageDown}');
+    expect(await screen.findByRole('grid', { name: /February 2027/i })).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent('date=2027-02-01');
+  });
+
   it('[FR-085] applies the saved filter to the query and saves a change with PUT /v1/calendar/filter', async () => {
     const user = userEvent.setup();
     filter = { petIds: ['p2'], categories: ['travel'], updatedAt: null };
@@ -305,5 +317,38 @@ describe('CalendarPage', () => {
       expect(await axe(container)).toHaveNoViolations();
       unmount();
     }
+  });
+});
+
+describe('CalendarPage trip layer [FR-172] (CL-22)', () => {
+  const trip = {
+    tripId: '01HZZZZZZZZZZZZZZZZZZZZZT1',
+    name: 'Ireland',
+    destination: 'IE',
+    entryDate: '2026-12-26',
+    entryTime: null,
+    returnDate: '2027-01-02',
+    overall: 'action_needed',
+    petIds: ['p1'],
+  };
+
+  it('[FR-172] shows the trip with its readiness in words and a link to the checklist, even with no reminder', async () => {
+    route([], { trips: [trip] });
+    await show('/app/calendar?date=2026-12-24');
+    expect(
+      await screen.findByText('Action needed', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the checklist' })).toHaveAttribute(
+      'href',
+      `/app/trips/${trip.tripId}`,
+    );
+    expect(screen.queryByText(/nothing/i)).toBeNull();
+  });
+
+  it('[FR-172] treats an absent trips field as empty', async () => {
+    route();
+    await show('/app/calendar?date=2026-12-24');
+    await screen.findByRole('grid');
+    expect(screen.queryByRole('link', { name: 'Open the checklist' })).toBeNull();
   });
 });

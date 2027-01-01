@@ -1,0 +1,95 @@
+{
+  "caseId": "us052-rabies-expires-during-stay-2027-02-20",
+  "title": "US-052 entry 2027-02-20 return 2027-03-10: rabies at return passes with a warning (validity ends 2027-02-28)",
+  "requirements": ["US-052", "FR-160", "OQ-4"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "rex",
+        "species": "dog",
+        "birthDate": "2018-03-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "legacy-577-2013",
+          "issuedOn": "2019-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2026-11-28",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2027-02-20T10:00",
+      "directMovementFrom": null,
+      "exitDate": "2027-03-10"
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "pets": {
+      "rex": {
+        "rabies": "valid",
+        "checks": {
+          "RULE-TRV-2": "pass"
+        },
+        "params": {
+          "RULE-TRV-2": {
+            "validUntil": "2027-02-28"
+          }
+        },
+        "notes": ["rabies_expires_during_stay"]
+      }
+    },
+    "checklist": {
+      "overall": "pass",
+      "trip": [],
+      "pets": {
+        "rex": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "rabies_return",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_return.pass",
+            "warning": "rabies_expires_during_stay",
+            "params": {
+              "validUntil": "2027-02-28"
+            }
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.legacy_accepted"
+          }
+        ]
+      }
+    }
+  }
+}

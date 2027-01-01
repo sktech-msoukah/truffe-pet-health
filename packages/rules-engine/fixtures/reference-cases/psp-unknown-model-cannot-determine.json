@@ -43,6 +43,34 @@
           "RULE-PSP-1": "cannot_determine"
         }
       }
+    },
+    "checklist": {
+      "overall": "cannot_determine",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "cannot_determine",
+            "reasonKey": "travel:item.passport.unknown_model"
+          }
+        ]
+      }
     }
   }
 }

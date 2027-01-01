@@ -2,6 +2,7 @@
 // dates only (calendar days, never 24-hour multiples, no zone); instants are used by the travel kinds. Everything goes
 // through Luxon, the helpers of `@truffe-pet-health/shared` are re-exported so the engine has one import point.
 import { DateTime } from 'luxon';
+import { INSTANT_WITH_OFFSET_PATTERN } from '@truffe-pet-health/shared/time/instant';
 import { daysBetween, shiftDate } from '@truffe-pet-health/shared/time/zone';
 
 export {
@@ -48,15 +49,12 @@ export function wholeWeeks(days: number): number {
   return Math.max(0, Math.floor(days / 7));
 }
 
-const INSTANT_PATTERN =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
-
 /**
  * Parses an ISO 8601 instant that carries `Z` or an offset. A string without one would be read in the host's zone
  * (the Lambda or CI `TZ`), which breaks purity (NFR-023): it is rejected with a `RangeError`.
  */
 export function parseInstant(instant: string): DateTime {
-  if (!INSTANT_PATTERN.test(instant)) {
+  if (!INSTANT_WITH_OFFSET_PATTERN.test(instant)) {
     throw new RangeError(`instant without Z or offset: ${instant}`);
   }
   const dt = DateTime.fromISO(instant, { setZone: true });

@@ -258,4 +258,5 @@ Expected outcome: a failing job run causes one alarm email. Remove the alarm by 
 - `docs/quality/009-rabies-rules-engine/orchestrator-notes.md` (owner decisions and IAM status)
 - `docs/runbooks/feedback.md` (`rule_error` reports from owners and the support inbox)
 - `docs/runbooks/platform-foundation.md` (staff guard, MFA, audit log, role administration)
+- `docs/runbooks/travel.md` (trip re-evaluation after a publication, section 3)
 - `iam/README.md` and `iam/apply-iam.sh` (IAM apply, section 12)

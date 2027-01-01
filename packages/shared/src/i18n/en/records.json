@@ -36,7 +36,12 @@
       "owner": "Me",
       "vet": "A vet"
     },
-    "titleLine": "{type}: {product}"
+    "titleLine": "{type}: {product}",
+    "timeZone": {
+      "label": "Time zone of the treatment",
+      "hint": "Time in {zone}",
+      "profile": "Your profile’s time zone"
+    }
   },
   "route": {
     "oral": "Oral",

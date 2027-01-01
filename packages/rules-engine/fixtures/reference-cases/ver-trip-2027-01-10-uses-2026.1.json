@@ -1,0 +1,84 @@
+{
+  "caseId": "ver-trip-2027-01-10-uses-2026.1",
+  "title": "US-052 trip with entry 2027-01-10 uses rules version 2026.1 (effective)",
+  "requirements": ["US-052", "US-055", "FR-169"],
+  "kind": "travel",
+  "catalog": "two-versions",
+  "facts": {
+    "pets": [
+      {
+        "petId": "p1",
+        "species": "dog",
+        "birthDate": "2025-10-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-11-01",
+            "validUntil": "2027-10-31"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2026-11-28",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2027-01-10T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "pass",
+    "pets": {
+      "p1": {
+        "rabies": "valid",
+        "checks": {
+          "RULE-TRV-2": "pass"
+        }
+      }
+    },
+    "rules": {
+      "version": "2026.1",
+      "selection": "effective"
+    },
+    "checklist": {
+      "overall": "pass",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ]
+      }
+    }
+  }
+}

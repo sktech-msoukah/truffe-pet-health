@@ -57,6 +57,8 @@ export interface RemindersApi {
   notifications: NotificationDoc[];
   /** Notifications per page (small, so "Show more" is exercised). */
   notificationsPageSize: number;
+  /** 010 trip layer of `GET /v1/calendar` (default none). */
+  trips: Record<string, unknown>[];
   /** Next reschedule answers 409 RESOURCE_READ_ONLY (the item closed elsewhere). */
   readOnlyNext: boolean;
   /** Unsubscribe tokens accepted (anything else gets 400 `invalid_token`). */
@@ -102,6 +104,7 @@ export async function installRemindersApi(page: Page, pets: PetsApi): Promise<Re
     filter: { petIds: [], categories: [] },
     notifications: [],
     notificationsPageSize: 3,
+    trips: [],
     readOnlyNext: false,
     unsubscribeFailuresLeft: 0,
     calls: [],
@@ -248,6 +251,7 @@ export async function installRemindersApi(page: Page, pets: PetsApi): Promise<Re
           .filter((p) => p.status === 'active')
           .map((p, index) => ({ petId: p.petId, name: p.name, colour: index % 8 })),
         truncated: false,
+        trips: state.trips,
       });
     }
     if (path === '/v1/calendar/filter') {

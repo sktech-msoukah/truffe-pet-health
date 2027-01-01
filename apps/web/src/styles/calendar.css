@@ -44,6 +44,9 @@
 
 .calendar-toolbar__jump input {
   min-height: var(--target-min);
+  /* A flex item can shrink below its content on narrow Linux fonts: keep a full target (NFR-022). */
+  min-width: 10rem;
+  flex: 0 0 auto;
 }
 
 /* Filters */
@@ -372,4 +375,18 @@
   align-self: stretch;
   width: auto;
   min-width: var(--target-min);
+}
+
+/* Trip layer [FR-172] (CL-22): the trips of the range, from entry to return, with their readiness in words. */
+.calendar-trips__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.calendar-trip p {
+  margin: 0;
 }

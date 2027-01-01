@@ -11,6 +11,7 @@ export type PageTitleKey =
   | 'nav.security'
   | 'nav.settings'
   | 'nav.calendar'
+  | 'nav.trips'
   | 'nav.notifications'
   | 'records:title'
   | 'documents:title'

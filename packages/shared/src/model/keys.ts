@@ -181,7 +181,11 @@ export const ID_SCOPES = {
   importFile: 'import-file',
   /** 008: `feedbackId` from the Idempotency-Key (data-model 2.5). */
   feedback: 'feedback',
+  /** 010: `tripId` from the Idempotency-Key (data-model 010 section 2). */
+  trip: 'trip',
 } as const;
+/** Attribute names of the `COUNTERS` item (`userCounters`). 010 adds `tripCount` (<= 100). */
+export const COUNTERS = { tripCount: 'tripCount' } as const;
 export type IdScope = (typeof ID_SCOPES)[keyof typeof ID_SCOPES];
 
 // ---------------------------------------------------------------------------
@@ -721,6 +725,11 @@ export const SK_PREFIX = {
 // ---------------------------------------------------------------------------
 
 export const keys = {
+  /** Marker of a started publication fan-out chain (010 CR-06): one per rules version. */
+  fanoutMarker: (versionId: string): PrimaryKey => ({
+    PK: `USER#FANOUT#${versionId.replace(/[^A-Za-z0-9._-]/g, '_')}`,
+    SK: 'MARKER',
+  }),
   // ----- user partition -----
   userProfile: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'PROFILE' }),
   userCounters: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'COUNTERS' }),
@@ -754,6 +763,11 @@ export const keys = {
   digestEntry: (sub: string, mondayDate: string): PrimaryKey => ({
     PK: pk.user(sub),
     SK: `NE#DIGEST#${dateSeg(mondayDate, 'mondayDate')}`,
+  }),
+  /** 010 trip change email entry (data-model 010 F-02): one per notification. */
+  tripChangeEntry: (sub: string, tripId: string, notificationId: string): PrimaryKey => ({
+    PK: pk.user(sub),
+    SK: `NE#TRIPCHG#${seg(tripId, 'tripId')}#${seg(notificationId, 'notificationId')}`,
   }),
   /** Persisted calendar filter (004 CL-14). */
   calendarFilter: (sub: string): PrimaryKey => ({ PK: pk.user(sub), SK: 'CALFILTER' }),

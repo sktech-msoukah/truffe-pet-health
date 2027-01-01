@@ -56,6 +56,34 @@
           }
         }
       }
+    },
+    "checklist": {
+      "overall": "fail",
+      "trip": [],
+      "pets": {
+        "p1": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "fail",
+            "reasonKey": "travel:item.passport.legacy_expired"
+          }
+        ]
+      }
     }
   }
 }

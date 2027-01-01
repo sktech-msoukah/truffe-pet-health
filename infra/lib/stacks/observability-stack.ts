@@ -604,6 +604,28 @@ export class ObservabilityStack extends AppStack {
       }),
     );
 
+    // Travel readiness (010, CD-3 OFF): one free Logs Insights widget over the structured log events (no alarm, no
+    // custom metric, no metric filter). Ids, codes and counts only.
+    this.dashboard.addWidgets(
+      new LogQueryWidget({
+        title:
+          'Travel (TripReevaluated, TripFanoutProgress, TripReevaluationFailed, TravelCheckFailed, DashboardTripsFailed)',
+        logGroupNames: [
+          this.api.tripReevaluator.logGroup.logGroupName,
+          this.api.travelFunction.logGroup.logGroupName,
+          this.api.remindersFunction.logGroup.logGroupName,
+        ],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "TripReevaluated" or message = "TripFanoutProgress" or message = "TripReevaluationFailed" or message = "TravelCheckFailed" or message = "DashboardTripsFailed"',
+          'stats count(*) as events by message, bin(1d)',
+        ],
+        view: LogQueryVisualizationType.TABLE,
+        width: 12,
+        height: 6,
+      }),
+    );
+
     // --- Budgets (NFR-031) -------------------------------------------------------------------
     const subscribers: CfnBudget.SubscriberProperty[] = [
       { subscriptionType: 'SNS', address: topic.topicArn },

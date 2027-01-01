@@ -340,7 +340,7 @@ for (const mode of ['dev', 'prod'] as const) {
       expect(resourcesOf(stmt[0]!).some((r) => r.endsWith('/index/LSI2'))).toBe(true);
     });
 
-    it('[FR-154] api-reminders: RULES_PACK_ID, BatchGetItem on the table and index/LSI2 (dashboard rabies slots); still no LSI1, no index/*', () => {
+    it('[FR-154] api-reminders: RULES_PACK_ID, BatchGetItem on the table and index/LSI2 (dashboard rabies slots); LSI1 added by 010 (dashboard/calendar TRIP# ranges); no index/*', () => {
       expect(env(reminders).RULES_PACK_ID).toBe('eu-internal');
       const stmt = statementsOf(api, reminders).filter(
         (s) =>
@@ -350,7 +350,7 @@ for (const mode of ['dev', 'prod'] as const) {
       const res = resourcesOf(stmt[0]!);
       expect(res.some((r) => r.endsWith('/index/LSI2'))).toBe(true);
       expect(res.some((r) => r.endsWith('/index/GSI1'))).toBe(true);
-      expect(res.some((r) => r.endsWith('/index/LSI1'))).toBe(false);
+      expect(res.some((r) => r.endsWith('/index/LSI1'))).toBe(true);
       expect(res.some((r) => r.endsWith('/index/*'))).toBe(false);
     });
 
@@ -453,7 +453,8 @@ describe('009 owner cost rules: no new standing-cost resource type except the CD
       const all = result.stackList.map((s) =>
         result.template(s.node.id.split('-').pop() as Parameters<typeof result.template>[0]),
       );
-      expect(counts(all)).toEqual({ ...BASELINE_008[mode], schedules: 4 });
+      // 010 adds exactly one DynamoDB stream mapping (CD-1, trip-reevaluator; asserted in travel.test.ts).
+      expect(counts(all)).toEqual({ ...BASELINE_008[mode], schedules: 4, mappings: 2 });
       for (const t of all) {
         for (const [, fn] of entries(t, 'AWS::Lambda::Function')) {
           expect(

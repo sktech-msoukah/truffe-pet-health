@@ -1,0 +1,46 @@
+{
+  "check": {
+    "RULE-TRV-1": {
+      "pass": "The route and the species are covered by the published rules.",
+      "not_covered": "The route or the species is not covered by Truffe: no result is given."
+    },
+    "RULE-NB-1": {
+      "pass": "{count, plural, one {# animal} other {# animals}} on this trip, at most {maxAnimals, plural, one {# animal} other {# animals}} per movement.",
+      "too_many": "{count, plural, one {# animal} other {# animals}} on this trip, at most {maxAnimals, plural, one {# animal} other {# animals}} per movement. Exceptions have conditions: check with the destination’s authorities."
+    },
+    "RULE-TRV-2": {
+      "pass": "Identification accepted, rabies vaccination valid on the entry date and passport recorded.",
+      "identification": "Identification not accepted for travel.",
+      "identification_to_verify": "Identification to verify (a tattoo’s legibility).",
+      "identification_missing": "No identification recorded.",
+      "rabies_expired": "The rabies validity ends before the entry date.",
+      "rabies_invalid": "The rabies vaccination does not meet the rules.",
+      "rabies_not_yet_valid": "The rabies vaccination is not valid yet on the entry date.",
+      "rabies_young": "No valid rabies vaccination yet: the rules for young animals depend on the destination.",
+      "rabies_unknown": "No rabies vaccination recorded.",
+      "passport_missing": "No passport recorded."
+    },
+    "RULE-PSP-1": {
+      "pass": "Passport accepted.",
+      "missing": "No passport recorded.",
+      "legacy_accepted": "Passport of the former model, accepted for entries before {legacyAcceptedUntil}.",
+      "legacy_expired": "Passport of the former model, not accepted for entries from {legacyAcceptedUntil}.",
+      "legacy_issue_date": "The issue date of the former-model passport is missing or too recent.",
+      "unknown_model": "The passport model is unknown."
+    },
+    "RULE-ECH-1": {
+      "species": "Not applicable to this species.",
+      "destination": "Not applicable to this destination.",
+      "direct_movement": "Not required for a direct movement between these territories.",
+      "pass": "Treatment by a vet given {hoursBefore, plural, one {# hour} other {# hours}} before entry, inside the window.",
+      "owner_administered": "Treatment given by the owner: it is not counted for travel.",
+      "outside_window": "Given {hoursBefore, plural, one {# hour} other {# hours}} before entry, outside the window of {minHours, plural, one {# hour} other {# hours}} to {maxHours, plural, one {# hour} other {# hours}} before entry.",
+      "missing": "No treatment recorded for the window {windowStart} to {windowEnd} ({zone})."
+    },
+    "RULE-YNG-1": {
+      "within_wait": "The rabies vaccination is not valid yet ({waitingDays, plural, one {# day} other {# days}} of waiting): the rules for young animals depend on the destination.",
+      "too_young": "The animal is {ageDays, plural, one {# day} other {# days}} old, below {minAgeDays, plural, one {# day} other {# days}} plus {waitingDays, plural, one {# day} other {# days}} of waiting.",
+      "not_applicable": "Not applicable: the animal is old enough and protected."
+    }
+  }
+}

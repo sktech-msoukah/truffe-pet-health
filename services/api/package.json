@@ -38,6 +38,7 @@
     "file-type": "^22.4.0",
     "heic-decode": "^2.1.0",
     "intl-messageformat": "^12.2.2",
+    "luxon": "3.7.2",
     "pdfjs-dist": "^6.5.438",
     "sharp": "^0.35.6",
     "ulid": "^2.4.0",
@@ -46,6 +47,7 @@
   "devDependencies": {
     "@types/archiver": "^7.0.0",
     "@types/aws-lambda": "^8.10.165",
+    "@types/luxon": "3.7.6",
     "@types/node": "^22.20.8",
     "aws-sdk-client-mock": "^4.1.0",
     "pdf-lib": "^1.17.1",

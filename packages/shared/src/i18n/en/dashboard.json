@@ -112,5 +112,16 @@
     "saving": "Saving…",
     "loading": "Loading your imports…",
     "error": "Your imports could not be loaded."
+  },
+  "tripsCard": {
+    "title": "Trips",
+    "plan": "Plan a trip",
+    "empty": "No upcoming trip. Plan one to see what your pets need.",
+    "open": "Open the trip",
+    "seeAll": "All trips ({count, number})",
+    "item": "{destination}, entry on {entryDate}",
+    "stale": "To re-check",
+    "loading": "Loading your trips…",
+    "error": "Your trips could not be loaded."
   }
 }

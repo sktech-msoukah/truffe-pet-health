@@ -2,7 +2,7 @@
 // [FR-044] [FR-045] [FR-071] [FR-076] [NFR-001] [NFR-023].
 //   GET /v1/dashboard   four parallel GSI1 queries (active pets, pending agenda up to today + 30, closed agenda due
 //                       today, active series), then a pure composition. Never a Scan; every query is bounded to 5
-//                       pages (a bound reached sets `truncated`). Trips (010) are not emitted. 007 adds one GSI1 query
+//                       pages (a bound reached sets `truncated`). Trips (010, CL-23): one LSI1 query (AP-84), `latest` only, never evaluated. 007 adds one GSI1 query
 //                       (pending imports, CL-29) whose fields are optional and absent when there is none.
 // Logs: counts only, never titles, dosage, pet names or ids (CL-21).
 import {
@@ -10,8 +10,10 @@ import {
   type DashboardItem,
   type DashboardPet,
   type DashboardResponse,
+  type DashboardTrip,
   type DashboardWeek,
 } from '@truffe-pet-health/shared/api/dashboard';
+import { TRAVEL_LIMITS } from '@truffe-pet-health/shared/travel/limits';
 import type { RabiesSlot } from '@truffe-pet-health/shared/api/records';
 import { GSI1_PREFIX, encodeOccurrenceRef } from '@truffe-pet-health/shared/model/keys';
 import { todayInZone } from '@truffe-pet-health/shared/pets/dates';
@@ -29,7 +31,7 @@ import { route } from '../platform/middleware/index.ts';
 import { readOwnerContext } from '../platform/owner-context.ts';
 import { computeRabiesSlots, type SlotPet } from '../rules/rabies-status.ts';
 import { listPendingImports, type PendingImports } from '../imports/queries.ts';
-import { agendaRange, prefixed, toActivePets, type ActivePet } from './calendar.ts';
+import { agendaRange, listTripsFrom, prefixed, toActivePets, type ActivePet } from './calendar.ts';
 import { classifyDose, dosePlanOf } from './doses.ts';
 import { asArray, seriesIdOf, seriesKindOf, seriesSchedule } from './view.ts';
 
@@ -73,6 +75,8 @@ interface Composition {
   pendingImports?: PendingImports;
   /** 009 (FR-154): rabies slot by pet id; a pet without an entry is `unknown`. */
   rabies?: ReadonlyMap<string, RabiesSlot>;
+  /** 010 (CL-23): the upcoming trips (sorted by entry instant, at most 50); `trips` is emitted when there is one. */
+  upcomingTrips?: readonly PlainItem[];
 }
 
 const compareItems = (order: ReadonlyMap<string, number>) => (a: Item, b: Item) =>
@@ -327,7 +331,35 @@ export function composeDashboard(c: Composition): DashboardResponse {
     upcoming,
     ...(truncated ? { truncated: true } : {}),
     ...pendingImportsView(c),
+    ...tripsView(c.upcomingTrips),
   };
+}
+
+/** `trips` (first 3) and `tripsTotal` (CL-23, AP-84); both absent when there is no upcoming trip. */
+function tripsView(
+  trips: readonly PlainItem[] | undefined,
+): Pick<DashboardResponse, 'trips' | 'tripsTotal'> {
+  if (trips === undefined || trips.length === 0) return {};
+  const shown = trips.slice(0, TRAVEL_LIMITS.dashboardTrips).map((t): DashboardTrip => {
+    const latest = t.latest as {
+      overall: DashboardTrip['overall'];
+      evaluatedAt?: string;
+      stale?: boolean;
+    };
+    return {
+      tripId: String(t.tripId),
+      name: typeof t.name === 'string' ? t.name : '',
+      destination: String(t.destination),
+      entryDate: String(t.entryDate),
+      entryTime: typeof t.entryTime === 'string' ? t.entryTime : null,
+      returnDate: typeof t.returnDate === 'string' ? t.returnDate : null,
+      overall: latest.overall,
+      evaluatedAt: String(latest.evaluatedAt ?? ''),
+      petIds: asArray(t.petIds),
+      stale: latest.stale === true,
+    };
+  });
+  return { trips: shown, tripsTotal: trips.length };
 }
 
 /** `pendingImports` and `pendingImportsTotal` (CL-29), with the pet name of the target taken from the active pets. */
@@ -388,19 +420,25 @@ export async function getDashboard(input: DashboardInput): Promise<DashboardResp
   const now = input.now ?? new Date();
   const owner = await readOwnerContext(sub, { consistent: false });
   const today = todayInZone(owner.timeZone, now);
-  const [petsPage, pending, closedToday, seriesPage, pendingImports] = await Promise.all([
-    // Every pet row (active and archived): one query gives the cards and `hasArchivedPets`.
-    prefixed(sub, GSI1_PREFIX.pet),
-    // No lower bound: overdue items and past planned appointments come with the next 30 days.
-    agendaRange(sub, GSI1_PREFIX.agendaPending, '', addDays(today, DASHBOARD_HORIZON_DAYS)),
-    agendaRange(sub, GSI1_PREFIX.agendaHistory, today, today),
-    prefixed(sub, GSI1_PREFIX.activeSeries),
-    // 007 (CL-29): one extra GSI1 query, at most 20 items. A failure never blocks the dashboard.
-    listPendingImports(sub, owner.timeZone, now).catch((): PendingImports | undefined => {
-      logger.warn('pending imports unavailable');
-      return undefined;
-    }),
-  ]);
+  const [petsPage, pending, closedToday, seriesPage, pendingImports, upcomingTrips] =
+    await Promise.all([
+      // Every pet row (active and archived): one query gives the cards and `hasArchivedPets`.
+      prefixed(sub, GSI1_PREFIX.pet),
+      // No lower bound: overdue items and past planned appointments come with the next 30 days.
+      agendaRange(sub, GSI1_PREFIX.agendaPending, '', addDays(today, DASHBOARD_HORIZON_DAYS)),
+      agendaRange(sub, GSI1_PREFIX.agendaHistory, today, today),
+      prefixed(sub, GSI1_PREFIX.activeSeries),
+      // 007 (CL-29): one extra GSI1 query, at most 20 items. A failure never blocks the dashboard.
+      listPendingImports(sub, owner.timeZone, now).catch((): PendingImports | undefined => {
+        logger.warn('pending imports unavailable');
+        return undefined;
+      }),
+      // 010 (CL-23, AP-84): upcoming trips from `latest`. A failure never blocks the dashboard.
+      listTripsFrom(sub, today).catch((): PlainItem[] => {
+        logger.warn('DashboardTripsFailed');
+        return [];
+      }),
+    ]);
   const archived = petsPage.items.some((i) =>
     ARCHIVED_PET_PREFIXES.some((prefix) => String(i.GSI1SK).startsWith(prefix)),
   );
@@ -424,12 +462,14 @@ export async function getDashboard(input: DashboardInput): Promise<DashboardResp
     hasArchivedPets: archived,
     ...(pendingImports !== undefined && { pendingImports }),
     rabies,
+    upcomingTrips,
   });
   logger.info('dashboard read', {
     pets: response.pets.length,
     needsAttention: response.needsAttention.length,
     weeks: response.upcoming.length,
     pendingImports: response.pendingImportsTotal ?? 0,
+    trips: response.tripsTotal ?? 0,
     truncated: response.truncated === true,
   });
   return response;

@@ -192,3 +192,56 @@ describe('NotificationCentrePage rules_stale (009)', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('NotificationCentrePage trips (010)', () => {
+  const TRIP = '01HZZZZZZZZZZZZZZZZZZZZZT1';
+
+  it('[US-054] [FR-164] renders trip_result_changed from its codes, with the destination, both results and a link to the trip', async () => {
+    api.apiRequest.mockResolvedValue({
+      items: [
+        item(ID1, false, {
+          type: 'trip_result_changed',
+          titleKey: 'trip_result_changed.title',
+          params: {
+            tripId: TRIP,
+            destination: 'IE',
+            from: 'pass',
+            to: 'action_needed',
+            reasonItem: 'echinococcus',
+          },
+          link: `/app/travel/${TRIP}`,
+        }),
+      ],
+      nextCursor: null,
+      unread: 1,
+    });
+    const { container } = await renderApp(<NotificationCentrePage />);
+    expect(await screen.findByText('Trip to Ireland: the result changed')).toBeInTheDocument();
+    expect(
+      await screen.findByText('From “Appears ready” to “Action needed”. Echinococcus treatment'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the trip' })).toHaveAttribute(
+      'href',
+      `/app/trips/${TRIP}`,
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('[FR-172] shows the readiness line on a trip reminder', async () => {
+    api.apiRequest.mockResolvedValue({
+      items: [
+        item(ID1, false, {
+          type: 'reminder_due',
+          titleKey: 'security.passwordChanged',
+          params: { readiness: 'cannot_determine' },
+        }),
+      ],
+      nextCursor: null,
+      unread: 1,
+    });
+    await renderApp(<NotificationCentrePage />);
+    expect(
+      await screen.findByText('Current result for this trip: Cannot determine.'),
+    ).toBeInTheDocument();
+  });
+});

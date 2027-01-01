@@ -1,0 +1,95 @@
+{
+  "caseId": "ech-no-treatment-after-window-action-needed",
+  "title": "US-052 Ireland, no treatment recorded and the window already ended: still action needed (OQ-6)",
+  "requirements": ["US-052", "FR-160", "OQ-6"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "rex",
+        "species": "dog",
+        "birthDate": "2018-03-01",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-01-10"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2026-12-20",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "IE",
+      "entryLocal": "2026-12-20T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "action_needed",
+    "pets": {
+      "rex": {
+        "checks": {
+          "RULE-ECH-1": "action_needed"
+        },
+        "deadlines": [
+          {
+            "ruleCode": "RULE-ECH-1",
+            "kind": "window_start",
+            "at": "2026-12-15T10:00:00Z"
+          },
+          {
+            "ruleCode": "RULE-ECH-1",
+            "kind": "window_end",
+            "at": "2026-12-19T10:00:00Z"
+          }
+        ]
+      }
+    },
+    "checklist": {
+      "overall": "action_needed",
+      "trip": [],
+      "pets": {
+        "rex": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "pass",
+            "reasonKey": "travel:item.rabies_entry.pass"
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          },
+          {
+            "item": "echinococcus",
+            "status": "action_needed",
+            "reasonKey": "travel:item.echinococcus.missing"
+          }
+        ]
+      }
+    }
+  }
+}

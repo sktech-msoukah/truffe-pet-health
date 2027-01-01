@@ -497,3 +497,69 @@ describe.each(MODES)('invariants: $name', ({ name, env, options }) => {
     }
   });
 });
+
+// --- 010 owner cost rules (SC-010-006) ---------------------------------------------------------------------
+// Baseline of the 009 slice: every stack together. 010 adds exactly ONE DynamoDB event source mapping (CD-1, the main
+// table stream) and one queue (trip-reevaluation-failed, no consumer). Nothing else of these types.
+const BASELINE_009 = {
+  alarms: 12,
+  schedules: 4,
+  sqsMappings: 1,
+  ddbMappings: 0,
+  queues: undefined,
+} as const;
+
+describe.each(['dev', 'prod'] as const)(
+  '010 travel: standing-cost invariants (SC-010-006), %s',
+  (mode) => {
+    const result = synth({ env: mode, allowNoDomain: mode === 'prod' });
+    const all = allResources(result);
+    const mappings = ofType(all, 'AWS::Lambda::EventSourceMapping');
+    const isDdb = (e: Entry): boolean => text(prop(e, 'EventSourceArn')).includes('StreamArn');
+    const tripQueue = (e: Entry): boolean =>
+      text(prop(e, 'QueueName')).includes('trip-reevaluation-failed');
+
+    it('exactly one new DynamoDB event source mapping, on the stream, with the CD-1 settings and 4 filters', () => {
+      const ddb = mappings.filter(isDdb);
+      expect(ddb).toHaveLength(1);
+      expect(mappings.length - ddb.length).toBe(BASELINE_009.sqsMappings);
+      const e = ddb[0]!;
+      expect(prop(e, 'BatchSize')).toBe(50);
+      expect(prop(e, 'MaximumBatchingWindowInSeconds')).toBe(5);
+      expect(prop(e, 'ParallelizationFactor')).toBe(1);
+      expect(prop(e, 'BisectBatchOnFunctionError')).toBe(true);
+      expect(prop(e, 'MaximumRetryAttempts')).toBe(5);
+      expect(prop(e, 'MaximumRecordAgeInSeconds')).toBe(86_400);
+      expect(prop(e, 'FunctionResponseTypes')).toEqual(['ReportBatchItemFailures']);
+      expect(prop(e, 'FilterCriteria', 'Filters') as unknown[]).toHaveLength(4);
+    });
+
+    it('no new CloudWatch alarm, no Scheduler schedule beyond 009, no SQS event source mapping beyond 007', () => {
+      expect(ofType(all, 'AWS::CloudWatch::Alarm')).toHaveLength(BASELINE_009.alarms);
+      expect(ofType(all, 'AWS::Scheduler::Schedule')).toHaveLength(BASELINE_009.schedules);
+      expect(
+        mappings.filter(
+          (e) => !isDdb(e) && text(prop(e, 'EventSourceArn')).includes('trip-reevaluation'),
+        ),
+      ).toEqual([]);
+      expect(ofType(all, 'AWS::Logs::MetricFilter')).toHaveLength(0);
+    });
+
+    it('the only new queue is trip-reevaluation-failed (SSE-SQS, 14 days, no consumer); no mapping reads it', () => {
+      const queues = ofType(all, 'AWS::SQS::Queue').filter(tripQueue);
+      expect(queues).toHaveLength(1);
+      expect(prop(queues[0]!, 'SqsManagedSseEnabled')).toBe(true);
+      expect(prop(queues[0]!, 'MessageRetentionPeriod')).toBe(1_209_600);
+      for (const m of mappings)
+        expect(text(prop(m, 'EventSourceArn'))).not.toContain('TripReevaluationFailed');
+    });
+
+    it('the travel functions have no reserved or provisioned concurrency; no alias, no custom metric namespace policy', () => {
+      for (const f of ofType(all, 'AWS::Lambda::Function')) {
+        expect(prop(f, 'ReservedConcurrentExecutions'), where(f)).toBeUndefined();
+      }
+      expect(ofType(all, 'AWS::Lambda::ProvisionedConcurrencyConfig')).toHaveLength(0);
+      expect(ofType(all, 'AWS::Lambda::Alias')).toHaveLength(0);
+    });
+  },
+);

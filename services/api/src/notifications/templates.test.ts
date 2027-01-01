@@ -239,3 +239,39 @@ describe('[FR-072] [NFR-006] dose emails (CL-09, DISC-5)', () => {
     expect(plain.html).not.toContain('Dosage');
   });
 });
+
+describe('trip_change email (010 CL-16)', () => {
+  const base = {
+    timeZone: 'Europe/Paris',
+    webBase: 'https://app.example.com',
+    apiBase: 'https://api.example.com',
+    token: 'tok',
+    env: 'dev',
+  };
+  const change = { tripId: 'T1', destination: 'JP', from: 'pass', to: 'action_needed' };
+
+  it('[FR-164] renders a trip change in FR with a link to the trip', () => {
+    const out = renderReminderEmail({ ...base, lang: 'fr', tripChanges: [change] });
+    expect(out.kind).toBe('trip_change');
+    expect(out.subject).toContain('Japon');
+    expect(out.text).toContain('https://app.example.com/app/trips/T1');
+    expect(out.html).toContain('href="https://app.example.com/app/trips/T1"');
+  });
+
+  it('[FR-164] renders in EN', () => {
+    const out = renderReminderEmail({ ...base, lang: 'en', tripChanges: [change] });
+    expect(out.subject).toContain('Japan');
+    expect(out.text).toContain('Action needed');
+    expect(out.text).not.toContain('action_needed');
+  });
+
+  it('[FR-164] shows the overall and item labels, not raw codes, in FR and EN', () => {
+    const c = { ...change, reasonItem: 'rabies_entry' };
+    const fr = renderReminderEmail({ ...base, lang: 'fr', tripChanges: [c] });
+    const en = renderReminderEmail({ ...base, lang: 'en', tripChanges: [c] });
+    expect(en.text).toContain('Appears ready');
+    expect(en.text).toContain('Action needed');
+    expect(fr.text).not.toMatch(/action_needed|rabies_entry|“pass”/);
+    expect(en.text).not.toMatch(/action_needed|rabies_entry|“pass”/);
+  });
+});

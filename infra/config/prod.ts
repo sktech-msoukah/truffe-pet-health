@@ -8,6 +8,10 @@ import {
   RULES_PACK_ID,
   RULES_STALENESS_CRON,
   RULES_STALENESS_TIME_ZONE,
+  TRAVEL_BATCH_SIZE,
+  TRAVEL_BATCH_WINDOW_SECONDS,
+  TRAVEL_FANOUT_BUDGET_SECONDS,
+  TRAVEL_FANOUT_CHUNK_TRIPS,
 } from './shared.ts';
 import type { EnvConfig } from './types.ts';
 
@@ -68,6 +72,20 @@ export const prodConfig: EnvConfig = {
     catalogCacheMs: RULES_CATALOG_CACHE_MS,
   },
   api: { publicRulesThrottle: PUBLIC_RULES_THROTTLE },
+  travel: {
+    reevaluator: {
+      enabled: true,
+      batchSize: TRAVEL_BATCH_SIZE,
+      batchWindowSeconds: TRAVEL_BATCH_WINDOW_SECONDS,
+    },
+    fanout: {
+      mode: 'self-invoke',
+      chunkTrips: TRAVEL_FANOUT_CHUNK_TRIPS,
+      budgetSeconds: TRAVEL_FANOUT_BUDGET_SECONDS,
+    },
+    alarms: { enabled: false },
+    dailyRefresh: { enabled: false },
+  },
   imports: {
     // No extractor-mode parameter in prod: the extractor is forced to amazon-bedrock (D17).
     monthlyImportQuota: 20,

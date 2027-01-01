@@ -1,0 +1,6 @@
+/* Trip screens [NFR-022] [NFR-024] (T035): stand-alone links (a link that is the whole line) reach the 44 px target. */
+.travel-target {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}

@@ -1,0 +1,87 @@
+{
+  "caseId": "trv-rabies-invalid-vaccinate-by-2026-12-25",
+  "title": "SC-M1 Max, rabies vaccination 2026-03-01 before the microchip 2026-03-05 (RULE-RAB-1), entry 2027-01-15: fail with vaccinate_by 2026-12-25 (entry minus 21 days)",
+  "requirements": ["FR-161", "FR-160", "CL-13"],
+  "kind": "travel",
+  "facts": {
+    "pets": [
+      {
+        "petId": "max",
+        "species": "dog",
+        "birthDate": "2020-05-15",
+        "identification": {
+          "type": "microchip",
+          "date": "2026-03-05"
+        },
+        "vaccinations": [
+          {
+            "recordId": "rec-1",
+            "date": "2026-03-01",
+            "validUntil": "2027-02-28"
+          }
+        ],
+        "passport": {
+          "model": "reg-2026-705",
+          "issuedOn": "2026-05-10"
+        },
+        "echinococcusTreatments": []
+      }
+    ]
+  },
+  "evaluate": {
+    "today": "2026-11-28",
+    "trip": {
+      "originCountry": "FR",
+      "destinationCountry": "ES",
+      "entryLocal": "2027-01-15T10:00",
+      "directMovementFrom": null
+    }
+  },
+  "expected": {
+    "overall": "fail",
+    "pets": {
+      "max": {
+        "rabies": "invalid",
+        "checks": {
+          "RULE-TRV-2": "fail"
+        },
+        "deadlines": [
+          {
+            "ruleCode": "RULE-TRV-2",
+            "kind": "vaccinate_by",
+            "date": "2026-12-25"
+          }
+        ]
+      }
+    },
+    "checklist": {
+      "overall": "fail",
+      "trip": [],
+      "pets": {
+        "max": [
+          {
+            "item": "species",
+            "status": "pass",
+            "reasonKey": "travel:item.species.pass"
+          },
+          {
+            "item": "identification",
+            "status": "pass",
+            "reasonKey": "travel:item.identification.pass"
+          },
+          {
+            "item": "rabies_entry",
+            "status": "fail",
+            "reasonKey": "travel:item.rabies_entry.rabies_invalid",
+            "actions": []
+          },
+          {
+            "item": "passport",
+            "status": "pass",
+            "reasonKey": "travel:item.passport.pass"
+          }
+        ]
+      }
+    }
+  }
+}

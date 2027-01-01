@@ -294,12 +294,75 @@ export const RabiesExpectedSchema = z.strictObject({
 });
 export type RabiesExpected = z.infer<typeof RabiesExpectedSchema>;
 
-const ExpectedDeadlineSchema = z.strictObject({
-  ruleCode: RuleCodeSchema,
-  kind: z.enum(['window_start', 'window_end']),
-  /** Real instant (UTC), computed with elapsed hours in the destination zone, never wall-clock hours. */
-  at: InstantSchema,
+/** Deadline kinds that carry a real instant (`at`), and the FR-161 kinds that carry a local date (`date`). */
+export const INSTANT_DEADLINE_KINDS = ['window_start', 'window_end'] as const;
+export const DATE_DEADLINE_KINDS = ['vaccinate_by', 'passport_before'] as const;
+
+const ExpectedDeadlineSchema = z.union([
+  z.strictObject({
+    ruleCode: RuleCodeSchema,
+    kind: z.enum(INSTANT_DEADLINE_KINDS),
+    /** Real instant (UTC), computed with elapsed hours in the destination zone, never wall-clock hours. */
+    at: InstantSchema,
+  }),
+  // Engine 1.1.0 (spec 010 FR-161): `vaccinate_by` = entry date - waiting days (last day to give the primary
+  // vaccination); `passport_before` = the RULE-PSP-1 legacy cut-off date. Both are local `YYYY-MM-DD` dates.
+  z.strictObject({
+    ruleCode: RuleCodeSchema,
+    kind: z.enum(DATE_DEADLINE_KINDS),
+    date: LocalDateSchema,
+  }),
+]);
+
+// ---------------------------------------------------------------------------
+// Expected checklist (engine 1.1.0, spec 010 CL-05, FR-160). Optional: a case that writes it asserts the exact,
+// ordered list of the items shown (an omitted item, e.g. echinococcus for a cat, is proved by its absence).
+// `reasonKey` is the i18n key of the item sentence, `travel:item.<item>.<reason>` (T005 catalogue), e.g.
+// `travel:item.rabies_entry.rabies_unknown`; the per-rule explanation keys stay `rules:check.<ruleCode>.<reason>`.
+// ---------------------------------------------------------------------------
+
+export const CHECKLIST_PET_ITEMS = [
+  'species',
+  'identification',
+  'rabies_entry',
+  'rabies_return',
+  'passport',
+  'echinococcus',
+  'young',
+] as const;
+export const CHECKLIST_TRIP_ITEMS = ['count'] as const;
+export const ReasonKeySchema = z.string().regex(/^travel:item\.[a-z_]+\.[a-z0-9_]+$/);
+
+const expectedChecklistItemShape = {
+  status: z.enum(TRAVEL_ITEM_STATUS_VALUES),
+  reasonKey: ReasonKeySchema,
+  /** Information key shown with the item, e.g. `rabies_expires_during_stay` (OQ-4). */
+  warning: z
+    .string()
+    .regex(/^[a-z_]+$/)
+    .optional(),
+  /** Subset assertion on the item params (i18n parameter names). */
+  params: ParamsSchema.optional(),
+  /** Actions offered with the item (OQ-3). */
+  actions: z.array(z.enum(ACTION_VALUES)).optional(),
+};
+export const ExpectedPetChecklistItemSchema = z.strictObject({
+  item: z.enum(CHECKLIST_PET_ITEMS),
+  ...expectedChecklistItemShape,
 });
+export const ExpectedTripChecklistItemSchema = z.strictObject({
+  item: z.enum(CHECKLIST_TRIP_ITEMS),
+  ...expectedChecklistItemShape,
+});
+export const ExpectedChecklistSchema = z.strictObject({
+  /** Worst item wins over the shown items; must equal `expected.overall`. */
+  overall: z.enum(TRAVEL_OVERALL_VALUES),
+  /** Trip-level items shown (`count` only above the maximum); `[]` = none. */
+  trip: z.array(ExpectedTripChecklistItemSchema),
+  /** Per pet, in display order. */
+  pets: z.record(z.string(), z.array(ExpectedPetChecklistItemSchema)),
+});
+export type ExpectedChecklist = z.infer<typeof ExpectedChecklistSchema>;
 
 const ExpectedTravelPetSchema = z.strictObject({
   /** Rabies status of the pet on the entry date. */
@@ -319,6 +382,8 @@ export const TravelExpectedSchema = z.strictObject({
   /** Destinations whose national notes (RULE-NAT-x) are returned as information. */
   nationalNotes: z.array(CountrySchema).optional(),
   rules: ExpectedRulesSchema.optional(),
+  /** FR-160 checklist projected by engine 1.1.0 (optional; absent for `not_covered`). */
+  checklist: ExpectedChecklistSchema.optional(),
 });
 export type TravelExpected = z.infer<typeof TravelExpectedSchema>;
 
@@ -397,6 +462,25 @@ export const TravelCaseSchema = z
   })
   .superRefine((c, ctx) => {
     const ids = new Set(c.facts.pets.map((p) => p.petId));
+    const checklist = c.expected.checklist;
+    if (checklist !== undefined) {
+      if (checklist.overall !== c.expected.overall) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'checklist overall must equal the overall',
+          path: ['expected', 'checklist', 'overall'],
+        });
+      }
+      for (const id of Object.keys(checklist.pets)) {
+        if (!ids.has(id)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `unknown petId ${id}`,
+            path: ['expected', 'checklist', 'pets', id],
+          });
+        }
+      }
+    }
     if (ids.size !== c.facts.pets.length) {
       ctx.addIssue({ code: 'custom', message: 'duplicate petId', path: ['facts', 'pets'] });
     }

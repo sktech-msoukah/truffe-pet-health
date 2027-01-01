@@ -30,10 +30,10 @@ describe('[FR-042] dashboard response', () => {
     expect(r.success).toBe(true);
     expect(r.data!.needsAttention[0]!.dosageText).toBe(' 0,5 ml ');
   });
-  it('[FR-046] [FR-047] reserved trips and imports are optional', () => {
+  it('[FR-046] [FR-047] trips (010) and reserved imports are optional', () => {
     expect(DashboardResponseSchema.safeParse(base).success).toBe(true);
     expect(
-      DashboardResponseSchema.safeParse({ ...base, trips: [{ a: 1 }], imports: [] }).success,
+      DashboardResponseSchema.safeParse({ ...base, trips: [], tripsTotal: 0, imports: [] }).success,
     ).toBe(true);
   });
   it('[FR-043] at most 3 next items per pet, 6 weeks, 20 pets', () => {
