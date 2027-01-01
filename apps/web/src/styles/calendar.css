@@ -44,6 +44,9 @@
 
 .calendar-toolbar__jump input {
   min-height: var(--target-min);
+  /* A flex item can shrink below its content on narrow Linux fonts: keep a full target (NFR-022). */
+  min-width: 10rem;
+  flex: 0 0 auto;
 }
 
 /* Filters */

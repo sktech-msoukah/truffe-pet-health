@@ -250,7 +250,14 @@ describe('rules-staleness-job', () => {
 
   it('[FR-205] the clock override works only when allowed; the handler uses the real clock otherwise', async () => {
     seed({ '*': '2026-07-01' });
-    const ignored = await handler({ asOf: '2027-01-02T10:00:00Z' });
+    // Pin the real clock before the verification ages out, so the check does not depend on today.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-01T10:00:00Z') });
+    let ignored;
+    try {
+      ignored = await handler({ asOf: '2027-01-02T10:00:00Z' });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(ignored.stale).toBe(0);
     process.env.ALLOW_CLOCK_OVERRIDE = 'true';
     try {
