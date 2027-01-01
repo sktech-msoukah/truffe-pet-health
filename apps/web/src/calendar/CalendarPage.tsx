@@ -139,7 +139,10 @@ export function CalendarPage(): ReactElement {
   const onFocusDate = (date: string): void => {
     setFocusDate(date);
     const days = daysOf(range);
-    if (!days.includes(date)) {
+    // Month view also shows days of the adjacent months: leaving the shown month (PageDown on the 1st,
+    // or an arrow into a trailing day) shows the new month (FR-084).
+    const leavesMonth = view === 'month' && date.slice(0, 7) !== shownAnchor.slice(0, 7);
+    if (!days.includes(date) || leavesMonth) {
       setAnchor(date);
       setUrl({ view, date }, true);
     }
