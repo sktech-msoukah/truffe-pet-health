@@ -141,11 +141,11 @@ async function scanAll(deps: Deps, table: string, keysOnly: boolean) {
   return { count, items: out };
 }
 
-const keyId = (k: Record<string, AttributeValue>) => `${k['PK']?.S ?? ''}|${k['SK']?.S ?? ''}`;
+const keyId = (k: Record<string, AttributeValue>) => `${k.PK?.S ?? ''}|${k.SK?.S ?? ''}`;
 const safeLabel = (k: Record<string, AttributeValue>) => {
   // Key family only (prefix before '#'), never the identifier part.
-  const fam = (k['PK']?.S ?? '?').split('#')[0];
-  return `${fam}#…/${(k['SK']?.S ?? '?').split('#')[0]}`;
+  const fam = (k.PK?.S ?? '?').split('#')[0];
+  return `${fam}#…/${(k.SK?.S ?? '?').split('#')[0]}`;
 };
 
 /** PROFILE and META first (CL-21), then an evenly spread fill up to SAMPLE_SIZE. */
@@ -155,7 +155,7 @@ export function pickSample(
   const sorted = [...keys].sort((a, b) => (keyId(a) < keyId(b) ? -1 : 1));
   const picked: Record<string, AttributeValue>[] = [];
   for (const sk of ['PROFILE', 'META']) {
-    const f = sorted.find((k) => k['SK']?.S === sk && !picked.includes(k));
+    const f = sorted.find((k) => k.SK?.S === sk && !picked.includes(k));
     if (f) picked.push(f);
   }
   const rest = sorted.filter((k) => !picked.includes(k));
@@ -291,7 +291,7 @@ export async function runDrill(
         return d.Table?.TableStatus === 'ACTIVE';
       });
     });
-    r.timingsMs['backupToActive'] = deps.now() - backupAvailableAt;
+    r.timingsMs.backupToActive = deps.now() - backupAvailableAt;
 
     await t('compare', async () => {
       const [s, d] = await Promise.all([
@@ -301,7 +301,7 @@ export async function runDrill(
       r.counts = { source: s.count, restored: d.count };
       const { GetItemCommand } = await import('@aws-sdk/client-dynamodb');
       for (const k of pickSample(s.items)) {
-        const key = { PK: k['PK']!, SK: k['SK']! };
+        const key = { PK: k.PK!, SK: k.SK! };
         const [a, b] = await Promise.all([
           deps.ddb.send(
             new GetItemCommand({ TableName: SOURCE_TABLE, Key: key, ConsistentRead: true }),
@@ -378,11 +378,11 @@ async function main(): Promise<void> {
     s3: new S3Client({ region }),
     now: () => Date.now(),
     sleep: (ms) => new Promise((res) => setTimeout(res, ms)),
-    log: (l) => console.log(l),
+    log: (l) => process.stdout.write(`${l}\n`),
   };
   try {
     const r = await runDrill(deps, { confirm, region });
-    console.log(JSON.stringify(r, null, 2));
+    process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
     process.exitCode = r.ok ? 0 : 1;
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
@@ -390,4 +390,4 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && /restore-drill\.ts$/.test(process.argv[1].replace(/\\/g, '/'))) void main();
+if (process.argv[1]?.replace(/\\/g, '/').endsWith('restore-drill.ts')) void main();

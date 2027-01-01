@@ -42,10 +42,11 @@ const deps = (): Deps => ({
   ddb: new DynamoDBClient({ region: 'eu-west-1' }),
   s3: new S3Client({ region: 'eu-west-1' }),
   now: () => clock,
-  sleep: async (ms) => {
+  sleep: (ms) => {
     clock += ms;
+    return Promise.resolve();
   },
-  log: () => {},
+  log: () => undefined,
 });
 
 const item = { PK: { S: 'USER#abc' }, SK: { S: 'PROFILE' }, v: { S: 'x' } };
@@ -84,11 +85,9 @@ function happyPath(opts: { mismatch?: boolean } = {}) {
   ddbMock.on(DeleteBackupCommand).resolves({});
   ddbMock.on(ScanCommand).resolves({ Count: 1, Items: [{ PK: item.PK, SK: item.SK }] });
   ddbMock.on(GetItemCommand, { TableName: SOURCE_TABLE }).resolves({ Item: item });
-  ddbMock
-    .on(GetItemCommand)
-    .callsFake((i: { TableName: string }) => ({
-      Item: i.TableName === SOURCE_TABLE ? item : opts.mismatch ? { ...item, v: { S: 'y' } } : item,
-    }));
+  ddbMock.on(GetItemCommand).callsFake((i: { TableName: string }) => ({
+    Item: i.TableName === SOURCE_TABLE ? item : opts.mismatch ? { ...item, v: { S: 'y' } } : item,
+  }));
 
   const bodies: string[] = [];
   s3Mock.on(PutObjectCommand).callsFake((i: { Body: string }) => {
@@ -104,11 +103,12 @@ function happyPath(opts: { mismatch?: boolean } = {}) {
     bodies.push('drill-v1');
     return {};
   });
-  s3Mock
-    .on(GetObjectCommand)
-    .callsFake(
-      () => ({ Body: { transformToString: async () => bodies[bodies.length - 1] } }) as never,
-    );
+  s3Mock.on(GetObjectCommand).callsFake(
+    () =>
+      ({
+        Body: { transformToString: () => Promise.resolve(bodies[bodies.length - 1]) },
+      }) as never,
+  );
   let listed = 0;
   s3Mock.on(ListObjectVersionsCommand).callsFake(() => {
     listed++;
@@ -165,8 +165,8 @@ describe('helpers', () => {
     }));
     const s = pickSample(keys);
     expect(s).toHaveLength(12);
-    expect(s[0]!['SK']!.S).toBe('PROFILE');
-    expect(s[1]!['SK']!.S).toBe('META');
+    expect(s[0]!.SK!.S).toBe('PROFILE');
+    expect(s[1]!.SK!.S).toBe('META');
   });
 });
 
