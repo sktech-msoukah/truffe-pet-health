@@ -498,27 +498,14 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
       };
     };
     const { collect, upload } = rc.ci;
-    // 009 (owner decision 2026-12-30, FU9-06): /rules gets an LCP budget of 4,000 ms until 011 shrinks the main bundle
-    // (all FR/EN catalogues load up front); every other URL keeps the SC-007 budget.
-    const [others, rules] = rc.ci.assert.assertMatrix;
-    const assert = others!;
+    // 011 (T022, NFR-002): the /rules exception is removed; one matrix entry applies the SC-007 budget to every URL.
+    expect(rc.ci.assert.assertMatrix).toHaveLength(1);
+    const assert = rc.ci.assert.assertMatrix[0]!;
     const matches = (pattern: string, path: string): boolean =>
       new RegExp(pattern).test(`http://127.0.0.1:4173${path}`);
     for (const u of collect.url) {
-      const path = new URL(u).pathname;
-      expect(matches(others!.matchingUrlPattern, path)).toBe(path !== '/rules');
-      expect(matches(rules!.matchingUrlPattern, path)).toBe(path === '/rules');
+      expect(matches(assert.matchingUrlPattern, new URL(u).pathname)).toBe(true);
     }
-    expect(rules!.assertions['largest-contentful-paint']).toEqual([
-      'error',
-      { maxNumericValue: 4000, aggregationMethod: 'median' },
-    ]);
-    expect(rules!.assertions['cumulative-layout-shift']).toEqual(
-      others!.assertions['cumulative-layout-shift'],
-    );
-    expect(rules!.assertions['total-blocking-time']).toEqual(
-      others!.assertions['total-blocking-time'],
-    );
     expect(collect.numberOfRuns).toBe(3);
     expect(collect.url.map((u) => new URL(u).pathname)).toEqual([
       '/',
@@ -530,6 +517,8 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
       '/app/pets/new',
       '/app/calendar',
       '/app/pets/01P99999999999999999999999/records',
+      // 011 (T022): the pet summary page, same SC-007 budget
+      '/app/pets/01P99999999999999999999999/summary',
       '/app/documents',
       '/app/imports',
       // 010: the trip list and the trip wizard (default 2,500 ms budget, same matrix entry)

@@ -28,6 +28,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.admin-metrics .ui-table th,
+.admin-metrics .ui-table td {
+  overflow-wrap: anywhere;
+}
+
 .admin-metrics__muted {
   color: var(--color-text-muted);
 }

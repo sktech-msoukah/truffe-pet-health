@@ -45,6 +45,8 @@ interface Fmt {
   pct: (n: number) => string;
   usd: (n: number) => string;
   month: (m: string) => string;
+  /** Colon with the French no-break space before it. */
+  colon: string;
 }
 
 const GOAL_BADGE: Record<'met' | 'not_met' | 'not_enough_data', BadgeStatus> = {
@@ -74,6 +76,7 @@ function useFmt(): Fmt {
       usd: (v) => format.formatNumber(v, { style: 'currency', currency: 'USD' }),
       // A date-only string is a calendar date (no zone shift): drop the 3-character day part of the shared layout.
       month: (v) => format.formatDate(`${v}-01`).slice(3),
+      colon: format.lang.startsWith('fr') ? ' :' : ':',
     }),
     [t, format],
   );
@@ -183,7 +186,7 @@ function activityRows(f: Fmt, d: MetricsResponse): Row[] {
       countRow(
         f,
         k,
-        `${f.t(mm('petsBySpecies'))} : ${f.t(mm(k))}`,
+        `${f.t(mm('petsBySpecies'))}${f.colon} ${f.t(mm(k))}`,
         c.petsCreated[s],
         p.petsCreated[s],
       ),

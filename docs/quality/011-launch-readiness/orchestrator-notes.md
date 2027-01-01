@@ -92,3 +92,15 @@
   - Orchestrator decision: bundle budgets are in MiB (1 MiB = 1,048,576 B). `api-reports` is 1,531,892 B = 1.46 MiB, within 1.5 MiB. The CL-25 exceptions are 1.3 MiB for imports and 1.25 MiB for account. T024 enforces these.
   - The aggregator has no TransactWriteItems statement, which is correct because it is not an IAM action.
   - T031's alarm construct is still to be wired into a stack: next, a small infra task.
+- T022 and T024 are done. Size budgets are enforced in MiB, and no API bundle is over budget; api-reports is the closest at 1.461 of 1.5 MiB.
+  - Non-API workers stay outside CL-25 (notification-sweep 1.075 MiB, account-export-worker 1.031 MiB, doc-processor 2.69 MiB), and are noted for v1.1.
+  - The sizes come from a cdk.out older than the last infra edit. The wave gate re-runs check-bundles after a fresh synth, and runs lhci locally before the PR.
+- T029 is partial: the CSS and markup fixes for reflow at 320 px are done, and 22 tests pass.
+  - Screenshots were not taken because the Playwright MCP is down. They will be captured through the Playwright CLI, in the T028 specs or the pre-PR e2e run.
+  - The rendered axe, contrast and touch-target checks come from the T028 e2e.
+- T033 IAM review: PASS (iam-reconciliation.md).
+  - The operator policy's failure-queue triage now covers `*-failed` (6 queues per env), with no PurgeQueue. This is owner action OA-1.
+  - apply-iam `--envs dev` is not needed.
+  - R-1 (runbook §20.4 purge-queue) is fixed.
+  - L-1 is pending: remove the unused BatchGetItem from api-reports ReportsRead, after T031's infra edit.
+  - Access Analyzer validation goes on the end-of-project owner list (SSO).
