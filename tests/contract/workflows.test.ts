@@ -498,14 +498,28 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
       };
     };
     const { collect, upload } = rc.ci;
-    // 011 (T022, NFR-002): the /rules exception is removed; one matrix entry applies the SC-007 budget to every URL.
-    expect(rc.ci.assert.assertMatrix).toHaveLength(1);
-    const assert = rc.ci.assert.assertMatrix[0]!;
+    // 009 (owner decision 2026-12-30, FU9-06) and 011 (spec CL-24 second amendment, 2027-01-02): /rules keeps an LCP
+    // budget of 4,000 ms until its heading and intro are prerendered (FU11-05); every other URL keeps the SC-007 budget.
+    const [others, rules] = rc.ci.assert.assertMatrix;
+    expect(rc.ci.assert.assertMatrix).toHaveLength(2);
+    const assert = others!;
     const matches = (pattern: string, path: string): boolean =>
       new RegExp(pattern).test(`http://127.0.0.1:4173${path}`);
     for (const u of collect.url) {
-      expect(matches(assert.matchingUrlPattern, new URL(u).pathname)).toBe(true);
+      const path = new URL(u).pathname;
+      expect(matches(others!.matchingUrlPattern, path)).toBe(path !== '/rules');
+      expect(matches(rules!.matchingUrlPattern, path)).toBe(path === '/rules');
     }
+    expect(rules!.assertions['largest-contentful-paint']).toEqual([
+      'error',
+      { maxNumericValue: 4000, aggregationMethod: 'median' },
+    ]);
+    expect(rules!.assertions['cumulative-layout-shift']).toEqual(
+      others!.assertions['cumulative-layout-shift'],
+    );
+    expect(rules!.assertions['total-blocking-time']).toEqual(
+      others!.assertions['total-blocking-time'],
+    );
     expect(collect.numberOfRuns).toBe(3);
     expect(collect.url.map((u) => new URL(u).pathname)).toEqual([
       '/',
