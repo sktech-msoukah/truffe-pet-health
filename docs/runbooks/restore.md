@@ -167,7 +167,7 @@ aws s3api list-object-versions --bucket "$B" --prefix "<KEY_PREFIX>" --region eu
     --copy-source "$B/<KEY>?versionId=<OLD_VERSION_ID>" --region eu-west-1 --profile <admin-profile>
   ```
 
-The bucket uses a customer managed key; the profile needs `kms:Decrypt` and `kms:GenerateDataKey` on it (the admin policy has it; the operator policy does not). A restored `uploads/` or `vault/` object is scanned again by the malware gate.
+The bucket uses a customer managed key; the profile needs `kms:Decrypt` and `kms:GenerateDataKey` on it. **Drill finding (2027-01-01):** the key policy explicitly denies the AdministratorAccess SSO role, so `put-object`, `copy-object` and reads in this bucket fail with `AccessDenied ... explicit deny in a resource-based policy` for that role (and the operator policy does not have the permission either). Restore with an identity the key policy allows, decided by the owner (see `docs/quality/011-launch-readiness/restore-drill.md`). A restored `uploads/` or `vault/` object is scanned again by the malware gate.
 
 **Verify**: `aws s3api head-object --bucket "$B" --key "<KEY>"` returns the expected `ContentLength` and `VersionId`.
 
@@ -187,7 +187,7 @@ In **prod** the admin and operator maintainer policies cannot delete prod tables
 
 | Drill | Env | Who | Steps |
 |---|---|---|---|
-| Dev drill (CD-4, T043) | `dev` | orchestrator, once, approved | Section 3 (backup), 4.1, 4.3, section 6 on one test object, section 7 within the hour. Record timings in `docs/quality/011-launch-readiness/restore-drill.md` |
-| Prod drill (OA-12, recommended before public launch) | `prod` | **owner only** | If PITR is on: 4.2 to `truffe-pet-health-prod-main-restore-drill-<YYYYMMDD>`, else 3 then 4.1. Then 4.3, section 7. Cost about USD 0.05-0.20 |
+| Dev drill (CD-4, T043) | `dev` | orchestrator, once, approved | Section 3 (backup), 4.1, 4.3, section 6 on one test object, section 7 within the hour. Section 6 needs an identity that the documents KMS key policy allows: the admin SSO role is explicitly denied (2027-01-01 drill, S3 step untested on dev; owner runs it in the prod drill, OA-12). Record timings in `docs/quality/011-launch-readiness/restore-drill.md` |
+| Prod drill (OA-12, recommended before public launch) | `prod` | **owner only** | If PITR is on: 4.2 to `truffe-pet-health-prod-main-restore-drill-<YYYYMMDD>`, else 3 then 4.1. Then 4.3, section 6 on one test object (with a role the documents key policy allows), section 7. Cost about USD 0.05-0.20 |
 
 Repeat both every 6 months (NFR-007). A drill passes when the restored table is readable, a known item matches, and all drill resources are deleted.
