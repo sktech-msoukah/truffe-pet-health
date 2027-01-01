@@ -64,7 +64,11 @@ export const REQUIRED_MARKERS = {
   '-api-feedback': ['feedback.routes-registered'],
   // 008 (T026): the 2 routes GET and PUT /v1/admin/ai-config share one path literal in the route table
   // (admin/handler.ts AI_CONFIG_PATH); method literals are not checked because minification may quote them differently.
-  '-api-admin': ['/v1/admin/ai-config'],
+  // 011 (T030): GET /v1/admin/metrics joins the same route table.
+  '-api-admin': ['/v1/admin/ai-config', '/v1/admin/metrics'],
+  // 011 (T030): `registerReportsRoutes()` and `registerMetricsAggregator()` run at module load.
+  '-api-reports': ['reports.routes-registered'],
+  '-metrics-aggregator': ['metrics.aggregator-registered'],
   // 009 (T035/T036): explicit registrations returned at module load by registerRulesRoutes() and registerStalenessJob().
   // The 68 bundled reference cases make `-api-rules` ~3.3 MB: check-bundles has no size limit (it only imports the entry).
   '-api-rules': ['rules.routes-registered'],

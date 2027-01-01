@@ -520,9 +520,12 @@ describe.each(['dev', 'prod'] as const)(
       text(prop(e, 'QueueName')).includes('trip-reevaluation-failed');
 
     it('exactly one new DynamoDB event source mapping, on the stream, with the CD-1 settings and 4 filters', () => {
-      const ddb = mappings.filter(isDdb);
+      // 011 adds the second stream consumer (metrics-aggregator, asserted in metrics.test.ts): select by failure queue.
+      const ddb = mappings
+        .filter(isDdb)
+        .filter((e) => text(prop(e, 'DestinationConfig')).includes('TripReevaluationFailedQueue'));
       expect(ddb).toHaveLength(1);
-      expect(mappings.length - ddb.length).toBe(BASELINE_009.sqsMappings);
+      expect(mappings.length - mappings.filter(isDdb).length).toBe(BASELINE_009.sqsMappings);
       const e = ddb[0]!;
       expect(prop(e, 'BatchSize')).toBe(50);
       expect(prop(e, 'MaximumBatchingWindowInSeconds')).toBe(5);

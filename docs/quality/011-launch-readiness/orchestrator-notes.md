@@ -85,3 +85,10 @@
   - Every API bundle is now ≤ 1 MB except `api-imports` (1.24 MB) and `account` (1.21 MB).
   - Orchestrator decision: documented exceptions in CL-25 (1.3 MB and 1.25 MB) for the MVP; lazy loading or `zod/mini` is a v1.1 follow-up. doc-processor (2.8 MB, native libheif) stays outside the API budget.
   - T030/T024 make `check-bundles.mjs` enforce these budgets.
+- T030 infra wiring:
+  - Done. Both synths pass, contract tests are 896/896 and check-bundles reports 35 clean bundles.
+  - PDFKit is bundled by esbuild, not nodeModules, because the native installer checks for sharp. copy-assets.mjs copies `fonts/`, `data.trie`, `data/` and `standard-fonts/` next to index.mjs. The asset folder holds all 4.
+  - A bundled render was proven on a scratch build. The real-asset render is proven by the dev acceptance run (T044-equivalent).
+  - Orchestrator decision: bundle budgets are in MiB (1 MiB = 1,048,576 B). `api-reports` is 1,531,892 B = 1.46 MiB, within 1.5 MiB. The CL-25 exceptions are 1.3 MiB for imports and 1.25 MiB for account. T024 enforces these.
+  - The aggregator has no TransactWriteItems statement, which is correct because it is not an IAM action.
+  - T031's alarm construct is still to be wired into a stack: next, a small infra task.

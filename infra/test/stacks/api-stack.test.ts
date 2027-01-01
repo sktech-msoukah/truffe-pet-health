@@ -39,6 +39,7 @@ import {
 import { FEEDBACK_ROUTES } from '../../lib/constructs/feedback.ts';
 import { IMPORTS_ROUTES } from '../../lib/constructs/imports.ts';
 import { PUBLIC_RULES_ROUTE_KEY, RULES_ROUTES } from '../../lib/constructs/rules.ts';
+import { REPORTS_ROUTE_KEY } from '../../lib/constructs/reports.ts';
 import { TRAVEL_ROUTES } from '../../lib/constructs/travel.ts';
 import { synth, TEST_DOMAIN } from '../helpers/synth.ts';
 
@@ -127,6 +128,7 @@ function commonSuite(template: Template, env: Env): void {
         ...FEEDBACK_ROUTES.map((r) => r.method + ' ' + r.path),
         ...RULES_ROUTES.map((r) => r.method + ' ' + r.path),
         ...TRAVEL_ROUTES.map((r) => r.method + ' ' + r.path),
+        REPORTS_ROUTE_KEY, // 011 (api-reports)
       ].sort(),
     );
     const publicKeys = [
@@ -348,7 +350,7 @@ function commonSuite(template: Template, env: Env): void {
 
   it('[US-007] [US-065] [FR-190] 002: 22 new routes, every one on the JWT authorizer (none public)', () => {
     expect(ACCOUNT_ROUTES).toHaveLength(10);
-    expect(ADMIN_ROUTES).toHaveLength(14); // 12 of 002 + GET/PUT /v1/admin/ai-config (008)
+    expect(ADMIN_ROUTES).toHaveLength(15); // 12 of 002 + GET/PUT /v1/admin/ai-config (008) + GET /v1/admin/metrics (011)
     const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).map(
       (r) => r.Properties as Json,
     );
@@ -534,8 +536,9 @@ function commonSuite(template: Template, env: Env): void {
     const statements = statementsOfFunction('AdminFunction');
     const ddb = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('dynamodb:')));
     const conditioned = ddb.filter((s) => s.Condition !== undefined);
-    expect(conditioned).toHaveLength(1);
-    const main = conditioned[0]!;
+    // Write statement + the 011 read-only statement (AISPEND#*, METRICS#*; asserted in reports.test.ts).
+    expect(conditioned).toHaveLength(2);
+    const main = conditioned.find((s) => (s as { Sid?: string }).Sid === undefined)!;
     expect(main.Condition).toEqual({
       'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [...ADMIN_LEADING_KEYS] },
       Null: { 'dynamodb:LeadingKeys': 'false' },
@@ -563,14 +566,8 @@ function commonSuite(template: Template, env: Env): void {
       expect(actions).not.toContain('states:DescribeExecution');
     }
     expect(ADMIN_LEADING_KEYS).not.toContain('SYS#*'); // DM-8: no api-admin code reads SYS#*
-    // 008 F-3: AISPEND#* is the only partition added (the spend gauge); no IMPORT#*, PET#*, IDEMP#*.
-    expect([...ADMIN_LEADING_KEYS]).toEqual([
-      'USER#*',
-      'DELETION#*',
-      'RATE#*',
-      'CONFIG#*',
-      'AISPEND#*',
-    ]);
+    // 011 (FU8-04): AISPEND#* moved to the read-only statement; no IMPORT#*, PET#*, IDEMP#*, METRICS#* in the write list.
+    expect([...ADMIN_LEADING_KEYS]).toEqual(['USER#*', 'DELETION#*', 'RATE#*', 'CONFIG#*']);
     const decrypt = statementsOfFunction('AccountFunction').find((s) =>
       [s.Action].flat().includes('kms:Decrypt'),
     );

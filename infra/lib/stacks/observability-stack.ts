@@ -626,6 +626,34 @@ export class ObservabilityStack extends AppStack {
       }),
     );
 
+    // Launch readiness (011, CL-33): free Logs Insights widgets, no alarm, no custom metric, no metric filter.
+    this.dashboard.addWidgets(
+      new LogQueryWidget({
+        title: 'Health summary PDF (SummaryGenerated, SummaryFailed, RateLimitStoreUnavailable)',
+        logGroupNames: [this.api.reportsFunction.logGroup.logGroupName],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "SummaryGenerated" or message = "SummaryFailed" or message = "RateLimitStoreUnavailable"',
+          'stats count(*) as events by message, bin(1d)',
+        ],
+        view: LogQueryVisualizationType.TABLE,
+        width: 12,
+        height: 6,
+      }),
+      new LogQueryWidget({
+        title: 'Metrics aggregator (MetricsBatchAggregated, MetricsAggregationFailed)',
+        logGroupNames: [this.api.metricsAggregator.logGroup.logGroupName],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "MetricsBatchAggregated" or message = "MetricsAggregationFailed"',
+          'stats count(*) as events by message, bin(1d)',
+        ],
+        view: LogQueryVisualizationType.TABLE,
+        width: 12,
+        height: 6,
+      }),
+    );
+
     // --- Budgets (NFR-031) -------------------------------------------------------------------
     const subscribers: CfnBudget.SubscriberProperty[] = [
       { subscriptionType: 'SNS', address: topic.topicArn },

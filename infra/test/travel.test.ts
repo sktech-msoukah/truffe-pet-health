@@ -261,7 +261,10 @@ for (const mode of ['dev', 'prod'] as const) {
     });
 
     it('[NFR-004] CD-1 mapping: settings, 4 filters (notExists on principalId), on-failure queue, DependsOn the default policy', () => {
-      const maps = entries(api, 'AWS::Lambda::EventSourceMapping');
+      // 011 adds the second stream consumer (metrics-aggregator): select the re-evaluator mapping by its failure queue.
+      const maps = entries(api, 'AWS::Lambda::EventSourceMapping').filter(([, m]) =>
+        JSON.stringify(props(m).DestinationConfig).includes('TripReevaluationFailedQueue'),
+      );
       expect(maps).toHaveLength(1);
       const [id, m] = maps[0]!;
       const p = props(m);
@@ -425,7 +428,7 @@ describe('010 CD-1 flag off: no stream mapping, the function and the queue stay'
     const t = Template.fromStack(built.stacks.api);
     expect(
       entries(t, 'AWS::Lambda::EventSourceMapping').filter(([, m]) =>
-        JSON.stringify(props(m).EventSourceArn).includes('StreamArn'),
+        JSON.stringify(props(m).DestinationConfig).includes('TripReevaluationFailedQueue'),
       ),
     ).toHaveLength(0);
     expect(

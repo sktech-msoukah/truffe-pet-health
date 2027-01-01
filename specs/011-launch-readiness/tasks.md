@@ -148,7 +148,7 @@ Any failure is re-delegated to the owning task's executor with the exact output.
 
 ## Wave 4: infrastructure, IAM and CI
 
-- [ ] T030 [FR-177] [FR-206] [NFR-029] [NFR-031] Infrastructure (CD-1, CD-2).
+- [x] T030 [FR-177] [FR-206] [NFR-029] [NFR-031] Infrastructure (CD-1, CD-2).
   - `infra/lib/constructs/reports.ts`: `api-reports` (`AppFunction`, 1,024 MB, 15 s, `nodeModules: ['pdfkit']`, fonts copied by `commandHooks`, 30-day logs, no reserved concurrency), the route, grants of plan "Lambda functions".
   - `infra/lib/constructs/metrics.ts`: `metrics-aggregator` (256 MB, 60 s), stream mapping with the 2 filters of data-model §4 and the settings of plan "Streams and async", queue `metrics-aggregation-failed` (SSE-SQS, 14 days, `enforceSSL`, no consumer), behind `metrics.aggregator.enabled`.
   - `api-admin`, `api-identity`, `api-travel`, `account-jobs` grant changes; the admin metrics route.
