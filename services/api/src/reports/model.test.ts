@@ -120,6 +120,25 @@ describe('buildSummaryModel: header and footer data [FR-179] [CL-04]', () => {
     expect(m.header.owner).toMatchObject({ name: OWNER_NAME, phone: OWNER_PHONE });
   });
 
+  it('[FR-177] prints the passport model in the identification section (en and fr)', () => {
+    for (const lang of ['en', 'fr'] as const) {
+      const fields = build(fullData(), {}, lang).sections[0]!.fields ?? [];
+      const row = fields.find((x) => x.label === resources[lang].reports.pdf.fields.passportModel);
+      expect(row?.value).toBe(resources[lang].pets.passport.models['legacy-577-2013']);
+    }
+  });
+
+  it('[FR-177] the archived or deceased header carries the statusChangedAt date', () => {
+    const d = archivedData('deceased');
+    d.pet.statusChangedAt = '2027-03-05T10:00:00.000Z';
+    expect(build(d).header.statusNote).toBe(
+      resources.en.reports.pdf.deceasedOn.replace('{date}', fmt('2027-03-05T10:00:00.000Z')),
+    );
+    const r = archivedData('rehomed');
+    r.pet.statusChangedAt = '2027-03-05T10:00:00.000Z';
+    expect(build(r, {}, 'fr').header.statusNote).toContain(fmt('2027-03-05T10:00:00.000Z', 'fr'));
+  });
+
   it('notes an archived or deceased pet in the header', () => {
     expect(build().header.statusNote).toBeUndefined();
     expect(build(archivedData('deceased')).header.statusNote).toBe(

@@ -222,8 +222,9 @@ describe('GET /v1/admin/metrics', () => {
   it('[FR-206] email metrics and G8 answer email_disabled while email is disabled', async () => {
     collected();
     delete process.env.MESSAGING_FROM_EMAIL_PARAM;
-    partitions['METRICS#2027-02'] = { 'emailsSent#_': 100 };
+    partitions['METRICS#2027-02'] = { 'emailsSent#_': 100, 'remindersSent#inapp': 7 };
     const body = MetricsResponseSchema.parse((await call()).body);
+    expect(body.current.remindersSent.inapp).toMatchObject({ value: 7 });
     expect(body.current.email.sent).toEqual({ value: null, reason: 'email_disabled' });
     expect(body.current.email.bounceRate).toMatchObject({ value: null, reason: 'email_disabled' });
     expect(body.current.remindersSent.email).toEqual({ value: null, reason: 'email_disabled' });

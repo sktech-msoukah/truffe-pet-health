@@ -43,6 +43,7 @@ import {
   routes,
   setRenderBudgetMs,
   SUMMARY_RATE_LIMIT_OPTIONS,
+  summaryRateLimitFromEnv,
 } from './handler.ts';
 
 const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
@@ -105,6 +106,13 @@ describe('api-reports: contract', () => {
       windowSec: 3600,
       failOpen: false,
     });
+  });
+
+  it('[NFR-011] SUMMARY_RATE_LIMIT_PER_HOUR overrides the limit; invalid values fall back to 20', () => {
+    expect(summaryRateLimitFromEnv('5')).toBe(5);
+    for (const bad of [undefined, '', 'abc', '0', '-3', '2.5', '1e3', '999999999']) {
+      expect(summaryRateLimitFromEnv(bad)).toBe(20);
+    }
   });
 
   it('[NFR-010] 401 without a JWT, 405 with another method, 404 on an unknown path', async () => {

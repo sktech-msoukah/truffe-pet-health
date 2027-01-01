@@ -79,6 +79,8 @@
     "pageOf": "Page {n, number} sur {total, number}",
     "archived": "Animal archivé",
     "deceased": "Animal décédé",
+    "deceasedOn": "Animal décédé le {date}",
+    "archivedOn": "Animal archivé le {date}",
     "aboutYear": "environ {year}",
     "yes": "Oui",
     "no": "Non",

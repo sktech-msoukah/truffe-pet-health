@@ -196,7 +196,7 @@ export function fullData(): SummaryData {
       status: 'active',
     },
     identification: { type: 'microchip', number: '250269604000001', date: '2020-06-01' },
-    passport: { number: 'FR-PASS-0042', issueDate: '2020-07-01' },
+    passport: { number: 'FR-PASS-0042', issueDate: '2020-07-01', model: 'legacy-577-2013' },
     records: fullRecords(),
     contacts: fullContacts(),
     primaryVetContactId: ID(50),

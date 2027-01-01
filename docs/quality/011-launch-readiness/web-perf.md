@@ -19,3 +19,10 @@ The 450 KB target is not reached by i18n alone: the remaining ~695 KB is code (R
 ## Lighthouse (`/rules` LCP, `/app` TBT)
 
 Not measured by T021 (no lhci run by the agent). To be recorded by T022 (`npx lhci autorun`, median of 3) before and after.
+
+## M-2 follow-up (2027-01-01)
+
+- Vendor split in `apps/web/vite.config.ts` (`codeSplitting.groups`). The entry chunk is 38.15 kB (11.7 kB gzip).
+- Boot JS (entry + vendor-react 218 kB, vendor-i18n 111 kB, vendor-router 98 kB, vendor-zod 95 kB, vendor-query 40 kB) is about 600 kB minified, about 175 kB gzip. It was 898 kB at the start of 011.
+- The total boot payload did not shrink with the split. The gain is long-lived caching of the vendor chunks across releases. See the spec CL-24 amendment.
+- The Lighthouse results (LCP `/rules`, TBT `/app`) are recorded after the T046 run.

@@ -187,7 +187,11 @@ describe('loadSummaryData - reads used', () => {
       ConsistentRead: true,
     });
     expect(passportQuery?.input.IndexName).toBeUndefined();
-    expect(out.passport).toEqual({ number: 'FR-1234', issueDate: '2025-05-05' });
+    expect(out.passport).toEqual({
+      number: 'FR-1234',
+      issueDate: '2025-05-05',
+      model: 'legacy-577-2013',
+    });
   });
 
   it('queries LSI2 with REC#<category># prefix for vaccinations, courses and conditions', async () => {

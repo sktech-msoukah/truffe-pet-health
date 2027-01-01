@@ -82,9 +82,11 @@ export interface SummaryData {
     birthDate?: { date: string } | { month: string; approximate: true } | undefined;
     colour?: string | undefined;
     status: 'active' | 'deceased' | 'rehomed';
+    statusChangedAt?: string | undefined;
   };
   identification?: { type: string; number: string; date?: string | undefined } | undefined;
-  passport?: { number: string; issueDate?: string | undefined } | undefined;
+  passport?:
+    { number: string; issueDate?: string | undefined; model?: string | undefined } | undefined;
   records: SummaryRecordInput[];
   contacts: SummaryContactInput[];
   primaryVetContactId?: string | undefined;
@@ -183,6 +185,8 @@ export function buildSummaryModel(
     };
   };
   const f = pdf.fields;
+  const statusNote = (plain: string, dated: string, at: string | undefined): string =>
+    at === undefined ? plain : fill(dated, { date: fmt(at) });
 
   const builders: Record<SummarySection, () => SummarySectionModel> = {
     identification: () => {
@@ -215,6 +219,10 @@ export function buildSummaryModel(
       const pp = data.passport;
       if (pp !== undefined) {
         add(f.passportNumber, text(pp.number));
+        add(
+          f.passportModel,
+          pp.model === undefined ? undefined : label(t.pets.passport.models, pp.model),
+        );
         add(f.passportIssueDate, pp.issueDate === undefined ? undefined : fmt(pp.issueDate));
       }
       return { id: 'identification', title: t.reports.sections.identification, fields };
@@ -383,11 +391,15 @@ export function buildSummaryModel(
               phone: text(request.owner.phone),
             },
           }),
-      ...(data.pet.status === 'deceased'
-        ? { statusNote: pdf.deceased }
-        : data.pet.status === 'rehomed'
-          ? { statusNote: pdf.archived }
-          : {}),
+      ...(data.pet.status === 'deceased' || data.pet.status === 'rehomed'
+        ? {
+            statusNote: statusNote(
+              data.pet.status === 'deceased' ? pdf.deceased : pdf.archived,
+              data.pet.status === 'deceased' ? pdf.deceasedOn : pdf.archivedOn,
+              data.pet.statusChangedAt,
+            ),
+          }
+        : {}),
     },
     sections,
     skippedRecordIds,

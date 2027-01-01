@@ -36,10 +36,17 @@ export const setRenderBudgetMs = (ms: number = RENDER_BUDGET_MS): void => {
 export const SUMMARY_PATH = '/v1/pets/{petId}/summary';
 export const SUMMARY_FILENAME = 'health-summary.pdf';
 
+/** Per-hour limit from `SUMMARY_RATE_LIMIT_PER_HOUR` (positive integer); anything else falls back to the default (20). */
+export const summaryRateLimitFromEnv = (raw: string | undefined): number => {
+  if (raw === undefined || !/^\d+$/.test(raw.trim())) return SUMMARY_RATE_LIMIT.max;
+  const n = Number(raw.trim());
+  return Number.isSafeInteger(n) && n >= 1 && n <= 100_000 ? n : SUMMARY_RATE_LIMIT.max;
+};
+
 export const SUMMARY_RATE_LIMIT_OPTIONS: RateLimitOptions = {
   scope: SUMMARY_RATE_SCOPE,
   key: 'sub',
-  limit: SUMMARY_RATE_LIMIT.max,
+  limit: summaryRateLimitFromEnv(process.env.SUMMARY_RATE_LIMIT_PER_HOUR),
   windowSec: SUMMARY_RATE_LIMIT.windowSeconds,
   failOpen: SUMMARY_RATE_LIMIT.failOpen, // CL-26: abusable, CPU-bound scope: 503 when the limiter store is down
 };

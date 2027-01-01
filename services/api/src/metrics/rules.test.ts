@@ -3,6 +3,7 @@
 import { marshall } from '@aws-sdk/util-dynamodb';
 import type { DynamoDBRecord } from 'aws-lambda';
 import { describe, expect, it } from 'vitest';
+import { importOriginAttributes } from '../records/create.ts';
 import { effectOf, incrementKey, isTripUserEdit, type Increment } from './rules.ts';
 
 const AT = '2027-02-14T09:12:00.000Z';
@@ -393,17 +394,23 @@ describe('rules: requests, records, trips', () => {
   });
 
   it('[FR-206] g7Unconfirmed on an ai-import record without confirmedBy', () => {
-    const hr = (origin: unknown) => ({
+    const hr = (attrs: Record<string, unknown>) => ({
       PK: 'PET#p1',
       SK: 'REC#1',
       entityType: 'HealthRecord',
-      origin,
+      ...attrs,
     });
-    expect(incs(rec('INSERT', undefined, hr({ type: 'ai-import' })))).toEqual([
-      '2027-02/g7Unconfirmed#_',
-    ]);
-    expect(incs(rec('INSERT', undefined, hr({ type: 'ai-import', confirmedBy: SUB })))).toEqual([]);
-    expect(incs(rec('INSERT', undefined, hr({ type: 'manual' })))).toEqual([]);
+    const real = importOriginAttributes({
+      importId: 'imp1',
+      confirmedAt: AT,
+      confirmedBy: SUB,
+    });
+    // Real stored shape: origin is a string, confirmedBy is top level.
+    expect(real.origin).toBe('ai-import');
+    const { confirmedBy: _dropped, ...unconfirmed } = real;
+    expect(incs(rec('INSERT', undefined, hr(unconfirmed)))).toEqual(['2027-02/g7Unconfirmed#_']);
+    expect(incs(rec('INSERT', undefined, hr(real)))).toEqual([]);
+    expect(incs(rec('INSERT', undefined, hr({ origin: 'manual' })))).toEqual([]);
   });
 
   it('[FR-206] [F-08] TravelPlan INSERT counts and asks for the firstTrip marker when owner matches the partition', () => {

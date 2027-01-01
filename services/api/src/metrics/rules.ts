@@ -198,11 +198,12 @@ export function effectOf(record: DynamoDBRecord, eventAt: string, ctx: RuleConte
       if (name === 'INSERT') add('deletionRequests', '_', 1);
       return out;
     case 'HealthRecord': {
-      const origin = rec(next?.origin);
+      // Real shape (records/create.ts `importOriginAttributes`): `origin` is the string 'ai-import' | 'manual',
+      // `confirmedBy` is a top-level attribute.
       if (
         name === 'INSERT' &&
-        origin?.type === 'ai-import' &&
-        str(origin.confirmedBy) === undefined
+        next?.origin === 'ai-import' &&
+        str(next.confirmedBy) === undefined
       ) {
         add('g7Unconfirmed', '_', 1);
       }

@@ -82,7 +82,11 @@ export class Reports extends Construct {
       memorySize: REPORTS_MEMORY_MB,
       timeout: Duration.seconds(REPORTS_TIMEOUT_SECONDS),
       description: 'Health summary PDF of a pet, generated on demand and never stored (011).',
-      environment: { MAIN_TABLE_NAME: mainTable.tableName },
+      environment: {
+        MAIN_TABLE_NAME: mainTable.tableName,
+        // Non-secret config read by the handler (fail-closed rate limit, CL-26). Validated 1-100 in config/schema.ts.
+        SUMMARY_RATE_LIMIT_PER_HOUR: String(config.reports.rateLimitPerHour),
+      },
       assetCopies: [REPORTS_FONTS, ...REPORTS_LIBRARY_DATA],
     });
     const fn = this.function.fn;

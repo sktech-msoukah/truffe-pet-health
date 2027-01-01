@@ -958,3 +958,32 @@ Spec compliance iteration 2 (commit `4094ed9`): APPROVED, 35 of 37 IMPLEMENTED+T
 | Owner | `iam/apply-iam.sh --envs prod` (boundary for `cognito-idp:ListUsersInGroup` on the job) before the first prod deploy | Open owner action (`iam-reconciliation.md`) |
 | Owner | Staff subs and names stay in global rules items after a staff account is deleted | Add to the record of processing (data-model open point 12) |
 | Owner | Dev data: `2026.1` and `2026.2` (effective 2099-12-31) are published on dev and immutable | No further 2099-12-31 publication without the owner's agreement. CD-2 (job-failure alarm, about USD 0.10 a month) stays OFF |
+
+## 011-launch-readiness (preliminary, spec-compliance-reviewer T056 iteration 1, 2027-01-01)
+
+The full release pass (all 193 FRs and 63 USs, SC-011-011) is T050. Details: `docs/quality/011-launch-readiness/spec-compliance.md`.
+
+| Req ID | Description | Feature | Code location | Test(s) | Status |
+|---|---|---|---|---|---|
+| FR-177 | Health summary PDF, selectable sections, optional owner block | F-036 | `services/api/src/reports/{data,model,handler}.ts`, `pdf/document.ts` | `reports/{model,data,handler}.test.ts`, `pdf/document.test.ts`, `apps/web/src/reports/SummaryPage.test.tsx`, `tests/e2e/summary.spec.ts` | IMPLEMENTED+TESTED (dev acceptance T054 PENDING-AWS) |
+| FR-178 | Language and sections chosen before generation | F-036 | `packages/shared/src/api/reports.ts`, `apps/web/src/reports/SummaryPage.tsx` | `shared/api/reports.test.ts`, `model.test.ts`, `document.test.ts`, `SummaryPage.test.tsx` | IMPLEMENTED+TESTED |
+| FR-179 | Generation date, DISC-6, confirmed data only | F-036 | `reports/model.ts`, `infra/lib/constructs/reports.ts` (no `IMPORT#`) | `document.test.ts`, `model.test.ts`, `data.test.ts`, `infra/test/reports.test.ts` | IMPLEMENTED+TESTED (dev import check T054 PENDING-AWS) |
+| FR-180 | Download, share on mobile | F-036 | `apps/web/src/reports/{SummaryResult.tsx,share.ts}` | `SummaryResult.test.tsx`, `tests/e2e/summary.spec.ts` | IMPLEMENTED+TESTED (device OA-14) |
+| FR-206 | Back office aggregated metrics and G1-G8 | F-044 | `services/api/src/metrics/*`, `admin/metrics.ts`, `apps/web/src/admin/metrics/*`, `infra/lib/constructs/metrics.ts` | `metrics/{rules,aggregator,direct}.test.ts`, `admin/metrics.test.ts`, `MetricsPage.test.tsx`, `tests/e2e/admin-metrics.spec.ts`, `tests/contract/openapi-011.test.ts` | DEVIATES (G7 counter never matches the stored origin shape, M-1) |
+| US-059 | Health summary PDF | F-036 | as FR-177 to FR-180 | as above | IMPLEMENTED+TESTED locally; acceptance suite T054 PENDING-AWS |
+| US-070 | Operations metrics | F-044 | as FR-206 | as above | PARTIAL (M-1); acceptance suite T054 PENDING-AWS |
+| LA-01 / NFR-022 | Accessibility audit | launch | `tests/e2e/la01-audit.spec.ts`, T035 fixes | `a11y-audit.md` | PARTIAL (T046 full run, OA-14) |
+| LA-02 / NFR-026, NFR-027 | AI benchmark | launch | `tools/ai-benchmark/*` | `make-set.test.ts`, `benchmark-set.md` | PENDING-AWS (T041, T042) |
+| LA-03 / NFR-025 | Usability protocol | launch | `docs/quality/011-launch-readiness/usability-protocol.md` | review | EVIDENCE (OA-3) |
+| LA-04 / NFR-028 | Rules verification worksheet | launch | `docs/rules/2026.1-verification-worksheet.md` | review | EVIDENCE (OA-4) |
+| LA-05 / NFR-033 | Legal drafts v2 | launch | `docs/legal/drafts/**` | review | EVIDENCE (OA-2, T051) |
+| LA-06 / NFR-018 | RoPA and DPIA screening | launch | `docs/compliance/*` | review | EVIDENCE (OA-11) |
+| LA-07 / NFR-007 | Restore drill | launch | `docs/runbooks/restore.md` | none yet | PENDING-AWS (T043) |
+| LA-08 / NFR-008 | Load test | launch | none yet | none yet | PENDING-AWS (T044) |
+| LA-09 / NFR-009 | ASVS L2 review | launch | `asvs-l2.md`, `security-review.md` | review | EVIDENCE (PASS, no open High) |
+| LA-10 / NFR-030 | Email go-live runbook | launch | `docs/runbooks/email-go-live.md` | review | EVIDENCE (CD-7 / OA-6) |
+| LA-11 / NFR-029 | Alarms behind flags, widgets | launch | `infra/lib/constructs/launch-alarms.ts`, `observability-stack.ts` | `infra/test/launch-alarms.test.ts`, `invariants.test.ts` | IMPLEMENTED+TESTED (CD-6 / OA-8) |
+| LA-12 | Prod launch runbook | launch | `docs/runbooks/prod-launch.md` | review | EVIDENCE (OA-13) |
+| NFR-002 | `/rules` LCP, `/app` TBT, entry chunk | follow-up | `apps/web/src/i18n/*`, `lighthouserc.json` | none recorded | PARTIAL (M-2) |
+| NFR-001 | Bundle budgets | follow-up | `infra/scripts/check-bundles.mjs` | check-bundles | IMPLEMENTED+TESTED (latency T058 PENDING-AWS) |
+| NFR-011 | Fail-closed rate limits | follow-up | `platform/middleware/rate-limit.ts` | `rate-limit-modes.test.ts`, `rate-limit.test.ts` | IMPLEMENTED+TESTED |

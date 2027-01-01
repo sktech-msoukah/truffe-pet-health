@@ -26,6 +26,13 @@ describe('[FR-177] summary request', () => {
   });
   it('[FR-177] rejects empty, duplicate and unknown sections and unknown keys', () => {
     expect(SummaryRequestSchema.safeParse({ ...ok, sections: [] }).success).toBe(false);
+    const empty = SummaryRequestSchema.safeParse({ ...ok, sections: [] });
+    expect(empty.success).toBe(false);
+    if (!empty.success) {
+      expect(empty.error.issues).toContainEqual(
+        expect.objectContaining({ code: 'too_small', path: ['sections'] }),
+      );
+    }
     expect(SummaryRequestSchema.safeParse({ ...ok, sections: ['visits', 'visits'] }).success).toBe(
       false,
     );

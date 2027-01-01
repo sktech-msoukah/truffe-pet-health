@@ -11,6 +11,7 @@ import {
   pk,
   type HealthRecordCategory,
 } from '@truffe-pet-health/shared/model/keys';
+import { passportStatus } from '@truffe-pet-health/shared/pets/passport';
 import { DateTime } from 'luxon';
 import { listContactItems } from '../contacts/repository.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
@@ -206,6 +207,7 @@ export async function loadSummaryData(
             : { date: birth },
       colour: str(meta.colour),
       status: meta.status === 'deceased' || meta.status === 'rehomed' ? meta.status : 'active',
+      statusChangedAt: str(meta.statusChangedAt),
     },
     identification:
       ident.Item === undefined
@@ -218,7 +220,17 @@ export async function loadSummaryData(
     passport:
       passport === undefined
         ? undefined
-        : { number: String(passport.number), issueDate: str(passport.issueDate) },
+        : {
+            number: String(passport.number),
+            issueDate: str(passport.issueDate),
+            model: passportStatus(
+              {
+                issueDate: str(passport.issueDate),
+                modelOverride: passport.modelOverride === 'older-unknown' ? 'older-unknown' : null,
+              },
+              today,
+            ).model,
+          },
     records: recordLists.flat().map(toRecord),
     contacts,
     primaryVetContactId: str(meta.primaryVetContactId),

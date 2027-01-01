@@ -9,6 +9,7 @@ import {
   ADMIN_READ_ONLY_LEADING_KEYS,
   ADMIN_READ_ONLY_SID,
 } from '../lib/stacks/api-stack.ts';
+import { devConfig, prodConfig } from '../config/index.ts';
 import { assetCopyCommands, REPO_ROOT } from '../lib/constructs/app-function.ts';
 import {
   REPORTS_FONTS,
@@ -58,6 +59,10 @@ for (const mode of ['dev', 'prod'] as const) {
       expect(JSON.stringify(reports)).not.toContain('ProvisionedConcurrency');
       expect(env(reports).POWERTOOLS_SERVICE_NAME).toBe('api-reports');
       expect(Object.keys(env(reports))).toContain('MAIN_TABLE_NAME');
+      // [CL-26] the handler reads the configured hourly limit (config.reports.rateLimitPerHour, 1-100).
+      expect(env(reports).SUMMARY_RATE_LIMIT_PER_HOUR).toBe(
+        String((mode === 'dev' ? devConfig : prodConfig).reports.rateLimitPerHour),
+      );
       const group = entries(api, 'AWS::Logs::LogGroup').filter(
         ([, g]) => props(g).LogGroupName === `/aws/lambda/${prefix}-api-reports`,
       );

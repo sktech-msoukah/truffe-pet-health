@@ -79,6 +79,8 @@
     "pageOf": "Page {n, number} of {total, number}",
     "archived": "Archived pet",
     "deceased": "Deceased pet",
+    "deceasedOn": "Deceased pet on {date}",
+    "archivedOn": "Archived pet on {date}",
     "aboutYear": "about {year}",
     "yes": "Yes",
     "no": "No",

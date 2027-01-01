@@ -644,11 +644,11 @@ export class ObservabilityStack extends AppStack {
         height: 6,
       }),
       new LogQueryWidget({
-        title: 'Metrics aggregator (MetricsBatchAggregated, MetricsAggregationFailed)',
+        title: 'Metrics aggregator (MetricsBatchAggregated, metric write and read failures)',
         logGroupNames: [this.api.metricsAggregator.logGroup.logGroupName],
         queryLines: [
           'fields @timestamp, message',
-          'filter message = "MetricsBatchAggregated" or message = "MetricsAggregationFailed"',
+          'filter message = "MetricsBatchAggregated" or message = "MetricWriteFailed" or message = "MetricMarkerFailed" or message = "MetricStreamRecordUnreadable" or message = "MetricCollectionWriteFailed" or message = "MetricCollectionReadFailed"',
           'stats count(*) as events by message, bin(1d)',
         ],
         view: LogQueryVisualizationType.TABLE,
