@@ -498,9 +498,10 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
       };
     };
     const { collect, upload } = rc.ci;
-    // 009 (owner decision 2026-12-30, FU9-06): /rules gets an LCP budget of 4,000 ms until 011 shrinks the main bundle
-    // (all FR/EN catalogues load up front); every other URL keeps the SC-007 budget.
+    // 009 (owner decision 2026-12-30, FU9-06) and 011 (spec CL-24 second amendment, 2027-01-02): /rules keeps an LCP
+    // budget of 4,000 ms until its heading and intro are prerendered (FU11-05); every other URL keeps the SC-007 budget.
     const [others, rules] = rc.ci.assert.assertMatrix;
+    expect(rc.ci.assert.assertMatrix).toHaveLength(2);
     const assert = others!;
     const matches = (pattern: string, path: string): boolean =>
       new RegExp(pattern).test(`http://127.0.0.1:4173${path}`);
@@ -530,6 +531,8 @@ describe('ci.yml [PFR-022][PLT-01]', () => {
       '/app/pets/new',
       '/app/calendar',
       '/app/pets/01P99999999999999999999999/records',
+      // 011 (T022): the pet summary page, same SC-007 budget
+      '/app/pets/01P99999999999999999999999/summary',
       '/app/documents',
       '/app/imports',
       // 010: the trip list and the trip wizard (default 2,500 ms budget, same matrix entry)

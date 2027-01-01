@@ -6,6 +6,7 @@ import {
   TravelCheckResultSchema,
   type TravelCheckInput,
 } from '@truffe-pet-health/shared/api/travel';
+import { incrementMetric } from '../../metrics/direct.ts';
 import { NotFoundError, ValidationError } from '../../platform/errors.ts';
 import { json, parseResponseBody } from '../../platform/http.ts';
 import { route } from '../../platform/middleware/index.ts';
@@ -46,6 +47,7 @@ export const runTravelCheck = route<undefined, undefined, TravelCheckInput>(
           profile.lang,
         ),
       );
+      await incrementMetric('travelChecks', 'quick');
       return json(200, view, { correlationId });
     }),
 );

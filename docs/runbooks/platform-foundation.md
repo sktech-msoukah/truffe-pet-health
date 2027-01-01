@@ -1042,7 +1042,7 @@ aws sqs receive-message --queue-url <queue-url> --max-number-of-messages 10 --vi
 
 The body holds the failed payload (`exportId`, the user `sub`) and the error. The `sub` is a pseudonymous identifier: do not paste it in tickets or chats. Find the cause in the logs of `export-worker` (20.7, log lines carry the error name only).
 
-After fixing the cause, there is nothing to redrive: ask the user to request a new export (the export gate is released on failure). Then delete the handled messages (`aws sqs purge-queue`, or `delete-message`). A message left in the queue keeps the `account-errors` alarm in alarm.
+After fixing the cause, there is nothing to redrive: ask the user to request a new export (the export gate is released on failure). Then delete the handled messages one by one with `aws sqs delete-message` (the operator policy does not grant `PurgeQueue`). A message left in the queue keeps the `account-errors` alarm in alarm.
 
 ### 20.5 Daily `account-jobs` run, and the dev clock override
 

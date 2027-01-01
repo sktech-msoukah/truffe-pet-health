@@ -3,7 +3,7 @@
 // (packages/shared/src/legal/content/<lang>/privacy.v1.md): storage-inventory.test.ts checks that
 // every key used in `apps/web/src` is listed here and that each `policyMarker` appears in both files.
 // No tracker, analytics or advertising storage exists, so no consent banner is needed.
-import { LANG_STORAGE_KEY } from '@truffe-pet-health/shared/i18n';
+import { LANG_STORAGE_KEY } from '@truffe-pet-health/shared/i18n/langs';
 
 export type StorageKind = 'localStorage' | 'sessionStorage' | 'cache';
 

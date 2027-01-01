@@ -1000,3 +1000,24 @@ describe('[FR-200] [FR-205] 009 rules keys', () => {
     expect(DATA_REGISTRY.RulesVerification.purge).toBe('none (staff identifier, audit-grade)');
   });
 });
+
+describe('[FR-206] [NFR-020] 011 keys', () => {
+  it('[FR-206] metric, stock and collection keys', () => {
+    expect(keys.metric('2027-02', 'importsReady')).toEqual({
+      PK: 'METRICS#2027-02',
+      SK: 'importsReady#_',
+    });
+    expect(keys.metric('2027-02', 'importSeconds', 'le90').SK).toBe('importSeconds#le90');
+    expect(keys.metricStock('pets', 'dog')).toEqual({ PK: 'METRICS#ALL', SK: 'pets#dog' });
+    expect(keys.metricsCollection()).toEqual({ PK: 'METRICS#META', SK: 'COLLECTION' });
+    expect(() => keys.metric('2027-2', 'x')).toThrow();
+    expect(() => keys.metric('2027-02', 'a#b')).toThrow();
+  });
+  it('[NFR-020] DOCDELETE key and TTL', () => {
+    expect(gsi2.docDelete('2027-02-01T10:00:00Z', 'sub1', 'DOC1')).toEqual({
+      GSI2PK: 'DOCDELETE',
+      GSI2SK: '2027-02-01T10:00:00Z#sub1#DOC1',
+    });
+    expect(TTL_SECONDS.notificationDocumentRejected).toBe(30 * 86_400);
+  });
+});

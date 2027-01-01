@@ -1,10 +1,11 @@
 import middy from '@middy/core';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { ValidationError } from '../errors.ts';
+import { UnsupportedMediaTypeError, ValidationError } from '../errors.ts';
 import { jwtEvent, lambdaContext } from './fixtures.test-helpers.ts';
 import type { HttpEvent, HttpResult, PlatformContext } from './types.ts';
 import {
+  assertJsonContentType,
   MAX_VALIDATION_ISSUES,
   parseJsonBody,
   parseRequest,
@@ -181,5 +182,65 @@ describe('validate middleware', () => {
       handler(jwtEvent({ pathParameters: { petId: 'x' } }), lambdaContext()),
     ).rejects.toBeInstanceOf(ValidationError);
     expect(called).toBe(false);
+  });
+});
+
+describe('JSON content type (R-13, CL-27)', () => {
+  it('[NFR-009] [R-13] rejects a body sent as text/plain or form data with 415 UNSUPPORTED_MEDIA_TYPE', () => {
+    for (const contentType of [
+      'text/plain',
+      'application/x-www-form-urlencoded',
+      'application/jsonx',
+    ]) {
+      const event = jwtEvent({ body: '{"a":1}', headers: { 'content-type': contentType } });
+      expect(() => parseRequest(event, {})).toThrow(UnsupportedMediaTypeError);
+    }
+    const error = (() => {
+      try {
+        assertJsonContentType(jwtEvent({ body: '{}', headers: { 'content-type': 'text/plain' } }));
+      } catch (err) {
+        return err as UnsupportedMediaTypeError;
+      }
+      throw new Error('expected 415');
+    })();
+    expect(error.statusCode).toBe(415);
+    expect(error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+  });
+
+  it('[NFR-009] [R-13] rejects a body without any content type', () => {
+    const event = jwtEvent({ body: '{}' });
+    delete event.headers['content-type'];
+    expect(() => parseRequest(event, {})).toThrow(UnsupportedMediaTypeError);
+  });
+
+  it('[NFR-009] [R-13] accepts application/json with a charset, any case, and a mixed-case header name', () => {
+    for (const [name, value] of [
+      ['content-type', 'application/json'],
+      ['content-type', 'application/json; charset=utf-8'],
+      ['Content-Type', 'Application/JSON;charset=UTF-8'],
+    ] as const) {
+      const event = jwtEvent({ body: '{"a":1}' });
+      delete event.headers['content-type'];
+      event.headers[name] = value;
+      expect(() => assertJsonContentType(event)).not.toThrow();
+    }
+  });
+
+  it('[NFR-009] [R-13] a request without a body needs no content type (GET, DELETE, bodiless POST)', () => {
+    const event = jwtEvent({ method: 'POST' });
+    expect(() => parseRequest(event, {})).not.toThrow();
+    expect(() => assertJsonContentType(jwtEvent({ body: '', headers: {} }))).not.toThrow();
+  });
+
+  it('[NFR-009] [R-13] the 415 comes before any validation issue and never echoes the input', async () => {
+    const handler = middy<HttpEvent, HttpResult, Error, PlatformContext>(() =>
+      Promise.resolve({ statusCode: 204 }),
+    ).use(validate({ body: BodySchema }));
+    const event = jwtEvent({ body: 'secret-value', headers: { 'content-type': 'text/plain' } });
+    const error = await handler(event, lambdaContext()).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(UnsupportedMediaTypeError);
+    expect(JSON.stringify((error as UnsupportedMediaTypeError).toApiError())).not.toContain(
+      'secret-value',
+    );
   });
 });

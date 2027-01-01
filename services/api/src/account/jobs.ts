@@ -29,6 +29,8 @@ import { writeAudit, type AuditInput } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
 import { describePetPurgeExecution, startPetPurgeExecution } from '../pets/deletion-sfn.ts';
+import { resumeDeletion } from '../documents/delete.ts';
+import { ServiceUnavailableError } from '../platform/errors.ts';
 import { emailDateTime } from './email-date.ts';
 import { startAccountDeletion, type StartDeletionResult } from './deletion.ts';
 import {
@@ -59,6 +61,9 @@ export const CAMPAIGN_PACE_MS = 350;
 export const CAMPAIGN_INACTIVE_MONTHS = 37;
 export const RECONCILE_AFTER_MS = 3_600_000;
 export const EXPORT_STUCK_AFTER_MS = 24 * 3_600_000;
+/** CL-29: documents stuck in `deleting` for more than this are resumed; at most this many per run (AP-93). */
+export const DOC_DELETE_AFTER_MS = 3_600_000;
+export const DOC_DELETE_MAX_PER_RUN = 100;
 const EARLIEST_BUCKET = '2026-01';
 const DAY_MS = 86_400_000;
 const MAX_RESTARTS = 20;
@@ -594,6 +599,43 @@ async function failStuckExports(ctx: Ctx): Promise<number> {
   return failed;
 }
 
+/**
+ * CL-29 / AP-93: resumes the 006 delete of documents stuck in `deleting` (GSI2 `DOCDELETE`, older than 1 h, at most 100
+ * per run, one page). GSI2 is KEYS_ONLY: each hit is read with a strongly consistent `GetItem`, skipped unless it is still
+ * `deleting`, then resumed from its `deleteStep` (every step is conditional, so concurrent resumes are safe).
+ */
+async function reconcileStuckDocuments(ctx: Ctx): Promise<number> {
+  const cutoff = new Date(ctx.today.getTime() - DOC_DELETE_AFTER_MS).toISOString();
+  const page = await getDocClient().send(
+    new QueryCommand({
+      TableName: ctx.table,
+      IndexName: MAIN_INDEX.GSI2,
+      KeyConditionExpression: '#pk = :pk AND #sk < :cutoff',
+      ExpressionAttributeNames: { '#pk': ATTR.GSI2PK, '#sk': ATTR.GSI2SK },
+      ExpressionAttributeValues: { ':pk': 'DOCDELETE', ':cutoff': cutoff },
+      Limit: DOC_DELETE_MAX_PER_RUN,
+    }),
+  );
+  let count = 0;
+  for (const hit of page.Items ?? []) {
+    if (ctx.timeUp()) break;
+    const pk = String(hit[ATTR.PK]);
+    if (!pk.startsWith('USER#')) continue;
+    const sub = pk.slice('USER#'.length);
+    try {
+      const item = await getItem(ctx, { PK: pk, SK: String(hit[ATTR.SK]) });
+      if (item?.status !== 'deleting' || item.ownerId !== sub) continue;
+      await resumeDeletion(sub, item, ctx.timeUp);
+      count += 1;
+    } catch (error) {
+      if (error instanceof ServiceUnavailableError) break; // budget spent: the next run resumes
+      logger.error('document delete reconcile failed', { errorName: errorName(error) });
+    }
+  }
+  logger.info('DocumentDeleteReconciled', { event: 'DocumentDeleteReconciled', count });
+  return count;
+}
+
 export async function reconcilePhase(ctx: Ctx): Promise<PhaseOutcome> {
   const out: PhaseOutcome = {
     phase: 'reconcile',
@@ -601,6 +643,7 @@ export async function reconcilePhase(ctx: Ctx): Promise<PhaseOutcome> {
     ok: 0,
     failed: 0,
     exportsFailed: 0,
+    documentsReconciled: 0,
   };
   const cutoff = new Date(ctx.today.getTime() - RECONCILE_AFTER_MS).toISOString();
   let startKey: Item | undefined;
@@ -642,6 +685,11 @@ export async function reconcilePhase(ctx: Ctx): Promise<PhaseOutcome> {
     out.exportsFailed = await failStuckExports(ctx);
   } catch (error) {
     logger.error('export reconcile failed', { errorName: errorName(error) });
+  }
+  try {
+    out.documentsReconciled = await reconcileStuckDocuments(ctx);
+  } catch (error) {
+    logger.error('document delete reconcile query failed', { errorName: errorName(error) });
   }
   if (!ctx.asOf) {
     await setWatermark(ctx, 'reconcile', {

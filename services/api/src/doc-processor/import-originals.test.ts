@@ -18,6 +18,7 @@ import { Readable } from 'node:stream';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDocumentsS3 } from '../documents/storage.ts';
+import { makePdf } from './test-docs.ts';
 import { canceled } from '../pets/test-helpers.ts';
 import { idFromKey } from '../platform/deterministic-id.ts';
 import { expectAllCommandsSafe } from '../test-support/ddb-safe.ts';
@@ -197,6 +198,20 @@ describe('originals branch of doc-processor', () => {
     );
     expect(h.setOriginalsJob).toHaveBeenCalledWith(IMPORT, 'done', NOW);
   });
+
+  it('[NFR-012] ADR-0020 G-1: the render loop stops at the 75 s budget, no document is written, the job still completes', async () => {
+    const pdf = await makePdf(3);
+    s3.on(GetObjectCommand).callsFake(() => ({ Body: sdkStreamMixin(Readable.from([pdf])) }));
+    let calls = 0; // every clock read is 40 s later: the second page check is over the 75 s budget
+    setOriginalsDeps({
+      now: () => new Date(NOW.getTime() + 40_000 * calls++),
+      sleep: () => Promise.resolve(),
+      random: () => 0.5,
+    });
+    expect(await processImportOriginals(ref)).toBe('originals_done');
+    expect(vaultPuts()).toHaveLength(0);
+    expect(transacts()).toHaveLength(0);
+  }, 30_000);
 
   it('[FR-134] [US-046] do not keep: imports objects deleted, no vault document written', async () => {
     setDetail(meta({ keepOriginals: false }), [uploadFile]);

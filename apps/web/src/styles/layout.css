@@ -216,6 +216,32 @@
   }
 }
 
+/* Medium widths (768 to 1151 px): the 7 to 11 nav items of the signed-in, signed-out and loading states do not
+   fit next to the brand, the bell and the language switcher. The nav always gets its own row below, and that row
+   reserves two lines of links, so the header keeps one height whatever the session (no overlap, no CLS). */
+@media (min-width: 48rem) and (max-width: 71.99rem) {
+  .shell-header__inner {
+    flex-wrap: wrap;
+  }
+
+  .shell-brand {
+    margin-inline-end: auto;
+  }
+
+  .shell-nav,
+  .shell-nav--open {
+    flex-basis: 100%;
+    order: 3;
+    min-height: calc(2 * var(--target-min) + var(--space-1));
+  }
+
+  .shell-header__inner > .shell-bell,
+  .shell-header__inner > .language-switcher {
+    flex: 0 0 auto;
+    order: 2;
+  }
+}
+
 /* Sign out is a button styled as a nav link. */
 button.shell-nav__link {
   border: 0;
@@ -313,4 +339,9 @@ button.shell-nav__link {
 .rules-page__external {
   color: var(--color-text-muted);
   font-size: var(--font-size-small);
+}
+
+/* Reserves the height of a route while its catalogue loads (no layout shift). */
+.shell-loading--route {
+  min-height: 60vh;
 }

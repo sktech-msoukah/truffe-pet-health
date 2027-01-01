@@ -329,17 +329,11 @@ for (const mode of ['dev', 'prod'] as const) {
     });
 
     // --- api-admin (F-3) ---------------------------------------------------------------------------------
-    it('[FR-196] [FR-191] F-3: api-admin LeadingKeys gain AISPEND#* only; no Bedrock, S3 or documents KMS; 14 routes on the JWT authorizer', () => {
-      expect([...ADMIN_LEADING_KEYS]).toEqual([
-        'USER#*',
-        'DELETION#*',
-        'RATE#*',
-        'CONFIG#*',
-        'AISPEND#*',
-      ]);
+    it('[FR-196] [FR-191] F-3 (011 FU8-04): api-admin write LeadingKeys no longer hold AISPEND#* (read-only statement); no Bedrock, S3 or documents KMS; 15 routes on the JWT authorizer', () => {
+      expect([...ADMIN_LEADING_KEYS]).toEqual(['USER#*', 'DELETION#*', 'RATE#*', 'CONFIG#*']);
       const statements = statementsOf(api, admin);
       const conditioned = statements.filter(
-        (s) => s.Condition?.['ForAllValues:StringLike'] !== undefined,
+        (s) => s.Condition?.['ForAllValues:StringLike'] !== undefined && s.Sid === undefined,
       );
       expect(conditioned).toHaveLength(1);
       expect(conditioned[0]!.Condition).toEqual({
@@ -350,7 +344,7 @@ for (const mode of ['dev', 'prod'] as const) {
       expect(actions.some((a) => /^(bedrock|s3|kms):/.test(a))).toBe(false);
       expect(actions).not.toContain('dynamodb:DeleteItem');
       expect(actions).not.toContain('dynamodb:TransactWriteItems');
-      expect(ADMIN_ROUTES).toHaveLength(14);
+      expect(ADMIN_ROUTES).toHaveLength(15);
       const routes = entries(api, 'AWS::ApiGatewayV2::Route').map(([, r]) => props(r));
       for (const key of ['GET /v1/admin/ai-config', 'PUT /v1/admin/ai-config']) {
         const found = routes.filter((r) => r.RouteKey === key);
@@ -470,8 +464,9 @@ describe('008 owner cost rules: no new alarm, metric filter, schedule, state mac
       expect(counts).toEqual({
         ...BASELINE_007[mode],
         schedules: BASELINE_007[mode].schedules + 1,
-        // 010 adds exactly one DynamoDB stream mapping (CD-1, trip-reevaluator; asserted in travel.test.ts).
-        mappings: BASELINE_007[mode].mappings + 1,
+        // 010 adds one DynamoDB stream mapping (CD-1, trip-reevaluator; asserted in travel.test.ts), 011 a second one
+        // (CD-1, metrics-aggregator; asserted in metrics.test.ts).
+        mappings: BASELINE_007[mode].mappings + 2,
       });
       for (const t of all) {
         for (const type of [

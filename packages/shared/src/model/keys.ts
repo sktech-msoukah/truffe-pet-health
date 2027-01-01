@@ -944,6 +944,18 @@ export const keys = {
     PK: pk.metrics(month),
     SK: `${seg(metric, 'metric')}#${seg(dimension, 'dimension')}`,
   }),
+  /** 011: `METRICS#<yyyy-mm>` / `<metric>#<dimension>` (cohort and due-month counters use that month). */
+  metric: (month: string, name: string, dimension = '_'): PrimaryKey => ({
+    PK: pk.metrics(month),
+    SK: `${seg(name, 'metric')}#${seg(dimension, 'dimension')}`,
+  }),
+  /** 011: stock counters (may go down) in `METRICS#ALL`. */
+  metricStock: (name: string, dimension = '_'): PrimaryKey => ({
+    PK: 'METRICS#ALL',
+    SK: `${seg(name, 'metric')}#${seg(dimension, 'dimension')}`,
+  }),
+  /** 011: `collectedFrom` marker. */
+  metricsCollection: (): PrimaryKey => ({ PK: 'METRICS#META', SK: 'COLLECTION' }),
   sweepWatermark: (): PrimaryKey => ({ PK: pk.system(), SK: 'notification-sweep' }),
   jobWatermark: (jobName: string): PrimaryKey => ({ PK: pk.system(), SK: seg(jobName, 'jobName') }),
   rateLimitWindow: (
@@ -1041,6 +1053,11 @@ export const GSI2_PK = {
 } as const;
 
 export const gsi2 = {
+  /** Document being deleted (006, 011 CL-29, AP-93): sparse, removed when the item is deleted. */
+  docDelete: (deleteRequestedAt: string, sub: string, docId: string): Gsi2Key => ({
+    GSI2PK: 'DOCDELETE',
+    GSI2SK: `${seg(deleteRequestedAt, 'deleteRequestedAt')}#${seg(sub, 'sub')}#${seg(docId, 'docId')}`,
+  }),
   /** Pending notification entry in its UTC send slot (AP-20, AP-22). */
   slot: (slot: string, ownerSub: string, entrySk: string): Gsi2Key => ({
     GSI2PK: `SLOT#${slotSeg(slot)}#${slotShard(ownerSub)}`,
@@ -1199,6 +1216,8 @@ export const TTL_SECONDS = {
   /** 007: FILE#, PAGE#, PROP#, RPROP# after `confirmedAt` (CL-27). */
   confirmedImportChildren: 30 * 86_400,
   notification: 396 * 86_400, // 13 months
+  /** 011 (CL-30): `document_rejected` notifications created from now on. */
+  notificationDocumentRejected: 30 * 86_400,
   aiQuota: 396 * 86_400,
   monthlyActive: 396 * 86_400,
   feedbackAfterResolution: 365 * 86_400,

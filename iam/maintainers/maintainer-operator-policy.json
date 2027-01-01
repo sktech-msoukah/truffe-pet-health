@@ -62,8 +62,8 @@
     {
       "Sid": "FailureQueueTriageBothEnvs",
       "Effect": "Allow",
-      "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
-      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-*s-failed"
+      "Action": ["sqs:ReceiveMessage", "sqs:ChangeMessageVisibility", "sqs:DeleteMessage"],
+      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-*-failed"
     },
     {
       "Sid": "RedriveDestinationQueues",

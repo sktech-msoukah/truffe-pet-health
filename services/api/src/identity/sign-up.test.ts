@@ -11,6 +11,7 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { SignUpRequestSchema } from '@truffe-pet-health/shared/api/auth';
 import { mockClient } from 'aws-sdk-client-mock';
@@ -384,5 +385,35 @@ describe('sign-up', () => {
     const res = (await p) as { statusCode?: number };
     expect(res.statusCode).toBe(202);
     expect(Date.now() - t0).toBeLessThan(1700);
+  });
+
+  it('[FR-206] [CL-12] a new sign-up adds one signups#_ counter in the UTC month', async () => {
+    const res = await run();
+    expect(res.statusCode).toBe(202);
+    const counters = ddb
+      .commandCalls(UpdateCommand)
+      .map((c) => c.args[0].input)
+      .filter((i) => JSON.stringify(i.Key).includes('METRICS#'));
+    expect(counters).toHaveLength(1);
+    expect(counters[0]?.Key?.PK).toMatch(/^METRICS#\d{4}-\d{2}$/);
+    expect(counters[0]?.Key?.SK).toBe('signups#_');
+  });
+
+  it('[FR-206] [CL-12] an existing account adds no signups counter (no Cognito SignUp success)', async () => {
+    cognito.on(SignUpCommand).rejects(exists());
+    cognito.on(AdminGetUserCommand).resolves({ UserStatus: 'CONFIRMED', UserAttributes: [] });
+    expect((await run()).statusCode).toBe(202);
+    expect(
+      ddb
+        .commandCalls(UpdateCommand)
+        .filter((c) => JSON.stringify(c.args[0].input.Key).includes('METRICS#')),
+    ).toHaveLength(0);
+  });
+
+  it('[FR-206] [NFR-011] [CL-12] a failing signups counter never changes the 202 answer', async () => {
+    ddb.on(UpdateCommand).rejects(new Error('ProvisionedThroughputExceeded'));
+    const res = await run();
+    expect(res.statusCode).toBe(202);
+    expect(JSON.parse(res.body ?? '')).toEqual({ status: 'verification_pending' });
   });
 });

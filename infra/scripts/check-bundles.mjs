@@ -20,7 +20,7 @@
 //
 // Usage: node scripts/check-bundles.mjs [cdkOutDir]   (default: infra/cdk.out)
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -64,7 +64,11 @@ export const REQUIRED_MARKERS = {
   '-api-feedback': ['feedback.routes-registered'],
   // 008 (T026): the 2 routes GET and PUT /v1/admin/ai-config share one path literal in the route table
   // (admin/handler.ts AI_CONFIG_PATH); method literals are not checked because minification may quote them differently.
-  '-api-admin': ['/v1/admin/ai-config'],
+  // 011 (T030): GET /v1/admin/metrics joins the same route table.
+  '-api-admin': ['/v1/admin/ai-config', '/v1/admin/metrics'],
+  // 011 (T030): `registerReportsRoutes()` and `registerMetricsAggregator()` run at module load.
+  '-api-reports': ['reports.routes-registered'],
+  '-metrics-aggregator': ['metrics.aggregator-registered'],
   // 009 (T035/T036): explicit registrations returned at module load by registerRulesRoutes() and registerStalenessJob().
   // The 68 bundled reference cases make `-api-rules` ~3.3 MB: check-bundles has no size limit (it only imports the entry).
   '-api-rules': ['rules.routes-registered'],
@@ -93,6 +97,36 @@ export const DOC_PROCESSOR_INLINED_MARKERS = [
   'GlobalWorkerOptions',
   '@napi-rs/canvas-linux-arm64-gnu',
 ];
+
+// CL-25 size budgets of the entry file `index.mjs`, in MiB (1 MiB = 1,048,576 bytes; decision 2027-01-01).
+// Every API bundle is <= 1.0 MiB; the documented MVP exceptions below are the only larger budgets.
+// doc-processor (native image function) is outside the API budget and is not size-checked here.
+export const MIB = 1_048_576;
+export const DEFAULT_API_BUDGET_MIB = 1.0;
+export const SIZE_BUDGET_MIB = {
+  '-api-reports': 1.5,
+  '-api-imports': 1.3,
+  '-api-account': 1.25,
+  '-account-jobs': 1.25,
+};
+export const SIZE_EXEMPT_SUFFIXES = [DOC_PROCESSOR_SUFFIX];
+
+/** Size budget in bytes of one function's entry file, or undefined when the function has no size budget. */
+export function sizeBudgetBytes(functionName) {
+  if (!functionName) return undefined;
+  if (SIZE_EXEMPT_SUFFIXES.some((s) => functionName.endsWith(s))) return undefined;
+  const exact = Object.entries(SIZE_BUDGET_MIB).find(([suffix]) => functionName.endsWith(suffix));
+  if (exact) return Math.round(exact[1] * MIB);
+  if (functionName.includes('-api-')) return Math.round(DEFAULT_API_BUDGET_MIB * MIB);
+  return undefined;
+}
+
+/** Size problem of one entry file (undefined when it fits its budget or has none). */
+export function sizeProblem(functionName, bytes) {
+  const budget = sizeBudgetBytes(functionName);
+  if (budget === undefined || bytes <= budget) return undefined;
+  return `index.mjs is ${bytes} B (${(bytes / MIB).toFixed(3)} MiB), over its ${budget} B (${(budget / MIB).toFixed(2)} MiB) budget`;
+}
 
 /** Problems of a doc-processor asset folder (empty when the asset is complete and nothing is inlined). */
 export function docProcessorAssetProblems(dir, source) {
@@ -212,6 +246,10 @@ function runChild(dir, entry) {
       detail: `bundle lacks required marker(s) ${missing.join(', ')}: a listener was tree-shaken (bare side-effect import)`,
     });
   }
+  const size = statSync(file).size;
+  const tooBig = sizeProblem(fnName, size);
+  if (tooBig) return Promise.resolve({ label, ok: false, detail: tooBig });
+  const sizeNote = `${(size / MIB).toFixed(3)} MiB`;
   if (fnName?.endsWith(DOC_PROCESSOR_SUFFIX)) {
     const problems = docProcessorAssetProblems(dir, source);
     if (problems.length > 0) {
@@ -249,7 +287,7 @@ function runChild(dir, entry) {
       const ms = Date.now() - started;
       resolve(
         code === 0
-          ? { label, ok: true, detail: `${ms} ms` }
+          ? { label, ok: true, detail: `${ms} ms, ${sizeNote}` }
           : {
               label,
               ok: false,

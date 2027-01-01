@@ -3,6 +3,7 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import type { LegalManifestEntry } from '@truffe-pet-health/shared/legal/manifest';
@@ -349,6 +350,51 @@ describe('[FR-215] reconcile', () => {
     describePurge.mockImplementation(() => Promise.resolve('ABSENT'));
     await run();
     expect(startPurge).toHaveBeenCalledWith(expect.objectContaining({ name: 'D1' }));
+  });
+
+  const DOCID = '01JDX5K8Q2N3V4W5X6Y7Z8DOCX';
+  const staleDoc = (status: string) => {
+    ddb.on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'DOCDELETE' } as never }).resolves({
+      Items: [{ PK: `USER#${SUB}`, SK: `DOC#${DOCID}` }],
+    });
+    getFor(`USER#${SUB}`, `DOC#${DOCID}`, {
+      PK: `USER#${SUB}`,
+      SK: `DOC#${DOCID}`,
+      ownerId: SUB,
+      status,
+      deleteStep: 'item',
+      sizeBytes: 5,
+    });
+  };
+
+  it('[NFR-020] [CL-29] resumes a document stuck in deleting: GSI2 DOCDELETE older than 1 h, ≤ 100, strong GetItem, logs the count', async () => {
+    staleDoc('deleting');
+    ddb.on(TransactWriteCommand).resolves({});
+    const out = await run();
+    const q = ddb
+      .commandCalls(QueryCommand)
+      .map((c) => c.args[0].input)
+      .find((i) => i.ExpressionAttributeValues?.[':pk'] === 'DOCDELETE')!;
+    expect(q).toMatchObject({ IndexName: 'GSI2', Limit: 100 });
+    expect(q.ExpressionAttributeValues?.[':cutoff']).toBe('2026-12-22T02:00:00.000Z');
+    expect(
+      ddb
+        .commandCalls(GetCommand)
+        .some(
+          (c) =>
+            c.args[0].input.Key?.SK === `DOC#${DOCID}` && c.args[0].input.ConsistentRead === true,
+        ),
+    ).toBe(true);
+    const tx = ddb.commandCalls(TransactWriteCommand)[0]!.args[0].input.TransactItems!;
+    expect(tx[0]!.Delete!.Key).toEqual({ PK: `USER#${SUB}`, SK: `DOC#${DOCID}` });
+    expect(out[0]).toMatchObject({ documentsReconciled: 1 });
+  });
+
+  it('[NFR-020] [CL-29] a document that is no longer deleting is skipped', async () => {
+    staleDoc('available');
+    const out = await run();
+    expect(ddb.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(out[0]).toMatchObject({ documentsReconciled: 0 });
   });
 
   const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';

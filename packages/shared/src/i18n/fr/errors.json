@@ -98,6 +98,7 @@
   "rateLimitedMinutes": "Trop de demandes. Réessayez dans {minutes, plural, one {# minute} other {# minutes}}.",
   "invalidCursor": "La page demandée n’est plus valide. Actualisez la liste.",
   "payloadTooLarge": "Les données envoyées sont trop volumineuses.",
+  "unsupportedMediaType": "Le format des données envoyées n’est pas pris en charge.",
   "serviceUnavailable": "Le service est momentanément indisponible. Réessayez plus tard.",
   "internal": "Une erreur est survenue. Réessayez dans un instant.",
   "invalidCredentials": "E-mail ou mot de passe incorrect.",

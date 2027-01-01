@@ -611,6 +611,14 @@ describe('[FR-071] [FR-076] managed series (CL-09, CL-10)', () => {
     expect(ddb.commandCalls(DeleteCommand)).toHaveLength(0);
   });
 
+  it('[FR-172] the 004 cancel route accepts a trip series (editable, not record-managed)', async () => {
+    seed(db, makeSeries({ kind: 'trip', sourceTripId: '01JDZ2B3C4D5E6F7G8H9J0K1M2' }), makeOcc(1));
+    await expect(
+      cancelSeries({ sub: SUB, seriesId: SERIES, expectedVersion: 1, now: NOW }),
+    ).resolves.toBeDefined();
+    expect(ddb.commandCalls(UpdateCommand).length).toBeGreaterThan(0);
+  });
+
   it('[FR-071] the record layer bypasses the guard and needs no version (a chain step bumps it)', async () => {
     seedDose(db, { version: 7 });
     db.occurrences[`${DOSE_SERIES}#9`] = makeDoseOcc(9, '2026-12-24', '08:00', { state: 'done' });

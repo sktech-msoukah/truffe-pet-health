@@ -18,6 +18,7 @@ export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = {
   RATE_LIMITED: 429,
   INVALID_CURSOR: 400,
   PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_MEDIA_TYPE: 415,
   SERVICE_UNAVAILABLE: 503,
   INTERNAL_ERROR: 500,
   INVALID_CREDENTIALS: 400,
@@ -46,6 +47,7 @@ export const ERROR_MESSAGE_KEY: Readonly<Record<ErrorCode, string>> = {
   RATE_LIMITED: 'errors.rateLimited',
   INVALID_CURSOR: 'errors.invalidCursor',
   PAYLOAD_TOO_LARGE: 'errors.payloadTooLarge',
+  UNSUPPORTED_MEDIA_TYPE: 'errors.unsupportedMediaType',
   SERVICE_UNAVAILABLE: 'errors.serviceUnavailable',
   INTERNAL_ERROR: 'errors.internal',
   INVALID_CREDENTIALS: 'errors.invalidCredentials',
@@ -111,6 +113,13 @@ export class UnauthorizedError extends AppError {
 export class ForbiddenError extends AppError {
   constructor(options: AppErrorOptions = {}) {
     super(ErrorCode.FORBIDDEN, options);
+  }
+}
+
+/** 415: a body-carrying request whose `Content-Type` is not `application/json` (ASVS R-13). */
+export class UnsupportedMediaTypeError extends AppError {
+  constructor(options: AppErrorOptions = {}) {
+    super(ErrorCode.UNSUPPORTED_MEDIA_TYPE, options);
   }
 }
 

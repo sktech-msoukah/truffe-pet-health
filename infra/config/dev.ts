@@ -95,4 +95,23 @@ export const devConfig: EnvConfig = {
     pageConcurrency: 2,
     workerMemoryMb: 512,
   },
+  // 011 CD-2: health summary PDF ON (owner 2027-01-01).
+  reports: {
+    enabled: true,
+    rateLimitPerHour: 20,
+    routeThrottle: { rateLimit: 0.25, burstLimit: 2 },
+  },
+  // 011 CD-1: metrics aggregator ON (owner 2027-01-01).
+  metrics: { aggregator: { enabled: true, batchSize: 100, batchWindowSeconds: 60 } },
+  // 011 CD-6: every launch alarm OFF (owner decides at the end of the project).
+  alarms: {
+    aiFailureRate: { enabled: false },
+    aiSpend80: { enabled: false },
+    sesReputation: { enabled: false },
+    tripReevaluator: { enabled: false },
+    docProcessorThrottle: { enabled: false },
+    doseChain: { enabled: false },
+    rulesStaleness: { enabled: false },
+    metricsAggregator: { enabled: false },
+  },
 };

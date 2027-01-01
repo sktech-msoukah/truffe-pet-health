@@ -211,6 +211,10 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
       typeof series?.sourceRecordId === 'string' && series.sourceRecordId !== ''
         ? series.sourceRecordId
         : null;
+    const sourceTripId =
+      typeof series?.sourceTripId === 'string' && series.sourceTripId !== ''
+        ? series.sourceTripId
+        : null;
     return {
       id: view.occurrenceId,
       kind,
@@ -228,6 +232,7 @@ export async function getCalendar(input: CalendarInput): Promise<CalendarRespons
       projected: view.projected,
       recurring: recurrence?.type === 'every',
       sourceRecordId,
+      ...(sourceTripId !== null ? { sourceTripId } : {}),
       ...(sourceRecordId !== null && kind !== 'reminder' ? { recordId: sourceRecordId } : {}),
       // Verbatim (FR-073).
       ...(kind === 'dose' && typeof series?.dosageText === 'string'

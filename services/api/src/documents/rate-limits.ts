@@ -9,12 +9,14 @@ export const DOCUMENT_UPLOAD_SUB_RATE_LIMIT: RateLimitOptions = {
   scope: DOCUMENT_RATE_SCOPES.uploadPerAccount,
   key: 'sub',
   ...DOCUMENT_RATE_LIMITS.uploadPerAccount,
+  failOpen: false, // CL-26: paid/abusable scope, 503 when the limiter store is down
 };
 
 export const DOCUMENT_UPLOAD_IP_RATE_LIMIT: RateLimitOptions = {
   scope: DOCUMENT_RATE_SCOPES.uploadPerIp,
   key: 'ip',
   ...DOCUMENT_RATE_LIMITS.uploadPerIp,
+  failOpen: false, // CL-26: paid/abusable scope, 503 when the limiter store is down
 };
 
 export const DOCUMENT_WRITE_RATE_LIMIT: RateLimitOptions = {

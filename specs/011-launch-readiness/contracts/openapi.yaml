@@ -1,0 +1,532 @@
+openapi: 3.1.0
+info:
+  title: Truffe API - 011 launch readiness (health summary PDF, operations metrics)
+  version: 0.11.0
+  description: |
+    Slice 011 (F-036 FR-177 to FR-180, F-044 FR-206; platform hardening CL-26, CL-27).
+    Conventions of 000 to 010 apply:
+    - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance, account status).
+    - Ownership: a `petId` of another user, or a pet being deleted, answers 404 `NOT_FOUND` (never 403, NFR-010).
+    - Back office routes add the staff guard (002): a staff role in the token groups and MFA; a caller without the route's
+      staff role or without MFA gets 404 `NOT_FOUND` (never 403, as in 002, 008 and 009; corrected 2027-01-01, T045).
+    - Errors use `ApiError { code, message, details? }`; validation issues carry `details.issues[]`.
+    - Instants are ISO 8601 UTC `Z`; months are `YYYY-MM` in UTC.
+    Changes to every earlier operation (no new path):
+    - A request with a body whose `Content-Type` is not `application/json` (parameters such as `charset` allowed)
+      answers 415 `UNSUPPORTED_MEDIA_TYPE` (CL-27a).
+    - Rate-limited routes of the fail-closed scopes (sign-up, verification resend, password reset start, uploads,
+      import submit and retry, export request, feedback create, summary PDF, admin AI config) answer 503
+      `SERVICE_UNAVAILABLE { reason: rate_limit_store_unavailable }` with `Retry-After` when the limiter store is
+      unavailable (CL-26).
+    Zod mirror: `packages/shared/src/api/reports.ts`, `packages/shared/src/api/metrics.ts`,
+    `packages/shared/src/metrics/catalogue.ts`; additive changes in `packages/shared/src/api/errors.ts`.
+servers:
+  - url: https://api.dev.truffe-pet-health.example/v1
+    description: dev (custom domain when configured)
+  - url: https://api.truffe-pet-health.example/v1
+    description: prod
+  - url: https://{apiId}.execute-api.eu-west-1.amazonaws.com/v1
+    description: execute-api fallback
+    variables:
+      apiId:
+        default: replace-me
+security:
+  - cognitoJwt: []
+tags:
+  - name: reports
+  - name: admin-metrics
+paths:
+  /pets/{petId}/summary:
+    post:
+      tags: [reports]
+      operationId: generateHealthSummary
+      summary: Generate the health summary PDF of a pet (FR-177 to FR-180; CL-01 to CL-10). Lambda api-reports. Synchronous, nothing stored.
+      parameters:
+        - $ref: '#/components/parameters/PetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SummaryRequest' }
+            examples:
+              englishThreeSections:
+                summary: US-059 "Generate in English"
+                value:
+                  language: en
+                  sections: [vaccinations, conditions, contacts]
+              withOwner:
+                summary: US-059 "Owner contact optional"
+                value:
+                  language: fr
+                  sections: [identification, conditions, courses, vaccinations, antiparasitics, visits, contacts]
+                  visitsPeriodMonths: 12
+                  owner: { name: Léa Martin, phone: '+33 6 12 34 56 78' }
+      responses:
+        '200':
+          description: |
+            The PDF (tagged, PDF/UA subset, embedded fonts). API Gateway returns the binary body (Lambda
+            `isBase64Encoded: true`). `Cache-Control: no-store`.
+          headers:
+            Content-Disposition:
+              schema: { type: string, const: 'attachment; filename="health-summary.pdf"' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TermsRequired' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503':
+          description: |
+            `SERVICE_UNAVAILABLE` with `details.reason` `summary_too_large` (rendered file above 4 MB) or
+            `rate_limit_store_unavailable` (limiter store unavailable, fail closed).
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+  /admin/metrics:
+    get:
+      tags: [admin-metrics]
+      operationId: getAdminMetrics
+      summary: Aggregated operations metrics and goals G1 to G8 for a month and the previous month (FR-206; CL-13 to CL-18). Lambda api-admin. Roles support, rules-editor, admin (read only).
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: UTC month; default the current UTC month; from 12 months before the current month to the current month.
+          schema: { $ref: '#/components/schemas/Month' }
+      responses:
+        '200':
+          description: "Metrics. `Cache-Control: no-store`. Contains no personal data."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricsResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: '`NOT_FOUND`: caller without a staff role allowed on this route, or without MFA (never 403).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  headers:
+    RetryAfter:
+      schema: { type: integer, minimum: 1 }
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id26' }
+  responses:
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` with `details.issues[]`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unauthorized:
+      description: '`UNAUTHORIZED`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: '`NOT_FOUND` (unknown pet, pet of another user, or pet being deleted).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TermsRequired:
+      description: '`TERMS_ACCEPTANCE_REQUIRED`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    UnsupportedMediaType:
+      description: '`UNSUPPORTED_MEDIA_TYPE` (body not `application/json`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: '`RATE_LIMITED` (scope `summary-pdf-sub`, 20 per hour per account).'
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    Id26:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    Month:
+      type: string
+      pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+    Instant:
+      type: string
+      format: date-time
+      description: ISO 8601 UTC with `Z`.
+    SummarySection:
+      type: string
+      description: FR-177 sections, rendered in this order.
+      enum: [identification, conditions, courses, vaccinations, antiparasitics, visits, contacts]
+    SummaryRequest:
+      type: object
+      additionalProperties: false
+      required: [language, sections]
+      properties:
+        language:
+          type: string
+          enum: [fr, en]
+        sections:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/SummarySection' }
+        visitsPeriodMonths:
+          description: Used only when `visits` is selected. Default 12.
+          oneOf:
+            - type: integer
+              enum: [3, 6, 12, 24]
+            - type: string
+              const: all
+        owner:
+          description: Present only when the user ticks "include my name and phone". Used for this PDF only; never stored or logged.
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 80 }
+            phone: { type: string, minLength: 3, maxLength: 30 }
+    MetricValue:
+      description: A count, or null when the month was not collected or the metric is not available.
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value: { type: [number, 'null'] }
+        reason:
+          type: string
+          enum: [not_collected, email_disabled, collection_disabled]
+    Ratio:
+      type: object
+      additionalProperties: false
+      required: [numerator, denominator, value]
+      properties:
+        numerator: { type: [number, 'null'] }
+        denominator: { type: [number, 'null'] }
+        value:
+          description: numerator / denominator in [0, 1], null when the denominator is 0 or null.
+          type: [number, 'null']
+        reason:
+          type: string
+          enum: [not_collected, email_disabled, collection_disabled, window_not_complete]
+    DurationPercentile:
+      type: object
+      additionalProperties: false
+      required: [upperBoundSeconds]
+      properties:
+        upperBoundSeconds:
+          description: Upper bound of the histogram bucket holding the percentile (15, 30, 45, 60, 90, 120, 180, 300, 600); null for "more than 600 s" or no data.
+          type: [integer, 'null']
+        overMax: { type: boolean }
+    SpeciesCounts:
+      type: object
+      additionalProperties: false
+      required: [dog, cat, ferret]
+      properties:
+        dog: { $ref: '#/components/schemas/MetricValue' }
+        cat: { $ref: '#/components/schemas/MetricValue' }
+        ferret: { $ref: '#/components/schemas/MetricValue' }
+    MonthMetrics:
+      type: object
+      additionalProperties: false
+      required:
+        - month
+        - signups
+        - verifiedUsers
+        - monthlyActiveUsers
+        - petsCreated
+        - imports
+        - fieldEditRate
+        - remindersSent
+        - email
+        - exportRequests
+        - deletionRequests
+        - travelChecks
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        signups: { $ref: '#/components/schemas/MetricValue' }
+        verifiedUsers: { $ref: '#/components/schemas/MetricValue' }
+        monthlyActiveUsers: { $ref: '#/components/schemas/MetricValue' }
+        petsCreated: { $ref: '#/components/schemas/SpeciesCounts' }
+        imports:
+          type: object
+          additionalProperties: false
+          required: [submitted, ready, failed, confirmed, successRate, failureRate, medianSeconds, p95Seconds]
+          properties:
+            submitted: { $ref: '#/components/schemas/MetricValue' }
+            ready: { $ref: '#/components/schemas/MetricValue' }
+            failed: { $ref: '#/components/schemas/MetricValue' }
+            confirmed: { $ref: '#/components/schemas/MetricValue' }
+            successRate: { $ref: '#/components/schemas/Ratio' }
+            failureRate: { $ref: '#/components/schemas/Ratio' }
+            medianSeconds: { $ref: '#/components/schemas/DurationPercentile' }
+            p95Seconds: { $ref: '#/components/schemas/DurationPercentile' }
+        fieldEditRate: { $ref: '#/components/schemas/Ratio' }
+        remindersSent:
+          type: object
+          additionalProperties: false
+          required: [inapp, email]
+          properties:
+            inapp: { $ref: '#/components/schemas/MetricValue' }
+            email: { $ref: '#/components/schemas/MetricValue' }
+        email:
+          type: object
+          additionalProperties: false
+          required: [sent, bounces, complaints, bounceRate, complaintRate]
+          properties:
+            sent: { $ref: '#/components/schemas/MetricValue' }
+            bounces: { $ref: '#/components/schemas/MetricValue' }
+            complaints: { $ref: '#/components/schemas/MetricValue' }
+            bounceRate: { $ref: '#/components/schemas/Ratio' }
+            complaintRate: { $ref: '#/components/schemas/Ratio' }
+        exportRequests: { $ref: '#/components/schemas/MetricValue' }
+        deletionRequests: { $ref: '#/components/schemas/MetricValue' }
+        travelChecks:
+          type: object
+          additionalProperties: false
+          required: [quick, trip, total]
+          properties:
+            quick: { $ref: '#/components/schemas/MetricValue' }
+            trip: { $ref: '#/components/schemas/MetricValue' }
+            total: { $ref: '#/components/schemas/MetricValue' }
+    StockMetrics:
+      type: object
+      additionalProperties: false
+      required: [since, verifiedUsers, pets, usersWithTrip]
+      properties:
+        since: { type: [string, 'null'], format: date-time, description: '`collectedFrom`; stocks count from this instant.' }
+        verifiedUsers: { $ref: '#/components/schemas/MetricValue' }
+        pets: { $ref: '#/components/schemas/SpeciesCounts' }
+        usersWithTrip: { $ref: '#/components/schemas/MetricValue' }
+    Goal:
+      type: object
+      additionalProperties: false
+      required: [id, kind, target, status]
+      properties:
+        id:
+          type: string
+          enum: [G1, G2, G3, G4, G5, G6, G7, G8]
+        kind:
+          type: string
+          enum: [ratio, count, trend]
+        month:
+          description: Month (or cohort month) the value belongs to; G1, G4 and G6 use the latest complete window.
+          $ref: '#/components/schemas/Month'
+        ratio: { $ref: '#/components/schemas/Ratio' }
+        count: { $ref: '#/components/schemas/MetricValue' }
+        trend:
+          description: G5 travel checks this month against the previous month.
+          type: object
+          additionalProperties: false
+          properties:
+            current: { type: [number, 'null'] }
+            previous: { type: [number, 'null'] }
+        target:
+          type: object
+          additionalProperties: false
+          required: [comparator, value]
+          properties:
+            comparator: { type: string, enum: [gte, lte, eq] }
+            value: { type: number }
+        status:
+          type: string
+          enum: [met, not_met, not_enough_data]
+        structural:
+          description: G7 only, "dosage or diagnosis texts generated by the system" (always 0 by design, NFR-016).
+          type: integer
+          const: 0
+    MetricsResponse:
+      type: object
+      additionalProperties: false
+      required: [month, previousMonth, collectedFrom, collection, current, previous, stock, aiSpend, goals, benchmark]
+      properties:
+        month: { $ref: '#/components/schemas/Month' }
+        previousMonth: { $ref: '#/components/schemas/Month' }
+        collectedFrom: { type: [string, 'null'], format: date-time }
+        collection: { type: string, enum: [enabled, disabled] }
+        current: { $ref: '#/components/schemas/MonthMetrics' }
+        previous: { $ref: '#/components/schemas/MonthMetrics' }
+        stock: { $ref: '#/components/schemas/StockMetrics' }
+        aiSpend:
+          description: Live values (AI spend of the current UTC month and the active cap), as the 008 gauge.
+          type: object
+          additionalProperties: false
+          required: [month, spentUsd, capUsd, ratio]
+          properties:
+            month: { $ref: '#/components/schemas/Month' }
+            spentUsd: { type: number, minimum: 0 }
+            capUsd: { type: number, minimum: 0 }
+            ratio: { type: [number, 'null'] }
+        goals:
+          type: array
+          minItems: 8
+          maxItems: 8
+          items: { $ref: '#/components/schemas/Goal' }
+        benchmark:
+          description: NFR-026 record of the active model (CL-17); null when none.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [modelId, reportRef, passedOn, synthetic]
+              properties:
+                modelId: { type: string }
+                reportRef: { type: string }
+                passedOn: { type: string, format: date }
+                synthetic: { type: boolean }
+      examples:
+        - month: '2027-02'
+          previousMonth: '2027-01'
+          collectedFrom: '2027-01-10T10:02:11Z'
+          collection: enabled
+          current:
+            month: '2027-02'
+            signups: { value: 52 }
+            verifiedUsers: { value: 47 }
+            monthlyActiveUsers: { value: 96 }
+            petsCreated: { dog: { value: 40 }, cat: { value: 22 }, ferret: { value: 1 } }
+            imports:
+              submitted: { value: 60 }
+              ready: { value: 55 }
+              failed: { value: 3 }
+              confirmed: { value: 49 }
+              successRate: { numerator: 55, denominator: 58, value: 0.948 }
+              failureRate: { numerator: 3, denominator: 58, value: 0.052 }
+              medianSeconds: { upperBoundSeconds: 45, overMax: false }
+              p95Seconds: { upperBoundSeconds: 120, overMax: false }
+            fieldEditRate: { numerator: 31, denominator: 402, value: 0.077 }
+            remindersSent: { inapp: { value: 310 }, email: { value: null, reason: email_disabled } }
+            email:
+              sent: { value: null, reason: email_disabled }
+              bounces: { value: null, reason: email_disabled }
+              complaints: { value: null, reason: email_disabled }
+              bounceRate: { numerator: null, denominator: null, value: null, reason: email_disabled }
+              complaintRate: { numerator: null, denominator: null, value: null, reason: email_disabled }
+            exportRequests: { value: 2 }
+            deletionRequests: { value: 1 }
+            travelChecks: { quick: { value: 18 }, trip: { value: 9 }, total: { value: 27 } }
+          previous:
+            month: '2027-01'
+            signups: { value: null, reason: not_collected }
+            verifiedUsers: { value: null, reason: not_collected }
+            monthlyActiveUsers: { value: null, reason: not_collected }
+            petsCreated:
+              dog: { value: null, reason: not_collected }
+              cat: { value: null, reason: not_collected }
+              ferret: { value: null, reason: not_collected }
+            imports:
+              submitted: { value: null, reason: not_collected }
+              ready: { value: null, reason: not_collected }
+              failed: { value: null, reason: not_collected }
+              confirmed: { value: null, reason: not_collected }
+              successRate: { numerator: null, denominator: null, value: null, reason: not_collected }
+              failureRate: { numerator: null, denominator: null, value: null, reason: not_collected }
+              medianSeconds: { upperBoundSeconds: null, overMax: false }
+              p95Seconds: { upperBoundSeconds: null, overMax: false }
+            fieldEditRate: { numerator: null, denominator: null, value: null, reason: not_collected }
+            remindersSent: { inapp: { value: null, reason: not_collected }, email: { value: null, reason: not_collected } }
+            email:
+              sent: { value: null, reason: not_collected }
+              bounces: { value: null, reason: not_collected }
+              complaints: { value: null, reason: not_collected }
+              bounceRate: { numerator: null, denominator: null, value: null, reason: not_collected }
+              complaintRate: { numerator: null, denominator: null, value: null, reason: not_collected }
+            exportRequests: { value: null, reason: not_collected }
+            deletionRequests: { value: null, reason: not_collected }
+            travelChecks: { quick: { value: null, reason: not_collected }, trip: { value: null, reason: not_collected }, total: { value: null, reason: not_collected } }
+          stock:
+            since: '2027-01-10T10:02:11Z'
+            verifiedUsers: { value: 61 }
+            pets: { dog: { value: 52 }, cat: { value: 30 }, ferret: { value: 1 } }
+            usersWithTrip: { value: 14 }
+          aiSpend: { month: '2027-02', spentUsd: 0.41, capUsd: 10, ratio: 0.041 }
+          goals:
+            - { id: G1, kind: ratio, month: '2027-01', ratio: { numerator: 9, denominator: 14, value: 0.643 }, target: { comparator: gte, value: 0.6 }, status: met }
+            - { id: G2, kind: ratio, month: '2027-02', ratio: { numerator: 41, denominator: 96, value: 0.427 }, target: { comparator: gte, value: 0.4 }, status: met }
+            - { id: G3, kind: ratio, month: '2027-02', ratio: { numerator: 371, denominator: 402, value: 0.923 }, target: { comparator: gte, value: 0.85 }, status: met }
+            - { id: G4, kind: ratio, month: '2027-01', ratio: { numerator: null, denominator: null, value: null, reason: not_collected }, target: { comparator: gte, value: 0.7 }, status: not_enough_data }
+            - { id: G5, kind: ratio, month: '2027-02', ratio: { numerator: 14, denominator: 61, value: 0.23 }, trend: { current: 27, previous: null }, target: { comparator: gte, value: 0.2 }, status: met }
+            - { id: G6, kind: ratio, month: '2026-12', ratio: { numerator: null, denominator: null, value: null, reason: window_not_complete }, target: { comparator: gte, value: 0.3 }, status: not_enough_data }
+            - { id: G7, kind: count, month: '2027-02', count: { value: 0 }, structural: 0, target: { comparator: eq, value: 0 }, status: met }
+            - { id: G8, kind: ratio, month: '2027-02', ratio: { numerator: null, denominator: null, value: null, reason: email_disabled }, target: { comparator: gte, value: 0.98 }, status: not_enough_data }
+          benchmark: { modelId: 'eu.amazon.nova-lite-v1:0', reportRef: 'docs/quality/011-launch-readiness/benchmark-nova-lite.md', passedOn: '2027-01-05', synthetic: false }
+    ErrorCode:
+      type: string
+      description: The codes of 000 to 010 plus `UNSUPPORTED_MEDIA_TYPE` (011, CL-27a).
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - VERSION_CONFLICT
+        - TERMS_ACCEPTANCE_REQUIRED
+        - RATE_LIMITED
+        - INVALID_CURSOR
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - MFA_NOT_ENABLED
+        - EMAIL_DELIVERY_UNAVAILABLE
+        - MFA_ALREADY_ENABLED
+        - INVALID_VERIFICATION_CODE
+        - EXPORT_NOT_READY
+        - EXPORT_EXPIRED
+        - ACCOUNT_STATE_CONFLICT
+        - STAFF_MFA_REQUIRED
+        - LIMIT_REACHED
+        - RESOURCE_READ_ONLY
+        - ACKNOWLEDGEMENT_REQUIRED
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code]
+      properties:
+        path:
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: integer
+        code:
+          type: string
+          description: Zod issue codes (`too_small` on `sections` when empty, `invalid_enum_value`, `unrecognized_keys`, `too_big`) plus the earlier slice codes.
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: object
+          properties:
+            issues:
+              type: array
+              items: { $ref: '#/components/schemas/ValidationIssue' }
+            reason:
+              type: string
+              description: |
+                SERVICE_UNAVAILABLE: summary_too_large, rate_limit_store_unavailable (011). The earlier reasons stay valid on their routes.
+              enum: [summary_too_large, rate_limit_store_unavailable]

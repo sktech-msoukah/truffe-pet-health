@@ -5,11 +5,12 @@ import { Navigate, Route, Routes } from 'react-router';
 import { RequireAuth } from '../auth/RequireAuth.tsx';
 import { NotFound } from '../app/NotFound.tsx';
 import { AdminGuard } from './AdminGuard.tsx';
-import { AdminLayout, canManageUsers, canReadAudit } from './AdminLayout.tsx';
+import { AdminLayout, canManageUsers, canReadAudit, canReadMetrics } from './AdminLayout.tsx';
 import { AiConfigPage } from './AiConfigPage.tsx';
 import { AuditLog } from './AuditLog.tsx';
 import { FeedbackDetail } from './FeedbackDetail.tsx';
 import { FeedbackInbox } from './FeedbackInbox.tsx';
+import { MetricsPage } from './metrics/MetricsPage.tsx';
 import { RulesDraftEditor } from './RulesDraftEditor.tsx';
 import { RulesOverview } from './RulesOverview.tsx';
 import { RulesVersionView } from './RulesVersionView.tsx';
@@ -56,6 +57,7 @@ export function AdminApp(): ReactElement {
                   />
                 </>
               ) : null}
+              {canReadMetrics(roles) ? <Route path="metrics" element={<MetricsPage />} /> : null}
               <Route path="*" element={<NotFound />} />
             </Routes>
           </AdminLayout>

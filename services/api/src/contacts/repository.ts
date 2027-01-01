@@ -4,7 +4,11 @@
 // `ExpressionAttributeNames`. Condition-failure items are read only through `platform/ddb-errors.ts`.
 // Logs: ids and counts only, never a name, phone, email, address or website.
 import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { DEFAULT_LANG, isSupportedLang, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import {
+  DEFAULT_LANG,
+  isSupportedLang,
+  type SupportedLang,
+} from '@truffe-pet-health/shared/i18n/langs';
 import { GSI1_PREFIX, MAIN_INDEX, keys, lsi1, pk } from '@truffe-pet-health/shared/model/keys';
 import { isConditionFailed, type transact } from '../pets/common.ts';
 import type { PlainItem } from '../platform/ddb-errors.ts';

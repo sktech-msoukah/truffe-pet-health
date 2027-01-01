@@ -2,7 +2,7 @@
 // until the user confirms; created proposals are disabled; a 409 `proposal_outdated` refreshes the list.
 import { type ReactElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatDate } from '@truffe-pet-health/shared/i18n';
+import { formatDate } from '@truffe-pet-health/shared/i18n/format';
 import { Alert, Button, Checkbox, Dialog } from '../components/ui/index.ts';
 import { outdatedProposals, useCreateDeadlineReminders, useIdempotencyKey } from './api.ts';
 import type { DeadlineRemindersResponse } from './api.ts';

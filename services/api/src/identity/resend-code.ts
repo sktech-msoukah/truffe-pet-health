@@ -24,8 +24,8 @@ export const resendCodeRouteOptions: RouteOptions<undefined, undefined, ResendCo
   public: true,
   schemas: { body: ResendCodeRequestSchema },
   rateLimit: [
-    { scope: 'resend-ip', key: 'ip', ...IDENTITY_LIMITS.resendPerIp },
-    { scope: 'resend-email', key: 'email', ...IDENTITY_LIMITS.resendPerEmail },
+    { scope: 'resend-ip', key: 'ip', ...IDENTITY_LIMITS.resendPerIp, failOpen: false },
+    { scope: 'resend-email', key: 'email', ...IDENTITY_LIMITS.resendPerEmail, failOpen: false },
   ],
 };
 

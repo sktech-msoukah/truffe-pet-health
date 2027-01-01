@@ -11,7 +11,12 @@ import {
   type ResolvedConfig,
   type SharedConfig,
 } from '../config/index.ts';
-import { classifyRegion, envConfigSchema, FREE_TIER_PROVISIONED_UNITS } from '../config/schema.ts';
+import {
+  classifyRegion,
+  envConfigSchema,
+  FREE_TIER_PROVISIONED_UNITS,
+  LAUNCH_ALARM_NAMES,
+} from '../config/schema.ts';
 import { synth, synthContext, TEST_DOMAIN } from './helpers/synth.ts';
 
 const DOMAIN = { domainName: 'example.org', hostedZoneId: 'Z0000000000000000TEST' };
@@ -703,5 +708,106 @@ describe('010 travel deploy config (NFR-031, CD-1, CD-2, CD-3, CD-4)', () => {
   it('[NFR-031] dev and prod synth with the 010 travel keys', () => {
     expect(() => synth({ env: 'dev' })).not.toThrow();
     expect(() => synth({ env: 'prod', allowNoDomain: true })).not.toThrow();
+  });
+});
+
+describe('011 launch readiness deploy config (FR-177, FR-206, NFR-029, CD-1, CD-2, CD-6, CL-26)', () => {
+  const parse = (base: typeof devConfig, patch: Record<string, unknown>) =>
+    envConfigSchema.safeParse({ ...structuredClone(base), ...patch });
+  const RT = { rateLimit: 0.25, burstLimit: 2 };
+
+  it('[CD-2] shipped reports values: enabled, 20 an hour, valid in dev and prod', () => {
+    for (const config of [devConfig, prodConfig]) {
+      expect(config.reports).toEqual({
+        enabled: true,
+        rateLimitPerHour: 20,
+        routeThrottle: { rateLimit: 0.25, burstLimit: 2 },
+      });
+      expect(envConfigSchema.safeParse(config).success).toBe(true);
+    }
+  });
+
+  it('[CL-26] reports.rateLimitPerHour accepts 1 and 100, refuses 0, 101 and a fraction', () => {
+    for (const rateLimitPerHour of [1, 100]) {
+      expect(
+        parse(devConfig, { reports: { enabled: true, rateLimitPerHour, routeThrottle: RT } })
+          .success,
+      ).toBe(true);
+    }
+    for (const rateLimitPerHour of [0, 101, 2.5]) {
+      expect(
+        parse(prodConfig, { reports: { enabled: true, rateLimitPerHour, routeThrottle: RT } })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it('[S-1] reports.routeThrottle accepts rate 0.1 to 0.5 and burst 1 to 5, refuses beyond', () => {
+    const ok = [
+      { rateLimit: 0.1, burstLimit: 1 },
+      { rateLimit: 0.5, burstLimit: 5 },
+    ];
+    for (const routeThrottle of ok) {
+      expect(
+        parse(devConfig, { reports: { enabled: true, rateLimitPerHour: 20, routeThrottle } })
+          .success,
+      ).toBe(true);
+    }
+    const bad = [
+      { rateLimit: 0.05, burstLimit: 2 },
+      { rateLimit: 1, burstLimit: 2 },
+      { rateLimit: 0.25, burstLimit: 0 },
+      { rateLimit: 0.25, burstLimit: 6 },
+    ];
+    for (const routeThrottle of bad) {
+      expect(
+        parse(prodConfig, { reports: { enabled: true, rateLimitPerHour: 20, routeThrottle } })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it('[CD-1] shipped metrics values: aggregator on, batch 100, window 60 s', () => {
+    for (const config of [devConfig, prodConfig]) {
+      expect(config.metrics).toEqual({
+        aggregator: { enabled: true, batchSize: 100, batchWindowSeconds: 60 },
+      });
+    }
+  });
+
+  it('[CD-1] metrics.aggregator batch bounds 1 to 1000, window bounds 0 to 300', () => {
+    const metrics = (batchSize: number, batchWindowSeconds: number) => ({
+      aggregator: { enabled: true, batchSize, batchWindowSeconds },
+    });
+    for (const [b, w] of [
+      [1, 0],
+      [1000, 300],
+    ] as const) {
+      expect(parse(devConfig, { metrics: metrics(b, w) }).success, `${b}/${w}`).toBe(true);
+    }
+    for (const [b, w] of [
+      [0, 60],
+      [1001, 60],
+      [100, -1],
+      [100, 301],
+    ] as const) {
+      expect(parse(prodConfig, { metrics: metrics(b, w) }).success, `${b}/${w}`).toBe(false);
+    }
+  });
+
+  it('[CD-6] every launch alarm flag is false in dev and prod (owner decides at the end of the project)', () => {
+    for (const config of [devConfig, prodConfig]) {
+      const flags = Object.entries(config.alarms);
+      expect(flags.map(([name]) => name).sort()).toEqual([...LAUNCH_ALARM_NAMES].sort());
+      for (const [name, flag] of flags) expect(flag, name).toEqual({ enabled: false });
+    }
+    const resolved = resolve({ env: 'dev' });
+    for (const flag of Object.values(resolved.alarms)) expect(flag.enabled).toBe(false);
+  });
+
+  it('[CD-6] an unknown alarm name is refused (strict object)', () => {
+    expect(
+      parse(devConfig, { alarms: { ...devConfig.alarms, surprise: { enabled: false } } }).success,
+    ).toBe(false);
   });
 });

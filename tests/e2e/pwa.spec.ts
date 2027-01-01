@@ -2,7 +2,8 @@
 // Runs against the production build served by `vite preview` (the service worker only exists
 // there). Offline is simulated with `context.setOffline(true)`; an app update is simulated by
 // serving a changed `sw.js` so the browser installs a waiting worker (real `onNeedRefresh`).
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -152,7 +153,50 @@ test.describe('[US-017] [FR-039] offline behaviour', () => {
   });
 });
 
+// The update scenarios rewrite the shared `sw.js` build artifact. Playwright runs the four
+// projects in separate worker processes, so an in-memory mutex is not enough: an atomic
+// directory lock in the OS temp dir serialises them across processes (FU5-05 / FU4-01).
+const SW_LOCK_DIR = path.join(os.tmpdir(), 'truffe-pwa-sw-update.lock');
+const SW_LOCK_POLL_MS = 200;
+const SW_LOCK_STALE_MS = 150_000;
+
+async function acquireSwLock(): Promise<void> {
+  for (;;) {
+    try {
+      await mkdir(SW_LOCK_DIR);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      try {
+        const { mtimeMs } = await stat(SW_LOCK_DIR);
+        if (Date.now() - mtimeMs > SW_LOCK_STALE_MS) {
+          // Left behind by a crashed worker: reclaim it.
+          await rm(SW_LOCK_DIR, { recursive: true, force: true });
+          continue;
+        }
+      } catch {
+        // Released between the mkdir attempt and the stat: retry immediately.
+        continue;
+      }
+      await new Promise((resolve) => setTimeout(resolve, SW_LOCK_POLL_MS));
+    }
+  }
+}
+
+async function releaseSwLock(): Promise<void> {
+  await rm(SW_LOCK_DIR, { recursive: true, force: true });
+}
+
 async function updateScenario(page: Page, withPassword: boolean): Promise<void> {
+  await acquireSwLock();
+  try {
+    await updateScenarioUnlocked(page, withPassword);
+  } finally {
+    await releaseSwLock();
+  }
+}
+
+async function updateScenarioUnlocked(page: Page, withPassword: boolean): Promise<void> {
   await openSignUp(page);
   await installServiceWorker(page);
   await fillSignUp(page, withPassword);
@@ -180,6 +224,8 @@ async function updateScenario(page: Page, withPassword: boolean): Promise<void> 
     await expect(prompt).toBeVisible({ timeout: 20_000 });
     await expect(prompt).toContainText('Your unsaved input will be restored after reloading.');
 
+    // Listen before clicking: the reload can finish before a later waitForEvent is registered (flake, T037).
+    const reloaded = page.waitForEvent('load', { timeout: 15_000 });
     if (withPassword) {
       // A sensitive field holds input (never stored): the user must confirm first.
       await prompt.getByRole('button', { name: 'Reload' }).click();
@@ -190,7 +236,7 @@ async function updateScenario(page: Page, withPassword: boolean): Promise<void> 
       await prompt.getByRole('button', { name: 'Reload' }).click();
     }
 
-    await page.waitForEvent('load', { timeout: 15_000 });
+    await reloaded;
     await expect(page.locator('#signup-email')).toHaveValue(EMAIL);
     await expect(page.locator('#signup-terms')).toBeChecked();
     await expect(page.locator('#signup-password')).toHaveValue('');
@@ -200,6 +246,9 @@ async function updateScenario(page: Page, withPassword: boolean): Promise<void> 
 }
 
 test.describe('[US-017] [FR-041] update prompt', () => {
+  // Waiting for the cross-process lock counts towards the test timeout.
+  test.setTimeout(240_000);
+
   test('[US-017] [FR-041] a new version shows the prompt and keeps the draft after reload', async ({
     page,
   }) => {

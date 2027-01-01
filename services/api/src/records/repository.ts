@@ -4,7 +4,11 @@
 // `platform/ddb-errors.ts`. No `Scan`. Every attribute name of every expression goes through
 // `ExpressionAttributeNames`. Logs: ids and counts, never record texts (CL-21).
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { DEFAULT_LANG, isSupportedLang, type SupportedLang } from '@truffe-pet-health/shared/i18n';
+import {
+  DEFAULT_LANG,
+  isSupportedLang,
+  type SupportedLang,
+} from '@truffe-pet-health/shared/i18n/langs';
 import {
   MAIN_INDEX,
   keys,

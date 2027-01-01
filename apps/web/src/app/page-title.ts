@@ -14,6 +14,7 @@ export type PageTitleKey =
   | 'nav.trips'
   | 'nav.notifications'
   | 'records:title'
+  | 'reports:form.title'
   | 'documents:title'
   | 'contacts:title'
   | 'imports:title'

@@ -56,6 +56,7 @@ describe('i18n catalogues', () => {
       'imports',
       'feedback',
       'rules',
+      'reports',
     ]);
     expect(resources.fr.common.skipLink).toBe('Aller au contenu principal');
     expect(resources.en.common.skipLink).toBe('Skip to main content');
@@ -246,6 +247,7 @@ const ERROR_KEYS: Record<(typeof ERROR_CODES)[number], string> = {
   RATE_LIMITED: 'rateLimited',
   INVALID_CURSOR: 'invalidCursor',
   PAYLOAD_TOO_LARGE: 'payloadTooLarge',
+  UNSUPPORTED_MEDIA_TYPE: 'unsupportedMediaType',
   SERVICE_UNAVAILABLE: 'serviceUnavailable',
   INTERNAL_ERROR: 'internal',
   INVALID_CREDENTIALS: 'invalidCredentials',

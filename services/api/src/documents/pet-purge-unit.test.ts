@@ -99,6 +99,12 @@ describe('[FR-055] pet purge of documents (006-S)', () => {
       ':v': 3,
     });
     expect(all[0]![0]!.Update!.ConditionExpression).toContain('#status = :available');
+    // [NFR-020] [CL-29] (T003 F-10) the transition also sets the DOCDELETE keys
+    expect(all[0]![0]!.Update!.UpdateExpression).toContain('#g2pk = :g2pk');
+    expect(all[0]![0]!.Update!.ExpressionAttributeValues).toMatchObject({
+      ':g2pk': 'DOCDELETE',
+      ':g2sk': expect.stringContaining(`#${SUB}#${DOC}`) as unknown,
+    });
     expect(s3.commandCalls(DeleteObjectsCommand)).toHaveLength(1);
     expect(all[1]![0]!.Delete!.Key).toEqual({ PK: `USER#${SUB}`, SK: `DOC#${DOC}` });
     expect(all[1]![1]!.Update!.ExpressionAttributeValues).toMatchObject({

@@ -26,6 +26,7 @@ import {
   ValidationError,
 } from '../platform/errors.ts';
 import { json, type HttpResponse } from '../platform/http.ts';
+import { incrementMetric } from '../metrics/direct.ts';
 import { logger, metrics } from '../platform/logger.ts';
 import type { HttpRequest, RouteOptions } from '../platform/middleware/index.ts';
 import { rateLimitSubjectHash } from '../platform/rate-limit-deps.ts';
@@ -110,8 +111,8 @@ export const signUpRouteOptions: RouteOptions<undefined, undefined, SignUpReques
   public: true,
   schemas: { body: SignUpRequestSchema },
   rateLimit: [
-    { scope: 'signup-ip', key: 'ip', ...IDENTITY_LIMITS.signUpPerIp },
-    { scope: 'signup-email', key: 'email', ...IDENTITY_LIMITS.signUpPerEmail },
+    { scope: 'signup-ip', key: 'ip', ...IDENTITY_LIMITS.signUpPerIp, failOpen: false },
+    { scope: 'signup-email', key: 'email', ...IDENTITY_LIMITS.signUpPerEmail, failOpen: false },
   ],
 };
 
@@ -224,6 +225,7 @@ export const signUpHandler = async (request: SignUpHttpRequest): Promise<HttpRes
   try {
     try {
       await signUpOnce(clientId, email, body, nonce);
+      await incrementMetric('signups');
     } catch (err) {
       if (!(err instanceof UsernameExistsError)) throw err;
       const user = await readExistingUser(email, body.locale);

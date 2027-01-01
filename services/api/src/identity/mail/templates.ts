@@ -3,10 +3,17 @@
 import {
   DEFAULT_LANG,
   isSupportedLang,
-  resources,
   type SupportedLang,
-} from '@truffe-pet-health/shared/i18n';
+} from '@truffe-pet-health/shared/i18n/langs';
+import enEmail from '@truffe-pet-health/shared/i18n/en/email.json';
+import frEmail from '@truffe-pet-health/shared/i18n/fr/email.json';
 import { IntlMessageFormat } from 'intl-messageformat';
+
+// Only the `email` namespace is bundled (CL-25), not the whole i18n index.
+const resources: Readonly<Record<SupportedLang, { email: typeof frEmail }>> = {
+  fr: { email: frEmail },
+  en: { email: enEmail },
+};
 
 const catalogue = resources.fr.email;
 

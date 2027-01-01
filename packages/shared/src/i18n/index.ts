@@ -30,6 +30,7 @@ import enPwa from './en/pwa.json';
 import enReference from './en/reference.json';
 import enSettings from './en/settings.json';
 import enRules from './en/rules.json';
+import enReports from './en/reports.json';
 import frAccount from './fr/account.json';
 import frAdmin from './fr/admin.json';
 import frAuth from './fr/auth.json';
@@ -51,13 +52,11 @@ import frPwa from './fr/pwa.json';
 import frReference from './fr/reference.json';
 import frSettings from './fr/settings.json';
 import frRules from './fr/rules.json';
+import frReports from './fr/reports.json';
 
-/** Supported languages, default first. */
-export const SUPPORTED_LANGS = ['fr', 'en'] as const;
-export type SupportedLang = (typeof SUPPORTED_LANGS)[number];
+import { DEFAULT_LANG, SUPPORTED_LANGS, isSupportedLang, type SupportedLang } from './langs.ts';
 
-/** French is the default and fallback language (FR-033). */
-export const DEFAULT_LANG: SupportedLang = 'fr';
+export { DEFAULT_LANG, SUPPORTED_LANGS, isSupportedLang, type SupportedLang };
 
 /** Namespaces (one JSON file per namespace and language). */
 export const NAMESPACES = [
@@ -82,6 +81,7 @@ export const NAMESPACES = [
   'imports',
   'feedback',
   'rules',
+  'reports',
 ] as const;
 export type Namespace = (typeof NAMESPACES)[number];
 export const DEFAULT_NAMESPACE: Namespace = 'common';
@@ -112,6 +112,7 @@ export interface NamespaceMessages {
   imports: typeof frImports;
   feedback: typeof frFeedback;
   rules: typeof frRules;
+  reports: typeof frReports;
 }
 
 /** Messages of every namespace for one language. */
@@ -146,6 +147,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     imports: frImports,
     feedback: frFeedback,
     rules: frRules,
+    reports: frReports,
   },
   en: {
     common: enCommon,
@@ -168,6 +170,7 @@ export const webResources: Readonly<Record<SupportedLang, WebLanguageResources>>
     imports: enImports,
     feedback: enFeedback,
     rules: enRules,
+    reports: enReports,
   },
 };
 
@@ -178,48 +181,17 @@ export const WEB_NAMESPACES = NAMESPACES.filter(
 
 /** Typed resources of every namespace (API, emails, documents). */
 export const resources: Readonly<Record<SupportedLang, LanguageResources>> = {
-  fr: { ...webResources.fr, email: frEmail },
-  en: { ...webResources.en, email: enEmail },
+  // PURE annotations: a bundle that never reads `resources` drops all the catalogues (web entry chunk, T021).
+  fr: /* @__PURE__ */ Object.assign({}, webResources.fr, { email: frEmail }),
+  en: /* @__PURE__ */ Object.assign({}, webResources.en, { email: enEmail }),
 };
 
-/** True when `value` is one of the supported language codes. */
-export function isSupportedLang(value: unknown): value is SupportedLang {
-  return typeof value === 'string' && (SUPPORTED_LANGS as readonly string[]).includes(value);
-}
-
-/** localStorage key of the visitor's explicit language choice (FR-033). */
-export const LANG_STORAGE_KEY = 'truffe.lang';
-
-/** Language of a browser that exposes languages, none of them supported (FR-033). */
-export const NON_SUPPORTED_BROWSER_LANG: SupportedLang = 'en';
-
-/**
- * Picks the language from BCP 47 browser tags (for example `navigator.languages`),
- * following FR-033 (single source of truth for every client):
- * - the first `fr*`/`en*` tag wins (`fr-BE` gives `fr`, `en-GB` gives `en`);
- * - tags exposed but none supported (for example only `de-DE`) give `en`;
- * - no tag at all (empty list or blank tags) gives the default `fr`.
- */
-export function matchSupportedLang(tags: readonly string[]): SupportedLang {
-  const usable = tags.map((tag) => tag.trim()).filter((tag) => tag.length > 0);
-  if (usable.length === 0) return DEFAULT_LANG;
-  for (const tag of usable) {
-    const base = tag.toLowerCase().split(/[-_]/)[0];
-    if (isSupportedLang(base)) return base;
-  }
-  return NON_SUPPORTED_BROWSER_LANG;
-}
-
-/**
- * Detection order for visitors (FR-033): a valid stored choice wins, then the
- * browser tags (`matchSupportedLang`). Pure: callers read storage and navigator.
- */
-export function resolveVisitorLang(
-  stored: string | null | undefined,
-  browserTags: readonly string[],
-): SupportedLang {
-  return isSupportedLang(stored) ? stored : matchSupportedLang(browserTags);
-}
+export {
+  LANG_STORAGE_KEY,
+  NON_SUPPORTED_BROWSER_LANG,
+  matchSupportedLang,
+  resolveVisitorLang,
+} from './langs.ts';
 
 /** Locale-aware formatting helpers (FR-019). */
 export * from './format.ts';

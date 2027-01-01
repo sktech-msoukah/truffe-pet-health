@@ -4,10 +4,13 @@ import { isAcceptanceEnabled } from '../../support/env.ts';
 import { startStaff } from '../governance/helpers.ts';
 import { readIsolatedState } from '../reminders/helpers.ts';
 import {
+  chipNumber,
   cloneContent,
   createDraftRaw,
   discardOpenDraft,
   putDraftRaw,
+  putIdentification,
+  rabiesRecord,
   useRulesEditorRole,
   viewOf,
 } from '../rules/helpers.ts';
@@ -21,7 +24,8 @@ import {
   deletePlanRaw,
   entryAhead,
   expectMatchesLocal,
-  fixedPet,
+  createPlainDog,
+  deletePetsQuietly,
   franceTo,
   getPlan,
   getPlanRaw,
@@ -32,6 +36,7 @@ import {
   localPetFacts,
   parisToday,
   planPath,
+  plus,
   pollUntil,
   postDeadlineReminders,
   projectApi,
@@ -44,21 +49,23 @@ import {
   tripTracker,
   type PetsSuite,
   type Tracker,
+  type TravelPet,
   type TripInput,
   type TripTracker,
 } from './helpers.ts';
 
 /**
  * [US-054] [FR-164] [NFR-034] [NFR-010] Saved trips kept up to date, on dev (T038, run in T044; CL-28).
- * Opt-in: RUN_ACCEPTANCE=1. Main user and "Rex" reused. Sign-ups: 0. Relative dates: the Ireland trip enters 30 hours
+ * Opt-in: RUN_ACCEPTANCE=1. Main user reused, dedicated dog "Tico" (microchip, no rabies record at first; created and deleted). Sign-ups: 0. Relative dates: the Ireland trip enters 30 hours
  * after the run (destination time, next quarter hour); a vet echinococcus treatment is recorded 1 hour ago with the zone
  * Europe/Dublin (in the window). The in-app notification (type `trip_result_changed`) is polled on the stream
  * re-evaluator for at most 100 s (3 s interval), and the notification list is read only (the plan is NOT opened in
  * between: a view would re-evaluate it first). The email part is [ENV-BLOCKED: OQ-1] (sender skipped, as in 004).
- * The notification is asserted only when the local engine says the overall result changes with Rex's facts.
+ * SC-010-003: the fixture makes the overall result change (a rabies vaccination is recorded after the vet treatment), the
+ * notification is always asserted (no conditional skip) and its latency after the record write is logged.
  * Depth-only (no dev publication, CL-28): re-evaluation on a rules change and the fan-out, past trips (a trip entry
  * cannot be in the past within a run: on dev `scope=past` must answer and not list our upcoming trips).
- * Creates: 1 trip, 1 record. Both are deleted at the end.
+ * Creates: 1 pet, 1 trip, 2 records. All are deleted at the end.
  */
 const enabled = isAcceptanceEnabled();
 if (!enabled) console.warn('[T038] US-054 acceptance skipped: set RUN_ACCEPTANCE=1.');
@@ -67,12 +74,13 @@ describe.skipIf(!enabled)('US-054 saved trips acceptance (dev)', { timeout: 900_
   let s: PetsSuite;
   let t: Tracker;
   let trips: TripTracker;
-  let rexId = '';
+  let petId = '';
+  let pet: TravelPet | undefined;
   const today = parisToday();
   const content = seedContent(today);
   const zone = content.countryZones.IE ?? 'Europe/Dublin';
   const entry = entryAhead(30, zone);
-  const input = (): TripInput => franceTo('IE', [rexId], entry.date, { entryTime: entry.time });
+  const input = (): TripInput => franceTo('IE', [petId], entry.date, { entryTime: entry.time });
   let tripId = '';
   let version = 0;
   let before = '';
@@ -90,12 +98,21 @@ describe.skipIf(!enabled)('US-054 saved trips acceptance (dev)', { timeout: 900_
     assertDevTable(s.rt);
     t = tracker(s);
     trips = tripTracker(s);
-    rexId = await fixedPet(s, 'Rex');
+    // SC-010-003 fixture: a dedicated dog of the same user with a microchip and NO rabies record, so the overall result is
+    // "cannot determine" until the rabies vaccination is recorded (then it changes: the passport is still missing).
+    pet = await createPlainDog(s, 'Tico');
+    petId = pet.petId;
+    await putIdentification(s, petId, {
+      type: 'microchip',
+      number: chipNumber(s.runId, 5),
+      date: plus(today, -700),
+    });
   }, STEP_TIMEOUT_MS);
 
   afterAll(async () => {
     await trips?.cleanup();
     await t?.cleanup();
+    await deletePetsQuietly(s, pet === undefined ? [] : [pet]);
   });
 
   it(
@@ -119,7 +136,7 @@ describe.skipIf(!enabled)('US-054 saved trips acceptance (dev)', { timeout: 900_
           version: view.result.rules?.version ?? '2026.1',
           today,
           trip: input(),
-          pets: [await localPetFacts(s, rexId, today)],
+          pets: [await localPetFacts(s, petId, today)],
         }),
       );
     },
@@ -143,7 +160,7 @@ describe.skipIf(!enabled)('US-054 saved trips acceptance (dev)', { timeout: 900_
     '[FR-164] [NFR-034] Re-evaluation on data change: a vet treatment recorded in the window notifies once in-app when the overall result changes, as the local engine says',
     async () => {
       const at = entryAhead(-1, 'Europe/Dublin', Date.now());
-      await t.createOk(rexId, {
+      await t.createOk(petId, {
         category: 'antiparasitic',
         type: 'echinococcus',
         administeredBy: 'vet',
@@ -153,22 +170,23 @@ describe.skipIf(!enabled)('US-054 saved trips acceptance (dev)', { timeout: 900_
         vetName: 'QA Vet',
         clinic: 'QA Clinic',
       });
+      // The treatment alone does not change the overall result (rabies still unknown): no notification yet.
+      // The rabies vaccination then does (SC-010-003): the notification must come within the poll budget.
+      await t.createOk(petId, rabiesRecord(plus(today, -60), plus(today, 300)));
+      const wrote = Date.now();
       const local = localEvaluate({
         content,
         version: '2026.1',
         today,
         trip: input(),
-        pets: [await localPetFacts(s, rexId, today)],
+        pets: [await localPetFacts(s, petId, today)],
       });
       afterLocal = local.overall;
       const ech = local.pets[0]?.items.find((i) => i.item === 'echinococcus');
       expect(ech?.status, 'the treatment is inside the window').toBe('pass');
-      if (afterLocal === before) {
-        console.warn(
-          "[T038] US-054: the overall result does not change with Rex's other facts; no notification expected.",
-        );
-        return;
-      }
+      expect(afterLocal, 'the fixture must change the overall result (SC-010-003)').not.toBe(
+        before,
+      );
       const found = await pollUntil(
         'trip_result_changed notification (stream re-evaluator)',
         async () => {
@@ -178,6 +196,9 @@ describe.skipIf(!enabled)('US-054 saved trips acceptance (dev)', { timeout: 900_
         NOTIFY_POLL_TIMEOUT_MS,
         NOTIFY_POLL_INTERVAL_MS,
       );
+      const latencyMs = Date.now() - wrote;
+      console.warn(`[SC-010-003] trip_result_changed seen ${latencyMs} ms after the record write`);
+      expect(latencyMs).toBeLessThanOrEqual(120_000);
       expect(found[0]).toEqual({ from: before, to: afterLocal });
       await sleep(6_000);
       expect(await notificationsOf(tripId)).toHaveLength(1);

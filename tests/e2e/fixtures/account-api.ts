@@ -3,6 +3,7 @@
 // and the back-office routes. Installed after `MockBackend.install` (a route registered later runs
 // first); anything it does not handle falls back to the 001 mock, so sessions, Cognito and the
 // other `/v1/me/*` routes behave as in 001. Nothing leaves the machine.
+import { metricsResponse } from './metrics-api.ts';
 import type { Page, Route } from '@playwright/test';
 import { handleRulesAdmin, type RulesAdminFixture } from './rules-api.ts';
 import {
@@ -437,6 +438,15 @@ export async function installAccountApi(page: Page, backend: MockBackend): Promi
       if (answer) {
         return json(answer.status, answer.body);
       }
+    }
+    if (path === '/v1/admin/metrics' && method === 'GET') {
+      // 011: read-only operations metrics for support, rules-editor and admin (default answer, no opt-in).
+      if (
+        !caller.staffRoles.some((r) => r === 'admin' || r === 'support' || r === 'rules-editor')
+      ) {
+        return error(404, 'NOT_FOUND', 'notFound');
+      }
+      return json(200, metricsResponse(url.searchParams.get('month')));
     }
     if (path === '/v1/admin/feedback' && method === 'GET' && state.feedback) {
       const status = url.searchParams.get('status') ?? 'open';

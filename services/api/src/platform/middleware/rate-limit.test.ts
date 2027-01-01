@@ -251,7 +251,7 @@ describe('rateLimit middleware', () => {
     expect(text).not.toContain('203.0.113.7');
   });
 
-  it('[NFR-011] failOpen=false turns a DynamoDB failure into 500 INTERNAL_ERROR', async () => {
+  it('[NFR-011] failOpen=false turns a DynamoDB failure into 503 rate_limit_store_unavailable', async () => {
     ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
     const handler = httpHandler(
       { logger: createLogger(), public: true, schemas: { body: SIGN_UP_BODY } },
@@ -269,7 +269,31 @@ describe('rateLimit middleware', () => {
         lambdaContext(),
       ),
     );
-    expect(result.statusCode).toBe(500);
+    expect(result.statusCode).toBe(503);
+    expect(result.headers?.['retry-after']).toBe('5');
+    expect((JSON.parse(result.body ?? '{}') as { details?: unknown }).details).toEqual({
+      reason: 'rate_limit_store_unavailable',
+    });
+  });
+
+  it('[NFR-011] a per-scope failOpen=true overrides the middleware default', async () => {
+    ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
+    const handler = httpHandler(
+      { logger: createLogger(), public: true, schemas: { body: SIGN_UP_BODY } },
+      () => ok({}),
+    );
+    handler.use(rateLimit([{ ...EMAIL_LIMIT, failOpen: true }], { failOpen: false }));
+    const result = asStructured(
+      await handler(
+        publicEvent({
+          method: 'POST',
+          path: '/v1/auth/sign-up',
+          body: JSON.stringify({ email: 'a@b.co' }),
+        }),
+        lambdaContext(),
+      ),
+    );
+    expect(result.statusCode).toBe(200);
   });
 
   it('[NFR-011] uses the default dependencies when a limit does not carry its own', async () => {

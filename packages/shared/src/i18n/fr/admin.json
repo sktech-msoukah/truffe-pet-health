@@ -7,7 +7,8 @@
     "roles": "Rôles",
     "rules": "Règles",
     "aiConfig": "Configuration de l’IA",
-    "feedback": "Retours"
+    "feedback": "Retours",
+    "metrics": "Indicateurs"
   },
   "mfa": {
     "required": "L’authentification à deux facteurs est obligatoire pour l’espace d’administration.",
@@ -241,6 +242,120 @@
     "warnings": {
       "activeModelInvalid": "Le modèle actif ne figure plus dans la liste des modèles autorisés. Les nouveaux imports utilisent le modèle par défaut.",
       "defaultModel": "Le modèle par défaut est actif et n’a pas encore d’enregistrement de benchmark."
+    }
+  },
+  "metrics": {
+    "title": "Indicateurs",
+    "intro": "Chiffres agrégés, sans donnée personnelle.",
+    "month": {
+      "label": "Mois",
+      "previous": "Mois précédent",
+      "utc": "Les mois sont calculés en UTC.",
+      "collectedSince": "Collecte depuis le {date}",
+      "notCollected": "Non collecté",
+      "loading": "Chargement des indicateurs…",
+      "error": "Les indicateurs n’ont pas pu être chargés. Réessayez.",
+      "retry": "Réessayer",
+      "empty": "Aucune donnée pour ce mois.",
+      "loaded": "Indicateurs de {month} chargés"
+    },
+    "status": {
+      "met": "Atteint",
+      "notMet": "Non atteint",
+      "notEnoughData": "Données insuffisantes",
+      "notCollected": "Non collecté",
+      "emailDisabled": "Aucune donnée (e-mail désactivé)"
+    },
+    "tables": {
+      "columns": {
+        "metric": "Indicateur",
+        "current": "Mois sélectionné",
+        "previous": "Mois précédent",
+        "change": "Évolution",
+        "value": "Valeur",
+        "target": "Objectif",
+        "status": "Statut",
+        "goal": "Objectif de lancement"
+      },
+      "activity": "Activité",
+      "activityCaption": "Inscriptions, utilisateurs et animaux",
+      "imports": "Imports",
+      "importsCaption": "Imports de documents et délais de traitement",
+      "email": "Rappels et e-mails",
+      "emailCaption": "Rappels envoyés, rebonds et plaintes",
+      "requests": "Demandes et voyages",
+      "requestsCaption": "Exports, suppressions et vérifications de voyage",
+      "goals": "Objectifs de lancement",
+      "goalsCaption": "Objectifs G1 à G8 du mois sélectionné",
+      "stock": "Total depuis le début de la collecte"
+    },
+    "metrics": {
+      "signups": "Inscriptions",
+      "verifiedUsers": "Utilisateurs vérifiés",
+      "verifiedUsersTotal": "Utilisateurs vérifiés (total)",
+      "monthlyActiveUsers": "Utilisateurs actifs du mois",
+      "petsBySpecies": "Animaux par espèce",
+      "petsDog": "Chiens",
+      "petsCat": "Chats",
+      "petsOther": "Autres",
+      "importsSubmitted": "Imports soumis",
+      "importsReady": "Imports prêts",
+      "importsFailed": "Imports en échec",
+      "importsConfirmed": "Imports confirmés",
+      "importsSuccessRate": "Taux de réussite",
+      "importsFailureRate": "Taux d’échec",
+      "importsMedianTime": "Délai médian de traitement",
+      "importsP95Time": "Délai de traitement au 95e centile",
+      "importsTimeBucket": "≤ {seconds, number} s",
+      "importsTimeOver": "> {seconds, number} s",
+      "aiSpend": "Dépense IA du mois",
+      "aiSpendCap": "Plafond mensuel",
+      "aiSpendRatio": "{ratio, number, percent} du plafond",
+      "fieldEditRate": "Taux de modification des champs",
+      "remindersSent": "Rappels envoyés",
+      "remindersInApp": "Rappels dans l’application",
+      "remindersEmail": "Rappels par e-mail",
+      "emailBounces": "Rebonds d’e-mail",
+      "emailComplaints": "Plaintes d’e-mail",
+      "exportRequests": "Demandes d’export",
+      "deletionRequests": "Demandes de suppression",
+      "travelChecks": "Vérifications de voyage"
+    },
+    "goals": {
+      "G1": "G1 · Activation rapide",
+      "G2": "G2 · Import par IA",
+      "G3": "G3 · Extraction fiable",
+      "G4": "G4 · Rappels utiles",
+      "G5": "G5 · Vérificateur de voyage",
+      "G6": "G6 · Fidélisation",
+      "G7": "G7 · Sécurité",
+      "G8": "G8 · Qualité de livraison"
+    },
+    "targets": {
+      "G1": "≥ 60 % des utilisateurs vérifiés créent un animal en 7 jours",
+      "G2": "≥ 40 % des utilisateurs actifs confirment un import",
+      "G3": "≥ 85 % des champs proposés confirmés sans modification",
+      "G4": "≥ 70 % des rappels terminés ou ignorés en 7 jours",
+      "G5": "≥ 20 % des utilisateurs ont un voyage, et les vérifications augmentent d’un mois à l’autre",
+      "G6": "≥ 30 % des utilisateurs vérifiés reviennent entre le 23e et le 37e jour",
+      "G7": "0 enregistrement sans confirmation, 0 texte de dosage ou de diagnostic généré",
+      "G8": "≥ 98 % des e-mails de rappel remis"
+    },
+    "benchmark": {
+      "label": "Benchmark du modèle",
+      "report": "Dernier rapport du benchmark : {modelId}, réussi le {date}",
+      "synthetic": "synthétique (dev)",
+      "none": "Aucun benchmark enregistré"
+    },
+    "g7": {
+      "unconfirmed": "Enregistrements sans confirmation : {count, number}",
+      "generated": "Textes de dosage ou de diagnostic générés : 0 (le système ne génère aucun texte libre)"
+    },
+    "change": {
+      "up": "en hausse",
+      "down": "en baisse",
+      "same": "inchangé",
+      "none": "sans objet"
     }
   }
 }

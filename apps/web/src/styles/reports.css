@@ -1,0 +1,106 @@
+/*
+ * Health summary page [US-059] [NFR-022]: single column, stacked full-width actions at 320 px, auto width from 40 rem.
+ * Every control keeps the 44 px target of the shared primitives; status is carried by icon + text (Alert).
+ */
+.reports-page {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.reports-page__pet {
+  margin: 0;
+  font-weight: 600;
+}
+
+.reports-form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.reports-fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.reports-sections {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reports-sections__row {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Indented under "Vet visits" from 40 rem; flush at 320 px so the select keeps its full width (WCAG 1.4.10). */
+.reports-sections__period {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.reports-fieldset > .ui-button {
+  justify-self: start;
+}
+
+.reports-live {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reports-form__actions,
+.reports-result__actions {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.reports-form__actions > *,
+.reports-result__actions > * {
+  width: 100%;
+}
+
+.reports-result {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.reports-result__title {
+  margin: 0;
+  font-size: var(--font-size-h2, 1.25rem);
+}
+
+.reports-result__note {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+@media (min-width: 40rem) {
+  .reports-sections__period {
+    margin-inline-start: var(--space-6);
+  }
+
+  .reports-form__actions,
+  .reports-result__actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .reports-form__actions > *,
+  .reports-result__actions > * {
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reports-page * {
+    transition: none;
+  }
+}

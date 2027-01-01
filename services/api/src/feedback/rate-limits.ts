@@ -10,10 +10,12 @@ export const FEEDBACK_CREATE_SUB_RATE_LIMIT: RateLimitOptions = {
   scope: FEEDBACK_RATE_SCOPES.createSub,
   key: 'sub',
   ...FEEDBACK_RATE_LIMITS.createSub,
+  failOpen: false, // CL-26: paid/abusable scope, 503 when the limiter store is down
 };
 
 export const FEEDBACK_CREATE_IP_RATE_LIMIT: RateLimitOptions = {
   scope: FEEDBACK_RATE_SCOPES.createIp,
   key: 'ip',
   ...FEEDBACK_RATE_LIMITS.createIp,
+  failOpen: false, // CL-26: paid/abusable scope, 503 when the limiter store is down
 };

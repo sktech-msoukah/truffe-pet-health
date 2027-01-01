@@ -36,6 +36,8 @@ import { LatestRecords } from './components/LatestRecords.tsx';
 import { OfflineNote } from './components/OfflineNote.tsx';
 import { PetDocuments } from './components/PetDocuments.tsx';
 import { PrimaryVetCard } from './components/PrimaryVetCard.tsx';
+import { summaryPath } from '../reports/routes.ts';
+import { useReportsI18nReady } from '../reports/i18n.ts';
 import { RabiesPanel } from '../rules/RabiesPanel.tsx';
 import { VaccinationStatus } from './components/VaccinationStatus.tsx';
 import '../styles/pets.css';
@@ -513,6 +515,8 @@ function ProfileBody({
 }): ReactElement {
   const { t } = useTranslation('pets');
   const { t: tImports } = useTranslation('imports');
+  const { t: tReports } = useTranslation('reports');
+  const reportsReady = useReportsI18nReady();
   const format = useUserFormat();
   const navigate = useNavigate();
   const location = useLocation();
@@ -635,6 +639,11 @@ function ProfileBody({
         >
           {t('profile.weightLink')}
         </Link>
+        {reportsReady ? (
+          <Link to={summaryPath(pet.petId)} className="button button--secondary">
+            {tReports('entry')}
+          </Link>
+        ) : null}
         {derived.readOnly ? null : (
           <ImportEntry
             to={`/app/imports/new?petId=${encodeURIComponent(pet.petId)}`}

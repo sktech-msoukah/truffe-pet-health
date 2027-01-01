@@ -9,6 +9,8 @@ import { InternalError, toApiError } from './errors.ts';
 export const CORRELATION_ID_HEADER = 'x-correlation-id';
 export const JSON_CONTENT_TYPE = 'application/json';
 export const NO_STORE = 'no-store';
+export const NOSNIFF = 'nosniff';
+export const PDF_CONTENT_TYPE = 'application/pdf';
 
 export type HttpHeaders = Record<string, string>;
 
@@ -24,9 +26,16 @@ export type HttpResponse = APIGatewayProxyStructuredResultV2 & {
   headers: HttpHeaders;
 };
 
-/** Headers present on every application response. */
+/**
+ * Headers present on every application response. `x-content-type-options: nosniff` (ASVS 14.4.4, S-2) stops browsers
+ * from sniffing a JSON, error or PDF body into another content type.
+ */
 export const baseHeaders = (correlationId?: string): HttpHeaders => {
-  const headers: HttpHeaders = { 'content-type': JSON_CONTENT_TYPE, 'cache-control': NO_STORE };
+  const headers: HttpHeaders = {
+    'content-type': JSON_CONTENT_TYPE,
+    'cache-control': NO_STORE,
+    'x-content-type-options': NOSNIFF,
+  };
   if (correlationId !== undefined && correlationId !== '')
     headers[CORRELATION_ID_HEADER] = correlationId;
   return headers;
@@ -112,6 +121,13 @@ export const withStandardHeaders = (
   } else if (options.publicRoute !== true && isPrivateCache(cacheControl)) {
     base['cache-control'] = cacheControl;
   }
+  // 011 summary PDF: the only binary response (200, base64); every other content type stays JSON.
+  if (
+    response.isBase64Encoded === true &&
+    (response.statusCode ?? 200) === 200 &&
+    headers['content-type'] === PDF_CONTENT_TYPE
+  )
+    base['content-type'] = PDF_CONTENT_TYPE;
   return {
     ...response,
     statusCode: response.statusCode ?? 200,

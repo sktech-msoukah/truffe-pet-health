@@ -453,8 +453,9 @@ describe('009 owner cost rules: no new standing-cost resource type except the CD
       const all = result.stackList.map((s) =>
         result.template(s.node.id.split('-').pop() as Parameters<typeof result.template>[0]),
       );
-      // 010 adds exactly one DynamoDB stream mapping (CD-1, trip-reevaluator; asserted in travel.test.ts).
-      expect(counts(all)).toEqual({ ...BASELINE_008[mode], schedules: 4, mappings: 2 });
+      // 010 adds one DynamoDB stream mapping (CD-1, trip-reevaluator; asserted in travel.test.ts), 011 a second one
+      // (CD-1, metrics-aggregator; asserted in metrics.test.ts).
+      expect(counts(all)).toEqual({ ...BASELINE_008[mode], schedules: 4, mappings: 3 });
       for (const t of all) {
         for (const [, fn] of entries(t, 'AWS::Lambda::Function')) {
           expect(

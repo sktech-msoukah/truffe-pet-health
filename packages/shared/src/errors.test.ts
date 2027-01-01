@@ -21,6 +21,7 @@ describe('error model', () => {
       'RATE_LIMITED',
       'INVALID_CURSOR',
       'PAYLOAD_TOO_LARGE',
+      'UNSUPPORTED_MEDIA_TYPE',
       'SERVICE_UNAVAILABLE',
       'INTERNAL_ERROR',
       'INVALID_CREDENTIALS',

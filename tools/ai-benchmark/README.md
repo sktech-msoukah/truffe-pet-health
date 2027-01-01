@@ -42,6 +42,8 @@ A model must pass every gate below before it is added to or activated in `ai.all
 
 From the repository root:
 
+Set `AWS_PROFILE` before the real run: the harness and its dev window check (exit 4) use the default AWS credential chain and do not read a `--profile` flag.
+
 ```bash
 # 1. Dry run: fake extractor, no network, cost 0. Checks the set and the ground truth.
 npx tsx tools/ai-benchmark/run.ts --docs .tmp/benchmark-set --dry-run

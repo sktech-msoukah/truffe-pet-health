@@ -60,6 +60,25 @@ export function nativeModulesCommands(outputDir: string, modules: readonly strin
   return [`node "${NATIVE_MODULES_SCRIPT}" "${outputDir}" ${specs.join(' ')}`];
 }
 
+/** Copies a folder into the asset (011: the PDF fonts of `api-reports`), one portable `node` call. */
+export const COPY_ASSETS_SCRIPT: string = fileURLToPath(
+  new URL('../../scripts/copy-assets.mjs', import.meta.url),
+);
+
+/** A folder copied into the bundle after esbuild: `from` absolute or relative to the repo root, `to` relative to the asset root. */
+export interface AssetCopy {
+  readonly from: string;
+  readonly to: string;
+}
+
+/** `afterBundling` commands of `assetCopies` (quoted paths, forward slashes so that cmd and bash agree). */
+export function assetCopyCommands(outputDir: string, copies: readonly AssetCopy[]): string[] {
+  return copies.map(({ from, to }) => {
+    const source = isAbsolute(from) ? from : resolve(REPO_ROOT, from);
+    return `node "${COPY_ASSETS_SCRIPT}" "${source}" "${outputDir}/${to}"`;
+  });
+}
+
 /** PFR-014 defaults for zip functions. */
 export const APP_FUNCTION_DEFAULTS = {
   memorySize: 512,
@@ -147,6 +166,8 @@ export interface AppFunctionProps extends AppFunctionBaseProps {
    * (e.g. `['sharp']`), at the version of the root lockfile. No Docker needed (plan D5, R-1).
    */
   readonly nodeModules?: readonly string[];
+  /** Folders copied into the asset after bundling (e.g. `services/api/assets/fonts` -> `fonts`). */
+  readonly assetCopies?: readonly AssetCopy[];
 }
 
 function checkMetricsContext(value: string): void {
@@ -220,6 +241,7 @@ export class AppFunction extends Construct {
             ],
           });
     const nodeModules = props.nodeModules ?? [];
+    const assetCopies = props.assetCopies ?? [];
 
     this.fn = new NodejsFunction(this, 'Function', {
       functionName: this.functionName,
@@ -248,12 +270,14 @@ export class AppFunction extends Construct {
         sourcesContent: false,
         externalModules: ['@aws-sdk/*', ...nodeModules],
         banner: ESM_REQUIRE_BANNER,
-        ...(nodeModules.length > 0 && {
+        ...((nodeModules.length > 0 || assetCopies.length > 0) && {
           commandHooks: {
             beforeBundling: () => [],
             beforeInstall: () => [],
-            afterBundling: (_inputDir: string, outputDir: string) =>
-              nativeModulesCommands(outputDir, nodeModules),
+            afterBundling: (_inputDir: string, outputDir: string) => [
+              ...nativeModulesCommands(outputDir, nodeModules),
+              ...assetCopyCommands(outputDir, assetCopies),
+            ],
           },
         }),
       },

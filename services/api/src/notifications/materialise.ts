@@ -36,7 +36,7 @@ import {
 } from '@truffe-pet-health/shared/time/index';
 import type { PlainItem } from '../platform/ddb-errors.ts';
 import { DEFAULT_TIME_ZONE } from '../platform/owner-context.ts';
-import { buildDoseEntryItem } from '../reminders/doses.ts';
+import { buildDoseEntryItem } from '../reminders/dose-plan.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { ServiceUnavailableError } from '../platform/errors.ts';
 import { logger } from '../platform/logger.ts';

@@ -387,6 +387,16 @@ export class Account extends Construct {
       [userPool.userPoolArn],
     );
     allow(jobsFn, ['ssm:GetParameter'], [hmacKeyArn]);
+    // 011 (F-2, CL-29): the DOCDELETE reconciler removes the objects of a deleted document (`DeleteObjects` is authorised
+    // per key as `s3:DeleteObject`). The same 2 prefixes as `api-documents`; no version id, no list, no KMS (delete only).
+    allow(
+      jobsFn,
+      ['s3:DeleteObject'],
+      [
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.vault}*`),
+        documents.arnForObjects(`${DOCUMENT_PREFIXES.uploads}*/docs/*`),
+      ],
+    );
     this.stateMachine.grantStartExecution(jobsFn.fn);
     allow(
       jobsFn,

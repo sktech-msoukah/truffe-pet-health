@@ -10,6 +10,7 @@
         "http://127.0.0.1:4173/app/pets/new",
         "http://127.0.0.1:4173/app/calendar",
         "http://127.0.0.1:4173/app/pets/01P99999999999999999999999/records",
+        "http://127.0.0.1:4173/app/pets/01P99999999999999999999999/summary",
         "http://127.0.0.1:4173/app/documents",
         "http://127.0.0.1:4173/app/imports",
         "http://127.0.0.1:4173/app/trips",

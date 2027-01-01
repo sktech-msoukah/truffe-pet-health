@@ -1,6 +1,6 @@
 // Caller profile for the travel routes: zone and language, read strongly consistent, never cached (010 CL-03, CL-19).
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
-import { DEFAULT_LANG, isSupportedLang } from '@truffe-pet-health/shared/i18n';
+import { DEFAULT_LANG, isSupportedLang } from '@truffe-pet-health/shared/i18n/langs';
 import { keys } from '@truffe-pet-health/shared/model/keys';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { DEFAULT_TIME_ZONE } from '../platform/owner-context.ts';

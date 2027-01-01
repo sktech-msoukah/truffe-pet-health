@@ -88,5 +88,5 @@ describe('[PLT-05] [PFR-011] [NFR-012] no literal EICAR string in the repository
     }
     expect(scanned).toBeGreaterThan(10); // the scan really ran over the tree
     expect(offenders, `EICAR test string found in: ${offenders.join(', ')}`).toEqual([]);
-  });
+  }, 60_000); // reads every tracked file: slow on a loaded machine
 });

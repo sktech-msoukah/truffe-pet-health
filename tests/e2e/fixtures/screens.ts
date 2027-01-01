@@ -7,6 +7,7 @@ import { installDashboardApi } from './dashboard-api.ts';
 import { installDocumentsApi } from './documents-api.ts';
 import { installHealthApi } from './health-api.ts';
 import { installImportsApi } from './imports-api.ts';
+import { installReportsApi } from './reports-api.ts';
 import { installTravelApi } from './travel-api.ts';
 import {
   analyzeAxe,
@@ -74,6 +75,8 @@ export async function signInAs(
   await installImportsApi(page);
   // 010: coverage available, no trip (list empty), so the dashboard and calendar trip layers stay empty.
   await installTravelApi(page);
+  // 011: health summary PDF answers a minimal valid PDF.
+  await installReportsApi(page);
   await signInViaUi(page, user.email);
   if (mfaEnabled !== undefined) user.mfaEnabled = mfaEnabled;
   return { api, user };

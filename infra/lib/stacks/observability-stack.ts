@@ -36,6 +36,7 @@ import {
 } from '@truffe-pet-health/shared/events/av-metrics';
 import { ScanStatus } from '@truffe-pet-health/shared/events/scan-completed';
 import type { Construct } from 'constructs';
+import { LaunchAlarms } from '../constructs/launch-alarms.ts';
 import { resourceName } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
 import type { ApiStack } from './api-stack.ts';
@@ -104,6 +105,8 @@ export class ObservabilityStack extends AppStack {
   public readonly petsFailedAlarm: Alarm;
   /** notification-sweep Errors Sum >= 1 over 3 x 5 min, missing data breaching (004, CD-2 option A). */
   public readonly notificationSweepAlarm: Alarm;
+  /** 011 launch alarms (T031, CD-6): every alarm is created only when its config flag is true. */
+  public readonly launchAlarms: LaunchAlarms;
   public readonly envBudget: CfnBudget;
   /** Prod only. */
   public readonly accountBudget: CfnBudget | undefined;
@@ -625,6 +628,47 @@ export class ObservabilityStack extends AppStack {
         height: 6,
       }),
     );
+
+    // Launch readiness (011, CL-33): free Logs Insights widgets, no alarm, no custom metric, no metric filter.
+    this.dashboard.addWidgets(
+      new LogQueryWidget({
+        title: 'Health summary PDF (SummaryGenerated, SummaryFailed, RateLimitStoreUnavailable)',
+        logGroupNames: [this.api.reportsFunction.logGroup.logGroupName],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "SummaryGenerated" or message = "SummaryFailed" or message = "RateLimitStoreUnavailable"',
+          'stats count(*) as events by message, bin(1d)',
+        ],
+        view: LogQueryVisualizationType.TABLE,
+        width: 12,
+        height: 6,
+      }),
+      new LogQueryWidget({
+        title: 'Metrics aggregator (MetricsBatchAggregated, metric write and read failures)',
+        logGroupNames: [this.api.metricsAggregator.logGroup.logGroupName],
+        queryLines: [
+          'fields @timestamp, message',
+          'filter message = "MetricsBatchAggregated" or message = "MetricWriteFailed" or message = "MetricMarkerFailed" or message = "MetricStreamRecordUnreadable" or message = "MetricCollectionWriteFailed" or message = "MetricCollectionReadFailed"',
+          'stats count(*) as events by message, bin(1d)',
+        ],
+        view: LogQueryVisualizationType.TABLE,
+        width: 12,
+        height: 6,
+      }),
+    );
+
+    // --- Launch alarms (011 T031, CD-6): flags all false in the committed config => 0 alarms, 0 filters ---
+    this.launchAlarms = new LaunchAlarms(this, 'LaunchAlarms', {
+      config,
+      alarmTopic: topic,
+      importWorkerLogGroup: props.workflows.importFlows.worker.logGroup,
+      tripReevaluator: this.api.tripReevaluator.fn,
+      tripFailureQueue: this.api.tripFailedQueue,
+      docProcessor: props.workflows.petFlows.docProcessor.fn,
+      doseChainLogGroup: reminders.sweep.logGroup,
+      rulesStalenessJob: this.api.rulesJob.fn,
+      metricsAggregator: this.api.metricsAggregator.fn,
+    });
 
     // --- Budgets (NFR-031) -------------------------------------------------------------------
     const subscribers: CfnBudget.SubscriberProperty[] = [

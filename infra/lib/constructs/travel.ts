@@ -95,8 +95,12 @@ export const REEVALUATOR_INDEXES = [MAIN_INDEX.LSI2] as const;
 /** GSI2 (KEYS_ONLY): `TRIPMONTH#` reads of the fan-out. */
 export const REEVALUATOR_GSI2_ACTIONS = ['dynamodb:Query'] as const;
 
+/** 011 direct counters (CL-12): `UpdateItem` only on `METRICS#*`, never Put, Delete or Batch (iam-precheck section 3). */
+export const TRAVEL_METRICS_LEADING_KEYS = ['METRICS#*'] as const;
+
 /** Sids asserted by `infra/test/travel.test.ts`. */
 export const TRAVEL_API_SIDS = {
+  metrics: 'TravelMetrics',
   main: 'TravelItems',
   rules: 'RulesRead',
   ssm: 'HmacKeys',
@@ -216,6 +220,13 @@ export class Travel extends Construct {
       TRAVEL_API_MAIN_ACTIONS,
       [tableArn, ...TRAVEL_API_INDEXES.map(indexArn)],
       leading(TRAVEL_API_LEADING_KEYS),
+    );
+    add(
+      this.function,
+      TRAVEL_API_SIDS.metrics,
+      ['dynamodb:UpdateItem'],
+      [tableArn],
+      leading(TRAVEL_METRICS_LEADING_KEYS),
     );
     add(
       this.function,

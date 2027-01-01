@@ -272,7 +272,7 @@ export async function getOccurrence(
   const doseClass = ctx.kind === 'dose' ? classifyDose(ctx.series, ref.seq, ctx.today) : undefined;
   const sourceRecordId = str(ctx.series.sourceRecordId);
   const record =
-    ctx.kind !== 'reminder' && sourceRecordId !== undefined
+    (ctx.kind === 'dose' || ctx.kind === 'appointment') && sourceRecordId !== undefined
       ? await readRecordSummary(ctx, sourceRecordId)
       : undefined;
   return {

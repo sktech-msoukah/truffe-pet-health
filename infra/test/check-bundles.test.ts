@@ -140,3 +140,36 @@ describe('check-bundles doc-processor asset (006 R-5)', () => {
     expect(docProcessorAssetProblems(build(COMPLETE), 'const x = 1;').length).toBe(2);
   });
 });
+
+// [NFR-001] [CL-25] T024: per-function size budgets in MiB (1 MiB = 1,048,576 bytes).
+describe('check-bundles size budgets (011 T024, CL-25)', () => {
+  const MIB = 1_048_576;
+  const api = 'truffe-pet-health-dev-api-pets';
+  const { sizeBudgetBytes, sizeProblem } = checkBundles as unknown as {
+    sizeBudgetBytes: (fn: string | undefined) => number | undefined;
+    sizeProblem: (fn: string | undefined, bytes: number) => string | undefined;
+  };
+
+  it('budgets every API bundle at 1.0 MiB, with the documented exceptions', () => {
+    expect(sizeBudgetBytes(api)).toBe(MIB);
+    expect(sizeBudgetBytes('truffe-pet-health-dev-api-reports')).toBe(Math.round(1.5 * MIB));
+    expect(sizeBudgetBytes('truffe-pet-health-dev-api-imports')).toBe(Math.round(1.3 * MIB));
+    expect(sizeBudgetBytes('truffe-pet-health-dev-api-account')).toBe(Math.round(1.25 * MIB));
+    expect(sizeBudgetBytes('truffe-pet-health-dev-account-jobs')).toBe(Math.round(1.25 * MIB));
+  });
+
+  it('leaves doc-processor and the non-API workers outside the size budget', () => {
+    expect(sizeBudgetBytes('truffe-pet-health-dev-doc-processor')).toBeUndefined();
+    expect(sizeBudgetBytes('truffe-pet-health-dev-export-worker')).toBeUndefined();
+    expect(sizeBudgetBytes(undefined)).toBeUndefined();
+  });
+
+  it('accepts a bundle at its budget and reports one over it', () => {
+    expect(sizeProblem(api, MIB)).toBeUndefined();
+    expect(sizeProblem(api, MIB + 1)).toMatch(/over its/);
+    expect(
+      sizeProblem('truffe-pet-health-dev-api-reports', Math.round(1.46 * MIB)),
+    ).toBeUndefined();
+    expect(sizeProblem('truffe-pet-health-dev-doc-processor', 10 * MIB)).toBeUndefined();
+  });
+});

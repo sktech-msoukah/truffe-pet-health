@@ -23,14 +23,10 @@ import { PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { Dose } from '@truffe-pet-health/shared/api/records';
 import {
   MAIN_INDEX,
-  TTL_SECONDS,
   encodeOccurrenceRef,
   gsi1,
-  gsi2,
   keys,
   slotFloor,
-  slotToDate,
-  ttlFrom,
   type OccurrenceRef,
 } from '@truffe-pet-health/shared/model/keys';
 import { RECORD_LIMITS } from '@truffe-pet-health/shared/records/limits';
@@ -39,7 +35,6 @@ import {
   doseSlot,
   expandDoses,
   firstSeqAfter,
-  localToUtc,
   type DoseSchedule,
   type DoseSlot,
 } from '@truffe-pet-health/shared/time/index';
@@ -62,6 +57,16 @@ import {
   type PlanningProfile,
 } from '../notifications/materialise.ts';
 import {
+  asStrings,
+  buildDoseEntryItem,
+  dosePlanOf,
+  refOf,
+  seriesIdOf,
+  type DosePlan,
+} from './dose-plan.ts';
+
+export { buildDoseEntryItem, dosePlanOf, type DosePlan };
+import {
   buildOccurrenceItem,
   buildSeriesItem,
   getOccurrenceItem,
@@ -79,23 +84,6 @@ const MEDICATION = 'medication';
 
 export const isDoseSeries = (series: PlainItem): boolean => series.kind === 'dose';
 
-export interface DosePlan {
-  schedule: DoseSchedule;
-  /** First local day of the course. */
-  start: string;
-  /** Last local day (`stoppedOn` after a stop), null = ongoing. */
-  courseEnd: string | null;
-}
-
-/** Schedule, start and last day of a stored dose series. */
-export function dosePlanOf(series: PlainItem): DosePlan {
-  return {
-    schedule: series.doseSchedule as DoseSchedule,
-    start: String(series.courseStart ?? series.anchorDate),
-    courseEnd: typeof series.courseEnd === 'string' ? series.courseEnd : null,
-  };
-}
-
 /** Slot (local date and time) of dose `seq`, or null past the course end. */
 export function doseSlotOf(series: PlainItem, seq: number): DoseSlot | null {
   const plan = dosePlanOf(series);
@@ -112,23 +100,6 @@ export function nextDoseSeq(plan: DosePlan, zone: string, now: Date, minSeq = 1)
   const chosen = Math.max(seq, minSeq);
   return doseSlot(plan.schedule, plan.start, chosen, plan.courseEnd) === null ? null : chosen;
 }
-
-const seriesIdOf = (series: PlainItem): string => String(series.SK).slice('RSER#'.length);
-const refOf = (series: PlainItem, seq: number): OccurrenceRef => ({
-  petId: String(series.petId),
-  seriesId: seriesIdOf(series),
-  seq,
-});
-const asStrings = (value: unknown): string[] =>
-  value instanceof Set
-    ? [...(value as Set<string>)]
-    : Array.isArray(value)
-      ? (value as string[])
-      : [];
-
-// ---------------------------------------------------------------------------
-// Classification of a dose against the chain (CL-09)
-// ---------------------------------------------------------------------------
 
 export type DoseClass =
   /** `seq = currentSeq` and dated today or earlier. */
@@ -173,49 +144,6 @@ export function buildDoseOccurrence(input: {
     dueTime: input.slot.dueTime,
     now: input.nowIso,
   });
-}
-
-/**
- * The single lead-0 entry of dose `seq` (data-model 2.4). Its slot is the dose's SEND slot (`doseSendSlot`, strictly
- * increasing, A3). Null when that slot is not after `slotFloor(now)` (the materialiser would drop it): callers choose
- * `seq` with `nextDoseSeq(…, now)` so it is not null.
- */
-export function buildDoseEntryItem(input: {
-  sub: string;
-  series: PlainItem;
-  seq: number;
-  profile: PlanningProfile;
-  now: Date;
-}): EntryItem | null {
-  const { sub, series, seq, profile, now } = input;
-  const plan = dosePlanOf(series);
-  const slotLocal = doseSlot(plan.schedule, plan.start, seq, plan.courseEnd);
-  if (slotLocal === null) return null;
-  const slot = doseSendSlot(plan.schedule, plan.start, seq, profile.timeZone);
-  if (slot <= slotFloor(now)) return null;
-  const exact = localToUtc(slotLocal.dueDate, slotLocal.dueTime, profile.timeZone);
-  const sendAt = slotFloor(exact) === slot ? exact : slotToDate(slot);
-  const ref = refOf(series, seq);
-  const key = keys.notificationEntry(sub, ref, 0);
-  return {
-    ...key,
-    ...gsi2.slot(slot, sub, key.SK),
-    entityType: 'NotificationEntry',
-    kind: 'reminder',
-    status: 'pending',
-    channels: new Set(asStrings(series.channels)),
-    petId: ref.petId,
-    occurrenceId: encodeOccurrenceRef(ref),
-    localDate: slotLocal.dueDate,
-    localTime: slotLocal.dueTime,
-    sendAtUtc: sendAt.toISOString(),
-    slot,
-    computedWith: { timeZone: profile.timeZone, sendTime: profile.sendTime },
-    attempts: 0,
-    expiresAt: ttlFrom(sendAt, TTL_SECONDS.pendingEntry),
-    createdAt: now.toISOString(),
-    version: 1,
-  };
 }
 
 /** Puts the entry only when absent (a sent or finalised entry is never overwritten). */

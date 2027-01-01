@@ -277,6 +277,8 @@ for (const lang of ['en', 'fr'] as const) {
   test.describe(`[US-068] [US-069] [NFR-022] [NFR-024] back office rules (${lang})`, () => {
     test(`overview, version view, verify dialog`, async ({ page, backend }, info) => {
       test.skip(!langsOf(info).includes(lang), 'FR is checked at 320 px only');
+      // Several axe audits at three widths: WebKit needs 65 to 100 s (measured alone, --workers=1).
+      test.slow();
       await rulesStaff(page, backend, ['rules-editor'], lang, { withDraft: true });
       await atEachWidth(page, info, async () => {
         await page.goto('/admin/rules');

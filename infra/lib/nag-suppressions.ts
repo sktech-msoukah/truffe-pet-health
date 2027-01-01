@@ -478,6 +478,17 @@ export const NAG_SUPPRESSIONS: readonly NagSuppressionEntry[] = [
       'destination of trip-reevaluator); it has no consumer by design (no polling cost, CD-3), a DLQ of it adds nothing.',
     references: ['plan D19', 'NFR-031', 'FR-164'],
   },
+  {
+    key: 'api-metrics-aggregation-failed-queue-no-dlq',
+    stack: 'Api',
+    path: 'Metrics/MetricsAggregationFailedQueue/Resource',
+    cfnType: 'AWS::SQS::Queue',
+    rules: ['AwsSolutions-SQS3'],
+    reason:
+      'metrics-aggregation-failed IS the dead-letter queue (stream mapping on-failure destination of ' +
+      'metrics-aggregator); it has no consumer by design (no polling cost, CD-1, CD-6 OFF), a DLQ of it adds nothing.',
+    references: ['plan D19', 'NFR-031', 'FR-206'],
+  },
 
   // --- Web (T054) ----------------------------------------------------------------------------
   {

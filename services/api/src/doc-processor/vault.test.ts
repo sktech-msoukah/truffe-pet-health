@@ -222,6 +222,8 @@ describe('[FR-119] [NFR-012] rejections', () => {
       expect(n.type).toBe('document_rejected');
       expect(n.params).toMatchObject({ docId: DOC, reason });
       expect(n.link).toBe(`/app/documents/${DOC}`);
+      // [NFR-020] [CL-30] 30-day TTL from the notification creation instant
+      expect(n.expiresAt).toBe(Math.floor(Date.parse(String(n.createdAt)) / 1000) + 30 * 86_400);
     },
   );
 

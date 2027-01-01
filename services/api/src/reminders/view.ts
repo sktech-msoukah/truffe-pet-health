@@ -82,15 +82,25 @@ export function seriesSchedule(series: PlainItem): SeriesSchedule {
 
 export const seriesIdOf = (series: PlainItem): string => String(series.SK).slice('RSER#'.length);
 
-export type StoredSeriesKind = 'reminder' | 'dose' | 'appointment';
+export type StoredSeriesKind = 'reminder' | 'dose' | 'appointment' | 'trip' | 'trip_deadline';
 
 /** The kind of a stored series (004 items have none: `reminder`). */
 export const seriesKindOf = (series: PlainItem): StoredSeriesKind =>
-  series.kind === 'dose' || series.kind === 'appointment' ? series.kind : 'reminder';
+  series.kind === 'dose' ||
+  series.kind === 'appointment' ||
+  series.kind === 'trip' ||
+  series.kind === 'trip_deadline'
+    ? series.kind
+    : 'reminder';
 
-/** Record-managed series (dose, appointment): the 004 edit, split, cancel and delete routes refuse them (CL-09, CL-10). */
+/**
+ * Record-managed series (dose, appointment): the 004 edit, split, cancel and delete routes refuse them (CL-09, CL-10).
+ * Trip series (`trip`, `trip_deadline`) stay user-editable with the 004 routes (010 CL-20, CL-21, FR-172).
+ */
 export const isManagedSeries = (series: PlainItem): boolean =>
-  series.managedBy === 'record' || seriesKindOf(series) !== 'reminder';
+  series.managedBy === 'record' ||
+  seriesKindOf(series) === 'dose' ||
+  seriesKindOf(series) === 'appointment';
 
 export function toSeriesView(item: PlainItem): ReminderSeriesView {
   const recurrence = storedRecurrence(item);
@@ -127,6 +137,9 @@ export function toSeriesView(item: PlainItem): ReminderSeriesView {
   }
   const source = str(item.sourceRecordId);
   if (source !== undefined) view.sourceRecordId = source;
+  // 010 (FR-172): `trip` and `trip_deadline` series link back to their trip.
+  const sourceTrip = str(item.sourceTripId);
+  if (sourceTrip !== undefined) view.sourceTripId = sourceTrip;
   const split = item.splitFrom as { seriesId?: string; seq?: number } | undefined;
   if (split?.seriesId !== undefined && split.seq !== undefined)
     view.splitFrom = { seriesId: split.seriesId, seq: split.seq };

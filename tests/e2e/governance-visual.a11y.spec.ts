@@ -230,6 +230,8 @@ test.describe('[US-072] [FR-211] [NFR-022] [NFR-024] feedback dialog and report 
       backend,
     }, info) => {
       test.skip(!langsOf(info).includes(lang), 'FR is checked at 320 px only');
+      // Several axe audits at three widths: WebKit needs 65 to 100 s (measured alone, --workers=1).
+      test.slow();
       await signInAs(page, backend, {}, lang);
       const t = (key: string, p?: Record<string, string | number>): string =>
         tr(lang, 'feedback', key, p);
@@ -398,6 +400,8 @@ test.describe('[US-072] [FR-212] [NFR-022] [NFR-024] back office feedback inbox'
   for (const lang of ['en', 'fr'] as const) {
     test(`inbox, detail and page view (${lang})`, async ({ page, backend }, info) => {
       test.skip(!langsOf(info).includes(lang), 'FR is checked at 320 px only');
+      // Several axe audits at three widths: WebKit needs 65 to 100 s (measured alone, --workers=1).
+      test.slow();
       const s = await staff(page, backend, lang);
       const png = makePng();
       await page.route(

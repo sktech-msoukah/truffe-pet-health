@@ -98,6 +98,7 @@
   "rateLimitedMinutes": "Too many requests. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
   "invalidCursor": "The requested page is no longer valid. Refresh the list.",
   "payloadTooLarge": "The data you sent is too large.",
+  "unsupportedMediaType": "The data format you sent is not supported.",
   "serviceUnavailable": "The service is temporarily unavailable. Try again later.",
   "internal": "Something went wrong. Try again in a moment.",
   "invalidCredentials": "Email or password incorrect.",

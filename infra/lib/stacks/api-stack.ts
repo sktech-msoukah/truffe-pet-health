@@ -40,7 +40,10 @@ import {
   IMPORT_CREATE_ROUTE_KEY,
   IMPORT_CREATE_THROTTLE,
 } from '../constructs/imports.ts';
+import { Metrics } from '../constructs/metrics.ts';
+import { Reports, REPORTS_ROUTE_KEY } from '../constructs/reports.ts';
 import { PUBLIC_RULES_ROUTE_KEY, Rules } from '../constructs/rules.ts';
+import type { IQueue } from 'aws-cdk-lib/aws-sqs';
 import { Travel } from '../constructs/travel.ts';
 import { logGroupName, resourceName, ssmPath } from '../naming.ts';
 import { AppStack, type AppStackProps } from './app-stack.ts';
@@ -112,7 +115,7 @@ export const ACCOUNT_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.POST, path: '/v1/me/acceptances' },
 ];
 
-/** The 14 routes of `api-admin` (12 from 002 + the 2 AI configuration routes of 008; staff only; all on the JWT authorizer). */
+/** The 15 routes of `api-admin` (12 from 002 + the 2 AI configuration routes of 008 + the metrics route of 011; staff only; all on the JWT authorizer). */
 export const ADMIN_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.GET, path: '/v1/admin/me' },
   { method: HttpMethod.POST, path: '/v1/admin/users/search' },
@@ -128,6 +131,7 @@ export const ADMIN_ROUTES: readonly { method: HttpMethod; path: string }[] = [
   { method: HttpMethod.GET, path: '/v1/admin/audit' },
   { method: HttpMethod.GET, path: '/v1/admin/ai-config' },
   { method: HttpMethod.PUT, path: '/v1/admin/ai-config' },
+  { method: HttpMethod.GET, path: '/v1/admin/metrics' },
 ];
 
 /** The 19 routes of `api-pets` (contracts/openapi.yaml of 003). */
@@ -311,16 +315,15 @@ export const ADMIN_COGNITO_ACTIONS = [
 ] as const;
 
 /**
- * Partitions of the main table `api-admin` may touch (FR-191, `dynamodb:LeadingKeys`, F-02). 008 adds `AISPEND#*`
- * (the spend gauge). `SYS#*` (global data-model section 11) is deliberately absent: no `api-admin` code reads it (DM-8).
+ * Partitions of the main table `api-admin` may write (FR-191, `dynamodb:LeadingKeys`, F-02). `CONFIG#*` stays writable
+ * (the AI configuration PUT). `AISPEND#*` (008 spend gauge) moved to the read-only statement in 011 (FU8-04: the role
+ * only ever reads it). `SYS#*` (global data-model section 11) is deliberately absent: no `api-admin` code reads it (DM-8).
  */
-export const ADMIN_LEADING_KEYS = [
-  'USER#*',
-  'DELETION#*',
-  'RATE#*',
-  'CONFIG#*',
-  'AISPEND#*',
-] as const;
+export const ADMIN_LEADING_KEYS = ['USER#*', 'DELETION#*', 'RATE#*', 'CONFIG#*'] as const;
+
+/** Partitions `api-admin` only reads (011, iam-precheck section 3): the spend gauge and the operations metrics. */
+export const ADMIN_READ_ONLY_LEADING_KEYS = ['AISPEND#*', 'METRICS#*'] as const;
+export const ADMIN_READ_ONLY_SID = 'AdminReadOnlyPartitions';
 
 /** Email change and deletion routes: rate 2 / burst 5 (NFR-011). */
 export const ACCOUNT_SENSITIVE_THROTTLE = { rateLimit: 2, burstLimit: 5 } as const;
@@ -391,6 +394,12 @@ export class ApiStack extends AppStack {
   public readonly travelFunction: AppFunction;
   /** Stream and fan-out re-evaluator of the travel plans (010, CD-1). */
   public readonly tripReevaluator: AppFunction;
+  /** Failure queue of the trip re-evaluator (011 launch alarm CD-6 d). */
+  public readonly tripFailedQueue: IQueue;
+  /** Health summary PDF (011, CD-2). */
+  public readonly reportsFunction: AppFunction;
+  /** Operations metrics aggregator, second stream consumer (011, CD-1). */
+  public readonly metricsAggregator: AppFunction;
   /** Async worker of the UNCONFIRMED sign-up replay (D19, CL-03 amendment). */
   public readonly signupReplayFunction: AppFunction;
   public readonly accessLogGroup: LogGroup;
@@ -513,6 +522,15 @@ export class ApiStack extends AppStack {
         ThrottlingRateLimit: config.api.publicRulesThrottle.rateLimit,
         ThrottlingBurstLimit: config.api.publicRulesThrottle.burstLimit,
       },
+      // S-1: CPU-bound render (timeout 15 s), account Lambda concurrency 10: rate x 15 s stays below it.
+      ...(config.reports.enabled
+        ? {
+            [REPORTS_ROUTE_KEY]: {
+              ThrottlingRateLimit: config.reports.routeThrottle.rateLimit,
+              ThrottlingBurstLimit: config.reports.routeThrottle.burstLimit,
+            },
+          }
+        : {}),
       ...Object.fromEntries(
         ADMIN_ROUTES.map(({ method, path }) => [
           `${method} ${path}`,
@@ -828,6 +846,8 @@ export class ApiStack extends AppStack {
         ACCOUNT_PURGE_STATE_MACHINE_ARN: purgeMachineArn,
         ...aiGovernanceEnv(config),
         ...mailerEnv,
+        // 011 (CL-15): tells the metrics page whether the aggregator collects ("not collected" otherwise).
+        METRICS_AGGREGATOR_ENABLED: String(config.metrics.aggregator.enabled),
       },
     });
     const admFn = this.adminFunction.fn;
@@ -840,6 +860,19 @@ export class ApiStack extends AppStack {
         resources: [mainTable.tableArn],
         conditions: {
           'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [...ADMIN_LEADING_KEYS] },
+          Null: { 'dynamodb:LeadingKeys': 'false' },
+        },
+      }),
+    );
+    // 011: read-only partitions (spend gauge, operations metrics): never a write action.
+    admFn.addToRolePolicy(
+      new PolicyStatement({
+        sid: ADMIN_READ_ONLY_SID,
+        effect: Effect.ALLOW,
+        actions: ['dynamodb:GetItem', 'dynamodb:Query'],
+        resources: [mainTable.tableArn],
+        conditions: {
+          'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [...ADMIN_READ_ONLY_LEADING_KEYS] },
           Null: { 'dynamodb:LeadingKeys': 'false' },
         },
       }),
@@ -1259,6 +1292,15 @@ export class ApiStack extends AppStack {
     const travel = new Travel(this, 'Travel', { config, routes: this.routes, mainTable });
     this.travelFunction = travel.function;
     this.tripReevaluator = travel.reevaluator;
+    this.tripFailedQueue = travel.failedQueue;
+
+    // --- api-reports (011, CD-2): 1 JWT route, one function ----------------------------------------------
+    const reports = new Reports(this, 'Reports', { config, routes: this.routes, mainTable });
+    this.reportsFunction = reports.function;
+
+    // --- metrics-aggregator (011, CD-1): stream mapping behind a flag, failure queue without consumer ----
+    const metrics = new Metrics(this, 'Metrics', { config, mainTable });
+    this.metricsAggregator = metrics.aggregator;
 
     // --- Alias record (domain mode) ----------------------------------------------------------
     if (this.domainName && zone && apiHost) {

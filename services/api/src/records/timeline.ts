@@ -25,7 +25,7 @@ import type { PlainItem } from '../platform/ddb-errors.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
 import { logger } from '../platform/logger.ts';
 import { readRecordOwnerContext } from './repository.ts';
-import { TITLED_ATTRIBUTES, recordSubtitleText, recordTitleText } from './view.ts';
+import { TITLED_ATTRIBUTES, recordSubtitleText, recordTitleText } from './title-text.ts';
 
 /** `Limit` of a call that carries a filter (A9). */
 export const FILTERED_PAGE_LIMIT = 100;
