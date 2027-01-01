@@ -28,16 +28,22 @@ const h = vi.hoisted(() => ({
 vi.mock('./data.ts', () => ({ loadSummaryData: h.load }));
 vi.mock('./pdf/document.ts', async (importOriginal) => {
   const actual = await importOriginal<{
-    renderSummaryPdf: (model: SummaryModel) => Promise<Uint8Array>;
+    renderSummaryPdf: (model: SummaryModel, options?: object) => Promise<Uint8Array>;
   }>();
   return {
     ...actual,
-    renderSummaryPdf: (model: SummaryModel) =>
-      h.render === undefined ? actual.renderSummaryPdf(model) : h.render(),
+    renderSummaryPdf: (model: SummaryModel, options?: object) =>
+      h.render === undefined ? actual.renderSummaryPdf(model, options) : h.render(),
   };
 });
 
-import { handler, registerReportsRoutes, routes, SUMMARY_RATE_LIMIT_OPTIONS } from './handler.ts';
+import {
+  handler,
+  registerReportsRoutes,
+  routes,
+  setRenderBudgetMs,
+  SUMMARY_RATE_LIMIT_OPTIONS,
+} from './handler.ts';
 
 const PET = '01JDX5K8Q2N3V4W5X6Y7Z8A9BC';
 const PATH = `/v1/pets/${PET}/summary`;
@@ -82,6 +88,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  setRenderBudgetMs();
 });
 
 describe('api-reports: contract', () => {
@@ -234,6 +241,26 @@ describe('api-reports: POST /v1/pets/{petId}/summary', () => {
     const res = await pending;
     expect(res.statusCode).toBe(503);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('[FR-177] [CL-08] a synchronously blocking render past the budget answers 503', async () => {
+    setRenderBudgetMs(20);
+    h.render = () => {
+      const end = Date.now() + 60;
+      while (Date.now() < end) {
+        /* busy loop: the timer cannot fire */
+      }
+      return Promise.resolve(new Uint8Array([1]));
+    };
+    const res = await call(valid);
+    expect(res.statusCode).toBe(503);
+    expect(bodyOf(res)).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  });
+
+  it('[FR-177] [CL-08] the real renderer stops between sections once the deadline passed', async () => {
+    setRenderBudgetMs(-1);
+    const res = await call(valid);
+    expect(res.statusCode).toBe(503);
   });
 });
 

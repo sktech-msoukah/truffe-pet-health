@@ -79,12 +79,29 @@ aws dynamodb list-backups --table-name truffe-pet-health-<env>-main --region eu-
 ```bash
 aws dynamodb restore-table-from-backup \
   --target-table-name truffe-pet-health-<env>-main-restore-<YYYYMMDD> \
-  --backup-arn <BACKUP_ARN> --region eu-west-1 --profile <admin-profile>
+  --backup-arn <BACKUP_ARN> --billing-mode-override PAY_PER_REQUEST \
+  --region eu-west-1 --profile <admin-profile>
 aws dynamodb wait table-exists --table-name truffe-pet-health-<env>-main-restore-<YYYYMMDD> \
   --region eu-west-1 --profile <admin-profile>
 ```
 
-The restored table gets the data and the key schema with its indexes, but **not** TTL, stream settings, alarms, IAM or PITR. It is a copy for checks, not a drop-in replacement (section 5).
+**Billing override (required in dev).** A restore copies the source table's billing mode and its provisioned RCU/WCU as they were when the backup was taken. Dev is `PROVISIONED` (`infra/config/dev.ts`) and already uses the free 25 RCU/WCU, so a restore without the override adds billed capacity for as long as the table exists. Always pass `--billing-mode-override PAY_PER_REQUEST` on `restore-table-from-backup` (this command, and section 4.2) so the restored table is on-demand and adds no provisioned units. On-demand requests are billed per request, which is negligible for a drill. Delete the restored table as soon as the check is done (section 7).
+
+The restored table gets the data and the key schema with its indexes, but **not** the following. They are not copied by the restore, so re-apply them or let the swap recreate them:
+
+| Setting | Restored table | Re-apply on a restore table | Swap (section 5) |
+|---|---|---|---|
+| Data, key schema, LSI and GSI | Yes | Not needed | Not needed |
+| TTL | No | `aws dynamodb update-time-to-live --table-name <RESTORE_TABLE> --time-to-live-specification "Enabled=true,AttributeName=<TTL_ATTRIBUTE>" --region eu-west-1 --profile <admin-profile>` (`<TTL_ATTRIBUTE>`: `timeToLiveAttribute`, `infra/lib/constructs/tables.ts`) | Must be recreated by CDK, or kept on the live table under option (a) |
+| Stream (main table, `NEW_AND_OLD_IMAGES`) | No | `aws dynamodb update-table --table-name <RESTORE_TABLE> --stream-specification StreamEnabled=true,StreamViewType=NEW_AND_OLD_IMAGES --region eu-west-1 --profile <admin-profile>` | Must be recreated by CDK, or kept on the live table under option (a) |
+| Deletion protection | No (off) | `aws dynamodb update-table --table-name <RESTORE_TABLE> --deletion-protection-enabled --region eu-west-1 --profile <admin-profile>`. Not needed for a drill; delete-table works without it | Prod only: set by CDK (`config.deletionProtection`) |
+| Tags | No | `aws dynamodb tag-resource --resource-arn <RESTORE_TABLE_ARN> --tags Key=<KEY>,Value=<VALUE> --region eu-west-1 --profile <admin-profile>` | Must be recreated by CDK (stack tags) |
+| Auto scaling policies | No | Not applicable in dev with the on-demand override. Prod is on-demand, so none exist there | Dev only: a swap to a provisioned table must recreate its `application-autoscaling` targets and policies (`infra/lib/constructs/tables.ts`, the provisioned branch) |
+| CloudWatch alarms | No | Not re-created by hand. Not needed for a drill | Must be recreated by CDK (the alarms are in the stack, not on the table) |
+| IAM policies | No | Not applicable (policies name the live table ARN, not the restore table) | The CDK stack grants access. Nothing to copy |
+| PITR | No (off) | Not needed for a drill | Prod: set by CDK (`pitr`); a new table must have it re-enabled |
+
+A restore table is a copy for checks, not a drop-in replacement. The swap in section 5 is the only case where these settings matter, and it must either keep the live table (option a) or recreate every row above in CDK (option b).
 
 Drill naming in prod: use `truffe-pet-health-prod-main-restore-drill-<YYYYMMDD>` (OA-12).
 
@@ -94,8 +111,11 @@ Drill naming in prod: use `truffe-pet-health-prod-main-restore-drill-<YYYYMMDD>`
 aws dynamodb restore-table-to-point-in-time \
   --source-table-name truffe-pet-health-<env>-main \
   --target-table-name truffe-pet-health-<env>-main-restore-<YYYYMMDD> \
-  --restore-date-time <ISO-8601-UTC> --region eu-west-1 --profile <admin-profile>
+  --restore-date-time <ISO-8601-UTC> --billing-mode-override PAY_PER_REQUEST \
+  --region eu-west-1 --profile <admin-profile>
 ```
+
+The same billing override applies here: without it the restored table copies the source's provisioned RCU/WCU. The settings that are not restored (TTL, stream, tags, deletion protection, alarms, auto scaling) are listed in section 4.1.
 
 `<ISO-8601-UTC>` must be inside the recovery window (`EarliestRestorableDateTime` to `LatestRestorableDateTime` from `describe-continuous-backups`, at most 35 days back). Wait with `aws dynamodb wait table-exists` as above.
 
@@ -153,7 +173,7 @@ The bucket uses a customer managed key; the profile needs `kms:Decrypt` and `kms
 
 ## 7. Clean up (always)
 
-Restored tables and backups cost money and hold personal data. Delete them the same day, and within the hour for the dev drill.
+Restored tables and backups cost money and hold personal data. Delete the restored table as soon as the check in section 4.3 is done (within the hour for the dev drill), then the backup the same day.
 
 ```bash
 aws dynamodb delete-table --table-name truffe-pet-health-<env>-main-restore-<YYYYMMDD> \

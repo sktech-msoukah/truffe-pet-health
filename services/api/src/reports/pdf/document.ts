@@ -63,7 +63,28 @@ const fillPage = (template: string, n: number, total: number): string =>
 
 // PDFKit's structure API is only partly typed.
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument */
-export async function renderSummaryPdf(model: SummaryModel): Promise<Uint8Array> {
+export class RenderBudgetError extends Error {
+  constructor() {
+    super('render budget exceeded');
+  }
+}
+
+export interface RenderOptions {
+  /** Absolute deadline (epoch ms): checked between sections; exceeded -> `RenderBudgetError` (CL-08). */
+  deadlineMs?: number;
+}
+
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+export async function renderSummaryPdf(
+  model: SummaryModel,
+  options: RenderOptions = {},
+): Promise<Uint8Array> {
+  const checkDeadline = (): void => {
+    if (options.deadlineMs !== undefined && Date.now() > options.deadlineMs) {
+      throw new RenderBudgetError();
+    }
+  };
   const fonts = loadFonts();
   const title = clean(model.title);
   // Document metadata title: plain spaces (the French typographic no-break space is kept in the visible heading).
@@ -195,7 +216,12 @@ export async function renderSummaryPdf(model: SummaryModel): Promise<Uint8Array>
     para(`${o.label}: ${o.name}, ${o.phone}`, 'P', 'Regular', BODY, 8);
   }
   doc.moveDown(0.5);
-  for (const s of model.sections) section(s);
+  for (const s of model.sections) {
+    checkDeadline();
+    await yieldToEventLoop(); // lets the handler's timer fire between sections
+    section(s);
+  }
+  checkDeadline();
   root.end();
 
   // Footer on every page (artifact): DISC-6 and "Page n of N".
@@ -216,6 +242,7 @@ export async function renderSummaryPdf(model: SummaryModel): Promise<Uint8Array>
     page.margins.bottom = savedBottom;
   }
 
+  checkDeadline();
   doc.flushPages();
   doc.end();
   return done;

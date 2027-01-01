@@ -163,6 +163,8 @@ describe('launch alarms [NFR-029] [CD-6]', () => {
   it('(f) dose chain: filter metric sum >= 1 over 15 min', () => {
     const t = build(['doseChain']);
     t.resourceCountIs('AWS::Logs::MetricFilter', 1);
+    const filter = Object.values(t.findResources('AWS::Logs::MetricFilter'))[0]!.Properties as Json;
+    expect(filter.FilterPattern).toBe('{ $.event = "DoseChainAdvanced" && $.outcome = "error" }');
     expect(byName(t, 'dose-chain-stuck')).toMatchObject({
       MetricName: 'DoseChainStuck',
       Period: 900,

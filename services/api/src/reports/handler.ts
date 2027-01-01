@@ -20,13 +20,18 @@ import { initRateLimitDeps } from '../platform/rate-limit-deps.ts';
 import { httpRouter, type HttpRoute } from '../platform/router.ts';
 import { loadSummaryData } from './data.ts';
 import { buildSummaryModel } from './model.ts';
-import { renderSummaryPdf } from './pdf/document.ts';
+import { renderSummaryPdf, RenderBudgetError } from './pdf/document.ts';
 
 /** Explicit registration (`sideEffects: false` bundles never rely on a bare side-effect import). Marker asserted by check-bundles. */
 export const registerReportsRoutes = (): string => 'reports.routes-registered';
 
 /** Render budget (CL-08): longer than this answers 503 without a detail. */
 export const RENDER_BUDGET_MS = 12_000;
+let renderBudgetMs = RENDER_BUDGET_MS;
+/** Test seam: shrink (or restore with no argument) the render budget. */
+export const setRenderBudgetMs = (ms: number = RENDER_BUDGET_MS): void => {
+  renderBudgetMs = ms;
+};
 
 export const SUMMARY_PATH = '/v1/pets/{petId}/summary';
 export const SUMMARY_FILENAME = 'health-summary.pdf';
@@ -56,7 +61,7 @@ async function withBudget<T>(work: Promise<T>, ms: number): Promise<T> {
 const failureCode = (err: unknown): string =>
   err instanceof AppError
     ? err.code
-    : err instanceof RenderTimeoutError
+    : err instanceof RenderTimeoutError || err instanceof RenderBudgetError
       ? 'RENDER_TIMEOUT'
       : 'INTERNAL_ERROR';
 
@@ -79,9 +84,17 @@ export const postSummary = route<{ petId: string }, undefined, SummaryRequest>(
       }
       let bytes: Uint8Array;
       try {
-        bytes = await withBudget(renderSummaryPdf(model), RENDER_BUDGET_MS);
+        const renderStart = Date.now();
+        bytes = await withBudget(
+          renderSummaryPdf(model, { deadlineMs: renderStart + renderBudgetMs }),
+          renderBudgetMs,
+        );
+        // A synchronous render keeps the timer from firing: check the elapsed time too.
+        if (Date.now() - renderStart > renderBudgetMs) throw new RenderTimeoutError('budget');
       } catch (err) {
-        if (err instanceof RenderTimeoutError) throw new ServiceUnavailableError({ cause: err });
+        if (err instanceof RenderTimeoutError || err instanceof RenderBudgetError) {
+          throw new ServiceUnavailableError({ cause: err });
+        }
         throw err;
       }
       if (bytes.byteLength > SUMMARY_LIMITS.maxPdfBytes) {

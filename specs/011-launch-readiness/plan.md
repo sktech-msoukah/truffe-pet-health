@@ -147,7 +147,7 @@ NFR-031 holds: prod month 12 stays within the architecture §14 envelope (≈ US
 - **D3 — Confirmed data by construction, IAM-enforced** (CL-05). The renderer reads only the pet partition, the owner's contacts and the profile; `api-reports` has no `IMPORT#*` leading key, so proposals cannot be read even by mistake.
 - **D4 — Owner contact typed, never stored** (OQ-1). No new personal data field in the profile.
 - **D5 — Metrics from the stream, counts only** (CL-11). The aggregator sums a batch in memory and writes one `ADD` per key, with allow-listed dimensions. No Scan, no schedule, no rollup job: ratios, percentiles and goals are computed on read.
-- **D6 — At-least-once tolerated for counters, exactly-once for distinct users**. A retried batch may count twice (rare: `bisect` + `reportBatchItemFailures`); per-batch dedupe items would double the writes. Distinct-user metrics (G1, G2, G5, G6) use conditional `SET ... attribute_not_exists` markers on `UserCounters`, so a retry never counts a user twice.
+- **D6 — At-least-once tolerated for counters, at most once for distinct users** (clarified 2027-01-01, T055 CR-5: never counted twice; a failure after the marker can lose one count). A retried batch may count twice (rare: `bisect` + `reportBatchItemFailures`); per-batch dedupe items would double the writes. Distinct-user metrics (G1, G2, G5, G6) use conditional `SET ... attribute_not_exists` markers on `UserCounters`, so a retry never counts a user twice.
 - **D7 — Percentiles from a fixed histogram** (CL-13). Median and p95 import time are the upper bounds of 10 buckets ("≤ 90 s"), exact enough against the NFR-003 budgets (2 and 5 min).
 - **D8 — Direct counters only where no record exists** (CL-12): sign-ups (unverified users have no item) and quick checks (nothing stored). Best effort, never fails the request.
 - **D9 — Read-only page for every staff role**; no audit entry (no personal data read); `no-store`.
@@ -306,7 +306,7 @@ docs/
 | Per-route i18n breaks older e2e specs (missing keys flash, Suspense) | one namespace loader with a Suspense boundary reserving height; full Playwright on 4 projects (T046); i18n check |
 | Bundle trimming changes import order and drops `sideEffects` registrations | `check-bundles` markers and size budgets on a fresh synth (T024) |
 | Fail-closed limiter turns a DynamoDB blip into 503s on sign-up/uploads | only the listed scopes; `Retry-After: 5`; the same DynamoDB blip would fail the main write anyway; logged event in the Logs Insights widget |
-| Aggregator double counts on retries | documented tolerance (D6); distinct users exactly-once; failure queue keeps poison batches |
+| Aggregator double counts on retries | documented tolerance (D6); distinct users at most once (never double counted); failure queue keeps poison batches |
 | Stream consumers at the maximum (2) | ADR-0003 amendment states it; a third consumer needs an ADR |
 | Load test in the shared account throttles prod | pre-launch only, client concurrency ≤ 4, 10 min, dev API only (script guard) |
 | Benchmark fails for Nova Lite | prod stays "Not benchmarked yet" (imports blocked in prod until a model passes) and the owner decides (OA-9): improve prompts, add Nova 2 Lite run (CD-3 option) |
@@ -317,7 +317,7 @@ docs/
 | Item | Why needed | Simpler alternative rejected because |
 |---|---|---|
 | Second stream consumer | FR-206 counts without Scan or per-feature writes in every handler | adding `ADD`s in 12 handlers spreads metric code, grants and failure paths across the code base |
-| `UserCounters` markers | distinct-user goals (G1, G2, G5, G6) exactly-once | counting events double counts users; a separate marker entity needs new registry entries |
+| `UserCounters` markers | distinct-user goals (G1, G2, G5, G6) at most once, never double counted | counting events double counts users; a separate marker entity needs new registry entries |
 | Histogram buckets | median and p95 without storing every duration | storing durations per import is unbounded and needs a job to compute percentiles |
 | Alarm constructs behind flags | the owner's approval must be a config flip, not new work at launch time | writing the alarms only after approval delays the launch by a slice of work |
 

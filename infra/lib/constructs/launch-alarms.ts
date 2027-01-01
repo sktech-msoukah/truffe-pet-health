@@ -53,8 +53,11 @@ export const LAUNCH_METRICS = {
     pattern: '{ $.message = "AiSpendThresholdCrossed" }',
     value: '$.threshold',
   },
-  /** services/api/src/notifications/sender.ts:1279 `logger.error('StuckSending', ...)` (notification-sweep). */
-  doseChainStuck: { name: 'DoseChainStuck', pattern: '{ $.message = "StuckSending" }' },
+  /** services/api/src/notifications/sender.ts:427 `logger.error('dose chain step failed', { event: 'DoseChainAdvanced', outcome: 'error', ... })` (CR-2). */
+  doseChainStuck: {
+    name: 'DoseChainStuck',
+    pattern: '{ $.event = "DoseChainAdvanced" && $.outcome = "error" }',
+  },
 } as const;
 
 /** Thresholds and periods (plan CD-6). */
