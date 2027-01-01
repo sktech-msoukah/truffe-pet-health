@@ -26,3 +26,22 @@ Not measured by T021 (no lhci run by the agent). To be recorded by T022 (`npx lh
 - Boot JS (entry + vendor-react 218 kB, vendor-i18n 111 kB, vendor-router 98 kB, vendor-zod 95 kB, vendor-query 40 kB) is about 600 kB minified, about 175 kB gzip. It was 898 kB at the start of 011.
 - The total boot payload did not shrink with the split. The gain is long-lived caching of the vendor chunks across releases. See the spec CL-24 amendment.
 - The Lighthouse results (LCP `/rules`, TBT `/app`) are recorded after the T046 run.
+
+## `/rules` LCP investigation (2027-01-01, local lhci, mobile, simulated, median of 3)
+
+Machine: benchmarkIndex ~900 (slow). TBT is about 2 s on every page including `/` here because of 4x simulated CPU on this machine. CI is the gate, local numbers are indicative only.
+
+| Page | LCP median | Notes |
+|---|---|---|
+| `/` | ~780 ms | LCP is the static shell loading text painted before any JS (observed ~290 ms) |
+| `/rules` | 4,379 ms | LCP element is the intro paragraph (`section.page > p`), observed paint ~880-950 ms |
+
+Findings (suspects a, b, c of the task, all checked):
+
+- (a) API retries are not the cause. The fixture API fails 4 times (status -1) but removing the `PublicRulesContent` render entirely (no API call at all) still gave 4,115-4,259 ms. Deferring the query until after the first paint also left 4.4 s.
+- (b) The lazy `rules` namespace adds one sequential hop (page chunk, then namespace) and React's ~300 ms Suspense reveal throttle. Loading the namespace in parallel with the page chunk, prefetching the page chunk from `main.tsx` while `config.json` loads, and awaiting both before the first render gave 4.1-4.2 s at best (about -0.2 s). Not enough.
+- (c) Fonts: none (system font stack), not involved.
+- Amplify boot chain: delaying `ensureAmplify()` by 5 s gave 3.7 s (about -0.6 s), so it contributes but is not the main cost.
+- Why `/` is fast: its LCP is the static loading text in the first paint. `/rules` is the only audited page whose real content (the intro paragraph, larger than the loading text) must be rendered by JS, so its LCP is the whole boot chain: HTML, ~245 KB of entry and vendor JS at the simulated 1.47 Mbps, `config.json` (a second round trip), i18n init, the lazy route chunk and namespace, all with 4x CPU on evaluation.
+
+Result: none of the product changes brought `/rules` close to 2,500 ms locally, so they were not kept (no code changes from this investigation). Remaining options, each needing a decision: (1) cut the boot chain (preload `config.json` from `index.html`, move the `rules` public strings into the eager catalogue, shrink entry and vendor JS), (2) prerender or statically inline the `/rules` heading and intro in the HTML shell, (3) re-introduce a documented `/rules` exception in `lighthouserc.json` (reverts the T022 decision).
