@@ -74,7 +74,7 @@ afterEach(() => {
 const writes = (): string[] =>
   ddb
     .commandCalls(UpdateCommand)
-    .filter((c) => !JSON.stringify(c.args[0].input.Key).includes('RATE#'))
+    .filter((c) => !/RATE#|METRICS#/.test(JSON.stringify(c.args[0].input.Key)))
     .map(() => 'UpdateCommand')
     .concat(
       ddb
@@ -92,6 +92,35 @@ describe('POST /v1/travel-checks', () => {
     const view = TravelCheckResultSchema.parse(bodyOf(res));
     expect(view.entry?.zone).toBe('Europe/Dublin');
     expect(writes()).toEqual([]);
+  });
+
+  it('[FR-206] [CL-12] a successful quick check adds one travelChecks#quick counter, a failed one none', async () => {
+    addTreatment(db, PET, '2026-12-19', '10:00', { administeredBy: 'vet' });
+    expect((await call('POST', CHECKS, { body: IRELAND })).statusCode).toBe(200);
+    const counters = () =>
+      ddb
+        .commandCalls(UpdateCommand)
+        .map((c) => c.args[0].input)
+        .filter((i) => JSON.stringify(i.Key).includes('METRICS#'));
+    expect(counters()).toHaveLength(1);
+    expect(counters()[0]?.Key?.PK).toMatch(/^METRICS#\d{4}-\d{2}$/);
+    expect(counters()[0]?.Key?.SK).toBe('travelChecks#quick');
+    await call('POST', CHECKS, { body: { ...IRELAND, petIds: ['01HZZZZZZZZZZZZZZZZZZZZZ99'] } });
+    expect(counters()).toHaveLength(1);
+  });
+
+  it('[FR-206] [NFR-011] [CL-12] a failing counter write never changes the 200 answer', async () => {
+    addTreatment(db, PET, '2026-12-19', '10:00', { administeredBy: 'vet' });
+    ddb
+      .on(UpdateCommand)
+      .callsFake((input: { Key?: { PK?: string } }) =>
+        input.Key?.PK?.startsWith('METRICS#')
+          ? Promise.reject(new Error('ProvisionedThroughputExceeded'))
+          : Promise.resolve({ Attributes: { count: 1 } }),
+      );
+    const res = await call('POST', CHECKS, { body: IRELAND });
+    expect(res.statusCode).toBe(200);
+    expect(TravelCheckResultSchema.parse(bodyOf(res)).entry?.zone).toBe('Europe/Dublin');
   });
 
   it('[NFR-014] [SC-m5] [SC-m9] a check and a failed check log codes only: no pet name, no date, no rule text', async () => {

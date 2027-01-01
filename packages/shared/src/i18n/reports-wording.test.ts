@@ -44,7 +44,7 @@ describe('reports catalogue (T005)', () => {
           if (lang === 'fr') {
             expect(text, key).not.toMatch(/ [:;!?]/);
             expect(text, key).not.toMatch(/'/);
-            expect(text, key).not.toMatch(new RegExp(`[^${NBSP}\s]%`.replace('[^', '(?<=\d)[^')));
+            expect(text, key).not.toMatch(new RegExp(`(?<=\\d)[^${NBSP}\\s]%`));
           }
         }
       }

@@ -44,3 +44,31 @@
   - T018 covers F-10, the pet purge unit DOCDELETE keys, and F-11, the import-originals `document_rejected` 30-day TTL. F-11's file is outside T018's list, so it is added to T018.
   - T030 adds the 4 aggregator filter patterns and `dynamodb:ConditionCheckItem` on `USER#*` for `metrics-aggregator` (F-03).
   - CL-11 is amended to 4 filter patterns.
+- T020 added a 415 for a body without `application/json`. Risk: test suites and other callers that send a body with no content-type now get 415. Check this in the wave 2 gate with the full api suite, plus the web client, tests/contract and acceptance helpers.
+- T015 metrics aggregator (`metrics/aggregator.handler`):
+  - T030 grants: GetItem, UpdateItem and PutItem on `METRICS#*`; UpdateItem, ConditionCheckItem and TransactWriteItems on `USER#*`; stream read; DLQ send. No Query, Scan or S3.
+  - Deviations for review: a counter can be lost if its write fails after the marker was set, because markers are at most once; `collectedFrom` is written only on a clean batch.
+- T019 (closes 010 security I-3):
+  - Fail closed (503): sign-up, resend, upload, photo, import create/submit/retry, feedback create, the admin AI config write and the summary PDF.
+  - Left open, for review: the export request already gives 500 through its DB condition; the Cognito custom-message `resend-user` cap fails open.
+  - The orchestrator added the `./reports/*` shared export.
+- T016 admin metrics route:
+  - T030 on `api-admin`: GetItem and Query on `METRICS#*`; env `METRICS_AGGREGATOR_ENABLED` and `MESSAGING_FROM_EMAIL_PARAM`; route `GET /v1/admin/metrics`.
+  - The month range is the current month plus the 12 before it. The contract says 12 and spec CL-15 says 13; the contract wins. T042 aligns CL-15.
+- T018 on `account-jobs` for T030:
+  - GSI2 Query, plus GetItem, UpdateItem and TransactWriteItems on DOC#/COUNTERS/PDOC# (unlink path).
+  - `s3:DeleteObject` on `vault/*` and `uploads/*/docs/*`, with KMS if the bucket key needs it.
+  - Env `DOCUMENTS_BUCKET`.
+  - G-1 is done: the 75 s render budget, code `render_budget_exceeded`.
+- T012 `api-reports` reads for T030:
+  - Base table: GetItem PROFILE, META and IDENT; Query PASSPORT#.
+  - LSI2: `REC#<category>`. LSI1: CONTACT#.
+  - Leading keys `USER#` and `PET#`. No GSI1, no GSI2, no `IMPORT#` (F-1 respected).
+  - T014 logs `SummaryUnconfirmedRecordSkipped`.
+- T013 PDF renderer:
+  - Fonts are vendored in `services/api/assets/fonts` (Noto Sans 400 and 700, OFL). T030: an esbuild afterBundling step copies `assets/fonts` to `<outdir>/fonts`. Lookup order: `SUMMARY_FONTS_DIR`, then `fonts/` next to the module, then the source tree. Check that pdfkit bundles in ESM (its `require` of data files).
+  - Deviations for review: the /MarkInfo inline override, NBSP normalised in the Title metadata, and `subset: 'PDF/UA'` cast.
+- T014 `api-reports` route `POST /v1/pets/{petId}/summary`:
+  - Marker `reports.routes-registered`, to be added to check-bundles by T030.
+  - platform/http.ts now keeps `application/pdf` for a 200 base64 body; check this in review.
+  - After T030, run the handler test against the bundled asset once.

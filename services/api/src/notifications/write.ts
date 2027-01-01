@@ -46,6 +46,12 @@ export interface WriteNotificationResult {
 
 const READ_BEFORE = 'notificationsReadBefore';
 
+/** 011 CL-30: `document_rejected` keeps the file title for 30 days; every other type keeps 13 months. */
+const notificationTtlSeconds = (type: string): number =>
+  type === 'document_rejected'
+    ? TTL_SECONDS.notificationDocumentRejected
+    : TTL_SECONDS.notification;
+
 const buildItems = (input: NotificationInput, notificationId: string, createdAt: Date) => {
   const table = mainTableName();
   const createdIso = createdAt.toISOString();
@@ -64,7 +70,7 @@ const buildItems = (input: NotificationInput, notificationId: string, createdAt:
           params: input.params,
           ...(input.link === undefined ? {} : { link: input.link }),
           [ATTR.CREATED_AT]: createdIso,
-          [ATTR.TTL]: ttlFrom(createdAt, TTL_SECONDS.notification),
+          [ATTR.TTL]: ttlFrom(createdAt, notificationTtlSeconds(input.type)),
         },
         ConditionExpression: 'attribute_not_exists(PK)',
       },

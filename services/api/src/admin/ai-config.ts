@@ -27,6 +27,7 @@ import { AiConfigVersionConflict, writeAiConfig } from '../ai-config/write.ts';
 import { unavailableResponse } from '../imports/routes/common.ts';
 import { AuditWriteError } from '../platform/audit.ts';
 import { getDocClient, mainTableName } from '../platform/ddb.ts';
+import type { RateLimitOptions } from '../platform/middleware/rate-limit.ts';
 import { ConflictError, ServiceUnavailableError } from '../platform/errors.ts';
 import { ok, parseResponseBody } from '../platform/http.ts';
 import { logger } from '../platform/logger.ts';
@@ -87,7 +88,7 @@ const warningsOf = (config: AiRuntimeConfig): AiConfigView['warnings'] => {
 };
 
 /** `AISPEND#<utc-month>/TOTAL`, strongly consistent (CL-05): the gauge and the thresholds of the view. */
-async function readSpend(
+export async function readSpend(
   month: string,
 ): Promise<{ spent: number; alert80At?: string; alert100At?: string }> {
   const out = await getDocClient().send(
@@ -209,13 +210,19 @@ async function conflictWithCurrent(current?: AiRuntimeConfig): Promise<ConflictE
   return new ConflictError({ details: { current: view } });
 }
 
+/** `PUT /v1/admin/ai-config` limit: fail closed when the limiter store is down (CL-26). */
+export const ADMIN_AI_CONFIG_WRITE_RATE_LIMIT: RateLimitOptions = {
+  scope: ADMIN_AI_CONFIG_RATE_SCOPE,
+  key: 'sub',
+  ...ADMIN_AI_CONFIG_RATE_LIMIT,
+  failOpen: false,
+};
+
 /** PUT /v1/admin/ai-config. */
 export const putAiConfig = route(
   {
     ...aiConfigRouteOptions,
-    rateLimit: [
-      { scope: ADMIN_AI_CONFIG_RATE_SCOPE, key: 'sub' as const, ...ADMIN_AI_CONFIG_RATE_LIMIT },
-    ],
+    rateLimit: [ADMIN_AI_CONFIG_WRITE_RATE_LIMIT],
   },
   async (req) => {
     try {

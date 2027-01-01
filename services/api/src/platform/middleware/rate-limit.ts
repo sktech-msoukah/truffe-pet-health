@@ -6,7 +6,7 @@
 // `consume()` is pure with respect to HTTP and is reused by the custom-message trigger (`resend-user`).
 import { UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { ATTR, keys, TTL_SECONDS } from '@truffe-pet-health/shared/model/keys';
-import { RateLimitedError } from '../errors.ts';
+import { RateLimitedError, ServiceUnavailableError } from '../errors.ts';
 import { errorResponse } from '../http.ts';
 import { logger as platformLogger } from '../logger.ts';
 import type { PlatformMiddleware } from './types.ts';
@@ -33,6 +33,12 @@ export interface RateLimitOptions {
   key: RateLimitKey;
   limit: number;
   windowSec: number;
+  /**
+   * What a limiter-store failure does for this scope (CL-26, D11). `true` (default): log a warning and let the request
+   * through (availability). `false`: fail closed with 503 `SERVICE_UNAVAILABLE { reason: rate_limit_store_unavailable }`
+   * and `Retry-After` (paid or abusable scopes: sign-up, uploads, imports, feedback, AI config, summary PDF).
+   */
+  failOpen?: boolean;
   /** Overrides the default dependencies (tests, Lambdas with a dedicated client). */
   deps?: RateLimitDeps;
 }
@@ -117,8 +123,13 @@ const rawSubject = (
   return typeof email === 'string' && email !== '' ? email : undefined;
 };
 
+/** `SERVICE_UNAVAILABLE` `details.reason` of a fail-closed scope (CL-26). */
+export const RATE_LIMIT_STORE_UNAVAILABLE_REASON = 'rate_limit_store_unavailable';
+/** `Retry-After` seconds of that 503. */
+export const RETRY_AFTER_STORE_UNAVAILABLE = 5;
+
 export interface RateLimitMiddlewareOptions {
-  /** `true` (default): a DynamoDB failure logs a warning and lets the request through (availability). */
+  /** Default for the scopes without their own `failOpen`: `true` (default) lets the request through on a store failure. */
   failOpen?: boolean;
 }
 
@@ -146,7 +157,16 @@ export const rateLimit = (
           windowSec: options.windowSec,
         });
       } catch (error) {
-        if (middlewareOptions.failOpen === false) throw error;
+        if ((options.failOpen ?? middlewareOptions.failOpen ?? true) === false) {
+          platformLogger.error('RateLimitStoreUnavailable', {
+            scope: options.scope,
+            errorName: error instanceof Error ? error.name : 'unknown',
+          });
+          throw new ServiceUnavailableError({
+            details: { reason: RATE_LIMIT_STORE_UNAVAILABLE_REASON },
+            cause: error,
+          });
+        }
         platformLogger.warn('Rate limit check failed, request allowed', {
           scope: options.scope,
           errorName: error instanceof Error ? error.name : 'unknown',
@@ -162,9 +182,14 @@ export const rateLimit = (
   onError: (request) => {
     // Adds `retry-after` before the platform error handler (outer) builds the generic response.
     const { error } = request;
-    if (!(error instanceof RateLimitedError)) return;
     if (request.response !== undefined && request.response !== null) return;
-    const retryAfter = Number(error.details?.retryAfter);
+    const storeDown =
+      error instanceof ServiceUnavailableError &&
+      error.details?.reason === RATE_LIMIT_STORE_UNAVAILABLE_REASON;
+    if (!(error instanceof RateLimitedError) && !storeDown) return;
+    const retryAfter = storeDown
+      ? RETRY_AFTER_STORE_UNAVAILABLE
+      : Number(error.details?.retryAfter);
     if (!Number.isFinite(retryAfter)) return;
     request.response = errorResponse(error.statusCode, error.toApiError(), {
       correlationId: request.context.correlationId,

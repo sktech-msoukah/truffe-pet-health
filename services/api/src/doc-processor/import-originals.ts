@@ -215,13 +215,26 @@ async function sizeOf(webp: Buffer): Promise<[number, number]> {
   return [meta.width ?? 0, meta.height ?? 0];
 }
 
+/** Wall-clock budget of `render()` (ADR-0020 gap G-1), as in `vault.ts` and `imports.ts`. */
+export const RENDER_BUDGET_MS = 75_000;
+
+/** Thrown when the render loop runs out of budget: the job stops cleanly (no file content in the log). */
+class RenderBudgetError extends Error {
+  constructor() {
+    super('render_budget_exceeded');
+    this.name = 'RenderBudgetError';
+  }
+}
+
 async function render(bytes: Buffer): Promise<Rendered> {
+  const startedMs = deps.now().getTime();
   const sniffed = await sniffDocument(bytes);
   if (sniffed.kind === 'pdf') {
     const pdf = await openPdf(bytes);
     const pages: Buffer[] = [];
     try {
       for (let n = 1; n <= Math.min(pdf.pageCount, MAX_PAGES_RENDERED); n += 1) {
+        if (deps.now().getTime() - startedMs > RENDER_BUDGET_MS) throw new RenderBudgetError();
         pages.push(await pdf.renderPage(n, DOCUMENT_RENDITIONS.pdfPageMaxEdge));
       }
     } finally {
@@ -550,6 +563,14 @@ async function createVaultDocument(job: FileJob): Promise<boolean> {
   try {
     rendered = await render(bytes);
   } catch (err) {
+    if (err instanceof RenderBudgetError) {
+      logger.warn('ImportOriginalUnreadable', {
+        importId: ref.importId,
+        fileId,
+        reason: 'render_budget_exceeded',
+      });
+      return false;
+    }
     if (!(err instanceof DocFileError)) throw err;
     logger.warn('ImportOriginalUnreadable', { importId: ref.importId, fileId, reason: err.code });
     return false;

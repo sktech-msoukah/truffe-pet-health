@@ -16,7 +16,7 @@
 // Registered explicitly (`sideEffects: false` bundles): `registerDocumentPurgeUnit(registerPetPurgeUnit)` is called by
 // `pets/pet-purge-worker.ts` at module load. Logs ids and counts only.
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { keys } from '@truffe-pet-health/shared/model/keys';
+import { keys, gsi2 } from '@truffe-pet-health/shared/model/keys';
 import { isTransactionCanceled, transact } from '../pets/common.ts';
 import type {
   PetPurgeEvent,
@@ -95,13 +95,14 @@ async function deleteSinglePetDocument(
   doc: DocumentItem,
 ): Promise<void> {
   const nowIso = new Date(ctx.nowMs()).toISOString();
+  const docDeleteKeys = gsi2.docDelete(nowIso, sub, docId);
   await transact([
     {
       Update: {
         TableName: mainTableName(),
         Key: keys.document(sub, docId),
         UpdateExpression:
-          'SET #status = :deleting, #step = :objects, #updatedAt = :now REMOVE #expiresAt ADD #version :one',
+          'SET #status = :deleting, #step = :objects, #updatedAt = :now, #g2pk = :g2pk, #g2sk = :g2sk REMOVE #expiresAt ADD #version :one',
         ConditionExpression:
           'attribute_exists(PK) AND #ownerId = :sub AND #version = :v AND #status = :available',
         ExpressionAttributeNames: {
@@ -111,12 +112,16 @@ async function deleteSinglePetDocument(
           '#expiresAt': 'expiresAt',
           '#version': 'version',
           '#ownerId': 'ownerId',
+          '#g2pk': 'GSI2PK',
+          '#g2sk': 'GSI2SK',
         },
         ExpressionAttributeValues: {
           ':deleting': 'deleting',
           ':available': 'available',
           ':objects': 'objects',
           ':now': nowIso,
+          ':g2pk': docDeleteKeys.GSI2PK,
+          ':g2sk': docDeleteKeys.GSI2SK,
           ':sub': sub,
           ':v': doc.version,
           ':one': 1,

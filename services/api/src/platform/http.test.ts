@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ApiErrorSchema } from '@truffe-pet-health/shared/errors';
+import { COVERAGE_CACHE_CONTROL } from '../travel/routes/coverage.ts';
 import { NotFoundError } from './errors.ts';
 import {
   CORRELATION_ID_HEADER,
@@ -13,6 +16,8 @@ import {
   ok,
   okValidated,
   parseResponseBody,
+  PRIVATE_CACHE_CONTROL_PATTERN,
+  PUBLIC_CACHE_MAX_SECONDS,
   withStandardHeaders,
 } from './http.ts';
 
@@ -174,5 +179,36 @@ describe('response validation', () => {
     const cause = String((caught as Error).cause);
     expect(cause).toContain('sub:invalid_format');
     expect(cause).not.toContain('jane');
+  });
+});
+
+describe('private cache exception across the route tables (I-1, CL-27)', () => {
+  const root = path.resolve(__dirname, '..');
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return walk(full);
+      const routeSource =
+        entry.name.endsWith('.ts') &&
+        !/\.test(-helpers)?\.ts$/.test(entry.name) &&
+        !/test-helpers?\.ts$/.test(entry.name) &&
+        (full.includes(`${path.sep}routes${path.sep}`) || entry.name === 'handler.ts');
+      return routeSource ? [full] : [];
+    });
+
+  it('[NFR-010] [I-1] only the travel coverage route sets a private, max-age policy', () => {
+    const files = walk(root);
+    expect(files.length).toBeGreaterThan(20);
+    const offenders = files
+      .filter((file) => fs.readFileSync(file, 'utf8').includes('private, max-age'))
+      .map((file) => path.relative(root, file).split(path.sep).join('/'));
+    expect(offenders).toEqual(['travel/routes/coverage.ts']);
+  });
+
+  it('[NFR-010] [I-1] the coverage route policy is one private, max-age of at most one hour', () => {
+    expect(COVERAGE_CACHE_CONTROL).toMatch(PRIVATE_CACHE_CONTROL_PATTERN);
+    expect(
+      Number(PRIVATE_CACHE_CONTROL_PATTERN.exec(COVERAGE_CACHE_CONTROL)?.[1]),
+    ).toBeLessThanOrEqual(PUBLIC_CACHE_MAX_SECONDS);
   });
 });

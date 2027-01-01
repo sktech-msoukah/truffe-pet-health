@@ -9,7 +9,7 @@
 // ~20 s and answers 503 with `retry-after: 2` (the retry resumes). `pending_upload` and `rejected` documents, and a
 // `processing` one shown `processing_failed`, are deleted at once (no usage, no `PDOC#`, no link). Never logs titles or keys.
 import { DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { keys } from '@truffe-pet-health/shared/model/keys';
+import { keys, gsi2 } from '@truffe-pet-health/shared/model/keys';
 import { PROCESSING_FAILED_AFTER_MS } from '@truffe-pet-health/shared/documents/limits';
 import { isConditionFailed, isTransactionCanceled, transact } from '../pets/common.ts';
 import {
@@ -238,6 +238,7 @@ export async function deleteDocument(input: DeleteDocumentInput): Promise<void> 
   const expected = requireVersion(input);
   if (item.version !== expected) throw await documentConflict(sub, item);
   const nowIso = now.toISOString();
+  const docDeleteKeys = gsi2.docDelete(nowIso, sub, docId);
   try {
     await transact([
       {
@@ -245,7 +246,7 @@ export async function deleteDocument(input: DeleteDocumentInput): Promise<void> 
           TableName: mainTableName(),
           Key: keys.document(sub, docId),
           UpdateExpression:
-            'SET #status = :deleting, #step = :links, #updatedAt = :now REMOVE #expiresAt ADD #version :one',
+            'SET #status = :deleting, #step = :links, #updatedAt = :now, #g2pk = :g2pk, #g2sk = :g2sk REMOVE #expiresAt ADD #version :one',
           ConditionExpression:
             'attribute_exists(PK) AND #ownerId = :sub AND #version = :v AND #status = :available',
           ExpressionAttributeNames: {
@@ -255,12 +256,16 @@ export async function deleteDocument(input: DeleteDocumentInput): Promise<void> 
             '#expiresAt': 'expiresAt',
             '#version': 'version',
             '#ownerId': 'ownerId',
+            '#g2pk': 'GSI2PK',
+            '#g2sk': 'GSI2SK',
           },
           ExpressionAttributeValues: {
             ':deleting': 'deleting',
             ':available': 'available',
             ':links': 'links',
             ':now': nowIso,
+            ':g2pk': docDeleteKeys.GSI2PK,
+            ':g2sk': docDeleteKeys.GSI2SK,
             ':sub': sub,
             ':v': expected,
             ':one': 1,

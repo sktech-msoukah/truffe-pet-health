@@ -93,6 +93,18 @@ describe('[FR-118] delete of an available document (4 steps)', () => {
     ]);
   });
 
+  it('[NFR-020] [CL-29] step 1 sets the DOCDELETE GSI2 keys in the same update', async () => {
+    serve(ddb, [profile(), docItem({ petIds: [PET] })]);
+    await run(3);
+    const update = txs()[0]![0]!.Update!;
+    expect(update.UpdateExpression).toContain('#g2pk = :g2pk');
+    expect(update.ExpressionAttributeValues).toMatchObject({
+      ':g2pk': 'DOCDELETE',
+      ':g2sk': `${NOW.toISOString()}#${SUB}#${DOC}`,
+    });
+    expect(update.ExpressionAttributeNames).toMatchObject({ '#g2pk': 'GSI2PK', '#g2sk': 'GSI2SK' });
+  });
+
   it('[FR-118] then the links, the S3 objects (staging included), and the final transaction releases size and count', async () => {
     ddb.on(QueryCommand).resolves({ Items: [{ SK: `LINK#DOC#${DOC}#REC#${REC}` }] });
     await run(3);

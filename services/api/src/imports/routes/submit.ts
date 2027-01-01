@@ -19,7 +19,7 @@ import {
   readAllowanceInputs,
 } from '../allowance.ts';
 import { quotaMonthOf } from '../quota.ts';
-import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
+import { IMPORT_AI_RUN_RATE_LIMIT } from '../rate-limits.ts';
 import { findMissingUploads, submitImport } from '../repository.ts';
 import { triggerIfReady } from '../trigger.ts';
 import {
@@ -122,7 +122,7 @@ interface ImportPath {
 }
 
 export const postSubmit = route<ImportPath>(
-  { schemas: { path: ImportIdParamsSchema }, rateLimit: [IMPORT_WRITE_RATE_LIMIT] },
+  { schemas: { path: ImportIdParamsSchema }, rateLimit: [IMPORT_AI_RUN_RATE_LIMIT] },
   async ({ auth, path, event, correlationId }) => {
     try {
       idempotencyKeyOf(event.headers ?? {});

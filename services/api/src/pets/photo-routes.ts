@@ -44,8 +44,13 @@ import { petPhoto } from './photo-urls.ts';
 export const CROP_INVOKE_TIMEOUT_MS = 8000;
 
 export const PHOTO_UPLOAD_RATE_LIMITS: readonly RateLimitOptions[] = [
-  { scope: PETS_RATE_SCOPES.photoPerAccount, key: 'sub', ...PETS_LIMITS.photoPerAccount },
-  { scope: PETS_RATE_SCOPES.photoPerIp, key: 'ip', ...PETS_LIMITS.photoPerIp },
+  {
+    scope: PETS_RATE_SCOPES.photoPerAccount,
+    key: 'sub',
+    ...PETS_LIMITS.photoPerAccount,
+    failOpen: false,
+  },
+  { scope: PETS_RATE_SCOPES.photoPerIp, key: 'ip', ...PETS_LIMITS.photoPerIp, failOpen: false },
 ];
 
 export interface PhotoRouteDeps {

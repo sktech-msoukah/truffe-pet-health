@@ -636,7 +636,7 @@ export function createWorld(
     }),
   );
   setDefaultRateLimitDeps(() => ({
-    client: undefined as never,
+    client: { send: () => Promise.resolve({ Attributes: { count: 1 } }) } as never,
     tableName: 'main',
     subjectHash: (_k, raw) => `h-${raw}`,
   }));

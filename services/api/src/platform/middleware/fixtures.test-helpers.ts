@@ -61,7 +61,12 @@ const eventBase = (options: EventOptions): Omit<APIGatewayProxyEventV2, 'request
     routeKey: `${method} ${path}`,
     rawPath: path,
     rawQueryString: '',
-    headers: { authorization: BEARER, 'user-agent': 'vitest-agent', ...options.headers },
+    headers: {
+      authorization: BEARER,
+      'user-agent': 'vitest-agent',
+      ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...options.headers,
+    },
     isBase64Encoded: options.isBase64Encoded ?? false,
   };
   if (options.pathParameters !== undefined) event.pathParameters = options.pathParameters;

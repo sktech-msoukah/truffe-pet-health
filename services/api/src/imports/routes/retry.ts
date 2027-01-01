@@ -24,7 +24,7 @@ import {
 } from '../allowance.ts';
 import { hasOwnerWork } from '../owner-work.ts';
 import { quotaMonthOf } from '../quota.ts';
-import { IMPORT_WRITE_RATE_LIMIT } from '../rate-limits.ts';
+import { IMPORT_AI_RUN_RATE_LIMIT } from '../rate-limits.ts';
 import {
   failStaleFile,
   fileIdOf,
@@ -221,7 +221,7 @@ interface ImportPath {
 }
 
 export const postRetry = route<ImportPath>(
-  { schemas: { path: ImportIdParamsSchema }, rateLimit: [IMPORT_WRITE_RATE_LIMIT] },
+  { schemas: { path: ImportIdParamsSchema }, rateLimit: [IMPORT_AI_RUN_RATE_LIMIT] },
   async ({ auth, path, event, correlationId }) => {
     try {
       idempotencyKeyOf(event.headers ?? {});

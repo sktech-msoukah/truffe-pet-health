@@ -27,14 +27,15 @@ beforeEach(() => {
 });
 
 describe('admin router', () => {
-  it('[FR-190] declares the 12 /v1/admin routes of the 002 contract plus the 2 AI configuration routes of 008', () => {
+  it('[FR-190] declares the 12 /v1/admin routes of the 002 contract, the 2 AI configuration routes of 008 and the metrics route of 011', () => {
     const table = routes.map(({ method, path }) => `${method} ${path}`).sort();
-    expect(table).toHaveLength(14);
+    expect(table).toHaveLength(15);
     expect(table).toEqual(
       [
         ...contractRoutes('/v1/admin/'),
         'GET /v1/admin/ai-config',
         'PUT /v1/admin/ai-config',
+        'GET /v1/admin/metrics',
       ].sort(),
     );
   });

@@ -3,7 +3,7 @@
 // gives 400 `VALIDATION_FAILED` with `details: { issues: [{ path, code }] }` only: never the input values nor
 // the Zod messages (they may quote the input), so no personal or health data reaches the response or logs.
 import type { z } from 'zod';
-import { ValidationError } from '../errors.ts';
+import { UnsupportedMediaTypeError, ValidationError } from '../errors.ts';
 import type { HttpEvent, PlatformMiddleware, ValidatedInput } from './types.ts';
 
 /** Part of the request a validation issue refers to (first element of `path`). */
@@ -81,6 +81,26 @@ export const parseJsonBody = (event: Pick<HttpEvent, 'body' | 'isBase64Encoded'>
   }
 };
 
+const JSON_MEDIA_TYPE = /^application\/json\s*(;.*)?$/i;
+
+/** Header value whatever the case of its name (HTTP API lower-cases them; tests may not). */
+const headerOf = (event: Pick<HttpEvent, 'headers'>, name: string): string | undefined => {
+  for (const [key, value] of Object.entries(event.headers ?? {}))
+    if (key.toLowerCase() === name) return value;
+  return undefined;
+};
+
+/**
+ * R-13 (CL-27): a request that carries a body must declare `Content-Type: application/json` (a charset or other
+ * parameter is allowed). Requests without a body (GET, DELETE, bodiless POST) are not concerned. 415 `UNSUPPORTED_MEDIA_TYPE`.
+ */
+export const assertJsonContentType = (event: Pick<HttpEvent, 'body' | 'headers'>): void => {
+  if (event.body === undefined || event.body === '') return;
+  const contentType = headerOf(event, 'content-type');
+  if (contentType === undefined || !JSON_MEDIA_TYPE.test(contentType.trim()))
+    throw new UnsupportedMediaTypeError();
+};
+
 /**
  * Validates the parts of the request that have a schema. Parts without a schema are `undefined` (handlers
  * cannot read unvalidated input through `input`). All issues of all parts are reported together.
@@ -89,6 +109,7 @@ export const parseRequest = <TPath = undefined, TQuery = undefined, TBody = unde
   event: HttpEvent,
   schemas: RequestSchemas<TPath, TQuery, TBody>,
 ): ValidatedInput<TPath, TQuery, TBody> => {
+  assertJsonContentType(event);
   const issues: ValidationIssue[] = [];
   const check = <T>(
     location: RequestLocation,

@@ -1,0 +1,175 @@
+
+D:\Claude\software-dev-factory\projects\truffe-pet-health-004\services\api\src\reports\fixtures\summary-data.ts
+  218:9   error  Unsafe assignment of an error typed value                        @typescript-eslint/no-unsafe-assignment
+  219:18  error  Unsafe assignment of an `any` value                              @typescript-eslint/no-unsafe-assignment
+  219:30  error  Unsafe member access .pet on a type that cannot be resolved      @typescript-eslint/no-unsafe-member-access
+  223:55  error  Irregular whitespace not allowed                                 no-irregular-whitespace
+  226:9   error  Unsafe assignment of an error typed value                        @typescript-eslint/no-unsafe-assignment
+  229:5   error  Unsafe assignment of an `any` value                              @typescript-eslint/no-unsafe-assignment
+  229:17  error  Unsafe member access .pet on a type that cannot be resolved      @typescript-eslint/no-unsafe-member-access
+  231:7   error  Unsafe spread of an error typed value in an array                @typescript-eslint/no-unsafe-assignment
+  231:12  error  Unsafe member access .records on a type that cannot be resolved  @typescript-eslint/no-unsafe-member-access
+  248:9   error  Unsafe assignment of an error typed value                        @typescript-eslint/no-unsafe-assignment
+
+D:\Claude\software-dev-factory\projects\truffe-pet-health-004\services\api\src\reports\model.test.ts
+   27:3   error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   31:10  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+   35:9   error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   35:13  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+   35:15  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+   35:38  error  Unsafe member access .id on an `any` value                                                                    @typescript-eslint/no-unsafe-member-access
+   40:68  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+   46:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   47:12  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+   47:14  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+   47:34  error  Unsafe return of a value of type `any`                                                                        @typescript-eslint/no-unsafe-return
+   47:36  error  Unsafe member access .id on an `any` value                                                                    @typescript-eslint/no-unsafe-member-access
+   48:12  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+   48:14  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+   48:34  error  Unsafe return of a value of type `any`                                                                        @typescript-eslint/no-unsafe-return
+   48:36  error  Unsafe member access .title on an `any` value                                                                 @typescript-eslint/no-unsafe-member-access
+   54:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   55:12  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+   55:14  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+   55:34  error  Unsafe return of a value of type `any`                                                                        @typescript-eslint/no-unsafe-return
+   55:36  error  Unsafe member access .id on an `any` value                                                                    @typescript-eslint/no-unsafe-member-access
+   60:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   60:27  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+   61:18  error  Unsafe member access .id on a type that cannot be resolved                                                    @typescript-eslint/no-unsafe-member-access
+   62:41  error  Unsafe member access .fields on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+   72:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   72:20  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+   72:27  error  Unsafe member access .fields on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+   72:41  error  Unsafe member access .map on a type that cannot be resolved                                                   @typescript-eslint/no-unsafe-member-access
+   72:52  error  Unsafe return of a value of type `any`                                                                        @typescript-eslint/no-unsafe-return
+   72:54  error  Unsafe member access .label on an `any` value                                                                 @typescript-eslint/no-unsafe-member-access
+   78:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   79:7   error  Unsafe member access .pet on a type that cannot be resolved                                                   @typescript-eslint/no-unsafe-member-access
+   80:36  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+   80:49  error  Unsafe member access .fields on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+   81:36  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+   81:49  error  Unsafe member access .fields on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+   87:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+   88:14  error  Unsafe member access .title on a type that cannot be resolved                                                 @typescript-eslint/no-unsafe-member-access
+   89:14  error  Unsafe member access .generatedLine on a type that cannot be resolved                                         @typescript-eslint/no-unsafe-member-access
+   90:14  error  Unsafe member access .generatedLine on a type that cannot be resolved                                         @typescript-eslint/no-unsafe-member-access
+   91:14  error  Unsafe member access .generatedLine on a type that cannot be resolved                                         @typescript-eslint/no-unsafe-member-access
+   92:14  error  Unsafe member access .includedLine on a type that cannot be resolved                                          @typescript-eslint/no-unsafe-member-access
+   93:14  error  Unsafe member access .includedLine on a type that cannot be resolved                                          @typescript-eslint/no-unsafe-member-access
+   94:14  error  Unsafe member access .includedLine on a type that cannot be resolved                                          @typescript-eslint/no-unsafe-member-access
+   98:20  error  Unsafe member access .disc6 on a type that cannot be resolved                                                 @typescript-eslint/no-unsafe-member-access
+   99:40  error  Unsafe member access .disc6 on a type that cannot be resolved                                                 @typescript-eslint/no-unsafe-member-access
+  103:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  104:14  error  Unsafe member access .language on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  105:14  error  Unsafe member access .title on a type that cannot be resolved                                                 @typescript-eslint/no-unsafe-member-access
+  106:12  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  106:14  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  106:34  error  Unsafe return of a value of type `any`                                                                        @typescript-eslint/no-unsafe-return
+  106:36  error  Unsafe member access .title on an `any` value                                                                 @typescript-eslint/no-unsafe-member-access
+  109:14  error  Unsafe member access .generatedLine on a type that cannot be resolved                                         @typescript-eslint/no-unsafe-member-access
+  110:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  111:17  error  Unsafe member access .columns on a type that cannot be resolved                                               @typescript-eslint/no-unsafe-member-access
+  117:20  error  Unsafe member access .header on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+  119:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  120:14  error  Unsafe member access .header on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+  124:20  error  Unsafe member access .header on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+  125:44  error  Unsafe member access .header on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+  128:43  error  Unsafe member access .header on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+  136:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  148:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  154:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  159:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  166:13  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  174:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  175:7   error  Unsafe member access .records on a type that cannot be resolved                                               @typescript-eslint/no-unsafe-member-access
+  187:7   error  Unsafe return of a value of type error                                                                        @typescript-eslint/no-unsafe-return
+  187:7   error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  192:18  error  This assertion is unnecessary since the receiver accepts the original type of the expression                  @typescript-eslint/no-unnecessary-type-assertion
+  192:45  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  193:18  error  This assertion is unnecessary since the receiver accepts the original type of the expression                  @typescript-eslint/no-unnecessary-type-assertion
+  193:45  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  199:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  216:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  220:14  error  Unsafe member access .disclaimer on a type that cannot be resolved                                            @typescript-eslint/no-unsafe-member-access
+  224:21  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  224:29  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  224:54  error  Unsafe member access .id on an `any` value                                                                    @typescript-eslint/no-unsafe-member-access
+  225:16  error  Unsafe member access .disclaimer on a type that cannot be resolved                                            @typescript-eslint/no-unsafe-member-access
+  230:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  238:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  239:14  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  240:14  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  240:20  error  Unsafe member access [0] on a type that cannot be resolved                                                    @typescript-eslint/no-unsafe-member-access
+  240:24  error  Unsafe member access [0] on a type that cannot be resolved                                                    @typescript-eslint/no-unsafe-member-access
+  241:14  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  241:20  error  Unsafe member access [1] on a type that cannot be resolved                                                    @typescript-eslint/no-unsafe-member-access
+  241:24  error  Unsafe member access [0] on a type that cannot be resolved                                                    @typescript-eslint/no-unsafe-member-access
+  248:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  249:7   error  Unsafe member access .contacts on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  249:20  error  Unsafe member access .emergency on a type that cannot be resolved                                             @typescript-eslint/no-unsafe-member-access
+  250:42  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  256:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  257:14  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  258:14  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  258:27  error  Unsafe member access .fields on a type that cannot be resolved                                                @typescript-eslint/no-unsafe-member-access
+  259:21  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  259:23  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  260:16  error  Unsafe member access .emptyText on a type that cannot be resolved                                             @typescript-eslint/no-unsafe-member-access
+  261:16  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  266:29  error  Unsafe member access .sections on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  266:48  error  Unsafe member access .emptyText on a type that cannot be resolved                                             @typescript-eslint/no-unsafe-member-access
+  272:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  274:14  error  Unsafe member access .skippedRecordIds on a type that cannot be resolved                                      @typescript-eslint/no-unsafe-member-access
+  282:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  283:5   error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  283:7   error  Unsafe member access .records on a type that cannot be resolved                                               @typescript-eslint/no-unsafe-member-access
+  283:17  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  283:19  error  Unsafe member access .records on a type that cannot be resolved                                               @typescript-eslint/no-unsafe-member-access
+  283:43  error  Unsafe member access .recordId on an `any` value                                                              @typescript-eslint/no-unsafe-member-access
+  284:21  error  Unsafe member access .skippedRecordIds on a type that cannot be resolved                                      @typescript-eslint/no-unsafe-member-access
+  290:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  294:14  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  295:14  error  Unsafe member access .moreNotShown on a type that cannot be resolved                                          @typescript-eslint/no-unsafe-member-access
+  301:39  error  Unsafe member access .moreNotShown on a type that cannot be resolved                                          @typescript-eslint/no-unsafe-member-access
+  305:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  306:11  error  Unsafe assignment of an error typed value                                                                     @typescript-eslint/no-unsafe-assignment
+  306:18  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  306:18  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  306:20  error  Unsafe member access .rows on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  306:26  error  Unsafe member access .flat on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  306:33  error  Unsafe member access .find on a type that cannot be resolved                                                  @typescript-eslint/no-unsafe-member-access
+  306:45  error  Unsafe return of a value of type `any`                                                                        @typescript-eslint/no-unsafe-return
+  306:45  error  Unsafe call of an `any` typed value                                                                           @typescript-eslint/no-unsafe-call
+  306:47  error  Unsafe member access .includes on an `any` value                                                              @typescript-eslint/no-unsafe-member-access
+  308:23  error  Unsafe argument of type error typed assigned to a parameter of type `Iterable<unknown> | ArrayLike<unknown>`  @typescript-eslint/no-unsafe-argument
+  309:12  error  Unsafe call of a type that could not be resolved                                                              @typescript-eslint/no-unsafe-call
+  309:17  error  Unsafe member access .endsWith on a type that cannot be resolved                                              @typescript-eslint/no-unsafe-member-access
+  314:30  error  Unexpected control character(s) in regular expression: \x07                                                   no-control-regex
+  314:38  error  Irregular whitespace not allowed                                                                              no-irregular-whitespace
+
+D:\Claude\software-dev-factory\projects\truffe-pet-health-004\services\api\src\reports\pdf\document.test.ts
+   30:3   error  Unsafe assignment of an error typed value                                                        @typescript-eslint/no-unsafe-assignment
+   34:10  error  Unsafe call of a type that could not be resolved                                                 @typescript-eslint/no-unsafe-call
+   60:9   error  Unsafe assignment of an error typed value                                                        @typescript-eslint/no-unsafe-assignment
+   60:23  error  Unsafe call of a type that could not be resolved                                                 @typescript-eslint/no-unsafe-call
+   77:5   error  Unsafe assignment of type `Uint8Array<any>` to a variable of type `Uint8Array<ArrayBufferLike>`  @typescript-eslint/no-unsafe-assignment
+   84:9   error  Unsafe call of a type that could not be resolved                                                 @typescript-eslint/no-unsafe-call
+  165:11  error  Unsafe assignment of an error typed value                                                        @typescript-eslint/no-unsafe-assignment
+  223:11  error  Unsafe assignment of an error typed value                                                        @typescript-eslint/no-unsafe-assignment
+  225:32  error  Unexpected control character(s) in regular expression: \x07                                      no-control-regex
+  225:40  error  Irregular whitespace not allowed                                                                 no-irregular-whitespace
+  230:11  error  Unsafe assignment of an error typed value                                                        @typescript-eslint/no-unsafe-assignment
+  231:5   error  Unsafe call of a type that could not be resolved                                                 @typescript-eslint/no-unsafe-call
+  231:7   error  Unsafe member access .sections on a type that cannot be resolved                                 @typescript-eslint/no-unsafe-member-access
+  231:20  error  Unsafe member access .fields on a type that cannot be resolved                                   @typescript-eslint/no-unsafe-member-access
+  231:28  error  Unsafe member access .push on a type that cannot be resolved                                     @typescript-eslint/no-unsafe-member-access
+  233:32  error  Unexpected control character(s) in regular expression: \x07                                      no-control-regex
+  238:11  error  Unsafe assignment of an error typed value                                                        @typescript-eslint/no-unsafe-assignment
+  239:7   error  Unsafe member access .pet on a type that cannot be resolved                                      @typescript-eslint/no-unsafe-member-access
+  247:11  error  Unsafe assignment of an error typed value                                                        @typescript-eslint/no-unsafe-assignment
+  248:7   error  Unsafe member access .pet on a type that cannot be resolved                                      @typescript-eslint/no-unsafe-member-access
+
+✖ 164 problems (164 errors, 0 warnings)
+  2 errors and 0 warnings potentially fixable with the `--fix` option.
+
+EXIT 1

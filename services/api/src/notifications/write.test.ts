@@ -82,6 +82,17 @@ describe('writeNotification', () => {
     expect(counter!.Update!.ReturnValuesOnConditionCheckFailure).toBe('ALL_OLD');
   });
 
+  it('[NFR-020] [CL-30] a document_rejected notification expires after 30 days, other types keep 13 months', async () => {
+    ddb.on(TransactWriteCommand).resolves({});
+    await writeNotification({
+      ...input,
+      type: 'document_rejected',
+      dedupeKey: 'document#d#rejected',
+    });
+    const [put] = sent()[0]!;
+    expect(put!.Put!.Item!.expiresAt).toBe(Math.floor(NOW.getTime() / 1000) + 30 * 86_400);
+  });
+
   it('[FR-099] [FR-055] a reminder notification carries a top-level petId (F-14)', async () => {
     ddb.on(TransactWriteCommand).resolves({});
     await writeNotification(input);
