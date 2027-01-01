@@ -51,5 +51,5 @@ None found.
 
 | Project | Result |
 |---|---|
-| chromium, firefox, webkit | 611 tests each, run in one pass. 17 failures; 16 passed alone with `--workers=1` (load timeouts). The 17th was real: calendar PageDown on the 1st (004 FR-084 bug, visible only in the first days of a month), fixed in b8889b8. Calendar spec then passed on all 4 projects (51 passed, 5 skipped). |
-| mobile-320 | 605 passed, 6 skipped (full project rerun; the combined run hit the 2 h timeout after 115 mobile tests). |
+| chromium, firefox, webkit | 611 tests each, run in one pass. 14 failures; 11 passed alone with `--workers=1` (load timeouts). The other 3 were one real bug on all three browsers: calendar PageDown on the 1st (004 FR-084 bug, visible only in the first days of a month), fixed in b8889b8. Calendar spec then passed on all 4 projects (51 passed, 5 skipped). |
+| mobile-320 | 605 passed, 6 skipped (full project rerun; the combined run hit the 2 h timeout after 115 mobile tests, with 4 back-office failures there; all pass in the full rerun). |
