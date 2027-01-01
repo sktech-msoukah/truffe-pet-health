@@ -59,8 +59,8 @@ Any failure is re-delegated to the owning task's executor with the exact output.
 
 ## Wave 0: setup
 
-- [ ] T001 Create the worktree and branch `011-launch-readiness` from main, move the spec folder onto it, create `docs/quality/011-launch-readiness/orchestrator-notes.md` with a "Cost decisions" section (one line per CD: pending / approved on <date>) (specs/011-launch-readiness/) → executor: MAIN · model: n/a · test: none
-- [ ] T002 Install the new dependencies once: `pdfkit` and `@types/pdfkit` in `services/api`; `autocannon` in a new private workspace `tools/load` (or as a root devDependency if workspaces exclude `tools/`); `i18next-resources-to-backend` in `apps/web` only if T021's first step asks for it. Record versions in the orchestrator notes (package.json files, package-lock.json) (deps: T001) → executor: MAIN · model: n/a · test: `npm run typecheck`
+- [x] T001 Create the worktree and branch `011-launch-readiness` from main, move the spec folder onto it, create `docs/quality/011-launch-readiness/orchestrator-notes.md` with a "Cost decisions" section (one line per CD: pending / approved on <date>) (specs/011-launch-readiness/) → executor: MAIN · model: n/a · test: none
+- [x] T002 Install the new dependencies once: `pdfkit` and `@types/pdfkit` in `services/api`; `autocannon` in a new private workspace `tools/load` (or as a root devDependency if workspaces exclude `tools/`); `i18next-resources-to-backend` in `apps/web` only if T021's first step asks for it. Record versions in the orchestrator notes (package.json files, package-lock.json) (deps: T001) → executor: MAIN · model: n/a · test: `npm run typecheck`
 
 ## Wave 1: foundations (all [P])
 
