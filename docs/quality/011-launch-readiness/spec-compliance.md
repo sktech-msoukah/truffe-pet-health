@@ -263,3 +263,49 @@ By owner:
 - **se-architect**: m-5, m-7
 - **technical-writer**: m-10
 - **orchestrator**: full wave gate; CL-24 amendment if M-2 is accepted rather than fixed
+
+---
+
+# Iteration 2 (2027-01-01, commits 2837298, 4ed6321, da7c4f5)
+
+I checked every fix by reading its diff in `da7c4f5` and the amended spec. As the coordinator asked, I did not run `npm test` or Playwright, because T046 is still running on this machine. The proof that the tests pass comes from the orchestrator's wave gate after T046.
+
+## Verdict: CONDITIONALLY APPROVED
+
+Once both conditions below are recorded, the verdict becomes **APPROVED** with no further review round, unless the Lighthouse run or T046 shows a regression.
+
+1. **M-2 (remaining part)**: `npx lhci autorun` (median of 3) passes the `lighthouserc.json` matrix on every URL: LCP ≤ 2,500 ms including `/rules`, CLS ≤ 0.1, TBT ≤ 200 ms. The `/app` TBT median must be ≤ 150 ms. The results go in `web-perf.md`.
+2. **M-3**: T046 passes on all 4 projects, recorded in `e2e-full-run.md`. The Chromium run had 639 passed and 1 failed (the rules-visual timeout under load); that test must be re-run green, then Firefox, WebKit and mobile-320 must pass.
+
+The orchestrator's full wave gate (lint, typecheck, format:check, test, i18n:check, synth, check-bundles) must also be green before T057. Iteration 1 could not complete those checks.
+
+## Fix verification
+
+| Finding | Verification | Status |
+|---|---|---|
+| M-1 G7 | `rules.ts:200-209` now matches `next.origin === 'ai-import'` and checks the top-level `confirmedBy`. The test fixture is built from `importOriginAttributes()` (`rules.test.ts`), which is the real writer's shape. It covers three cases: unconfirmed counts, confirmed does not, `manual` does not | CLOSED |
+| M-2 entry chunk / CL-24 amendment | `vite.config.ts`: vendor `codeSplitting.groups` puts the entry at 38 kB. `web-perf.md` and CL-24 / SC-011-007 report the boot JS honestly: 898 KB → about 600 KB minified, about 175 KB gzip. **Judgement: acceptable.** It uses the same amendment mechanism as CL-25. It does not claim the 38 kB entry as a win, it keeps the user-facing NFR-002 budgets (Lighthouse) as the binding gate, and it names the further boot-JS reduction as a v1.1 follow-up. **Condition**: the orchestrator logs that follow-up in `.factory/state.json`, so it is not lost | CLOSED (amendment) |
+| M-2 Lighthouse | Not run yet | OPEN (condition 1) |
+| M-3 T046 | Chromium has 1 failure still to re-run; 3 projects are still running | OPEN (condition 2) |
+| m-1 passport model | `data.ts` derives `model` with the shared `passportStatus` (handles `modelOverride`); `model.ts` prints it; `model.test.ts` "prints the passport model ... (en and fr)" | CLOSED |
+| m-2 status date | `statusChangedAt` is loaded. New `archivedOn` and `deceasedOn` labels exist in FR and EN, and it falls back to the plain label when there is no date. Test: "archived or deceased header carries the statusChangedAt date" | CLOSED |
+| m-3 `too_small` | `reports.test.ts` asserts `code: 'too_small', path: ['sections']` | CLOSED |
+| m-4 in-app count | `admin/metrics.test.ts`: `remindersSent.inapp` is 7 while email is disabled | CLOSED |
+| m-5 spec wording | US-070 now says 404 "never 403", and so does SC-011-005. CL-15 now reads "12 months before ... (13 months in all, as in the contract)", which is consistent | CLOSED |
+| m-6 widget | `observability-stack.ts:647-651` lists the 6 real event names | CLOSED |
+| m-7 password reset | CL-26 states that no API route exists and that Cognito bounds the reset | CLOSED |
+| m-8 rate limit config | `reports.ts` passes `SUMMARY_RATE_LIMIT_PER_HOUR` from `config.reports.rateLimitPerHour`, asserted in `infra/test/reports.test.ts` for dev and prod. The handler reads it through `summaryRateLimitFromEnv`, with a fallback of 20 on an invalid value. The config validator bounds it to 1-100 | CLOSED |
+| m-9 ticks | T011, T012, T015, T016 and T019 are `[x]` | CLOSED |
+| m-10 pdf module split | Deferred to the as-built pass (T060) | DEFERRED (logged) |
+
+## New observation (iteration 2)
+
+- **n-1** [SEV: minor] [process] Commit `da7c4f5` also changed 15 **004** screenshots (`docs/quality/004-reminders-calendar-email/visual/calendar-*.png`, `notification-centre-*.png`). They were most likely rewritten by the running e2e/visual suite, and they have nothing to do with the 011 fixes. Expected: either confirm that they were regenerated on purpose, or restore them from `71436c3` so that 004's evidence is not silently replaced. Owner: **orchestrator** (git), with **test-writer** to confirm which spec writes them.
+
+## Coverage (iteration 2)
+
+- **FR/US**: 7 of 7 IMPLEMENTED+TESTED locally, because M-1 is closed. FR-206 and US-070 are no longer DEVIATES. Dev acceptance for all of them stays PENDING-AWS (T054, T058).
+- **LA**: unchanged from iteration 1. LA-01 stays PARTIAL until T046 (condition 2).
+- **Folded follow-ups**: FU9-06 and `/app` TBT depend on condition 1. Everything else is unchanged.
+- **Findings**: 0 blocker. Open majors: the Lighthouse part of M-2 and M-3, both conditions. Minors: m-10 is deferred, n-1 is new.
+- **PENDING-AWS, unchanged**: T041, T042, T043, T044, T047, T054, T058.

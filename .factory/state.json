@@ -344,7 +344,7 @@
       "reports": []
     }
   ],
-  "updatedAt": "2026-12-31T11:44:13.053Z",
+  "updatedAt": "2027-01-01T14:02:54.896Z",
   "decisions": {
     "conditions": "accepted (passport-aware AI import + versioned travel checker in MVP; human confirmation of AI fields; no vet advice; Amazon Bedrock EU only; PWA first, Capacitor later)",
     "audience": "public-free",
@@ -533,6 +533,34 @@
       "what": "POST /v1/documents/uploads p95 905 ms on dev (24 samples) vs 800 ms write budget; recheck warm",
       "owner": "backend-developer",
       "when": "next dev run"
+    },
+    {
+      "id": "FU11-01",
+      "from": "011",
+      "what": "Boot JS ~600 kB minified (175 kB gzip) after the vendor split; reduce (zod/mini for boot schemas, lighter router or i18n) (CL-24 amendment)",
+      "owner": "frontend-developer",
+      "when": "v1.1"
+    },
+    {
+      "id": "FU11-02",
+      "from": "011",
+      "what": "API bundles api-imports 1.19 MiB and api-account 1.15 MiB under CL-25 exceptions; lazy-load libphonenumber/archiver or zod/mini",
+      "owner": "backend-developer",
+      "when": "v1.1"
+    },
+    {
+      "id": "FU11-03",
+      "from": "011",
+      "what": "Summary route throttle 0.25/s burst 2 is global: one client can 429 everyone; revisit after OA-5 quota",
+      "owner": "aws-infrastructure-engineer",
+      "when": "v1.1"
+    },
+    {
+      "id": "FU11-04",
+      "from": "011",
+      "what": "Code review nits CR-7 (forward-only metric marker) and CR-8 (passport pager)",
+      "owner": "backend-developer",
+      "when": "v1.1"
     }
   ]
 }
