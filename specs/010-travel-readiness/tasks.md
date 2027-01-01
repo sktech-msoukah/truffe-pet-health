@@ -416,7 +416,7 @@ T023 to T027 run in parallel after T010 and T022. T028 and T029 can run at any t
   - CD-2, CD-3 and CD-4: what each would add, and how.
   - Trip-change emails once SES is enabled (OQ-1).
   - (deps: T030) → executor: technical-writer · model: haiku · test: none
-- [ ] T043 Open the PR, wait for green CI, and merge to main (auto-deploy dev).
+- [x] T043 Open the PR, wait for green CI, and merge to main (auto-deploy dev).
   - The PR body lists CD-1 (default ON, ≈ USD 0.01-0.07/month prod month 12, < USD 0.001 dev; confirm), CD-2 to CD-4 (OFF), the OQ defaults (OQ-2, OQ-3 and OQ-4 highlighted), the ADR amendments, and `apply-iam.sh` only if T032 says so.
   - (deps: T039, T040, T041 all passing; T037 full-suite result recorded) → executor: MAIN · model: n/a · test: CI
 - [ ] T044 Dev verification (quickstart §2): the 010 acceptance suites (sign-ups ≤ 2, target 0), smoke, cross-account, and the 005 us-018 trips re-run. Record in docs/quality/010-travel-readiness/dev-verification.md:

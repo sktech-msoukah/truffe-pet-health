@@ -46,3 +46,10 @@ None. The 010 shared changes (Trips card always visible, no "Nothing planned" wi
 ## Product bugs
 
 None found.
+
+## Pre-PR run (2027-01-01, after review rounds 1-3, commit b8889b8)
+
+| Project | Result |
+|---|---|
+| chromium, firefox, webkit | 611 tests each, run in one pass. 17 failures; 16 passed alone with `--workers=1` (load timeouts). The 17th was real: calendar PageDown on the 1st (004 FR-084 bug, visible only in the first days of a month), fixed in b8889b8. Calendar spec then passed on all 4 projects (51 passed, 5 skipped). |
+| mobile-320 | 605 passed, 6 skipped (full project rerun; the combined run hit the 2 h timeout after 115 mobile tests). |
