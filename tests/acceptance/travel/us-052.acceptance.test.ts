@@ -239,7 +239,7 @@ describe.skipIf(!enabled)('US-052 travel checklist acceptance (dev)', { timeout:
   );
 
   it(
-    '[FR-160] Missing data: Max has no rabies record, so the rabies item is "cannot determine" with the add and import actions, as the local engine',
+    '[FR-160] Missing data: Max has no identification and no rabies record, so the rabies item is "cannot determine" and asks for the identification first (RULE-TRV-2), as the local engine',
     async () => {
       if (max === undefined) throw new Error('Max was not created.');
       const input = franceTo('ES', [max.petId], entry);
@@ -247,9 +247,9 @@ describe.skipIf(!enabled)('US-052 travel checklist acceptance (dev)', { timeout:
       const items = result.pets[0]?.items ?? [];
       const rabies = items.find((i) => i.item === 'rabies_entry');
       expect(rabies?.status).toBe('cannot_determine');
-      expect(rabies?.actions).toEqual(
-        expect.arrayContaining(['add_vaccination', 'import_passport']),
-      );
+      // Without an identification the engine answers add_identification only; add_vaccination and import_passport
+      // come once the identification is known (rabies/evaluate.ts).
+      expect(rabies?.actions).toEqual(['add_identification']);
       expectMatchesLocal(
         result,
         await localFor([max.petId], input, result.rules?.version ?? '2026.1'),

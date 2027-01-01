@@ -526,6 +526,15 @@ describe('getCalendar (AP-17)', () => {
     expect((await getCalendar(range)).items[0]!.sourceRecordId).toBe('01JDX5K8Q2N3V4W5X6Y7Z8A9RR');
   });
 
+  it('[FR-172] the source trip id of a trip series is carried', async () => {
+    const TRIP = '01JDX5K8Q2N3V4W5X6Y7Z8A9TR';
+    seriesRows = [series({ kind: 'trip', sourceTripId: TRIP, recurrence: { type: 'none' } })];
+    occurrences = [occ(1)];
+    const [item] = (await getCalendar(range)).items;
+    expect(item!.sourceTripId).toBe(TRIP);
+    expect(item!.kind).toBe('trip');
+  });
+
   it('[NFR-001] caps the response at 500 items and sets truncated', async () => {
     seriesRows = [
       series({

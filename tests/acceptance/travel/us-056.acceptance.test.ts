@@ -68,14 +68,15 @@ describe.skipIf(!enabled)('US-056 trip reminders acceptance (dev)', { timeout: 9
       expect(view.defaultReminder).toBeDefined();
       defaultSeries = view.defaultReminder?.seriesId ?? '';
       const got = await getSeries(s, defaultSeries);
-      expect(got.status, JSON.stringify(got.body)).toBe(200);
-      expect(got.body.series.leadDays).toEqual(expect.arrayContaining([30, 7]));
-      expect((got.body.series as unknown as Record<string, unknown>).sourceTripId).toBe(farId);
+      // Proposals first: a failing series assertion below must not leave the later steps without proposal ids.
       proposalIds = view.deadlineProposals.map((p) => p.proposalId);
       expect(view.deadlineProposals.map((p) => p.kind)).toEqual(
         expect.arrayContaining(['ech_window_opens', 'ech_window_closes_soon']),
       );
       expect(view.deadlineProposals.every((p) => !p.created)).toBe(true);
+      expect(got.status, JSON.stringify(got.body)).toBe(200);
+      expect(got.body.series.leadDays).toEqual(expect.arrayContaining([30, 7]));
+      expect((got.body.series as unknown as Record<string, unknown>).sourceTripId).toBe(farId);
     },
     STEP_TIMEOUT_MS,
   );
@@ -98,6 +99,7 @@ describe.skipIf(!enabled)('US-056 trip reminders acceptance (dev)', { timeout: 9
       const view = await getPlan(s, farId);
       expect(view.reminders.filter((r) => r.kind === 'trip_deadline')).toHaveLength(0);
       expect(view.deadlineProposals.every((p) => !p.created)).toBe(true);
+      expect(view.deadlineProposals.length).toBeGreaterThanOrEqual(2);
       expect(proposalIds.length).toBeGreaterThanOrEqual(2);
     },
     STEP_TIMEOUT_MS,
@@ -149,7 +151,9 @@ describe.skipIf(!enabled)('US-056 trip reminders acceptance (dev)', { timeout: 9
       const day = plus(far, 1);
       const cal = await getCalendar(s, plus(day, -1), plus(day, 1));
       expect(cal.status).toBe(200);
-      expect(JSON.stringify(cal.body.items)).toContain(farId);
+      // CL-22: trips are a separate layer (`trips[]`), calendar items carry no trip id.
+      const layer = (cal.body as unknown as { trips?: { tripId: string }[] }).trips ?? [];
+      expect(layer.map((t) => t.tripId)).toContain(farId);
     },
     STEP_TIMEOUT_MS,
   );

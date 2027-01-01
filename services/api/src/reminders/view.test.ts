@@ -118,6 +118,24 @@ describe('toSeriesView and seriesSchedule', () => {
     expect(view).not.toHaveProperty('splitFrom');
   });
 
+  it('[FR-172] a trip series carries sourceTripId; a plain series does not', () => {
+    const TRIP = '01JDX5K8Q2N3V4W5X6Y7Z8A9TR';
+    expect(toSeriesView(makeSeries({ kind: 'trip', sourceTripId: TRIP })).sourceTripId).toBe(TRIP);
+    expect(toSeriesView(makeSeries()).sourceTripId).toBeUndefined();
+  });
+
+  it.each(['trip', 'trip_deadline'] as const)(
+    '[FR-172] a %s series shows its kind and is not managed (editable with the 004 routes)',
+    (kind) => {
+      const view = toSeriesView(makeSeries({ kind, sourceTripId: '01JDX5K8Q2N3V4W5X6Y7Z8A9TR' }));
+      expect(view.kind).toBe(kind);
+      expect(view.managed).toBeUndefined();
+      expect(isManagedSeries(makeSeries({ kind }))).toBe(false);
+      expect(isManagedSeries(makeSeries({ kind: 'dose' }))).toBe(true);
+      expect(isManagedSeries(makeSeries({ kind: 'appointment' }))).toBe(true);
+    },
+  );
+
   it('[FR-099] carries the split origin', () => {
     const view = toSeriesView(makeSeries({ splitFrom: { seriesId: SERIES, seq: 3 } }));
     expect(view.splitFrom).toEqual({ seriesId: SERIES, seq: 3 });
