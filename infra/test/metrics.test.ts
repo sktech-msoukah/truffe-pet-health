@@ -2,7 +2,7 @@
 // of data-model §4, the failure queue without consumer, the role statements (iam-precheck section 2) and SC-011-006
 // (no alarm, schedule, state machine, metric filter or concurrency added). [FR-206] [NFR-013] [NFR-029] [NFR-031]
 import { describe, expect, it } from 'vitest';
-import { Template } from 'aws-cdk-lib/assertions';
+import { type Template } from 'aws-cdk-lib/assertions';
 import {
   AGGREGATOR_MEMORY_MB,
   AGGREGATOR_METRICS_ACTIONS,
