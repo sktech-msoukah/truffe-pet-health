@@ -41,7 +41,7 @@ import {
   IMPORT_CREATE_THROTTLE,
 } from '../constructs/imports.ts';
 import { Metrics } from '../constructs/metrics.ts';
-import { Reports } from '../constructs/reports.ts';
+import { Reports, REPORTS_ROUTE_KEY } from '../constructs/reports.ts';
 import { PUBLIC_RULES_ROUTE_KEY, Rules } from '../constructs/rules.ts';
 import type { IQueue } from 'aws-cdk-lib/aws-sqs';
 import { Travel } from '../constructs/travel.ts';
@@ -522,6 +522,15 @@ export class ApiStack extends AppStack {
         ThrottlingRateLimit: config.api.publicRulesThrottle.rateLimit,
         ThrottlingBurstLimit: config.api.publicRulesThrottle.burstLimit,
       },
+      // S-1: CPU-bound render (timeout 15 s), account Lambda concurrency 10: rate x 15 s stays below it.
+      ...(config.reports.enabled
+        ? {
+            [REPORTS_ROUTE_KEY]: {
+              ThrottlingRateLimit: config.reports.routeThrottle.rateLimit,
+              ThrottlingBurstLimit: config.reports.routeThrottle.burstLimit,
+            },
+          }
+        : {}),
       ...Object.fromEntries(
         ADMIN_ROUTES.map(({ method, path }) => [
           `${method} ${path}`,

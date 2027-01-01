@@ -714,22 +714,56 @@ describe('010 travel deploy config (NFR-031, CD-1, CD-2, CD-3, CD-4)', () => {
 describe('011 launch readiness deploy config (FR-177, FR-206, NFR-029, CD-1, CD-2, CD-6, CL-26)', () => {
   const parse = (base: typeof devConfig, patch: Record<string, unknown>) =>
     envConfigSchema.safeParse({ ...structuredClone(base), ...patch });
+  const RT = { rateLimit: 0.25, burstLimit: 2 };
 
   it('[CD-2] shipped reports values: enabled, 20 an hour, valid in dev and prod', () => {
     for (const config of [devConfig, prodConfig]) {
-      expect(config.reports).toEqual({ enabled: true, rateLimitPerHour: 20 });
+      expect(config.reports).toEqual({
+        enabled: true,
+        rateLimitPerHour: 20,
+        routeThrottle: { rateLimit: 0.25, burstLimit: 2 },
+      });
       expect(envConfigSchema.safeParse(config).success).toBe(true);
     }
   });
 
   it('[CL-26] reports.rateLimitPerHour accepts 1 and 100, refuses 0, 101 and a fraction', () => {
     for (const rateLimitPerHour of [1, 100]) {
-      expect(parse(devConfig, { reports: { enabled: true, rateLimitPerHour } }).success).toBe(true);
+      expect(
+        parse(devConfig, { reports: { enabled: true, rateLimitPerHour, routeThrottle: RT } })
+          .success,
+      ).toBe(true);
     }
     for (const rateLimitPerHour of [0, 101, 2.5]) {
-      expect(parse(prodConfig, { reports: { enabled: true, rateLimitPerHour } }).success).toBe(
-        false,
-      );
+      expect(
+        parse(prodConfig, { reports: { enabled: true, rateLimitPerHour, routeThrottle: RT } })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  it('[S-1] reports.routeThrottle accepts rate 0.1 to 0.5 and burst 1 to 5, refuses beyond', () => {
+    const ok = [
+      { rateLimit: 0.1, burstLimit: 1 },
+      { rateLimit: 0.5, burstLimit: 5 },
+    ];
+    for (const routeThrottle of ok) {
+      expect(
+        parse(devConfig, { reports: { enabled: true, rateLimitPerHour: 20, routeThrottle } })
+          .success,
+      ).toBe(true);
+    }
+    const bad = [
+      { rateLimit: 0.05, burstLimit: 2 },
+      { rateLimit: 1, burstLimit: 2 },
+      { rateLimit: 0.25, burstLimit: 0 },
+      { rateLimit: 0.25, burstLimit: 6 },
+    ];
+    for (const routeThrottle of bad) {
+      expect(
+        parse(prodConfig, { reports: { enabled: true, rateLimitPerHour: 20, routeThrottle } })
+          .success,
+      ).toBe(false);
     }
   });
 

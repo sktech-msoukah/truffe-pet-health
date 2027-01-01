@@ -866,6 +866,25 @@ function travelEntries(): CrossAccountEntry[] {
   ];
 }
 
+/**
+ * 011 [NFR-010] [FR-177] [US-059]: user B on user A's `petId` for the health summary PDF answers 404 (never 403, never
+ * a PDF). The body is valid (`SummaryRequestSchema`), so the 404 comes from the ownership check and not from validation.
+ * The one 011 route with a foreign id; `GET /v1/admin/metrics` reads aggregates only and is in `staffRoleRegistry011`.
+ */
+function reportEntries(): CrossAccountEntry[] {
+  return [
+    {
+      routeKey: 'POST /v1/pets/{petId}/summary',
+      buildRequest: (o) => ({
+        method: 'POST',
+        path: `/v1/pets/${o.resourceIds.petId}/summary`,
+        body: { language: 'en', sections: ['identification', 'vaccinations', 'contacts'] },
+      }),
+      expectedStatus: 404,
+    },
+  ];
+}
+
 export const crossAccountRegistry: CrossAccountEntry[] = [
   {
     routeKey: 'GET /v1/me/exports/{exportId}',
@@ -891,6 +910,7 @@ export const crossAccountRegistry: CrossAccountEntry[] = [
   ...importEntries(),
   ...feedbackEntries(),
   ...travelEntries(),
+  ...reportEntries(),
 ];
 
 const ROUTE_KEY_PATTERN = new RegExp(`^(${HTTP_METHODS.join('|')}) /\\S*$`);
@@ -1151,5 +1171,72 @@ export const staffRoutes009: readonly StaffRouteEntry[] = [
       headers: { 'if-match': '"v1"' },
       body: { runId: '0'.repeat(26) },
     }),
+  },
+];
+
+/**
+ * Staff roles of slice 011 [NFR-010] [FR-206] [US-070] (CL-13, CL-16): `GET /v1/admin/metrics` is a read open to the three
+ * staff roles; every configuration route (the routes reserved to `admin`: AI configuration, role changes, audit log) is
+ * closed to `support` and `rules-editor`. The staff guard answers 404 `NOT_FOUND` to a staff member without the route
+ * role, as on 002, 008 and 009 (nothing tells a caller the route exists). `roles` are those of the route options
+ * (`staff: { roles }`, checked against the source by openapi-011.test.ts).
+ */
+export interface StaffRoleEntry extends StaffRouteEntry {
+  readonly kind: 'read' | 'configuration';
+  /** Source file that declares `staff: { roles }` of the route (repository relative). */
+  readonly source: string;
+}
+
+export const staffRoleRegistry011: readonly StaffRoleEntry[] = [
+  {
+    routeKey: 'GET /v1/admin/metrics',
+    kind: 'read',
+    roles: ['support', 'rules-editor', 'admin'],
+    source: 'services/api/src/admin/metrics.ts',
+    buildRequest: () => ({ method: 'GET', path: '/v1/admin/metrics' }),
+  },
+  {
+    routeKey: 'GET /v1/admin/ai-config',
+    kind: 'configuration',
+    roles: ['admin'],
+    source: 'services/api/src/admin/ai-config.ts',
+    buildRequest: () => ({ method: 'GET', path: '/v1/admin/ai-config' }),
+  },
+  {
+    routeKey: 'PUT /v1/admin/ai-config',
+    kind: 'configuration',
+    roles: ['admin'],
+    source: 'services/api/src/admin/ai-config.ts',
+    buildRequest: () => ({
+      method: 'PUT',
+      path: '/v1/admin/ai-config',
+      headers: { 'if-match': '"v0"' },
+      body: {
+        activeModelId: 'eu.amazon.nova-2-lite-v1:0',
+        modelSettings: {},
+        monthlyImportQuota: 20,
+        spendCapUsd: 5,
+        fileLimits: { maxFiles: 10, maxPages: 30 },
+        reason: 'Staff role registry check',
+      },
+    }),
+  },
+  {
+    routeKey: 'PUT /v1/admin/users/{userId}/roles',
+    kind: 'configuration',
+    roles: ['admin'],
+    source: 'services/api/src/admin/roles.ts',
+    buildRequest: (o) => ({
+      method: 'PUT',
+      path: `/v1/admin/users/${o.ownerId}/roles`,
+      body: { roles: ['support'], reason: 'Staff role registry check' },
+    }),
+  },
+  {
+    routeKey: 'GET /v1/admin/audit',
+    kind: 'configuration',
+    roles: ['admin'],
+    source: 'services/api/src/admin/audit-log.ts',
+    buildRequest: () => ({ method: 'GET', path: '/v1/admin/audit' }),
   },
 ];

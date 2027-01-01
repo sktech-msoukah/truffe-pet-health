@@ -30,6 +30,7 @@ describe('http helpers', () => {
     expect(res.headers).toEqual({
       'content-type': 'application/json',
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
       [CORRELATION_ID_HEADER]: CID,
     });
     expect(JSON.parse(res.body ?? '')).toEqual({ status: 'ok' });
@@ -39,6 +40,7 @@ describe('http helpers', () => {
     expect(baseHeaders()).toEqual({
       'content-type': 'application/json',
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
     });
     expect(baseHeaders('')).not.toHaveProperty(CORRELATION_ID_HEADER);
   });
@@ -86,9 +88,26 @@ describe('http helpers', () => {
       etag: '"v1"',
       'content-type': 'application/json',
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
       [CORRELATION_ID_HEADER]: CID,
     });
     expect(withStandardHeaders({}).statusCode).toBe(200);
+  });
+
+  it('[NFR-029] [S-2] sends x-content-type-options nosniff on JSON, error and PDF responses', () => {
+    expect(ok({}).headers['x-content-type-options']).toBe('nosniff');
+    expect(fromError(new NotFoundError()).headers['x-content-type-options']).toBe('nosniff');
+    const pdf = withStandardHeaders(
+      {
+        statusCode: 200,
+        body: 'JVBERi0=',
+        isBase64Encoded: true,
+        headers: { 'Content-Type': 'application/pdf' },
+      },
+      CID,
+    );
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.headers['x-content-type-options']).toBe('nosniff');
   });
 
   it('[FR-168] keeps a public, time-limited cache-control a route sets, and nothing looser', () => {

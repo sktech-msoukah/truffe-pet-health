@@ -9,6 +9,7 @@ import { InternalError, toApiError } from './errors.ts';
 export const CORRELATION_ID_HEADER = 'x-correlation-id';
 export const JSON_CONTENT_TYPE = 'application/json';
 export const NO_STORE = 'no-store';
+export const NOSNIFF = 'nosniff';
 export const PDF_CONTENT_TYPE = 'application/pdf';
 
 export type HttpHeaders = Record<string, string>;
@@ -25,9 +26,16 @@ export type HttpResponse = APIGatewayProxyStructuredResultV2 & {
   headers: HttpHeaders;
 };
 
-/** Headers present on every application response. */
+/**
+ * Headers present on every application response. `x-content-type-options: nosniff` (ASVS 14.4.4, S-2) stops browsers
+ * from sniffing a JSON, error or PDF body into another content type.
+ */
 export const baseHeaders = (correlationId?: string): HttpHeaders => {
-  const headers: HttpHeaders = { 'content-type': JSON_CONTENT_TYPE, 'cache-control': NO_STORE };
+  const headers: HttpHeaders = {
+    'content-type': JSON_CONTENT_TYPE,
+    'cache-control': NO_STORE,
+    'x-content-type-options': NOSNIFF,
+  };
   if (correlationId !== undefined && correlationId !== '')
     headers[CORRELATION_ID_HEADER] = correlationId;
   return headers;

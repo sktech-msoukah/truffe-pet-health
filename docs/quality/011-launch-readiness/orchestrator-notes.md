@@ -109,3 +109,15 @@
   - dev and prod synth pass, and check-bundles reports 35 bundles clean.
   - T031 is wired with 0 alarms and 0 metric filters in the committed config. The patterns now match real events: ImportFinished, AiSpendThresholdCrossed, StuckSending.
   - L-1: BatchGetItem is removed from api-reports.
+- T053 runbooks are checked.
+  - The queue name `trip-reevaluation-failed` exists in infra/lib.
+  - The Logs Insights widgets exist (observability-stack.ts LogQueryWidget, added by T030).
+  - `ai-benchmark.md` is T041's future report.
+  - Prod PITR is ON (prod.ts, 35 days); CD-9 only declines additions.
+  - The restore-table limits in restore.md come from the writer's knowledge. Check them against the AWS docs in T055/T056 review.
+- T036 legal drafts: the accessibility status stays a placeholder until T034 ends. The legal reviewer confirms the Bedrock regions.
+- T048/T049 are done. The seed has no CELEX numbers, so they are marked [TO FILL] for the owner.
+- S-1: the summary route throttle is rate 0.25/s with burst 2, in both dev and prod, and validator-bounded. That caps the whole service at about 15 PDFs a minute. The per-user rate limit still applies, and the value can be tuned in config; this is a v1.1 review item if usage grows.
+- S-2: nosniff is added to baseHeaders. The PDF test hook timeouts are raised to 60 s for loaded runners.
+- T045: the contract MISMATCH (403 vs 404 for staff without a role or MFA) is resolved in the contract. It now says 404 NOT_FOUND, never 403, consistent with 002/008/009 and FR-190.
+- T040 is done: 32 synthetic documents. Handwriting is imitated, since no OFL script font is installed; `--font` is available. The dry run takes about 90 s.

@@ -27,7 +27,7 @@ const ALL = [...SUMMARY_SECTIONS];
 let pdfjs: typeof PdfJs;
 beforeAll(async () => {
   pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-});
+}, 60_000); // heavy import on a loaded runner
 
 function model(
   data = fullData(),
@@ -90,7 +90,7 @@ describe('renderSummaryPdf: content [US-059]', () => {
   let en: Parsed;
   beforeAll(async () => {
     en = await parse(model());
-  });
+  }, 60_000);
 
   it('is a PDF under the 4 MB guard', () => {
     expect(Buffer.from(en.bytes.subarray(0, 5)).toString('latin1')).toBe('%PDF-');

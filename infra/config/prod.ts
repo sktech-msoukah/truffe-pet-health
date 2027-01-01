@@ -93,7 +93,11 @@ export const prodConfig: EnvConfig = {
     workerMemoryMb: 512,
   },
   // 011 CD-2: health summary PDF ON (owner 2027-01-01).
-  reports: { enabled: true, rateLimitPerHour: 20 },
+  reports: {
+    enabled: true,
+    rateLimitPerHour: 20,
+    routeThrottle: { rateLimit: 0.25, burstLimit: 2 },
+  },
   // 011 CD-1: metrics aggregator ON (owner 2027-01-01).
   metrics: { aggregator: { enabled: true, batchSize: 100, batchWindowSeconds: 60 } },
   // 011 CD-6: every launch alarm OFF (owner decides at the end of the project, OA-8).

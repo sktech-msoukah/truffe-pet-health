@@ -7,8 +7,8 @@ info:
     Conventions of 000 to 010 apply:
     - Every route uses the Cognito JWT authorizer, then the in-handler session guard (terms acceptance, account status).
     - Ownership: a `petId` of another user, or a pet being deleted, answers 404 `NOT_FOUND` (never 403, NFR-010).
-    - Back office routes add the staff guard (002): a staff role in the token groups and MFA; without a staff role
-      403 `FORBIDDEN`; without MFA 403 `STAFF_MFA_REQUIRED`.
+    - Back office routes add the staff guard (002): a staff role in the token groups and MFA; a caller without the route's
+      staff role or without MFA gets 404 `NOT_FOUND` (never 403, as in 002, 008 and 009; corrected 2027-01-01, T045).
     - Errors use `ApiError { code, message, details? }`; validation issues carry `details.issues[]`.
     - Instants are ISO 8601 UTC `Z`; months are `YYYY-MM` in UTC.
     Changes to every earlier operation (no new path):
@@ -108,8 +108,8 @@ paths:
               schema: { $ref: '#/components/schemas/MetricsResponse' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '403':
-          description: '`FORBIDDEN` (no staff role) or `STAFF_MFA_REQUIRED`.'
+        '404':
+          description: '`NOT_FOUND`: caller without a staff role allowed on this route, or without MFA (never 403).'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }

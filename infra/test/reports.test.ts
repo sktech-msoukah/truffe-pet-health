@@ -65,6 +65,15 @@ for (const mode of ['dev', 'prod'] as const) {
       expect(props(group[0]![1]).RetentionInDays).toBe(30);
     });
 
+    it('[S-1] the stage carries a route throttle for POST /v1/pets/{petId}/summary (rate 0.25 / burst 2)', () => {
+      const stages = entries(api, 'AWS::ApiGatewayV2::Stage').map(([, r]) => props(r));
+      const settings = stages[0]!.RouteSettings as Record<string, Record<string, unknown>>;
+      expect(settings[REPORTS_ROUTE_KEY]).toEqual({
+        ThrottlingRateLimit: 0.25,
+        ThrottlingBurstLimit: 2,
+      });
+    });
+
     it('[FR-177] POST /v1/pets/{petId}/summary is a JWT route (not public) on api-reports', () => {
       const routes = entries(api, 'AWS::ApiGatewayV2::Route')
         .map(([, r]) => props(r))

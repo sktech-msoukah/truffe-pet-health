@@ -290,6 +290,20 @@ export const travelConfigSchema = z.strictObject({
 export const reportsConfigSchema = z.strictObject({
   enabled: z.boolean(),
   rateLimitPerHour: z.int().min(1).max(100, '[CL-26] reports.rateLimitPerHour must be 1 to 100'),
+  /**
+   * S-1: stage route throttle of `POST /v1/pets/{petId}/summary` (CPU-bound render, up to 12 s). Account Lambda
+   * concurrency is 10, so rate x 12 s must stay below it: rate 0.1 to 0.5 (at most 6 steady concurrent), burst 1 to 5.
+   */
+  routeThrottle: z.strictObject({
+    rateLimit: z
+      .number()
+      .min(0.1)
+      .max(
+        0.5,
+        '[S-1] reports.routeThrottle.rateLimit must be 0.1 to 0.5 (12 s render, concurrency 10)',
+      ),
+    burstLimit: z.int().min(1).max(5, '[S-1] reports.routeThrottle.burstLimit must be 1 to 5'),
+  }),
 });
 
 /**

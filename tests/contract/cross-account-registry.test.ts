@@ -211,10 +211,11 @@ describe('pet routes of slice 003 [NFR-010] [US-020] [US-021] [US-022] [US-023]'
   const contract003 = [...contractRoutes(CONTRACT_003)].sort();
   const registryKeys = crossAccountRegistry.map((e) => e.routeKey);
   // 005 records and health-status routes live under /v1/pets too: they have their own tests (openapi-005.test.ts),
-  // and so does the 006 primary vet route (openapi-006.test.ts) and the 009 rabies status route (openapi-009.test.ts).
+  // and so does the 006 primary vet route (openapi-006.test.ts) the 009 rabies status route (openapi-009.test.ts) and the 011 summary route (openapi-011.test.ts).
   const petEntries = registryKeys.filter(
     (k) =>
-      k.includes(' /v1/pets') && !/\/(records|health-status|primary-vet|rabies-status)/.test(k),
+      k.includes(' /v1/pets') &&
+      !/\/(records|health-status|primary-vet|rabies-status|summary)/.test(k),
   );
   const petSelfOnly = selfOnlyRoutes.filter((k) => k.includes(' /v1/pets'));
 
