@@ -69,7 +69,7 @@
       "Sid": "RedriveDestinationQueues",
       "Effect": "Allow",
       "Action": "sqs:SendMessage",
-      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*"
+      "Resource": "arn:aws:sqs:eu-west-1:<AWS_ACCOUNT_ID>:truffe-pet-health-*-av-scan"
     },
     {
       "Sid": "StepFunctionsOpsDev",

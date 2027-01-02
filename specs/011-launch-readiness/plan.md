@@ -115,7 +115,7 @@ No change (no `summaries/` writes; CL-29 reuses the existing daily `account-jobs
 ### CI/CD impact
 
 - `ci.yml`: no new job. `check-bundles`: markers `-api-reports` → `reports.routes-registered`, `-metrics-aggregator` → `metrics.aggregator-registered`; **size budgets** per function (CL-25).
-- `lighthouserc.json`: remove the `/rules` exception (single 2,500 ms matrix entry); add `/app/pets/01P99999999999999999999999/summary`.
+- `lighthouserc.json`: keep the `/rules` LCP exception at 4,000 ms until FU11-05 (owner action OA-18); every other URL at 2,500 ms; add `/app/pets/01P99999999999999999999999/summary`.
 - `deploy.yml`: unchanged. Smoke `tests/smoke/reports.smoke.test.ts`: `POST /v1/pets/{id}/summary` and `GET /v1/admin/metrics` → 401 without a token.
 - Follow-up CI-PUSH (state file): restore the CI push trigger only if at most one PR is open when T038 runs (else leave).
 - Guards: `no-bedrock-in-tests` stays green; a new guard asserts no 011 module imports an SES or Bedrock client.
@@ -160,8 +160,8 @@ NFR-031 holds: prod month 12 stays within the architecture §14 envelope (≈ US
 
 | Item | Source | Disposition in 011 |
 |---|---|---|
-| FU9-06 `/rules` LCP 2.5 s | 009 notes, owner 2026-12-30 | T021, T022 (CL-24, SC-011-007) |
-| `/app` TBT 206 ms once | 010 run, memory | T021 (target median ≤ 150 ms) |
+| FU9-06 `/rules` LCP 2.5 s | 009 notes, owner 2026-12-30 | T021, T022 (CL-24, SC-011-007); `/rules` keeps a 4,000 ms exception until FU11-05, owner action OA-18 |
+| `/app` TBT 206 ms once | 010 run, memory | T021 (target median ≤ 150 ms); CI 167 ms is within the 200 ms budget but above the 150 ms margin (FU11-01), owner action OA-18 |
 | FU9-07 bundle sizes (incl. `api-travel`) | 009 notes, 010 | T023, T024 (CL-25) |
 | I-3 rate limits fail open | 010 security; 009 I-3; 008 I-2 / FU8-03 | T019 (CL-26) |
 | R-13 415 on non-JSON; 010 I-1, I-4 | 001 ASVS; 010 security | T020 (CL-27) |
@@ -293,7 +293,7 @@ docs/
 - 002: `api-admin` metrics route and grants; staff-role registry extended; `account-jobs` DOCDELETE pass.
 - 004/006: `document_rejected` TTL 30 days; DOCDELETE on the document delete path.
 - 007/008: prod benchmark records (config only).
-- 009: `/rules` Lighthouse budget restored; i18n `rules` namespace per route.
+- 009: `/rules` LCP exception (4,000 ms) stays until the FU11-05 prerender (owner action OA-18); i18n `rules` namespace per route.
 - 010: quick-check direct counter; `trip-reevaluator` owner guard; bundle trimming.
 - All: rate-limit failure modes per scope; per-route i18n loading (every route chunk).
 
@@ -344,3 +344,6 @@ The single list of everything only the owner can do. The build prepares every ar
 | OA-15 | **CD-8**: approve the end-of-project dev regression run (≤ 2 sign-ups per run) | T047 | NFR-032 |
 | OA-16 | Approve CD-4 (dev drill) and CD-5 (bounded dev load test) before T043 and T044 run | T043, T044 | NFR-007, NFR-008 |
 | OA-17 | Product decisions with defaults in place: FU9-02 booster leads (OQ-13), FU5-09 appointment email title (OQ-17), FU7-06 originals sweep (OQ-16), 004 M3/R-18 unsubscribe page behaviour, trademark and domain check of the name "Truffe" (A-17) | spec OQs | before SES / launch |
+| OA-18 | **Performance exceptions**: accept the launch performance exceptions or ask for the fix first. `/rules` LCP keeps a 4,000 ms Lighthouse exception (CI 3.6 to 3.9 s) against the 2,500 ms target the owner asked for (FU9-06); the fix is FU11-05 (prerender the heading and intro). `/app` TBT is 167 ms in CI, within the 200 ms budget but above the 150 ms margin (FU11-01) | CL-24 (second amendment), SC-011-007, `docs/quality/011-launch-readiness/web-perf.md` | NFR-001, SC-011-007 |
+| OA-19 | **Document-version restore identity**: the documents KMS key policy explicitly denies the administrator SSO role, so the LA-07 S3 noncurrent-version step could not run on dev. Pick a break-glass restore role that the key allows, or accept the deny and restore through a documented process, before the prod drill (OA-12) | `docs/quality/011-launch-readiness/restore-drill.md`, `docs/runbooks/restore.md` §6 and §8 | NFR-007, LA-07 |
+| OA-20 | Acknowledge the **global summary-PDF throttle**: rate 0.25/s, burst 2, shared by all callers together. Accepted for the MVP so the PDF route cannot starve the account concurrency of 10 (review S-1). About 15 PDFs per minute for the whole service; revisit after the OA-5 quota increase (FU11-03). Informational, no action required for launch | `docs/quality/011-launch-readiness/dev-verification.md` finding 1 | NFR-011 |

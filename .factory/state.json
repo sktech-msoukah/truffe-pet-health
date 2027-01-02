@@ -537,7 +537,7 @@
     {
       "id": "FU11-01",
       "from": "011",
-      "what": "Boot JS ~600 kB minified (175 kB gzip) after the vendor split; reduce (zod/mini for boot schemas, lighter router or i18n) (CL-24 amendment)",
+      "what": "Boot JS ~695 kB raw / 217 kB gzip (index.js, vendor split reverted: it raised TBT); /app TBT 167 ms in CI against the 150 ms margin (200 ms budget): reduce boot JS (zod/mini for boot schemas, lighter router or i18n) (CL-24 amendment, OA-18)",
       "owner": "frontend-developer",
       "when": "v1.1"
     },
@@ -567,6 +567,13 @@
       "from": "011",
       "what": "/rules LCP 3.6-3.9 s in CI against 2.5 s: prerender the heading and intro into the static HTML, then drop the 4,000 ms lighthouserc exception (CL-24 second amendment). Vendor split reverted (it raised TBT)",
       "owner": "frontend-developer",
+      "when": "v1.1"
+    },
+    {
+      "id": "FU11-06",
+      "from": "011",
+      "what": "DynamoDB throttling (ProvisionedThroughputExceededException, ThrottlingException) answers 500 INTERNAL; map it to 503 with Retry-After in the error model (seen in the LA-08 load test on the provisioned dev table)",
+      "owner": "backend-developer",
       "when": "v1.1"
     }
   ]

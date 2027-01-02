@@ -258,6 +258,13 @@ The sizes come from `cdk synth -c env=dev` run on 2026-12-30 (assets of the Api 
 - **reports**: `summary-pdf-worker` is not built. `api-reports` renders the health summary synchronously (1,024 MB, 15 s, binary response, nothing stored; no `summaries/` object, no job item, no presigned download). The row has no worker.
 - **admin**: `metrics-aggregator` is the second consumer of the main table stream, beside `trip-reevaluator` (the maximum of 2 for that stream). Its failure destination is the SQS queue `metrics-aggregation-failed` with no consumer. `metrics-rollup-job` is not built: the aggregator writes the `METRICS#` counters as events arrive, and `api-admin` reads them on request.
 
+**As built (2027-01-02, spec 011, T060, dev verified on build `86545cf`; sources `docs/quality/011-launch-readiness/{dev-verification,load-test,bundles}.md`, `infra/config/dev.ts`, `infra/lib/constructs/reports.ts`).** The reports and admin rows above are as built as follows:
+- **`api-reports`** (1,024 MB, 15 s, no reserved concurrency) serves `POST /v1/pets/{petId}/summary`: a synchronous tagged PDF, nothing stored. The app-level limit is 20 per hour per account. The gateway route throttle comes from config `reports.routeThrottle`: rate 0.25, burst 2, so one request per 4 s shared by all callers of the route. This is the S-1 value accepted in the 011 review (0.25 × 15 s + 2 stays within the account concurrency of 10; schema-bounded 0.1 to 0.5 and burst 1 to 5).
+- **`metrics-aggregator`** (DynamoDB stream consumer of the main table, batch 100, window 60 s, no reserved concurrency) writes the `METRICS#` counters. Its failure destination is the SQS queue `metrics-aggregation-failed`, which has no consumer. `GET /v1/admin/metrics` is served by `api-admin`.
+- No 011 function has reserved concurrency. The 12 alarms and 4 schedules are unchanged from 010, and the CD-6 launch alarms stay OFF.
+- **Bundles** (Lambda package sizes, dev): 14 to 23 % smaller than 010, for example `api-travel` 626,123 B to 527,382 B. The web `index.js` went from 898,382 B to 695,101 B raw (216,508 B gzip).
+- **Measured on dev** (2027-01-02): the summary PDF has warm p95 1,153 ms (n 18) and cold max 2,882 ms, where the cold Init is 650 to 922 ms (budgets warm p95 3 s and cold p95 6 s, both met). LA-08 at 4 req/s on the month-12 peak profile, excluding cold starts: reads p95 169 ms, writes p95 238 ms. Three concurrent imports: submit-to-terminal p95 21.7 s. Fifty imports queue for about 5.6 min at concurrency 10, and nothing is lost. Document upload to `available` has p95 168 ms (FU6-11 closed). The dev DynamoDB table (provisioned 11 RCU / 8 WCU) was exhausted about 10 min into a 4 req/s run; prod is on-demand, so this limit is dev only.
+
 **As built (2027-01-01, spec 010, T047, from the dev verification T044 in `docs/quality/010-travel-readiness/dev-verification.md`).** The travel row above is as built as follows:
 - **`api-travel`** (512 MB, 10 s, Powertools, no reserved concurrency) serves 9 operations on the JWT authorizer: `GET /v1/travel/coverage`; `POST /v1/travel-checks` (quick check, stores nothing, FR-165); `GET` and `POST /v1/travel-plans`; `GET`, `PUT` and `DELETE /v1/travel-plans/{tripId}`; `GET /v1/travel-plans/{tripId}/results`; `POST /v1/travel-plans/{tripId}/deadline-reminders` (`Idempotency-Key`, CL-21). Its IAM grant covers the `USER#`, `PET#` and `RATE#` partitions of the main table, `LSI1` and `LSI2`, and the `RULES#` read of the catalogue. The route list is `TRAVEL_ROUTES` in `infra/lib/constructs/travel.ts`, and the contract is `specs/010-travel-readiness/contracts/openapi.yaml`.
 - **`trip-reevaluator`** (512 MB, 300 s, arm64) has two triggers and no SQS consumer:
@@ -611,6 +618,8 @@ Backups: PITR (35 days) and S3 noncurrent versions (30 days) age out on their ow
 
 **Amendment (2027-01-01, spec 011, task T009, ADR-0003 amendment of the same date, plan D1).** The health summary PDF row above changes as follows: the request is synchronous. `POST /v1/pets/{petId}/summary` is served by `api-reports` (1,024 MB, 15 s), which renders the tagged PDF with PDFKit inside the request and returns the binary PDF (`isBase64Encoded`, 4 MB raw guard). There is no SQS `summary-pdf`, no `summary-pdf-worker`, no `summaries/<sub>/` S3 object, no job item and no presigned download. Nothing is stored. Requirements: FR-177 to FR-180, NFR-022.
 
+**As built (2027-01-02, spec 011, T058 and T060).** The summary PDF is produced by `api-reports` only. Measured on dev (`docs/quality/011-launch-readiness/dev-verification.md`, n 20): warm p95 1,153 ms, cold max 2,882 ms, with cold Init of 650 to 922 ms. A cold summary request costs 2.0 to 2.9 s end to end.
+
 ---
 
 ## 13. Rules engine (F-030 to F-033, F-043) (ADR-0007)
@@ -681,6 +690,8 @@ Removed compared with version 1.0: GuardDuty Malware Protection (≈ $3-5 at mon
 **As built (2026-12-28, spec 008, T042).** No standing cost was added. The resource types of the dev stacks are identical before and after the T038 run, and no 008 alarm, schedule, state machine or metric filter is deployed. The one 008 dashboard item is a Logs Insights widget (query charges only). CD-1 and CD-2 are off.
 
 **Amendment (2026-12-29, spec 009, plan "Cost impact").** Spec 009 adds no standing cost: `api-rules` and `rules-staleness-job` (no reserved concurrency, 30-day log groups), 10 routes, a few rules items, and one daily schedule (CD-1, < USD 0.001/month per env). No alarm, custom metric or metric filter (CD-2, a job-failure alarm at ≈ USD 0.10/month, default OFF). Prod month 12 + ≈ USD 0.09.
+
+**Amendment (2027-01-02, spec 011, T060, as built).** Spec 011 adds no standing alarm, schedule or reserved concurrency. The 12 alarms and 4 schedules are those of 010, and the CD-6 launch alarms stay OFF. `api-reports`, `metrics-aggregator` and the `metrics-aggregation-failed` queue (no consumer) are pay-per-use or inside the free tiers. The 14 to 23 % smaller Lambda packages (section 5) lower GB-s per cold start, but no new cost figure is estimated here. The dev DynamoDB exhaustion seen in the load test (section 5) is consistent with dev on fixed capacity and prod on-demand, so the prod DynamoDB line above stands.
 
 ## 15. CDK stacks, environments and configuration
 
@@ -804,6 +815,11 @@ There is **no WAF setting** (ADR-0012) and **no AI provider setting** (ADR-0004)
 - **NFR-031**: the default global spend cap is USD 10 per month (configurable, FR-149). Costs are in §14.
 
 **As built (2026-12-28, spec 008, T042).** NFR-011: the feedback create route uses the app-level rate scope (`initRateLimitDeps()`). NFR-029: the one widget is a Logs Insights query on `AiSpendThresholdCrossed` and `AiConfigActiveModelInvalid`, over the import worker, `api-imports` and `api-admin` log groups, on the existing dashboard. No alarm, metric or metric filter.
+
+**As built (2027-01-02, spec 011, T060; measurements in `docs/quality/011-launch-readiness/{dev-verification,load-test}.md`).**
+- **NFR-001**: summary PDF warm p95 1,153 ms (budget 3 s), cold max 2,882 ms. LA-08 at 4 req/s: reads p95 169 ms (budget 400 ms), writes p95 238 ms (budget 800 ms), excluding cold starts. Lambda packages 14 to 23 % smaller than 010 (section 5).
+- **NFR-008**: three concurrent imports reach a terminal status with p95 21.7 s. Fifty imports queue for about 5.6 min at concurrency 10, and nothing is lost. The FU6-05 quota increase is still the lever that shortens this. The 10x case is shown by analysis (`load-test.md`, section 5).
+- **NFR-011**: the summary route has a gateway throttle of rate 0.25, burst 2 (config `reports.routeThrottle`) and an app limit of 20 per hour per account. The gateway throttle is shared by all callers (S-1, accepted in the 011 review: it keeps the PDF route from starving the account concurrency).
 
 ## 17. Security and IAM overview (input for aws-iam-security-engineer)
 

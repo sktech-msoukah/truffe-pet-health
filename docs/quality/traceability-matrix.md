@@ -10,6 +10,21 @@ Status vocabulary:
 - **IMPLEMENTED (verified by review)**: implemented, no automated test by design; evidence is a review or documentation deliverable.
 - **PENDING DEPLOY**: the offline part is implemented and tested, but the requirement is not verifiable until a dev deploy (T082/T083, owner bootstrap needed). Rows that only have a deployed remainder keep IMPLEMENTED+TESTED and name the remainder in the Notes column.
 
+## Release pass 2027-01-02 (011 T050)
+
+Full release pass for SC-011-011: every MVP requirement in `docs/product/02-product-definition.md` (MVP = the 37 features listed under "Release MVP", F-001 to F-046 minus the v1.1, later and v2-mobile features) must have a row with a test path or a manual reference. Checked by `.tmp/t050-extract.cjs` (not committed).
+
+| Level | Covered | Total | Gaps |
+|---|---|---|---|
+| Functional requirements (FR, MVP features) | 193 | 193 | 0 |
+| User stories (US, MVP features) | 63 | 63 | 0 |
+
+- FR: every MVP FR has a matrix row with a test path or manual reference (47 FRs of the 213 in the product definition are out of MVP scope: v1.1, later, v2-mobile).
+- US: 58 of 63 cite a test path in their own row. 5 point to the FR tests only (`as FR-xxx`): US-007, US-012, US-014 (tests tagged with these IDs exist in `tests/acceptance/admin/admin.acceptance.test.ts`, `tests/e2e/legal.spec.ts`, `tests/acceptance/account/account.acceptance.test.ts`), US-059 (`tests/acceptance/reports/us-059.acceptance.test.ts`) and US-070 (`tests/acceptance/metrics/us-070.acceptance.test.ts`).
+- Gaps: none. No row was marked GAP.
+- Edits in this pass: the 011 row LA-11 path corrected to `infra/lib/stacks/observability-stack.ts`. The 011 rows for FR-177 to FR-180, FR-206, US-059, US-070, LA-01 to LA-12 and the listed NFRs were checked and exist.
+- Broken references outside the 011 section: the NFR-001 pets range and the NFR-010 registry path were fixed (orchestrator); the 004 note about `docs/quality/traceability.md` and the 003 naming-drift note are historical text and stay as written.
+
 ## 000-platform-foundation
 
 ### Summary
@@ -339,7 +354,7 @@ Status vocabulary: IMPLEMENTED+TESTED (unit, component, CDK, contract or e2e tes
 | US-021 | Record passport details | F-011 | as FR-050, FR-051 | `web/pets/PetProfilePage.test.tsx`, `tests/e2e/pets.spec.ts`; dev T043 run 3 `us-021.acceptance.test.ts` | IMPLEMENTED+TESTED (legacy-model rule source → 009/010) |
 | US-022 | Edit, archive or delete a pet | F-011 | as FR-053, FR-054, FR-055 | `tests/e2e/pets.spec.ts`; dev T043 run 3 `us-022.acceptance.test.ts` | IMPLEMENTED+TESTED; deferred parts → 004, 005, 006 |
 | US-023 | Log the weight and see its evolution | F-012 | as FR-059, FR-060, FR-061 | `tests/e2e/pets-weight.spec.ts`; dev T043 run 3 `us-023.acceptance.test.ts` | IMPLEMENTED+TESTED |
-| NFR-001 | Pet routes p95 (≤ 400 ms reads, ≤ 800 ms writes) | n/a | `infra/lib/stacks/api-stack.ts` (`api-pets`) | `infra/test/stacks/api-stack.test.ts`; per-request latency assertions in `tests/acceptance/pets/us-020..023.acceptance.test.ts`; dev T043 run 3 (latency budgets passed) | IMPLEMENTED+TESTED (dev T043 run 3; p95 figures not recorded in `dev-verification.md`) |
+| NFR-001 | Pet routes p95 (≤ 400 ms reads, ≤ 800 ms writes) | n/a | `infra/lib/stacks/api-stack.ts` (`api-pets`) | `infra/test/stacks/api-stack.test.ts`; per-request latency assertions in `tests/acceptance/pets/us-02{0,1,2,3}.acceptance.test.ts`; dev T043 run 3 (latency budgets passed) | IMPLEMENTED+TESTED (dev T043 run 3; p95 figures not recorded in `dev-verification.md`) |
 | NFR-002 | Lazy chunks, Lighthouse on `/app/pets`, CLS | n/a | `web/pets/routes.ts`, `lighthouserc.json` | `web/app/routes.test.tsx`, `web/components/ui/ui-003.test.tsx`, `tests/e2e/pets.spec.ts` (chunks, CLS < 0.1); Lighthouse CI on the PR | IMPLEMENTED+TESTED |
 | NFR-009 | File handling and access control (ASVS L2) | n/a | `api/doc-processor/{image,photo}.ts`, `api/pets/photo-routes.ts`, `api/pets/handler.ts` | `api/doc-processor/image.test.ts`, `api/pets/photo-routes.test.ts`, `api/pets/handler.test.ts`; `asvs-l2.md` (APPROVED, 0 Critical/High/Medium) | IMPLEMENTED+TESTED |
 | NFR-010 | Zero cross-account access, 404 | n/a | `api/platform/ownership.ts`, the 19 pet routes | "another owner" cases in every handler test, `tests/contract/openapi-003.test.ts`, `tests/contract/cross-account-registry.test.ts` (19 entries), `tests/acceptance/cross-account/registry.ts`; dev T043 run 3: 19/19 with real ids | IMPLEMENTED+TESTED (dev T043 run 3) |
@@ -836,7 +851,7 @@ Success criteria SC-008-001 to SC-008-008 are in `specs/008-ai-governance-feedba
 
 | ID | Description | Code location | Test(s) | Status | Notes |
 |---|---|---|---|---|---|
-| NFR-010 | Zero cross-account access; not-found on foreign resources | `services/api/src/cross-account/registry.ts` (allowance, foreign `importRef`, `staffRoutes008`) | contract `tests/contract/cross-account-registry.test.ts`, `openapi-008` ("every 008 route is authenticated"); acceptance `tests/acceptance/cross-account/cross-account.test.ts` (registry and foreign reference validity) | Verified locally (live cross-account run ENV-BLOCKED, E2) | No user B on dev: the 105 live cross-account cases were skipped (no tokens). Foreign import 404 is unit-tested (`routes/create.test.ts`) |
+| NFR-010 | Zero cross-account access; not-found on foreign resources | `tests/acceptance/cross-account/registry.ts` (allowance, foreign `importRef`, `staffRoutes008`) | contract `tests/contract/cross-account-registry.test.ts`, `openapi-008` ("every 008 route is authenticated"); acceptance `tests/acceptance/cross-account/cross-account.test.ts` (registry and foreign reference validity) | Verified locally (live cross-account run ENV-BLOCKED, E2) | No user B on dev: the 105 live cross-account cases were skipped (no tokens). Foreign import 404 is unit-tested (`routes/create.test.ts`) |
 | NFR-011 | Rate limits per account and per origin for feedback, AI config and imports | `api:imports/routes/create.ts`, `api:feedback/rate-limits.ts`, `api:admin/ai-config.ts` | unit `imports/routes/create.test.ts` (10 per hour per account, 30 per hour per IP), `feedback/routes/create.test.ts` (429 with Retry-After), `admin/ai-config.test.ts` (scope); contract rate-scope test in `openapi-008` | Verified locally | Not exercised live on dev. FU8-03: the limiter fails open on DynamoDB errors (security I-2), review in 011 |
 | NFR-013 | No credential reaches the client; MFA for staff; least privilege; no production data outside production | `iam/` (apply, reconciliation), `infra/lib/constructs/feedback.ts`, `api:feedback/*`, `api-stack` (`AISPEND#*` leading keys) | infra `infra/test/feedback.test.ts` (exact statements, no PutObject, Delete, ListBucket, Bedrock or SES), `infra/test/stacks/api-stack.test.ts`; `iam-reconciliation.md` (68 of 68 simulations, dev and prod); `security-review.md` APPROVED | Verified on dev | Dev: IAM simulations and R-3 live LeadingKeys proof for both the config and the resolve transactions. Permissions-boundary apply: owner, before prod |
 | NFR-014 | Security and staff events logged and kept 1 year; logs free of content | `api:ai-config/write.ts` (audit in the transaction), `api:feedback/log-hygiene`, `web` none | unit `ai-config/write.test.ts`, `feedback/log-hygiene.test.ts`, `admin/ai-config.test.ts`, `routes/get.test.ts` (audit before response) | Verified on dev and locally | Dev: 5 config saves and feedback actions audited (R-3). Staff reason never logged (grep of `admin/ai-config.ts` and `ai-config/write.ts`). FU8-01: `AuditWriteFailed` logged on every 503 (follow-up) |
@@ -1069,31 +1084,34 @@ Spec compliance iteration 2 (commit `c27b9a2`): APPROVED, 0 blockers, 0 majors. 
 | Owner | CD-1 stream consumer ON, decided 2026-12-31 | Recorded |
 | Owner | Lighthouse budgets: 4,000 ms on `/rules` only, 2,500 ms on the new trip pages | Recorded in `lighthouserc.json` |
 
-## 011-launch-readiness (preliminary, spec-compliance-reviewer T056 iteration 1, 2027-01-01)
+## 011-launch-readiness (spec-compliance-reviewer T056 final pass, iteration 3, 2027-01-02)
 
-The full release pass (all 193 FRs and 63 USs, SC-011-011) is T050. Details: `docs/quality/011-launch-readiness/spec-compliance.md`.
+The full release pass (all 193 FRs and 63 USs, SC-011-011) is T050. Details: `docs/quality/011-launch-readiness/spec-compliance.md`. Status words: IMPLEMENTED+TESTED, EVIDENCE (document deliverable), PARTIAL, OWNER (owner action OA-n or CD decision pending, not a failure).
 
 | Req ID | Description | Feature | Code location | Test(s) | Status |
 |---|---|---|---|---|---|
-| FR-177 | Health summary PDF, selectable sections, optional owner block | F-036 | `services/api/src/reports/{data,model,handler}.ts`, `pdf/document.ts` | `reports/{model,data,handler}.test.ts`, `pdf/document.test.ts`, `apps/web/src/reports/SummaryPage.test.tsx`, `tests/e2e/summary.spec.ts` | IMPLEMENTED+TESTED (dev acceptance T054 PENDING-AWS) |
-| FR-178 | Language and sections chosen before generation | F-036 | `packages/shared/src/api/reports.ts`, `apps/web/src/reports/SummaryPage.tsx` | `shared/api/reports.test.ts`, `model.test.ts`, `document.test.ts`, `SummaryPage.test.tsx` | IMPLEMENTED+TESTED |
-| FR-179 | Generation date, DISC-6, confirmed data only | F-036 | `reports/model.ts`, `infra/lib/constructs/reports.ts` (no `IMPORT#`) | `document.test.ts`, `model.test.ts`, `data.test.ts`, `infra/test/reports.test.ts` | IMPLEMENTED+TESTED (dev import check T054 PENDING-AWS) |
-| FR-180 | Download, share on mobile | F-036 | `apps/web/src/reports/{SummaryResult.tsx,share.ts}` | `SummaryResult.test.tsx`, `tests/e2e/summary.spec.ts` | IMPLEMENTED+TESTED (device OA-14) |
-| FR-206 | Back office aggregated metrics and G1-G8 | F-044 | `services/api/src/metrics/*`, `admin/metrics.ts`, `apps/web/src/admin/metrics/*`, `infra/lib/constructs/metrics.ts` | `metrics/{rules,aggregator,direct}.test.ts`, `admin/metrics.test.ts`, `MetricsPage.test.tsx`, `tests/e2e/admin-metrics.spec.ts`, `tests/contract/openapi-011.test.ts` | DEVIATES (G7 counter never matches the stored origin shape, M-1) |
-| US-059 | Health summary PDF | F-036 | as FR-177 to FR-180 | as above | IMPLEMENTED+TESTED locally; acceptance suite T054 PENDING-AWS |
-| US-070 | Operations metrics | F-044 | as FR-206 | as above | PARTIAL (M-1); acceptance suite T054 PENDING-AWS |
-| LA-01 / NFR-022 | Accessibility audit | launch | `tests/e2e/la01-audit.spec.ts`, T035 fixes | `a11y-audit.md` | PARTIAL (T046 full run, OA-14) |
-| LA-02 / NFR-026, NFR-027 | AI benchmark | launch | `tools/ai-benchmark/*` | `make-set.test.ts`, `benchmark-set.md` | PENDING-AWS (T041, T042) |
-| LA-03 / NFR-025 | Usability protocol | launch | `docs/quality/011-launch-readiness/usability-protocol.md` | review | EVIDENCE (OA-3) |
-| LA-04 / NFR-028 | Rules verification worksheet | launch | `docs/rules/2026.1-verification-worksheet.md` | review | EVIDENCE (OA-4) |
-| LA-05 / NFR-033 | Legal drafts v2 | launch | `docs/legal/drafts/**` | review | EVIDENCE (OA-2, T051) |
-| LA-06 / NFR-018 | RoPA and DPIA screening | launch | `docs/compliance/*` | review | EVIDENCE (OA-11) |
-| LA-07 / NFR-007 | Restore drill | launch | `docs/runbooks/restore.md` | none yet | PENDING-AWS (T043) |
-| LA-08 / NFR-008 | Load test | launch | none yet | none yet | PENDING-AWS (T044) |
-| LA-09 / NFR-009 | ASVS L2 review | launch | `asvs-l2.md`, `security-review.md` | review | EVIDENCE (PASS, no open High) |
-| LA-10 / NFR-030 | Email go-live runbook | launch | `docs/runbooks/email-go-live.md` | review | EVIDENCE (CD-7 / OA-6) |
-| LA-11 / NFR-029 | Alarms behind flags, widgets | launch | `infra/lib/constructs/launch-alarms.ts`, `observability-stack.ts` | `infra/test/launch-alarms.test.ts`, `invariants.test.ts` | IMPLEMENTED+TESTED (CD-6 / OA-8) |
-| LA-12 | Prod launch runbook | launch | `docs/runbooks/prod-launch.md` | review | EVIDENCE (OA-13) |
-| NFR-002 | `/rules` LCP, `/app` TBT, entry chunk | follow-up | `apps/web/src/i18n/*`, `lighthouserc.json` | none recorded | PARTIAL (M-2) |
-| NFR-001 | Bundle budgets | follow-up | `infra/scripts/check-bundles.mjs` | check-bundles | IMPLEMENTED+TESTED (latency T058 PENDING-AWS) |
-| NFR-011 | Fail-closed rate limits | follow-up | `platform/middleware/rate-limit.ts` | `rate-limit-modes.test.ts`, `rate-limit.test.ts` | IMPLEMENTED+TESTED |
+| FR-177 | Health summary PDF, selectable sections, optional owner block | F-036 | `services/api/src/reports/{data,model,handler}.ts`, `reports/pdf/document.ts`, `packages/shared/src/api/reports.ts` | `reports/{model,data,handler}.test.ts`, `reports/pdf/document.test.ts`, `apps/web/src/reports/SummaryPage.test.tsx`, `tests/e2e/summary.spec.ts`, dev `tests/acceptance/reports/us-059.acceptance.test.ts` | IMPLEMENTED+TESTED (dev 7/7, T058) |
+| FR-178 | Language and sections chosen before generation | F-036 | `packages/shared/src/api/reports.ts`, `apps/web/src/reports/SummaryPage.tsx` | `shared/api/reports.test.ts` (`too_small` on `sections`), `model.test.ts`, `document.test.ts`, `SummaryPage.test.tsx`, dev us-059 (French PDF, 400 `too_small`) | IMPLEMENTED+TESTED |
+| FR-179 | Generation date, DISC-6, confirmed data only | F-036 | `reports/model.ts`, `reports/data.ts`, `infra/lib/constructs/reports.ts` (no `IMPORT#`) | `document.test.ts`, `model.test.ts`, `data.test.ts`, `infra/test/reports.test.ts`, dev us-059 (import ready for review absent) | IMPLEMENTED+TESTED |
+| FR-180 | Download, share on mobile | F-036 | `apps/web/src/reports/{SummaryResult.tsx,share.ts}` | `SummaryResult.test.tsx`, `tests/e2e/summary.spec.ts` (stubbed share, 4 projects) | IMPLEMENTED+TESTED (real device share sheet: OWNER OA-14) |
+| FR-206 | Back office aggregated metrics and G1-G8 | F-044 | `services/api/src/metrics/*`, `admin/metrics.ts`, `packages/shared/src/metrics/catalogue.ts`, `apps/web/src/admin/metrics/*`, `infra/lib/constructs/metrics.ts` | `metrics/{rules,markers,aggregator,direct}.test.ts`, `admin/metrics.test.ts`, `MetricsPage.test.tsx`, `tests/e2e/admin-metrics.spec.ts`, `tests/contract/openapi-011.test.ts`, dev `tests/acceptance/metrics/us-070.acceptance.test.ts` | IMPLEMENTED+TESTED (dev 5/5) |
+| US-059 | Health summary PDF | F-036 | as FR-177 to FR-180 | as above; dev 7/7 (T058) | IMPLEMENTED+TESTED (device share, PAC/veraPDF: OWNER OA-14) |
+| US-070 | Operations metrics | F-044 | as FR-206 | as above; dev 5/5 (T058) | IMPLEMENTED+TESTED |
+| LA-01 / NFR-022 | Accessibility audit | launch | `tests/e2e/la01-audit.spec.ts`, T035 fixes | `a11y-audit.md` (254 axe runs, 0 violations; 42 emails, 0), `e2e-full-run.md` (4 projects), CI e2e 4 projects green | IMPLEMENTED+TESTED (screen readers, devices, PAC/veraPDF, 44 px: OWNER OA-14) |
+| LA-02 / NFR-026, NFR-027 | AI benchmark | launch | `tools/ai-benchmark/*` | `make-set.test.ts`, `run.test.ts`, `score.test.ts`, `benchmark-set.md`, `benchmark-nova-lite.md` (FAIL, USD 0.0164); `infra/test/config.test.ts` (prod refuses synthetic) | EVIDENCE (run done, Nova Lite failed the gates; no real record, T042 not applicable; next model: OWNER OA-9) |
+| LA-03 / NFR-025 | Usability protocol | launch | `docs/quality/011-launch-readiness/usability-protocol.md` | review | EVIDENCE (sessions: OWNER OA-3) |
+| LA-04 / NFR-028 | Rules verification worksheet | launch | `docs/rules/2026.1-verification-worksheet.md` | review | EVIDENCE (EUR-Lex check: OWNER OA-4) |
+| LA-05 / NFR-033 | Legal drafts v2 | launch | `docs/legal/drafts/**` | review | EVIDENCE (sign-off OWNER OA-2; promotion T051 owner-blocked) |
+| LA-06 / NFR-018 | RoPA and DPIA screening | launch | `docs/compliance/*` | review | EVIDENCE (sign-off: OWNER OA-11) |
+| LA-07 / NFR-007 | Restore drill | launch | `tools/drill/restore-drill.ts`, `docs/runbooks/restore.md` | `tools/drill/restore-drill.test.ts`, `restore-drill.md` (DynamoDB 12/12 samples, 212 s, cleanup proven) | PARTIAL (S3 version restore blocked by the documents KMS key deny: OWNER decision on the restoring identity; prod drill OA-12) |
+| LA-08 / NFR-008, NFR-001 | Load test | launch | `tools/load/*` | `tools/load/{profile,guards}.test.ts`, `load-test.md` (reads p95 169 ms, writes p95 238 ms; FU6-11 168 ms) | IMPLEMENTED+TESTED (10x: tight on Lambda, quota OWNER OA-5) |
+| LA-09 / NFR-009 | ASVS L2 review | launch | `asvs-l2.md`, `security-review.md` | review | EVIDENCE (PASS, no open High; ADR-0020 OWNER OA-10) |
+| LA-10 / NFR-030 | Email go-live runbook | launch | `docs/runbooks/email-go-live.md` | review | EVIDENCE (OWNER CD-7 / OA-6) |
+| LA-11 / NFR-029 | Alarms behind flags, widgets | launch | `infra/lib/constructs/launch-alarms.ts`, `infra/lib/stacks/observability-stack.ts` | `infra/test/launch-alarms.test.ts`, `invariants.test.ts` | IMPLEMENTED+TESTED (flags off: OWNER CD-6 / OA-8) |
+| LA-12 | Prod launch runbook | launch | `docs/runbooks/prod-launch.md` | review | EVIDENCE (OWNER OA-13; no task deploys prod) |
+| NFR-001 | Bundle budgets, summary latency | follow-up | `infra/scripts/check-bundles.mjs`, `reports/handler.ts` | check-bundles (CI), `dev-verification.md` (summary warm p95 1.15 s, cold 2.9 s) | IMPLEMENTED+TESTED (metrics read p95 not measured, m-15) |
+| NFR-002 | `/rules` LCP, `/app` TBT | follow-up | `apps/web/src/i18n/*`, `lighthouserc.json` | CI `lighthouse` job, `web-perf.md` | IMPLEMENTED+TESTED against the amended budgets (CL-24 second amendment: `/rules` 4,000 ms until FU11-05; `/app` TBT 167 ms > 150 ms margin, FU11-01) |
+| NFR-010 | Zero cross-account access | follow-up | `reports/handler.ts`, `reports/data.ts` | `handler.test.ts`, cross-account registry, dev us-059 (404) | IMPLEMENTED+TESTED (two-user live run: CD-8 T047) |
+| NFR-011 | Fail-closed rate limits | follow-up | `platform/middleware/rate-limit.ts` | `rate-limit-modes.test.ts`, `rate-limit.test.ts`, dev us-059 (429 + Retry-After) | IMPLEMENTED+TESTED |
+| NFR-013 | Least privilege, no secret client-side | follow-up | `infra/lib/constructs/{reports,metrics}.ts`, `iam/*.json` | `infra/test/{reports,metrics}.test.ts`, `iam-reconciliation.md` (PASS) | IMPLEMENTED+TESTED (prod apply, Access Analyzer: OWNER OA-1) |
+| NFR-031 | Cost | follow-up | `infra/test/invariants.test.ts` | SC-011-006 synth assertion, `dev-verification.md` (2 Lambdas, 1 mapping, 1 queue, 0 alarms, 0 SES) | IMPLEMENTED+TESTED |

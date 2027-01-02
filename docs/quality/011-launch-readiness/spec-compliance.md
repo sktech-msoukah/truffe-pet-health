@@ -1,5 +1,190 @@
 # Spec compliance review: 011-launch-readiness (T056)
 
+- **Reviewer**: spec-compliance-reviewer, **final pass (iteration 3)**, 2027-01-02
+- **Branch**: `011-dev-verification` at `51a77cb` (main `86545cf` + T044/T054/T058 commits `4adcb00`, `51a77cb`). Uncommitted `docs/architecture/*` edits in the tree belong to T060 and were not reviewed here.
+- **Inputs**: spec.md (CL-01 to CL-34 with the 2027-01-01 and 2027-01-02 amendments, LA-01 to LA-12, SC-011-001 to SC-011-011), plan.md (CD-1 to CD-10, D1 to D13, follow-up disposition, OA-1 to OA-17), data-model.md v1.14, contracts/openapi.yaml, checklists/requirements.md, tasks.md, orchestrator-notes.md, `.factory/state.json` follow-ups FU11-01 to FU11-06.
+- **Evidence read**: load-test.md, dev-verification.md, restore-drill.md, benchmark-nova-lite.md, benchmark-set.md, e2e-full-run.md, web-perf.md, a11y-audit.md, asvs-l2.md, security-review.md, bundles.md, code-review.md (iteration 2 APPROVED), iam-precheck.md, iam-reconciliation.md; T054 dev acceptance (12/12), smoke 72/72.
+- **Code**: read only. Only this report and the 011 section of `docs/quality/traceability-matrix.md` were changed. Nothing was run against AWS.
+
+## Verdict: APPROVED (after the M-4 re-check, 2027-01-02)
+
+0 blockers and 0 majors are open. All checks are green (see "Checks"). Every FR and US is IMPLEMENTED+TESTED, dev acceptance included.
+
+The first version of this pass requested changes for M-4, the owner list being incomplete under SC-011-009, and raised minors m-11 to m-16. The coordinator fixed them in the tree, and I re-read only the places that changed:
+
+| Finding | Verification | Status |
+|---|---|---|
+| M-4 (a) performance exceptions | plan.md OA-18 (line 347) covers the `/rules` 4,000 ms exception against the 2,500 ms target the owner asked for (FU11-05) and `/app` TBT 167 ms against the 150 ms margin (FU11-01). Stale lines are corrected: plan.md:118, :296, and disposition rows :163-164. spec.md CL-24 now cites OA-18, and the FU9-06 and TBT bullets carry outcome notes | CLOSED |
+| M-4 (b) LA-07 S3 restore identity | plan.md OA-19 (line 348), tied to OA-12; tasks.md T043 note "S3 version-restore step blocked by the documents KMS deny, see OA-19" | CLOSED |
+| M-4 (c) global summary throttle | plan.md OA-20 (line 349), informational, FU11-03 | CLOSED |
+| M-4 propagation | `prod-launch.md:9` says OA-1 to OA-20, and the checklist has lines 211-213; tasks.md:28; CHK-LA-12; `qa-report.md` rows 142-144 | CLOSED |
+| m-11 accessibility statement | EN and FR drafts, line 11: "Partially conformant / Partiellement conforme", pending OA-14; the `[[T034]]` placeholders are gone. The owner placeholders remain, as intended | CLOSED |
+| m-12 tasks wording | T043 note added; T045 and T054 now say "404 (never 403, amended 2027-01-01)" | CLOSED |
+| m-13 FU11-01 text | state.json now gives boot JS ~695 kB raw / 217 kB gzip, says the vendor split was reverted, and gives `/app` TBT 167 ms against the 150 ms margin (OA-18) | CLOSED |
+| m-14 autocannon | CL-22 has a dated note (native `fetch`, autocannon not used). Removing the devDependency is left to the orchestrator | CLOSED (dependency removal: orchestrator) |
+| m-15 metrics read p95 | Moved into T047 (CD-8) | DEFERRED (logged) |
+| m-16 throttling 500 vs 503 | FU11-06, v1.1 | DEFERRED (logged) |
+
+Still deferred: m-10 (T060 as-built), n-1 (orchestrator), CR-7 and CR-8 (FU11-04).
+
+The findings table in §7 below is the record of the first version of this pass. §8 lists owner items OA-18 to OA-20, which are now in plan.md.
+
+## Checks
+
+| Check | Result | Source |
+|---|---|---|
+| format:check, lint, typecheck, test (coverage), test:tools, i18n:check, synth:all, check-bundles, audit | **pass** | CI `quality` job on PR #68 head (`ba74897`, merged as main `86545cf`, run 53276769637). The Deploy run of main `86545cf` is green too (53280175157) |
+| e2e chromium, firefox, webkit, mobile-320 | **pass** | CI PR #66 and PR #68; `e2e-full-run.md` (T046) |
+| Lighthouse CI (amended `lighthouserc.json`) | **pass** | CI `lighthouse` job on PR #66 and PR #68 |
+| Branch delta after main (tools/load, 2 acceptance suites, docs) | **pass** | This review, locally, with timeouts: `vitest tools/load` 2 files / 30 tests; `tsc --noEmit` on `tests` and on `tools/load/tsconfig.json`: 0 errors; `eslint` on the two acceptance files: 0; `prettier --check` on tools/load, the acceptance files, the 011 specs and the quality docs: clean. The branch changes no infra file, so the CI synth and check-bundles still apply |
+| 011 unit suites (spot re-run) | **pass** | `services/api`: src/reports, src/metrics, admin/metrics, rate-limit-modes: 9 files / 197 tests; `tests/contract/openapi-011`: 49; `packages/shared` reports/metrics schemas and catalogue: 13 |
+| Dev acceptance T054 | **pass** | `dev-verification.md`: us-059 7/7 (the 429 step passed on its re-run, after a clock-hour window artefact), us-070 5/5; smoke 72/72 |
+
+This review did not re-run the full local `npm test`, `npm run lint` or `cdk synth`, as the coordinator instructed (machine load). The CI run on the merged head is the record.
+
+## 1. Functional requirements and user stories
+
+| Req | Status | Evidence (code → tests) | Remainder |
+|---|---|---|---|
+| FR-177 | IMPLEMENTED+TESTED | `reports/{data,model,handler}.ts`, `pdf/document.ts` → `model.test.ts`, `document.test.ts`, `data.test.ts`, `handler.test.ts`, `SummaryPage.test.tsx`, `e2e/summary.spec.ts`, dev us-059 (FR-177 order, owner block typed only, 404 cross-account) | none |
+| FR-178 | IMPLEMENTED+TESTED | `SummaryRequestSchema` → `reports.test.ts` (`too_small` on `sections`), French PDF on dev, UI disable test | none |
+| FR-179 | IMPLEMENTED+TESTED | CL-05 guard, no `IMPORT#` grant → `document.test.ts`, `data.test.ts`, `infra/test/reports.test.ts`, dev us-059 (import in `ready_for_review` absent from the PDF) | none |
+| FR-180 | IMPLEMENTED+TESTED | `SummaryResult.tsx`, `share.ts` → `SummaryResult.test.tsx`, e2e stubbed share on 4 projects | real share sheet on a phone: OA-14 |
+| FR-206 | IMPLEMENTED+TESTED | `metrics/*`, `admin/metrics.ts`, `MetricsPage` → rules/aggregator/markers/direct tests, `admin/metrics.test.ts`, e2e, contract, dev us-070 (admin reads all aggregates and 8 goals; deltas after a pet create and delete; no personal data; support 404 on config; non-staff 404) | none |
+| US-059 | IMPLEMENTED+TESTED | all 5 product scenarios + 11 refinements mapped (iteration 1 §2), dev 7/7 | device share, PAC/veraPDF: OA-14 |
+| US-070 | IMPLEMENTED+TESTED | 2 product scenarios + 6 refinements, dev 5/5 | none |
+
+## 2. Contract and data model
+
+- The contract conforms. `openapi-011.test.ts` passes (49). Staff without a role or without MFA get 404, never 403. The month range is the current month plus 12. The summary route returns a binary 200 with `no-store` and nosniff. The web client parses responses with `MetricsResponseSchema`.
+- The data model conforms. `METRICS#` keys go through `keys.ts`. The markers use the F-03 conditions. The 4 stream filters are deployed (dev: 1 mapping, 4 filters, settings as in the plan). AP-94 summary reads are strongly consistent, with no GSI and no `IMPORT#`. The `DOCDELETE` reconciler exists. No Scan runs on a request path.
+- The G7 counter was fixed in iteration 2 (M-1) and now matches the stored shape.
+
+## 3. Launch activities LA-01 to LA-12
+
+| LA | Status | Evidence | Owner / CD-gated remainder |
+|---|---|---|---|
+| LA-01 a11y (NFR-022) | IMPLEMENTED+TESTED | 254 axe runs with 0 violations, 42 emails with 0, T035 fixes; T046 full run on 4 projects, with the failures re-run green; CI e2e green on 4 projects | OA-14: screen readers, devices, PAC/veraPDF, 44 px rule. The statement draft is not yet filled (m-11) |
+| LA-02 benchmark (NFR-026/027) | EVIDENCE (run done, gate FAIL) | 32 docs, 5 languages; Nova Lite: precision 0.789, recall 0.241, 1 owner-data leak, USD 0.0164 under the 0.50 cap, window closed (SSM back to `fake`, checked in T058). No real record, so **T042 does not apply**. Prod still refuses synthetic records (`config.test.ts:547`) | **OA-9**: choose the next model or launch with prod imports off |
+| LA-03 usability (NFR-025) | EVIDENCE | `usability-protocol.md` | OA-3 sessions |
+| LA-04 rules worksheet (NFR-028) | EVIDENCE | `docs/rules/2026.1-verification-worksheet.md` (CELEX numbers marked [TO FILL]) | OA-4 |
+| LA-05 legal drafts (NFR-033) | EVIDENCE | `docs/legal/drafts/{fr,en}/*.v2.md` with `[[OQ-n]]` placeholders | OA-2; **T051 owner-blocked** |
+| LA-06 RoPA + DPIA (NFR-018) | EVIDENCE | `docs/compliance/record-of-processing.md`, `dpia-screening.md` | OA-11 |
+| LA-07 restore drill (NFR-007) | **PARTIAL (owner-blocked part)** | DynamoDB: backup, then restore to on-demand in 212 s; 12/12 sample checksums match; table and backup deleted, with proof. S3 noncurrent-version restore: **not done**, because the documents KMS key policy explicitly denies the admin SSO role (a deliberate control; no workaround was attempted, correctly) | **Owner decision** on the identity that restores documents (accept as untested, or run with an allowed identity). It is not in the OA list: M-4. Prod drill: OA-12 |
+| LA-08 load test (NFR-008/001) | IMPLEMENTED+TESTED | Reads p95 169 ms, writes p95 238 ms, 0 cold starts in the measured phase. The 41 5xx came from dev provisioned RCU exhaustion in the last 80 s (dev only; prod is on-demand). 10x and 50-import capacity shown by analysis. FU6-11 closed (uploads p95 168 ms) | OA-5 quota (10x is tight on Lambda concurrency). FU11-06 (throttles answer 500 instead of 503) is logged for v1.1 |
+| LA-09 ASVS L2 (NFR-009) | EVIDENCE (PASS) | `asvs-l2.md`, `security-review.md`: no open High | OA-10 (ADR-0020 sign-off) |
+| LA-10 email go-live (NFR-030) | EVIDENCE | `docs/runbooks/email-go-live.md` | CD-7 OFF → OA-6 |
+| LA-11 observability (NFR-029) | IMPLEMENTED+TESTED | 8 flagged alarm constructs, 0 deployed (dev shows 12 alarms, unchanged); Logs Insights widgets list the real event names; the CR-2 pattern is fixed | CD-6 OFF → OA-8 |
+| LA-12 prod runbook | EVIDENCE | `docs/runbooks/prod-launch.md` (OA-1 to OA-14 in order); no task deploys prod | OA-13 |
+
+## 4. Folded follow-ups (plan "Follow-up disposition")
+
+| Item | Status | Evidence / note |
+|---|---|---|
+| FU9-06 `/rules` LCP 2.5 s | **DEVIATES by dated amendment** (CL-24 and SC-011-007, 2027-01-02) | CI main 3,632 ms. The vendor split made TBT worse and was reverted. The 4,000 ms exception stays until the prerender (FU11-05, logged). NFR-002 itself names the dashboard, which passes. The owner set FU9-06 on 2026-12-30, so this relaxation must reach the owner list: M-4 |
+| `/app` TBT median ≤ 150 ms | **DEVIATES by amendment** | 167 ms on main (budget 200 ms passes). The margin moved to FU11-01, but the FU11-01 text still describes the reverted vendor split and does not name the TBT margin (m-13) |
+| Entry chunk ≤ 450 KB | Withdrawn by amendment | entry 695 KB (−22.6 % against 010) |
+| FU9-07 bundles | IMPLEMENTED+TESTED | check-bundles in CI (MiB budgets, documented exceptions; FU11-02 logged); deployed zips 14 to 23 % smaller |
+| FU5-02 import cycle | IMPLEMENTED | `reminders/dose-plan.ts` |
+| I-3 fail-closed limits | IMPLEMENTED+TESTED | `rate-limit-modes.test.ts`; dev 429 with `Retry-After` |
+| R-13 415, 010 I-1, I-4 | IMPLEMENTED+TESTED | T020 tests |
+| R-06 breached passwords | EVIDENCE (accepted) | CD-10 OFF |
+| 009 I-2, I-4 | EVIDENCE | `security-review.md` §3 |
+| M-1 / FU6-04, FU7-10 isolation | EVIDENCE | ADR-0020; OA-10 |
+| FU6-08 stuck `deleting` | IMPLEMENTED+TESTED | `account/jobs.test.ts` |
+| Open point 8 / FU6-09 TTL | IMPLEMENTED+TESTED | `notifications/write.test.ts` |
+| Open point 12, 004 S-8, R-17 RoPA | EVIDENCE | RoPA lists the failure queues, staff names and metric markers |
+| FU8-04, R-15, R-17 IAM | EVIDENCE (PASS) | `iam-reconciliation.md`; prod apply OA-1 |
+| FU7-07, FU8-06 shell | IMPLEMENTED+TESTED | `shell-layout.spec.ts`, 4 projects green |
+| FU5-05 / FU4-01 PWA flake | IMPLEMENTED+TESTED | 4-project run with no PWA failure |
+| FU6-11 uploads p95 | **CLOSED** | 168 ms (LA-08) |
+| 008 hand-off 1 real NFR-026 records | Owner-gated | Nova Lite failed, so no record; OA-9 |
+| Alarms FU7-01, FU7-02, FU5-04, FU6-06, 009 CD-2, 010 CD-3, 008 CD-1/CD-2 | IMPLEMENTED+TESTED behind flags | CD-6 OFF; FU6-10 not built, by decision |
+| 008 CD-3, 009 prod items, 010 deploy note | OWNER | OA-1, OA-7, OA-11, OA-13 |
+| FU6-05 concurrency quota | OWNER | OA-5 (LA-08 shows it matters at 10x) |
+| Deferred dev regressions | CD-gated | **T047 (CD-8), pending at the end of the project**. This includes the two-user cross-account run: 122 skipped, ENV-BLOCKED |
+| FU9-02, FU5-09, FU7-06, M3/R-18 | OWNER | OA-17 |
+| Low/Info backlog | not in 011 by design | v1.1 |
+| CI-PUSH trigger | done as specified | T038 skipped (6 PRs open) |
+
+## 5. NFR checklist (extended here)
+
+NFR-001 (summary warm p95 1.15 s, cold 2.9 s: SC-011-002 met; load budgets met; metrics read p95 not measured, m-15) · NFR-002 (amended budgets pass in CI) · NFR-010 (unit + dev 404; live two-user run: T047) · NFR-011 (20/h fail closed; dev 429; global route throttle 0.25/s burst 2, FU11-03) · NFR-013 (IAM PASS; OA-1) · NFR-014, NFR-020, NFR-021, NFR-023 (IMPLEMENTED+TESTED) · NFR-017 (Bedrock only in the CD-3 window: 73 calls on 2027-01-01 and none since; OA-11) · NFR-022, NFR-024 (4-project e2e; OA-14) · NFR-027 (no real record; the prod-refuses-synthetic test passes) · NFR-031 (SC-011-006 met on dev: 2 Lambdas, 1 mapping, 1 queue, 0 new alarms, 0 SES) · NFR-032 (T050 pending, after T059).
+
+## 6. Tasks
+
+- Open as expected: T056 (this review), T059, T050, T060, T061, T062 (release tail), **T042 (not applicable: no model passed)**, **T047 (CD-8, end of project)**, **T051 (owner-blocked, OA-2)**.
+- T043 is ticked, but its S3 part was not done (m-12). T044, T054 and T058 are done and have their evidence.
+- No task was silently skipped.
+
+## 7. Findings (final pass)
+
+Format: `[SEV] [REQ] problem → expected → location → owner`.
+
+| ID | Sev | Requirement | Finding and evidence | Expected | Owner |
+|---|---|---|---|---|---|
+| **M-4** | major | SC-011-009, CL-24 (2nd amendment), LA-07, NFR-011 | The plan.md owner list (OA-1 to OA-17) and `docs/runbooks/prod-launch.md` do not carry three owner decisions produced by the evidence: (a) `/rules` LCP stays at a 4,000 ms exception, although the owner asked for 2,500 ms (FU9-06, 2026-12-30), and the `/app` TBT margin is not met. CL-24 itself says "Owner informed at the end-of-project review (OA list)", but no OA exists for it. (b) The LA-07 S3 document-version restore was blocked by the documents KMS key deny, and the restoring identity is undecided (`restore-drill.md`; only `restore.md:170,190` mentions it). (c) The summary route's global gateway throttle is 0.25/s, burst 2, shared by all users; `dev-verification.md` finding 1 says "Confirm with the owner" (FU11-03) | Add OA-18 (accept the `/rules` exception until FU11-05 and the `/app` TBT 167 ms, or fund the prerender before launch), OA-19 (decide the identity for documents restores, or accept the untested S3 step; tie it to OA-12), and OA-20 (confirm the summary throttle, or raise it in config after OA-5). Add them to the prod-launch runbook checklist. Also correct plan.md line 118 and line 296 ("`/rules` Lighthouse budget restored", "remove the `/rules` exception") and the follow-up disposition rows for FU9-06 and `/app` TBT | technical-writer (plan.md, prod-launch.md); orchestrator to confirm the wording |
+| m-11 | minor | LA-01, OQ-20, NFR-033 | `docs/legal/drafts/{en,fr}/accessibility.v2.md:3,11,15` still say "T034 has no final result" and keep `[[T034 ...]]` placeholders, although T034 is done (0 axe violations; manual checks pending) | Fill the statement from `a11y-audit.md`: "partially conformant" until OA-14, with the list of pending manual checks. The owner placeholders stay | technical-writer |
+| m-12 | minor | tasks.md | T043 is `[x]`, but its S3 step was not done. T045 and T054 still say "403" for staff on configuration routes (amended to 404; the tests assert 404) | T062: annotate T043 as "DynamoDB part done; S3 part owner-blocked (M-4 b)", and reword T045 and T054 to 404 | test-writer (T062) |
+| m-13 | minor | SC-011-007, state file | FU11-01 reads "Boot JS ~600 kB ... after the vendor split". The split was reverted (boot JS is back to the 695 KB entry), and the `/app` TBT ≤ 150 ms margin that SC-011-007 moves to FU11-01 is not named | Reword FU11-01 with the real figures (entry 695 KB; `/app` TBT 167 ms on main, target ≤ 150 ms) | orchestrator (`.factory/state.json`) |
+| m-14 | minor | CL-22, dependency hygiene | The root devDependency `autocannon` 9.0.0 (T002) is unused. `tools/load` uses native `fetch` (README:46), and CL-22 still names autocannon | Remove the devDependency (the orchestrator installs and removes packages) and add a dated note to CL-22 | orchestrator; se-architect (CL-22 note) |
+| m-15 | minor | NFR-001, plan "Performance Goals", CHK-NFR-001 | There is no dev measurement of `GET /v1/admin/metrics` p95 ≤ 400 ms. The load profile and T058 do not include it | Add ≥ 20 timed metrics reads to the T047 (CD-8) run, or to a later dev check, and record the p95 | integration-tester |
+| m-16 | minor | NFR-011 / error model | DynamoDB throttling answers 500 instead of 503 with `Retry-After` (LA-08). It is already logged as FU11-06 (v1.1), and is listed here only for traceability | none in 011 | backend-developer (v1.1) |
+
+Still open from earlier rounds, deferred: m-10 (pdf module split, T060 as-built), n-1 (004 screenshots in `da7c4f5`; orchestrator), CR-7 and CR-8 (FU11-04).
+
+## 8. Items recorded as owner-side or CD-gated (not failures)
+
+| Item | Kind | What remains |
+|---|---|---|
+| OA-1 | owner (SSO) | `apply-iam.sh --envs prod`, maintainer roles, Access Analyzer / simulate for 007 to 011 |
+| OA-2 → T051 | owner-blocked | publisher identity and contact (OQ-3, OQ-5), legal review and sign-off; then promote the drafts |
+| OA-3 | owner | 5 moderated usability sessions (NFR-025) |
+| OA-4 | owner | EUR-Lex verification of rules 2026.1 (A-05), then the first prod publication by an MFA rules editor |
+| OA-5 | owner (free) | Lambda concurrency quota increase (FU6-05; LA-08 shows 10x is tight) |
+| OA-6 / CD-7 OFF | CD decision, end of project | domain, SES production access, DNS, email enablement (NFR-030) |
+| OA-7 | owner | confirm prod AI limits; Bedrock invocation logging off |
+| OA-8 / CD-6 OFF | CD decision, end of project | flip the approved alarm flags (recommended: AI failure rate, AI spend 80 %, SES reputation with CD-7) |
+| OA-9 (CD-3 done) | owner | Nova Lite failed NFR-026; choose Nova 2 Lite or Haiku 4.5 runs, or launch with prod imports off. **T042 not applicable** |
+| OA-10 | owner | ADR-0020 risk acceptance (doc-processor option B) |
+| OA-11 | owner | sign the RoPA and DPIA screening; confirm the AWS DPA incl. Bedrock |
+| OA-12 | owner (optional) | prod restore drill |
+| OA-13 | owner | first prod deployment per `prod-launch.md` (the orchestrator never deploys prod) |
+| OA-14 | owner | manual tests: share sheet on a phone, PAC/veraPDF, screen readers, devices, 44 px rule, and the 001 to 010 manual items |
+| OA-15 / CD-8 → **T047** | CD-gated, end of project | dev regression run incl. the two-user cross-account run (122 skipped, ENV-BLOCKED) |
+| OA-16 | done | CD-4 and CD-5 approved and run (T043, T044) |
+| OA-17 | owner | product decisions FU9-02, FU5-09, FU7-06, M3/R-18, "Truffe" trademark (A-17) |
+| CD-9 OFF, CD-10 OFF | decided | no backup changes; residual R-06 accepted |
+| OA-18 to OA-20 (added for M-4) | owner | `/rules` LCP exception and `/app` TBT margin (FU11-05, FU11-01); identity for documents restores (LA-07 S3 step); global summary throttle (FU11-03) |
+
+## 9. Coverage
+
+| Scope | Items | IMPLEMENTED+TESTED | EVIDENCE | PARTIAL / DEVIATES (amended) | Owner / CD-gated only |
+|---|---|---|---|---|---|
+| FR | 5 | 5 | 0 | 0 | device share (OA-14) |
+| US | 2 | 2 | 0 | 0 | 0 |
+| LA | 12 | 3 (LA-01, LA-08, LA-11) | 8 (LA-02 to LA-06, LA-09, LA-10, LA-12) | 1 (LA-07, S3 step owner-blocked) | all owner remainders in §8 |
+| Folded follow-ups | 24 rows | 12 | 7 | 2 (FU9-06, `/app` TBT: dated amendments + FU11-05 / FU11-01) | 3 (008 hand-off 1 → OA-9, deferred regressions → T047, FU6-05 → OA-5) |
+
+**COVERAGE: 7/7 FR+US IMPLEMENTED+TESTED (dev acceptance included).** 12 of 12 LA have their build artefacts and their AWS runs where approved. 0 MISSING.
+
+By owner:
+- **technical-writer**: M-4, m-11
+- **test-writer**: m-12
+- **orchestrator**: m-13, m-14 (and it confirms the M-4 wording)
+- **se-architect**: m-14 (CL-22 note)
+- **integration-tester**: m-15
+- **backend-developer**: m-16 (FU11-06, v1.1)
+- **frontend-developer**: none new (FU11-01, FU11-05 v1.1)
+- **aws-infrastructure-engineer**: none new (FU11-03 v1.1)
+- **aws-iam-security-engineer**: none
+
+---
+
+# History (earlier iterations, unchanged)
+
+## Iteration 1 (2027-01-01)
+
 - **Reviewer**: spec-compliance-reviewer, iteration 1, 2027-01-01
 - **Branch**: `011-launch-readiness`, HEAD `71436c3`, clean working tree
 - **Inputs**: spec.md (CL-01 to CL-34, LA-01 to LA-12, SC-011-001 to SC-011-011), plan.md (CD-1 to CD-10, D1 to D13, follow-up disposition, OA-1 to OA-17), data-model.md v1.14, contracts/openapi.yaml, checklists/requirements.md, tasks.md, orchestrator-notes.md (amendments: CL-25 in MiB with the imports and account exceptions; contract 404 for staff without a role or MFA; S-1 summary route throttle; S-2 nosniff)
@@ -266,7 +451,7 @@ By owner:
 
 ---
 
-# Iteration 2 (2027-01-01, commits 2837298, 4ed6321, da7c4f5)
+## Iteration 2 (2027-01-01, commits 2837298, 4ed6321, da7c4f5)
 
 I checked every fix by reading its diff in `da7c4f5` and the amended spec. As the coordinator asked, I did not run `npm test` or Playwright, because T046 is still running on this machine. The proof that the tests pass comes from the orchestrator's wave gate after T046.
 
