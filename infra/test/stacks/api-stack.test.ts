@@ -187,6 +187,21 @@ function commonSuite(template: Template, env: Env): void {
     expect(stage.DependsOn as string[]).toEqual(expect.arrayContaining(routeIds));
   });
 
+  it('[PFR-013] [NFR-011] the stage depends on every route named in its RouteSettings', () => {
+    const stage = only(template, 'AWS::ApiGatewayV2::Stage');
+    const settings = (stage.Properties as Record<string, unknown>).RouteSettings as
+      Record<string, unknown> | undefined;
+    const keys = Object.keys(settings ?? {});
+    expect(keys.length).toBeGreaterThan(0);
+    const missing = keys.filter((key) => {
+      const ids = Object.keys(
+        template.findResources('AWS::ApiGatewayV2::Route', { Properties: { RouteKey: key } }),
+      );
+      return ids.length !== 1 || !(stage.DependsOn as string[]).includes(ids[0]!);
+    });
+    expect(missing).toEqual([]);
+  });
+
   it('[PFR-013] the stage depends on the two public auth routes named in its RouteSettings', () => {
     const stage = only(template, 'AWS::ApiGatewayV2::Stage');
     for (const key of [SIGN_UP_ROUTE_KEY, RESEND_CODE_ROUTE_KEY]) {

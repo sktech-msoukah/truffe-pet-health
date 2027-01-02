@@ -1297,6 +1297,9 @@ export class ApiStack extends AppStack {
     // --- api-reports (011, CD-2): 1 JWT route, one function ----------------------------------------------
     const reports = new Reports(this, 'Reports', { config, routes: this.routes, mainTable });
     this.reportsFunction = reports.function;
+    // RouteSettings name the throttled summary route by key only (S-1): order the stage after it, or
+    // CloudFormation updates the stage before the route exists (dev deploy of 6f1a6ba failed this way).
+    for (const route of reports.routes) this.httpApi.defaultStage?.node.addDependency(route);
 
     // --- metrics-aggregator (011, CD-1): stream mapping behind a flag, failure queue without consumer ----
     const metrics = new Metrics(this, 'Metrics', { config, mainTable });
