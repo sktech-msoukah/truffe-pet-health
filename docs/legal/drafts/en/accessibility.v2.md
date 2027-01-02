@@ -1,6 +1,6 @@
 # Accessibility Statement
 
-> **DRAFT v2. Not published, not bundled into the app. Needs a legal review before publication (NFR-033, OA-2).** Written from the result of the accessibility review T034 (OQ-20). T034 has no final result in the repository yet, so the conformance lines below are placeholders to fill from that result.
+> **DRAFT v2. Not published, not bundled into the app. Needs a legal review before publication (NFR-033, OA-2).** Written from the result of the accessibility review T034 (OQ-20), documented in `docs/quality/011-launch-readiness/a11y-audit.md`: partially conformant, pending the owner's manual tests (OA-14).
 
 ## Commitment
 
@@ -8,11 +8,11 @@ Truffe aims to conform to level AA of the Web Content Accessibility Guidelines (
 
 ## Conformance status
 
-[[T034/OQ-20: conformance status to fill: "fully conformant" only with 0 open finding, otherwise "partially conformant"; audit date and method]]
+Partially conformant, pending the owner's manual tests (OA-14: screen readers, real devices, PDF accessibility check, 44 px target rule). Source: `docs/quality/011-launch-readiness/a11y-audit.md`.
 
 ## Known inaccessible content
 
-[[T034: list of open findings with their dates, or "none"]]
+No open finding from the automated sweep. The manual checks are still open and listed under checklist OA-14 in `docs/quality/011-launch-readiness/a11y-audit.md`.
 
 ## Feedback and contact
 
@@ -24,7 +24,7 @@ If you do not get a satisfactory answer, you can contact the Défenseur des droi
 
 ## Change summary against v1
 
-- Draft banner; the "audit pending" text is replaced by placeholders to fill from T034 (OQ-20 rule); the statement date is to be added at promotion.
+- Draft banner; the outcome is "partially conformant" from the T034 automated sweep (OQ-20 rule), pending the OA-14 manual checks; the statement date is to be added at promotion.
 
 ## Material change? (FR-029)
 

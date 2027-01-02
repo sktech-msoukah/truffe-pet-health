@@ -133,6 +133,12 @@ Check (re-run on 2026-11-28 against product definition v1.1: 213 distinct FR ids
 | F-012 | 003 | F-027 | 007 | F-044 | 011 |
 | | | | | F-046 | 008 |
 
+### Status (as built, 2027-01-02)
+
+| Slice | Status |
+|---|---|
+| 011 `011-launch-readiness` | merged, dev verified (build `86545cf`); CD-8 regression and owner actions pending |
+
 ### Schedule slip candidates
 
 If the schedule slips, these PRD "Should" features can move to v1.1, and their slices shrink accordingly: F-012 (in 003), F-017 (in 005), F-033 (in 010), F-035 (in 006, except that FR-176 matching would then be dropped from 007), F-036 and F-044 (in 011), and F-046 (in 008). No "Must" moves without the product owner's decision.

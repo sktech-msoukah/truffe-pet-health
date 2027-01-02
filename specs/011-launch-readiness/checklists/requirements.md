@@ -28,7 +28,7 @@ Used by spec-compliance-reviewer (T056) and marked by T062. One item per require
 - [ ] CHK-LA-09 ASVS 4.0 L2 review complete with no open High; R-06, R-13, 009 I-2/I-4, 010 I-3 dispositioned (NFR-009). Evidence: T039
 - [ ] CHK-LA-10 Email go-live runbook (SES production access text, DKIM, MAIL FROM, DMARC, Cognito via SES, checks) (NFR-030). Evidence: T053; enablement pending OA-6 (CD-7)
 - [ ] CHK-LA-11 Every NFR-029 alert exists as a deployed alarm or as a flagged construct with the owner decision recorded; Logs Insights widgets for 011 (NFR-029). Evidence: T030, T031 tests; OA-8 (pending)
-- [ ] CHK-LA-12 Prod launch runbook lists OA-1 to OA-13 in order with checks and rollback; no task deploys prod. Evidence: T053
+- [ ] CHK-LA-12 Prod launch runbook lists OA-1 to OA-20 in order with checks and rollback; no task deploys prod. Evidence: T053
 
 ## Folded follow-ups
 

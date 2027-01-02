@@ -537,7 +537,7 @@
     {
       "id": "FU11-01",
       "from": "011",
-      "what": "Boot JS ~600 kB minified (175 kB gzip) after the vendor split; reduce (zod/mini for boot schemas, lighter router or i18n) (CL-24 amendment)",
+      "what": "Boot JS ~695 kB raw / 217 kB gzip (index.js, vendor split reverted: it raised TBT); /app TBT 167 ms in CI against the 150 ms margin (200 ms budget): reduce boot JS (zod/mini for boot schemas, lighter router or i18n) (CL-24 amendment, OA-18)",
       "owner": "frontend-developer",
       "when": "v1.1"
     },

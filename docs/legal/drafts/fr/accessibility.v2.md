@@ -1,6 +1,6 @@
 # Déclaration d’accessibilité
 
-> **BROUILLON v2. Non publié, non intégré à l’application. Relecture juridique nécessaire avant publication (NFR-033, OA-2).** Rédigé à partir du résultat de la revue d’accessibilité T034 (OQ-20). T034 n’a pas encore de résultat final dans le dépôt : les lignes de conformité ci-dessous sont des champs à renseigner à partir de ce résultat.
+> **BROUILLON v2. Non publié, non intégré à l’application. Relecture juridique nécessaire avant publication (NFR-033, OA-2).** Rédigé à partir du résultat de la revue d’accessibilité T034 (OQ-20), documenté dans `docs/quality/011-launch-readiness/a11y-audit.md` : partiellement conforme, dans l’attente des tests manuels du propriétaire (OA-14).
 
 ## Engagement
 
@@ -8,11 +8,11 @@ Truffe vise la conformité au niveau AA des Web Content Accessibility Guidelines
 
 ## État de conformité
 
-[[T034/OQ-20 : état de conformité à renseigner : « totalement conforme » seulement avec 0 constat ouvert, sinon « partiellement conforme » ; date et méthode de l’audit]]
+Partiellement conforme, dans l’attente des tests manuels du propriétaire (OA-14 : lecteurs d’écran, appareils réels, contrôle PDF accessible, règle des cibles de 44 px). Source : `docs/quality/011-launch-readiness/a11y-audit.md`.
 
 ## Contenus non accessibles connus
 
-[[T034 : liste des constats ouverts avec leurs dates, ou « aucun »]]
+Aucun constat ouvert issu du balayage automatisé. Les contrôles manuels restent à faire (liste OA-14 dans `docs/quality/011-launch-readiness/a11y-audit.md`).
 
 ## Retour d’information et contact
 
@@ -24,7 +24,7 @@ Si vous n’obtenez pas de réponse satisfaisante, vous pouvez saisir le Défens
 
 ## Résumé des changements par rapport à la v1
 
-- Bandeau « brouillon » ; le texte « audit en attente » est remplacé par des champs à renseigner à partir de T034 (règle OQ-20) ; la date de la déclaration sera ajoutée à la promotion.
+- Bandeau « brouillon » ; le résultat est « partiellement conforme » d’après la revue automatisée T034 (règle OQ-20), en attendant les vérifications manuelles OA-14 ; la date de la déclaration sera ajoutée à la promotion.
 
 ## Changement important ? (FR-029)
 

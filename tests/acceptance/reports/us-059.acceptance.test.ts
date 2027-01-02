@@ -347,6 +347,9 @@ describe.skipIf(!enabled)(
       });
 
       it('[US-059] [NFR-011] The 21st request of the hour answers 429 RATE_LIMITED with Retry-After (other account, so the main user keeps its allowance)', async () => {
+        // The limiter counts per clock hour: start with at least 3 minutes left in the hour, else wait for the next one.
+        const left = 3_600_000 - (Date.now() % 3_600_000);
+        if (left < 180_000) await new Promise((r) => setTimeout(r, left + 5_000));
         const foreign = { language: 'en', sections: ['identification'] };
         let first429 = 0;
         let last: Awaited<ReturnType<typeof staffReq>> | undefined;
@@ -354,8 +357,7 @@ describe.skipIf(!enabled)(
         for (let i = 1; i <= RATE_LIMIT + 1; i += 1) {
           // The route also has a gateway throttle (config `reports.routeThrottle`: rate 0.25 / burst 2): pace the calls at
           // 4.2 s and retry a gateway 429
-          // (no `code`, GatewayError) a bounded number of times, so only the per-account 20/h limiter is measured. The
-          // limiter uses clock-hour windows: a loop that crosses the hour can see no 429 (re-run it).
+          // (no `code`, GatewayError) a bounded number of times, so only the per-account 20/h limiter is measured.
           for (let attempt = 0; attempt < 4; attempt += 1) {
             await new Promise((r) => setTimeout(r, 4_200));
             last = await staffReq(staff, 'POST', SUMMARY_PATH(petId), { body: foreign });
@@ -372,7 +374,7 @@ describe.skipIf(!enabled)(
         expect(first429).toBeLessThanOrEqual(RATE_LIMIT);
         expect(last?.body.code).toBe('RATE_LIMITED');
         expect(last?.headers.get('retry-after')).toMatch(/^\d+$/);
-      }, 300_000);
+      }, 480_000);
     });
   },
 );
