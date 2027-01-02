@@ -34,7 +34,7 @@
     "@napi-rs/canvas": "^1.2.1",
     "@truffe-pet-health/rules-engine": "*",
     "@truffe-pet-health/shared": "*",
-    "archiver": "^7.0.1",
+    "archiver": "^8.0.0",
     "file-type": "^22.4.0",
     "heic-decode": "^2.1.0",
     "intl-messageformat": "^12.2.2",
@@ -46,7 +46,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/archiver": "^7.0.0",
+    "@types/archiver": "^8.0.0",
     "@types/aws-lambda": "^8.10.165",
     "@types/luxon": "3.7.6",
     "@types/node": "^22.20.8",
