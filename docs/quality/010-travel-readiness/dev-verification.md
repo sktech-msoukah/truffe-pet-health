@@ -65,3 +65,30 @@ A single process with us-052, us-054, us-056 and records/us-018 shares one main 
 
 ## Privacy and cleanup
 Only `qa@example.com` plus-addressed users were created and deleted (both by teardown). No trip or record left (each suite's afterAll). Nothing running. Local logs: `.tmp/010-accept.out`, `.tmp/010-smoke.out`, `.tmp/010-measure.out`.
+
+## Dev re-run 2027-01-02
+
+Date: 2027-01-02, 11:03 to 11:08 UTC. Target: AWS dev (eu-west-1), main `86545cf` (011 deployed, Lambdas modified 10:02 UTC; the test fixes of df49060 are in the run). Prod untouched, no Bedrock (extractor parameter `/truffe-pet-health/dev/imports/extractor-mode` read before and after: `fake`, not written), no SES, no configuration change. Env as in the 011 run (RUN_ACCEPTANCE=1, ACCEPTANCE_EMAIL_BASE=qa@example.com, SMOKE_API_URL, SMOKE_WEB_URL). Logs: `.tmp/011-t058-b.out`, `.tmp/011-t058-b2.out`.
+
+**Verdict: the 8 PENDING-DEV-RERUN scenarios pass; SC-010-003 is now proven on dev; one dashboard latency test (SC-005-003) still fails on a single outlier.**
+
+Sign-ups: 0 (the main user of the 011 run was reused; the same vitest config without the teardown was used so the user survived between processes; its teardown deletes the user at the end of the whole T058 run).
+
+| Suite | Pass | Fail | Skip |
+|---|---|---|---|
+| `acceptance/travel/us-052` | 14 | 0 | 0 |
+| `acceptance/travel/us-054` | 9 | 0 | 0 |
+| `acceptance/travel/us-056` | 7 | 0 | 0 |
+| `acceptance/records/us-018` | 9 | 1 (SC-005-003 dashboard p95) | 0 |
+| total, one process | 39 | 1 | 0 |
+
+What changed since the 2027-01-01 run:
+- us-052 "Missing data" passes (expectation fixed: a plain dog without identification answers `add_identification` only).
+- us-054 passes 9 of 9 with the fixed fixture (Rex with identification and a rabies vaccination): the overall result changes, exactly one `trip_result_changed` notification is asserted, and the poll ends inside the 100 s budget (test bound 120 s). Server side: the last record POST at 11:05:00 to 11:05:01 UTC, `TripReevaluated` logged at 11:05:03.7 UTC, so the re-evaluation and notification happen about 3 s after the write (SC-010-003 asks for 60 s). The client-side latency line of the test (console.warn) is swallowed by the reporter.
+- us-056 passes 7 of 7: `sourceTripId` present, deadline proposals present for the 40-day trip, confirm one by one and all at once, trip in `trips[]` of the calendar.
+
+Failure (1): `records/us-018` SC-005-003 `GET /v1/dashboard p95`: `expected 1047.3 to be less than or equal to 400` (run 1, 11:04 UTC, 15 calls). Re-run of that test alone at 11:07 UTC: `expected 479 to be less than or equal to 400`. Evidence: run 1 had one call of 1047 ms; the `api-reminders` REPORT line for it shows Init Duration 710.7 ms and Duration 1029.5 ms (a cold instance started in the middle of the sequential calls, although the function had been called a second earlier). The other 14 samples are 125 to 324 ms. Re-run: one call of 479 ms (warm, no Init Duration), the other 14 are 91 to 166 ms (median about 125 ms). The p95 of 15 samples is the maximum, so any single outlier fails the test. API access log for 11:03 to 11:09 UTC, 45 dashboard calls: p50 154 ms, two calls above 1 s (1023 ms and 1833 ms, cold starts). Classification: cold start plus too small a sample (environment and test design), not a functional defect. Not fixed (the budget and the method belong to the 005 spec). Suggested: n >= 40 or a warm-only p95, as in the SC-011-002 measure.
+
+Cross-account and smoke for this re-run are in `docs/quality/011-launch-readiness/dev-verification.md` (smoke 72 of 72 pass, including the 011 routes now; cross-account 2 pass, 122 skipped without user tokens, as before).
+
+Updated: `docs/quality/010-travel-readiness/qa-report.md` (8 rows PENDING-DEV-RERUN to PASS, verdict PASSED, counts 34 PASS, 18 PASS-LOCAL).

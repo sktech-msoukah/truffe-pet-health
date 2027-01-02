@@ -697,6 +697,8 @@ async function run(o: LoadOptions): Promise<number> {
     const petId = await h.fixedPet(suite, 'Rex');
     const today = h.todayOf();
     const ctx: Ctx = { petId, tripId: undefined, today };
+    // Imports need the DISC-2 acknowledgement (else 409 ACKNOWLEDGEMENT_REQUIRED); idempotent.
+    if (o.imports > 0) await h.ensureDisc2(suite);
 
     // Setup (phase `setup`): one trip to read back during the mix.
     r.forcedPhase = 'setup';

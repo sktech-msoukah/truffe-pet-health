@@ -1,6 +1,8 @@
 # 010 Travel readiness: QA acceptance (T045)
 
-**Verdict: PARTIAL.** 52 Gherkin scenarios (US-052 22, US-053 10, US-054 12, US-056 8): **26 PASS, 18 PASS-LOCAL, 8 PENDING-DEV-RERUN, 0 failed on a product basis, 0 scenario-level ENV-BLOCKED** (two ENV-BLOCKED sub-items, see the end). No scenario is FAIL. The 8 pending ones wait for the dev re-run after the 011 deploy. SC-010-003 (notification within 60 s) is not proven.
+**Verdict: PASSED (dev re-run 2027-01-02), with one open non-scenario item.** 52 Gherkin scenarios (US-052 22, US-053 10, US-054 12, US-056 8): **34 PASS, 18 PASS-LOCAL, 0 PENDING-DEV-RERUN, 0 FAIL, 0 scenario-level ENV-BLOCKED** (two ENV-BLOCKED sub-items, see the end). The 8 scenarios that were PENDING-DEV-RERUN passed in the dev re-run after the 011 deploy (us-052 14/14, us-054 9/9, us-056 7/7). SC-010-003 (notification within 60 s) is now exercised on dev: the fixture changes the overall result, the `trip_result_changed` notification is asserted, and the stream re-evaluation was stored about 3 s after the last record write (trip-reevaluator log 11:05:03.7 UTC for a write at 11:05:00-01). Open item (not a Gherkin scenario): the 005 dashboard latency test SC-005-003 (`records/us-018`) still fails on its client-side n=15 p95 in 3 of 3 runs because of a single outlier each time; see "Re-run scenarios of earlier slices".
+
+Update 2027-01-02: the PENDING-DEV-RERUN rows below were re-run on dev (main `86545cf`, 011 deployed) and are now PASS; the text of the original T045 paragraph below is kept as written.
 
 Target: evidence only from existing artifacts. Nothing was run here: no AWS call, no Playwright, no test execution. Where the table says PASS, the proof is the T044 dev run (2027-01-01, main = PR #65, before commit df49060); PASS-LOCAL means unit, service-path, depth or mocked e2e only, "not verified against AWS".
 
@@ -23,7 +25,7 @@ Dev file: `tests/acceptance/travel/us-052.acceptance.test.ts` (13 of 14 pass on 
 | 7 | Rabies expires during the stay | PASS-LOCAL | `us052-rabies-expires-during-stay-2027-02-20`, `trv-rabies-expires-during-stay` (OQ-4: pass with a warning) |
 | 8 | More than 5 pets | PASS-LOCAL | `nb-6-animals-*`; the wizard cap is 10 (SC-M2 closed, `TripWizard.test.tsx:201,214`); no e2e step (SC-m12, minor, open) |
 | 9 | Young animal | PASS-LOCAL | `yng-10-weeks-cannot-determine` |
-| 10 | Missing data | PENDING-DEV-RERUN | dev failed on a test bug (Max has no identification, so the answer is `add_identification` only, per RULE-TRV-2 CL-05). Local case `us052-missing-rabies-cannot-determine` passes. Fix the expectation, then re-run |
+| 10 | Missing data | PASS | dev re-run 2027-01-02 (us-052, 14 of 14 pass after the expectation fix in df49060). Earlier: dev failed on a test bug (Max has no identification, so the answer is `add_identification` only, per RULE-TRV-2 CL-05). Local case `us052-missing-rabies-cannot-determine` passes. Fix the expectation, then re-run |
 | 11 | Destination not covered | PASS | dev us-052, `trv-not-covered-us` |
 | 12 | Time required for echinococcus destinations | PASS | dev us-052 (400 `entry_time_required`) |
 | 13 | Quick check | PASS | dev us-052 (nothing stored); e2e `travel-wizard.spec.ts` |
@@ -58,14 +60,14 @@ Dev file: `us-054.acceptance.test.ts` (passes on dev, but SC-010-003 is not prov
 
 | # | Scenario | Status | Evidence |
 |---|---|---|---|
-| 1 | Re-evaluation on data change | PENDING-DEV-RERUN | dev pipeline latency measured, notification not asserted. Local: `reevaluator.test.ts`, `travel.depth.test.ts` |
+| 1 | Re-evaluation on data change | PASS | dev re-run 2027-01-02 (us-054, 9 of 9: the fixture now changes the overall result and the `trip_result_changed` notification is asserted within the 100 s poll). Earlier: pipeline latency measured, notification not asserted. Local: `reevaluator.test.ts`, `travel.depth.test.ts` |
 | 2 | Re-evaluation on rules change | PASS-LOCAL | depth-only by the spec dev note: `travel.depth.test.ts`, `fanout.test.ts` |
 | 3 | Past trips | PASS | dev us-054 (scope=past / upcoming) |
 | 4 | Re-evaluated on view | PASS | dev us-054 (no new result, no notification) |
 | 5 | Recorded with the result | PASS | dev us-054 (stored with rules version, equals local engine) |
 | 6 | Publication re-evaluates every upcoming trip | PASS-LOCAL | depth, 250 trips through `fanout.ts` (H-1, SC-010-004); no rules publication was run on dev |
 | 7 | A rules change that is not a publication | PASS-LOCAL | `reevaluator.test.ts`; the dev test is conditional on a staff user and is not proof |
-| 8 | One notification per change | PENDING-DEV-RERUN | same fixture issue; local `notify.test.ts` passes |
+| 8 | One notification per change | PASS | dev re-run 2027-01-02 (us-054, exactly one notification after the change). Earlier: same fixture issue; local `notify.test.ts` passes |
 | 9 | No notification for my own trip edit | PASS | dev us-054 |
 | 10 | Edit with a stale copy | PASS | dev us-054 (409, nothing overwritten) |
 | 11 | Delete a trip | PASS | dev us-054 and us-056 (pending reminders removed) |
@@ -76,17 +78,17 @@ Dev file: `us-056.acceptance.test.ts` (3 of 7 pass; 4 fail, see `dev-verificatio
 
 | # | Scenario | Status | Evidence |
 |---|---|---|---|
-| 1 | Create deadline reminders | PENDING-DEV-RERUN | dev proposals empty (failure 4); local `reminders.test.ts`, `deadline-reminders.test.ts`, `CreateRemindersDialog.test.tsx`; e2e `trip-reminders.spec.ts` (mocked) |
-| 2 | Trip reminders | PENDING-DEV-RERUN | half passes on dev (trip 20 days ahead: only the 7-day lead); the 40-day case failed on `sourceTripId` (fixed in df49060) |
-| 3 | One by one or all at once, after confirmation | PENDING-DEV-RERUN | dev failure 5 (consequence of 4); local dialog and route tests pass |
-| 4 | Nothing without confirmation | PENDING-DEV-RERUN | dev failure 4 (no proposals to count); local `trip-reminders.spec.ts` asserts no call before confirm |
+| 1 | Create deadline reminders | PASS | dev re-run 2027-01-02 (us-056, 7 of 7). Earlier: dev proposals empty (failure 4); local `reminders.test.ts`, `deadline-reminders.test.ts`, `CreateRemindersDialog.test.tsx`; e2e `trip-reminders.spec.ts` (mocked) |
+| 2 | Trip reminders | PASS | dev re-run 2027-01-02 (us-056: `sourceTripId` present, 40-day case passes). Earlier: half passed on dev (trip 20 days ahead: only the 7-day lead); the 40-day case failed on `sourceTripId` (fixed in df49060) |
+| 3 | One by one or all at once, after confirmation | PASS | dev re-run 2027-01-02 (us-056). Earlier: dev failure 5 (consequence of 4); local dialog and route tests pass |
+| 4 | Nothing without confirmation | PASS | dev re-run 2027-01-02 (us-056). Earlier: dev failure 4 (no proposals to count); local `trip-reminders.spec.ts` asserts no call before confirm |
 | 5 | Other deadline reminders | PASS-LOCAL | `reminders.test.ts` (`vaccinate_by`, `passport_before`), SC-m1 closed |
 | 6 | Change or remove a trip reminder | PASS-LOCAL | depth default-reminder suite, `sender.test.ts` |
 | 7 | Trip date changed | PASS | dev us-056 (unchanged default reminder moves); depth for the "I changed it" branch |
-| 8 | Trip in the calendar | PENDING-DEV-RERUN | dev test bug (reads `calendar.items`); local `CalendarPage.test.tsx`, `trips.spec.ts` (CL-22 amended to the list strip) |
+| 8 | Trip in the calendar | PASS | dev re-run 2027-01-02 (us-056, assertion reads `trips[]`). Earlier: dev test bug (read `calendar.items`); local `CalendarPage.test.tsx`, `trips.spec.ts` (CL-22 amended to the list strip) |
 
 ## Re-run scenarios of earlier slices (spec "Re-run")
-- 005 US-018 "Trips and pending imports" (FR-046 half): PASS on dev for the trips half (`records/us-018`, 9 of 10 pass); the failing test is the dashboard p95 SC-005-003 (1081 ms, equal to the max of 15 calls; the 31-call access log gave p50 94 ms). Flaky outlier, PENDING-DEV-RERUN. Dashboard card: `trips.spec.ts`, `TripsCard` tests.
+- 005 US-018 "Trips and pending imports" (FR-046 half): PASS on dev for the trips half (`records/us-018`, 9 of 10 pass in every run, re-run 2027-01-02 included). The dashboard latency test SC-005-003 (`GET /v1/dashboard` p95 <= 400 ms over n = 15) FAILED again, 3 of 3 times, each time on ONE outlier because the p95 of 15 samples is the maximum: 1081 ms (2027-01-01), 1047 ms (2027-01-02 11:04 UTC, a Lambda cold start of `api-reminders` with Init Duration 711 ms in the middle of the sequential calls) and 479 ms (11:07 UTC, warm, no cold start). The other 14 samples of each run are 91 to 324 ms (median about 130 to 150 ms client side); API access log, 45 dashboard calls 11:03 to 11:09 UTC: p50 154 ms, 2 calls above 1 s (1023 and 1833 ms, cold). Classification: cold-start and n = 15 method weakness, not a functional defect; the criterion is NOT proven by the test as written. Suggested: measure with n >= 40 (p95 tolerates 2 outliers) or exclude the first call after a gap. Dashboard card: `trips.spec.ts`, `TripsCard` tests.
 - 009 US-068 (trip half), US-055, "Stale rules warning": covered by rows US-054 6, US-052 18 and 19.
 - 005 US-026 (echinococcus by the owner): US-052 4.
 - 004 US-032 (detail panel, trip item): PASS-LOCAL (`CalendarPage.test.tsx`).
@@ -110,4 +112,4 @@ Dev file: `us-056.acceptance.test.ts` (3 of 7 pass; 4 fail, see `dev-verificatio
 - frontend-developer: SC-m10 (wizard zone hint short name).
 - Re-run on dev: `acceptance/travel` (us-052, us-054, us-056) and `records/us-018` in one process (1 sign-up).
 
-Once those re-runs pass, the 8 pending scenarios become PASS and the verdict becomes PASSED (PASS-LOCAL items stay local by nature: past literal dates, the unpublished state, publication fan-out).
+(Done 2027-01-02, see the verdict line.) Once those re-runs pass, the 8 pending scenarios become PASS and the verdict becomes PASSED (PASS-LOCAL items stay local by nature: past literal dates, the unpublished state, publication fan-out).

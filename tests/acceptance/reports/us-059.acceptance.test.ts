@@ -352,10 +352,12 @@ describe.skipIf(!enabled)(
         let last: Awaited<ReturnType<typeof staffReq>> | undefined;
         // Bounded: the 20 allowed calls (already 1 spent by the 404 step) plus one margin; a foreign pet costs no rendering.
         for (let i = 1; i <= RATE_LIMIT + 1; i += 1) {
-          // The route also has a gateway throttle (rate 2 / burst 5, S-1): pace the calls and retry a gateway 429
-          // (no `code`, GatewayError) a bounded number of times, so only the per-account 20/h limiter is measured.
+          // The route also has a gateway throttle (config `reports.routeThrottle`: rate 0.25 / burst 2): pace the calls at
+          // 4.2 s and retry a gateway 429
+          // (no `code`, GatewayError) a bounded number of times, so only the per-account 20/h limiter is measured. The
+          // limiter uses clock-hour windows: a loop that crosses the hour can see no 429 (re-run it).
           for (let attempt = 0; attempt < 4; attempt += 1) {
-            await new Promise((r) => setTimeout(r, 700));
+            await new Promise((r) => setTimeout(r, 4_200));
             last = await staffReq(staff, 'POST', SUMMARY_PATH(petId), { body: foreign });
             if (last.status !== 429 || last.body.code !== undefined) break;
             await new Promise((r) => setTimeout(r, 3_000));
@@ -370,7 +372,7 @@ describe.skipIf(!enabled)(
         expect(first429).toBeLessThanOrEqual(RATE_LIMIT);
         expect(last?.body.code).toBe('RATE_LIMITED');
         expect(last?.headers.get('retry-after')).toMatch(/^\d+$/);
-      }, 180_000);
+      }, 300_000);
     });
   },
 );
