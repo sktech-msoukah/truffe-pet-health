@@ -208,6 +208,9 @@ Follow [`platform-foundation.md`](./platform-foundation.md) section 15:
 - [ ] OA-12 prod restore drill done (recommended)
 - [ ] OA-13 deployed, smoke green, staff admin with MFA
 - [ ] OA-14 manual tests done
+- [ ] OA-15 CD-8 end-of-project dev regression run approved and recorded (T047)
+- [x] OA-16 CD-4 dev restore drill and CD-5 dev load test approved and run (2027-01-01 and 2027-01-02)
+- [ ] OA-17 product decisions with defaults in place reviewed (plan.md OA-17)
 - [ ] OA-18 performance exceptions accepted (`/rules` LCP 4,000 ms until FU11-05; `/app` TBT margin, FU11-01), or the fix is scheduled first
 - [ ] OA-19 identity for document-version restores decided (the documents KMS key denies the admin SSO role), before the prod drill
 - [ ] OA-20 global summary-PDF throttle acknowledged (0.25/s, burst 2, shared by all callers; informational)

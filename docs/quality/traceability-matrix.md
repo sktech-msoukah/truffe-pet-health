@@ -10,6 +10,21 @@ Status vocabulary:
 - **IMPLEMENTED (verified by review)**: implemented, no automated test by design; evidence is a review or documentation deliverable.
 - **PENDING DEPLOY**: the offline part is implemented and tested, but the requirement is not verifiable until a dev deploy (T082/T083, owner bootstrap needed). Rows that only have a deployed remainder keep IMPLEMENTED+TESTED and name the remainder in the Notes column.
 
+## Release pass 2027-01-02 (011 T050)
+
+Full release pass for SC-011-011: every MVP requirement in `docs/product/02-product-definition.md` (MVP = the 37 features listed under "Release MVP", F-001 to F-046 minus the v1.1, later and v2-mobile features) must have a row with a test path or a manual reference. Checked by `.tmp/t050-extract.cjs` (not committed).
+
+| Level | Covered | Total | Gaps |
+|---|---|---|---|
+| Functional requirements (FR, MVP features) | 193 | 193 | 0 |
+| User stories (US, MVP features) | 63 | 63 | 0 |
+
+- FR: every MVP FR has a matrix row with a test path or manual reference (47 FRs of the 213 in the product definition are out of MVP scope: v1.1, later, v2-mobile).
+- US: 58 of 63 cite a test path in their own row. 5 point to the FR tests only (`as FR-xxx`): US-007, US-012, US-014 (tests tagged with these IDs exist in `tests/acceptance/admin/admin.acceptance.test.ts`, `tests/e2e/legal.spec.ts`, `tests/acceptance/account/account.acceptance.test.ts`), US-059 (`tests/acceptance/reports/us-059.acceptance.test.ts`) and US-070 (`tests/acceptance/metrics/us-070.acceptance.test.ts`).
+- Gaps: none. No row was marked GAP.
+- Edits in this pass: the 011 row LA-11 path corrected to `infra/lib/stacks/observability-stack.ts`. The 011 rows for FR-177 to FR-180, FR-206, US-059, US-070, LA-01 to LA-12 and the listed NFRs were checked and exist.
+- Broken references outside the 011 section: the NFR-001 pets range and the NFR-010 registry path were fixed (orchestrator); the 004 note about `docs/quality/traceability.md` and the 003 naming-drift note are historical text and stay as written.
+
 ## 000-platform-foundation
 
 ### Summary
@@ -339,7 +354,7 @@ Status vocabulary: IMPLEMENTED+TESTED (unit, component, CDK, contract or e2e tes
 | US-021 | Record passport details | F-011 | as FR-050, FR-051 | `web/pets/PetProfilePage.test.tsx`, `tests/e2e/pets.spec.ts`; dev T043 run 3 `us-021.acceptance.test.ts` | IMPLEMENTED+TESTED (legacy-model rule source → 009/010) |
 | US-022 | Edit, archive or delete a pet | F-011 | as FR-053, FR-054, FR-055 | `tests/e2e/pets.spec.ts`; dev T043 run 3 `us-022.acceptance.test.ts` | IMPLEMENTED+TESTED; deferred parts → 004, 005, 006 |
 | US-023 | Log the weight and see its evolution | F-012 | as FR-059, FR-060, FR-061 | `tests/e2e/pets-weight.spec.ts`; dev T043 run 3 `us-023.acceptance.test.ts` | IMPLEMENTED+TESTED |
-| NFR-001 | Pet routes p95 (≤ 400 ms reads, ≤ 800 ms writes) | n/a | `infra/lib/stacks/api-stack.ts` (`api-pets`) | `infra/test/stacks/api-stack.test.ts`; per-request latency assertions in `tests/acceptance/pets/us-020..023.acceptance.test.ts`; dev T043 run 3 (latency budgets passed) | IMPLEMENTED+TESTED (dev T043 run 3; p95 figures not recorded in `dev-verification.md`) |
+| NFR-001 | Pet routes p95 (≤ 400 ms reads, ≤ 800 ms writes) | n/a | `infra/lib/stacks/api-stack.ts` (`api-pets`) | `infra/test/stacks/api-stack.test.ts`; per-request latency assertions in `tests/acceptance/pets/us-02{0,1,2,3}.acceptance.test.ts`; dev T043 run 3 (latency budgets passed) | IMPLEMENTED+TESTED (dev T043 run 3; p95 figures not recorded in `dev-verification.md`) |
 | NFR-002 | Lazy chunks, Lighthouse on `/app/pets`, CLS | n/a | `web/pets/routes.ts`, `lighthouserc.json` | `web/app/routes.test.tsx`, `web/components/ui/ui-003.test.tsx`, `tests/e2e/pets.spec.ts` (chunks, CLS < 0.1); Lighthouse CI on the PR | IMPLEMENTED+TESTED |
 | NFR-009 | File handling and access control (ASVS L2) | n/a | `api/doc-processor/{image,photo}.ts`, `api/pets/photo-routes.ts`, `api/pets/handler.ts` | `api/doc-processor/image.test.ts`, `api/pets/photo-routes.test.ts`, `api/pets/handler.test.ts`; `asvs-l2.md` (APPROVED, 0 Critical/High/Medium) | IMPLEMENTED+TESTED |
 | NFR-010 | Zero cross-account access, 404 | n/a | `api/platform/ownership.ts`, the 19 pet routes | "another owner" cases in every handler test, `tests/contract/openapi-003.test.ts`, `tests/contract/cross-account-registry.test.ts` (19 entries), `tests/acceptance/cross-account/registry.ts`; dev T043 run 3: 19/19 with real ids | IMPLEMENTED+TESTED (dev T043 run 3) |
@@ -836,7 +851,7 @@ Success criteria SC-008-001 to SC-008-008 are in `specs/008-ai-governance-feedba
 
 | ID | Description | Code location | Test(s) | Status | Notes |
 |---|---|---|---|---|---|
-| NFR-010 | Zero cross-account access; not-found on foreign resources | `services/api/src/cross-account/registry.ts` (allowance, foreign `importRef`, `staffRoutes008`) | contract `tests/contract/cross-account-registry.test.ts`, `openapi-008` ("every 008 route is authenticated"); acceptance `tests/acceptance/cross-account/cross-account.test.ts` (registry and foreign reference validity) | Verified locally (live cross-account run ENV-BLOCKED, E2) | No user B on dev: the 105 live cross-account cases were skipped (no tokens). Foreign import 404 is unit-tested (`routes/create.test.ts`) |
+| NFR-010 | Zero cross-account access; not-found on foreign resources | `tests/acceptance/cross-account/registry.ts` (allowance, foreign `importRef`, `staffRoutes008`) | contract `tests/contract/cross-account-registry.test.ts`, `openapi-008` ("every 008 route is authenticated"); acceptance `tests/acceptance/cross-account/cross-account.test.ts` (registry and foreign reference validity) | Verified locally (live cross-account run ENV-BLOCKED, E2) | No user B on dev: the 105 live cross-account cases were skipped (no tokens). Foreign import 404 is unit-tested (`routes/create.test.ts`) |
 | NFR-011 | Rate limits per account and per origin for feedback, AI config and imports | `api:imports/routes/create.ts`, `api:feedback/rate-limits.ts`, `api:admin/ai-config.ts` | unit `imports/routes/create.test.ts` (10 per hour per account, 30 per hour per IP), `feedback/routes/create.test.ts` (429 with Retry-After), `admin/ai-config.test.ts` (scope); contract rate-scope test in `openapi-008` | Verified locally | Not exercised live on dev. FU8-03: the limiter fails open on DynamoDB errors (security I-2), review in 011 |
 | NFR-013 | No credential reaches the client; MFA for staff; least privilege; no production data outside production | `iam/` (apply, reconciliation), `infra/lib/constructs/feedback.ts`, `api:feedback/*`, `api-stack` (`AISPEND#*` leading keys) | infra `infra/test/feedback.test.ts` (exact statements, no PutObject, Delete, ListBucket, Bedrock or SES), `infra/test/stacks/api-stack.test.ts`; `iam-reconciliation.md` (68 of 68 simulations, dev and prod); `security-review.md` APPROVED | Verified on dev | Dev: IAM simulations and R-3 live LeadingKeys proof for both the config and the resolve transactions. Permissions-boundary apply: owner, before prod |
 | NFR-014 | Security and staff events logged and kept 1 year; logs free of content | `api:ai-config/write.ts` (audit in the transaction), `api:feedback/log-hygiene`, `web` none | unit `ai-config/write.test.ts`, `feedback/log-hygiene.test.ts`, `admin/ai-config.test.ts`, `routes/get.test.ts` (audit before response) | Verified on dev and locally | Dev: 5 config saves and feedback actions audited (R-3). Staff reason never logged (grep of `admin/ai-config.ts` and `ai-config/write.ts`). FU8-01: `AuditWriteFailed` logged on every 503 (follow-up) |
@@ -1092,7 +1107,7 @@ The full release pass (all 193 FRs and 63 USs, SC-011-011) is T050. Details: `do
 | LA-08 / NFR-008, NFR-001 | Load test | launch | `tools/load/*` | `tools/load/{profile,guards}.test.ts`, `load-test.md` (reads p95 169 ms, writes p95 238 ms; FU6-11 168 ms) | IMPLEMENTED+TESTED (10x: tight on Lambda, quota OWNER OA-5) |
 | LA-09 / NFR-009 | ASVS L2 review | launch | `asvs-l2.md`, `security-review.md` | review | EVIDENCE (PASS, no open High; ADR-0020 OWNER OA-10) |
 | LA-10 / NFR-030 | Email go-live runbook | launch | `docs/runbooks/email-go-live.md` | review | EVIDENCE (OWNER CD-7 / OA-6) |
-| LA-11 / NFR-029 | Alarms behind flags, widgets | launch | `infra/lib/constructs/launch-alarms.ts`, `observability-stack.ts` | `infra/test/launch-alarms.test.ts`, `invariants.test.ts` | IMPLEMENTED+TESTED (flags off: OWNER CD-6 / OA-8) |
+| LA-11 / NFR-029 | Alarms behind flags, widgets | launch | `infra/lib/constructs/launch-alarms.ts`, `infra/lib/stacks/observability-stack.ts` | `infra/test/launch-alarms.test.ts`, `invariants.test.ts` | IMPLEMENTED+TESTED (flags off: OWNER CD-6 / OA-8) |
 | LA-12 | Prod launch runbook | launch | `docs/runbooks/prod-launch.md` | review | EVIDENCE (OWNER OA-13; no task deploys prod) |
 | NFR-001 | Bundle budgets, summary latency | follow-up | `infra/scripts/check-bundles.mjs`, `reports/handler.ts` | check-bundles (CI), `dev-verification.md` (summary warm p95 1.15 s, cold 2.9 s) | IMPLEMENTED+TESTED (metrics read p95 not measured, m-15) |
 | NFR-002 | `/rules` LCP, `/app` TBT | follow-up | `apps/web/src/i18n/*`, `lighthouserc.json` | CI `lighthouse` job, `web-perf.md` | IMPLEMENTED+TESTED against the amended budgets (CL-24 second amendment: `/rules` 4,000 ms until FU11-05; `/app` TBT 167 ms > 150 ms margin, FU11-01) |
