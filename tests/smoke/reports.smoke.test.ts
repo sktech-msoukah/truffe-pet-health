@@ -19,7 +19,7 @@ const UNAUTHORIZED = (r: Response): boolean => r.status === 401;
 const PLACEHOLDER_PET_ID = '00000000-0000-4000-8000-000000000000';
 
 const UNAUTHENTICATED_LAUNCH_ROUTES: readonly (readonly [string, string])[] = [
-  ['GET', SUMMARY_PATH.replace('{petId}', PLACEHOLDER_PET_ID)],
+  ['POST', SUMMARY_PATH.replace('{petId}', PLACEHOLDER_PET_ID)],
   ['GET', METRICS_PATH],
 ];
 
